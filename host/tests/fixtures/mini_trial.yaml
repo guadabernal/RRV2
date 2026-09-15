@@ -1,0 +1,64 @@
+# Minimal trial used by test_runner_offline.py against the synthetic device.
+# The synth device switches scenes on TAG: tags matching "s3" turn the
+# simulated tape marker on (see the test's scene_by_tag).
+trial:
+  marker_type: tape
+  distance_m: 1.0
+  bearing_deg: 0.0
+  yaw_deg: 0.0
+  lighting: "synthetic"
+
+defaults:
+  capture_frames: 6
+  settle_s: 0.0
+  countdown_s: 0
+
+# Thresholds sized above the synth device's background noise (sigma ~45 kcps
+# per zone; a 4-frame median across 64 zones wobbles up to ~100 kcps).
+drift:
+  frames: 4
+  sig_threshold_kcps: 250
+  amb_threshold_kcps: 15
+
+assert:
+  sig_floor_kcps: 250
+  amb_floor_kcps: 10
+
+phases:
+  - name: s0_room
+    type: manual
+    scene_state: S0
+    tag: s0
+    prompt: "synthetic — no interaction"
+
+  - name: s2_covered
+    type: manual
+    scene_state: S2
+    tag: s2
+    prompt: "synthetic"
+
+  - name: s3_tape
+    type: manual
+    scene_state: S3
+    tag: s3
+    prompt: "synthetic"
+
+  - name: s3_sweep
+    type: config_sweep
+    scene_state: S3
+    tag: s3sw
+    variants:
+      - {suffix: sh0,  commands: ["SHARP 0"]}
+      - {suffix: sh20, commands: ["SHARP 20"]}
+    restore: ["SHARP 5"]
+
+  - name: s3_led_check
+    type: led_on
+    scene_state: S3
+    tag: s3led
+
+  - name: s3_led_off
+    type: led_off
+    scene_state: S3
+    tag: s3ledoff
+    capture_frames: 4

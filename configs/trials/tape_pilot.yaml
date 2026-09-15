@@ -1,0 +1,98 @@
+# tape_pilot — retroreflective tape characterization (~7 min with placement)
+#
+# The four-layer baseline stack: each successive difference isolates exactly
+# one contribution.
+#   S1-S0 = passive IR reflected off the scene objects
+#   S2-S1 = the fixture's own passive reflectivity
+#   S3-S2 = the marker signature itself
+#
+# Schema notes (full schema: README "Trial YAML"):
+#   trial:    ground-truth metadata copied into every CSV row; phases may
+#             override distance_m / bearing_deg / yaw_deg / lighting.
+#   defaults: per-phase fallbacks (capture_frames, settle_s, countdown_s).
+#   drift:    pre/post bracket config; disagreement beyond thresholds sets
+#             drift_flag=1 on every row (never discards).
+#   assert:   change-detection floors for the post-phase one-line summary.
+#   phases:   ordered; types manual | led_on | led_off | set_config |
+#             config_sweep. Tags stamp frames in-band (<=32 bytes).
+
+trial:
+  marker_type: tape
+  distance_m: 1.0            # fixture ground truth — tape at 1.0 m
+  bearing_deg: 0.0           # centered in the FoV
+  yaw_deg: 0.0               # tape facing the sensor squarely
+  lighting: "indoor, ceiling lights on"
+
+defaults:
+  capture_frames: 30         # ~2 s at 15 Hz
+  settle_s: 0.5
+  countdown_s: 30            # manual phases; Enter skips
+
+drift:
+  frames: 10
+  sig_threshold_kcps: 80
+  amb_threshold_kcps: 10
+  prompt_post: "Remove the tape fixture and scene objects — back to the empty starting scene."
+
+assert:
+  sig_floor_kcps: 80         # |d_signal| above this marks a zone as changed
+  amb_floor_kcps: 10
+
+phases:
+  - name: s0_room
+    type: manual
+    scene_state: S0
+    tag: s0
+    prompt: "Clear the scene: room + floor only. Sensor at robot height, aimed level."
+
+  - name: s1_objects
+    type: manual
+    scene_state: S1
+    tag: s1
+    prompt: "Place the scene objects (book, cup) — NO marker yet."
+
+  - name: s2_covered
+    type: manual
+    scene_state: S2
+    tag: s2
+    prompt: "Place the tape fixture at 1.0 m, tape COVERED with a matte card."
+
+  - name: s3_tape
+    type: manual
+    scene_state: S3
+    tag: s3
+    prompt: "Uncover the tape. Touch nothing else."
+
+  # Marker is placed and expensive to touch; sensor config is free and cannot
+  # be recovered in post — so sweep it now: sharpener {0,5,20} x order both
+  # ways = six captures in ~15 s. (sh5-st duplicates the s3_tape defaults on
+  # purpose: it is the sweep's own internal reference.)
+  - name: s3_sweep
+    type: config_sweep
+    scene_state: S3
+    tag: s3sw
+    settle_s: 0.5
+    variants:
+      - {suffix: sh0-st,  commands: ["SHARP 0",  "ORDER STRONGEST"]}
+      - {suffix: sh5-st,  commands: ["SHARP 5",  "ORDER STRONGEST"]}
+      - {suffix: sh20-st, commands: ["SHARP 20", "ORDER STRONGEST"]}
+      - {suffix: sh0-cl,  commands: ["SHARP 0",  "ORDER CLOSEST"]}
+      - {suffix: sh5-cl,  commands: ["SHARP 5",  "ORDER CLOSEST"]}
+      - {suffix: sh20-cl, commands: ["SHARP 20", "ORDER CLOSEST"]}
+    restore: ["SHARP 5", "ORDER STRONGEST"]
+
+  # Repeat the S2/S3 pair at a second distance so range-dependence of the
+  # signature (and blooming) is in the pilot data from day one.
+  - name: s2_covered_far
+    type: manual
+    scene_state: S2
+    tag: s2d18
+    distance_m: 1.8
+    prompt: "Move the fixture to 1.8 m, tape COVERED again."
+
+  - name: s3_tape_far
+    type: manual
+    scene_state: S3
+    tag: s3d18
+    distance_m: 1.8
+    prompt: "Uncover the tape at 1.8 m."

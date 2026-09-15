@@ -1,0 +1,74 @@
+# Single-position 940 nm emitter test: LED stays at 1.0 m, centre (~2-3 minutes).
+# The emitter never moves; electrical ON/OFF and duty changes isolate emission.
+# Trimmed from quick_led.yaml on user request: one placement, one report.
+#
+# expect.sharpener is 4, not 5: the VL53L5CX stores the sharpener as raw
+# 0-255, so the commanded 5% quantizes to raw 12 and reads back as 4%.
+# Frame validation compares against silicon truth, hence 4.
+
+trial:
+  marker_type: led
+  hardware_supplied: "generic 5 mm 940 nm IR emitter, GPIO13 through 220 ohm"
+  quick_fixture: "one 5 mm emitter at 1.0 m centre, sensor height, aimed at sensor"
+  distance_m: 1.0
+  bearing_deg: 0.0
+  yaw_deg: 0.0
+  lighting: "ordinary indoor lighting; record windows/lights in notes"
+
+defaults:
+  capture_frames: 15
+  settle_s: 0.40
+  countdown_s: 45
+
+setup_commands:
+  - "LED BLINK 0"
+  - "LED OFF"
+  - "LED DUTY 255"
+  - "RES 64"
+  - "FREQ 10"
+  - "MODE CONT"
+  - "SHARP 5"
+  - "ORDER STRONGEST"
+
+assert:
+  sig_floor_kcps: 80
+  amb_floor_kcps: 5
+
+quick_report:
+  marker_channel: ambient
+  detection_floor_kcps: 5
+  comparisons:
+    - {id: centre_low, label: "1.0 m, centre, 25%",  reference: led_center_ref, active: led_center_low, expected_distance_m: 1.0, expected_bearing_deg: 0.0, expected_duty: 64}
+    - {id: centre,     label: "1.0 m, centre, full", reference: led_center_ref, active: led_center_on,  expected_distance_m: 1.0, expected_bearing_deg: 0.0, expected_duty: 255, bearing_group: true}
+
+phases:
+  - name: led_center_ref
+    type: manual
+    scene_state: S2
+    tag: s2-lc
+    distance_m: 1.0
+    bearing_deg: 0.0
+    prompt: "With the LED OFF, place the emitter at sensor height, 1.00 m away and centred, aimed directly at the sensor."
+    expect: {resolution: 64, ranging_freq: 10, sharpener: 4, target_order: 1, ranging_mode: 0, led_state: 0, led_duty: 255}
+  - name: led_center_low
+    type: set_config
+    scene_state: S3
+    tag: s3-lc-low
+    distance_m: 1.0
+    bearing_deg: 0.0
+    commands: ["LED DUTY 64", "LED ON"]
+    expect: {resolution: 64, ranging_freq: 10, sharpener: 4, target_order: 1, ranging_mode: 0, led_state: 1, led_duty: 64}
+  - name: led_center_on
+    type: set_config
+    scene_state: S3
+    tag: s3-lc
+    distance_m: 1.0
+    bearing_deg: 0.0
+    commands: ["LED DUTY 255"]
+    expect: {resolution: 64, ranging_freq: 10, sharpener: 4, target_order: 1, ranging_mode: 0, led_state: 1, led_duty: 255}
+  - name: led_center_off
+    type: set_config
+    scene_state: S2
+    tag: off-lc
+    capture_frames: 0
+    commands: ["LED OFF"]

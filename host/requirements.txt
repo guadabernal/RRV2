@@ -1,0 +1,11 @@
+# The serial dependency is PYSERIAL (imported as `serial`).
+# There is an unrelated PyPI package literally named `serial` — installing it
+# shadows the import and breaks everything. Only ever install pyserial.
+pyserial>=3.5
+
+numpy>=1.24
+matplotlib>=3.7
+
+# used from M3 on (runner.py trial configs, CSV analysis)
+PyYAML>=6.0
+pandas>=2.0

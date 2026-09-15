@@ -1,0 +1,975 @@
+/*
+  RRV2 firmware — VL53L5CX sensor + wire-protocol interface for the assembled
+  robot (XIAO ESP32S3 Plus on the custom carrier + sense board).
+
+  Ported from marker_study/firmware/marker_study/marker_study.ino (M2).
+  Protocol: ../PROTOCOL.md (authoritative, unchanged, still v1). ESP32->host
+  is COBS-framed binary delimited by 0x00; host->ESP32 is plain ASCII lines.
+  The host tools in ../host consume this firmware unmodified.
+
+  Differences from the marker_study rig:
+  - Board: Seeed XIAO ESP32S3 Plus (was Waveshare ESP32-S3-Zero).
+  - I2C: sense-board "I2C Line 1", SDA=GPIO8 SCL=GPIO7 (was SCL=GPIO9).
+  - No marker LED on the robot: GPIO13 belongs to the SPI PLUS bus, so the
+    LED is compiled out (LED_GATE_PIN -1). The banner reports led_gpio=-1 and
+    led_pwm_ok=0; LED ON / LED BLINK 1 answer ERR. This is the documented
+    non-LED-trial path — the host proceeds with a warning.
+
+  QUICK-TEST NOTE
+  The stock SparkFun library compiles one target per zone. Two targets per
+  zone remain supported if the library is rebuilt with
+  VL53L5CX_NB_TARGET_PER_ZONE=2. The boot banner records the compiled value.
+*/
+
+#include <Arduino.h>
+#include <Wire.h>
+#include <SparkFun_VL53L5CX_Library.h>
+#include <esp_arduino_version.h>
+
+#if VL53L5CX_NB_TARGET_PER_ZONE < 1 || VL53L5CX_NB_TARGET_PER_ZONE > 2
+#error "This rig supports VL53L5CX_NB_TARGET_PER_ZONE = 1 or 2."
+#endif
+#ifndef VL53L5CX_DISABLE_MOTION_INDICATOR
+#warning "Motion indicator is compiled IN — expected -DVL53L5CX_DISABLE_MOTION_INDICATOR in platformio.ini build_flags."
+#endif
+
+// ---------------- build-time config ----------------
+#define PROTOCOL_VERSION 1
+
+#define SERIAL_BAUD   921600
+#define I2C_SDA_PIN   8           // sense-board I2C Line 1 (XIAO D9)
+#define I2C_SCL_PIN   7           // sense-board I2C Line 1 (XIAO D8)
+#define I2C_HZ        400000UL
+#define WIRE_MAX_PACKET 128       // SparkFun default is 32; ESP32 Wire buffer is 128. Only settable AFTER begin().
+
+#define LED_GATE_PIN  -1          // RRV2: no marker LED; GPIO13 is claimed by the SPI PLUS bus
+#define LED_PWM_HZ    20000
+#define LED_PWM_BITS  8
+#define LED_PWM_CHANNEL 2         // core 2.x LEDC API only; 0/1 reserved for future motor PWM
+
+#define TOF_I2C_ADDR  0x29        // 7-bit (library DEFAULT_I2C_ADDR >> 1)
+
+// Motors: DRV8410 dual H-bridge on the carrier (IN/IN interface per bridge;
+// xIN2 low + PWM on xIN1 = forward, xIN2 high + inverted PWM = reverse).
+// RRV2 extension commands: MOT L|R <pct> <ms> (timed, auto-stop), MOT STOP, ENC.
+#define PIN_R_PWM   3   // AIN1 (XIAO D2)
+#define PIN_R_DIR   4   // AIN2 (XIAO D3)
+#define PIN_L_PWM   5   // BIN1 (XIAO D4)
+#define PIN_L_DIR   6   // BIN2 (XIAO D5)
+#define PIN_R_ENC_A 2   // RH1  (XIAO D1)
+#define PIN_R_ENC_B 44  // RH2  (XIAO D7)
+#define PIN_L_ENC_A 1   // LH1  (XIAO D0)
+#define PIN_L_ENC_B 43  // LH2  (XIAO D6)
+#define MOT_CH_R    0   // LEDC channels 0/1 (LED define above reserves 2)
+#define MOT_CH_L    1
+#define MOT_PWM_HZ  20000
+#define MOT_PWM_BITS 10
+#define MOT_PWM_MAX ((1u << MOT_PWM_BITS) - 1)
+#define MOT_MAX_MS  10000
+
+#define FRAME_RANGING 0x01
+#define FRAME_LOG     0x02
+#define FRAME_ACK     0x03
+
+#define TAG_MAX       32
+#define CMD_LINE_MAX  96
+#define POLL_INTERVAL_MS 2        // throttles isDataReady() I2C polling; emission is gated purely on data-ready
+
+// Max raw frame: 22-byte header + tag + zone block + zone-target block.
+#define FRAME_RAW_MAX (22 + TAG_MAX \
+                       + VL53L5CX_RESOLUTION_8X8 * 9 \
+                       + VL53L5CX_RESOLUTION_8X8 * VL53L5CX_NB_TARGET_PER_ZONE * 10)
+// COBS worst case is len + ceil(len/254); the encoder may also scratch-write
+// one byte past its returned length, and sendFrame() appends the 0x00
+// delimiter. Slack on top so a future header tweak can't silently overflow.
+#define FRAME_ENC_MAX (FRAME_RAW_MAX + (FRAME_RAW_MAX / 254) + 16)
+static_assert(FRAME_ENC_MAX >= FRAME_RAW_MAX + (FRAME_RAW_MAX + 253) / 254 + 2,
+              "FRAME_ENC_MAX must cover COBS overhead ceil(raw/254) + encoder scratch byte + 0x00 delimiter");
+
+// ---------------- state ----------------
+SparkFun_VL53L5CX tof;
+static VL53L5CX_ResultsData results;  // ~1.9 kB with 2 targets — keep global, not on the stack
+
+struct Config {
+  uint8_t resolution     = VL53L5CX_RESOLUTION_8X8;  // 64
+  uint8_t freq_hz        = 10;
+  uint8_t sharpener      = 5;
+  uint8_t target_order   = 1;    // wire encoding: 0=closest 1=strongest
+  uint8_t ranging_mode   = 0;    // wire encoding: 0=continuous 1=autonomous
+  uint8_t integration_ms = 5;    // meaningful in autonomous mode only
+  char    tag[TAG_MAX + 1] = "";
+  uint8_t tag_len        = 0;
+  bool    streaming      = true;
+  // LED command state. Kept for wire/command compatibility even though the
+  // robot has no LED: DUTY/OFF still update remembered state; ON/BLINK ERR.
+  bool    led_on         = false;
+  uint8_t led_duty_cmd   = 255;
+  bool    led_blink      = false;
+} cfg;
+
+static bool     tofOk = false;
+static uint32_t i2cHz = I2C_HZ;
+static uint32_t shortWrites = 0;   // Serial.write() calls that accepted fewer bytes than asked
+static uint32_t seqNum = 0;
+static uint32_t cmdSeq = 0;        // count of successfully ACKed commands since boot
+static uint32_t lastPollMs = 0;
+static char     cmdLine[CMD_LINE_MAX + 1];
+static size_t   cmdLen = 0;
+static bool     cmdOverflow = false;   // discarding the rest of an overlong line
+
+// LED drive state (what the pin is doing right now, vs cfg = what was commanded)
+static bool     ledDriveOn = false;
+static uint8_t  ledAppliedDuty = 0;
+static bool     ledTransitionPending = false;
+static bool     ledPwmOk = false;      // always false on RRV2 (no LED hardware)
+
+// ---------------- motors + encoders ----------------
+struct Encoder {
+  uint8_t pinA, pinB;
+  volatile int32_t count;
+  volatile uint8_t prev;
+};
+static Encoder encR = {PIN_R_ENC_A, PIN_R_ENC_B, 0, 0};
+static Encoder encL = {PIN_L_ENC_A, PIN_L_ENC_B, 0, 0};
+static const int8_t QDEC[16] = {0, -1, 1, 0, 1, 0, 0, -1,
+                                -1, 0, 0, 1, 0, 1, -1, 0};
+
+static void IRAM_ATTR encUpdate(Encoder *e) {
+  uint8_t st = (uint8_t)((digitalRead(e->pinA) << 1) | digitalRead(e->pinB));
+  e->count += QDEC[(e->prev << 2) | st];
+  e->prev = st;
+}
+static void IRAM_ATTR isrEncL() { encUpdate(&encL); }
+static void IRAM_ATTR isrEncR() { encUpdate(&encR); }
+
+static int32_t readEnc(Encoder &e) {
+  noInterrupts();
+  int32_t c = e.count;
+  interrupts();
+  return c;
+}
+
+static uint32_t motStopAt[2] = {0, 0};  // [0]=R, [1]=L; 0 = no deadline armed
+
+// pct: -100..100, 0 = coast
+static void setMotor(bool left, int pct) {
+  if (pct < -100) pct = -100;
+  if (pct > 100) pct = 100;
+  uint8_t ch = left ? MOT_CH_L : MOT_CH_R;
+  uint8_t dirPin = left ? PIN_L_DIR : PIN_R_DIR;
+  uint32_t duty = (uint32_t)abs(pct) * MOT_PWM_MAX / 100;
+  if (pct >= 0) {
+    digitalWrite(dirPin, LOW);
+    ledcWrite(ch, duty);
+  } else {
+    digitalWrite(dirPin, HIGH);
+    ledcWrite(ch, MOT_PWM_MAX - duty);
+  }
+}
+
+// ---------------- COBS + frame TX ----------------
+// COBS — direct port of the Wikipedia reference encoder, byte-identical to
+// host/protocol.py cobs_encode() (including the short form when the input
+// ends exactly on a full 254-byte block; the final code write may land one
+// byte past the returned length, which the caller's delimiter overwrites).
+// Output has no 0x00; caller appends the 0x00 delimiter. Returns encoded length.
+static size_t cobsEncode(const uint8_t *in, size_t len, uint8_t *out) {
+  uint8_t *encode = out;
+  uint8_t *codep = encode++;
+  uint8_t code = 1;
+  for (const uint8_t *byte = in; len--; ++byte) {
+    if (*byte) { *encode++ = *byte; ++code; }
+    if (!*byte || code == 0xFF) {
+      *codep = code;
+      code = 1;
+      codep = encode;
+      if (!*byte || len) ++encode;
+    }
+  }
+  *codep = code;
+  return (size_t)(encode - out);
+}
+
+static void sendFrame(const uint8_t *payload, size_t len) {
+  static uint8_t enc[FRAME_ENC_MAX];
+  size_t n = cobsEncode(payload, len, enc);
+  enc[n++] = 0x00;
+  // One write per frame: encoded block + delimiter. A short write means the
+  // host stopped draining USB — that frame is torn on the wire (the host's
+  // COBS resync drops it). Counted and reported in the banner.
+  if (Serial.write(enc, n) != n) shortWrites++;
+}
+
+static void sendText(uint8_t type, const char *s) {
+  static uint8_t buf[1 + 255];
+  size_t l = strlen(s);
+  if (l > 255) l = 255;
+  buf[0] = type;
+  memcpy(buf + 1, s, l);
+  sendFrame(buf, 1 + l);
+}
+
+static void logf(const char *fmt, ...) {
+  char tmp[224];
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(tmp, sizeof(tmp), fmt, args);
+  va_end(args);
+  sendText(FRAME_LOG, tmp);
+}
+
+static void ack(const char *s) { sendText(FRAME_ACK, s); }
+
+static void ackOk(const char *s) { cmdSeq++; sendText(FRAME_ACK, s); }
+
+// ---------------- little-endian putters ----------------
+static inline void putU8(uint8_t *p, size_t &o, uint8_t v)  { p[o++] = v; }
+static inline void putU16(uint8_t *p, size_t &o, uint16_t v) { p[o++] = v & 0xFF; p[o++] = v >> 8; }
+static inline void putI16(uint8_t *p, size_t &o, int16_t v)  { putU16(p, o, (uint16_t)v); }
+static inline void putU32(uint8_t *p, size_t &o, uint32_t v) {
+  p[o++] = v & 0xFF; p[o++] = (v >> 8) & 0xFF; p[o++] = (v >> 16) & 0xFF; p[o++] = (v >> 24) & 0xFF;
+}
+
+// ---------------- LED (compiled out on RRV2: LED_GATE_PIN < 0) ----------------
+static bool ledWriteHw(uint8_t duty) {
+#if LED_GATE_PIN < 0
+  (void)duty;
+  return false;
+#elif ESP_ARDUINO_VERSION_MAJOR >= 3
+  return ledcWrite(LED_GATE_PIN, duty);
+#else
+  ledcWrite(LED_PWM_CHANNEL, duty);
+  return true;
+#endif
+}
+
+static bool ledInitHw() {
+#if LED_GATE_PIN < 0
+  return false;  // no LED hardware — banner reports led_pwm_ok=0
+#elif ESP_ARDUINO_VERSION_MAJOR >= 3
+  if (!ledcAttach(LED_GATE_PIN, LED_PWM_HZ, LED_PWM_BITS)) return false;
+  return ledWriteHw(0);
+#else
+  if (ledcSetup(LED_PWM_CHANNEL, LED_PWM_HZ, LED_PWM_BITS) <= 0) return false;
+  ledcAttachPin(LED_GATE_PIN, LED_PWM_CHANNEL);
+  return ledWriteHw(0);
+#endif
+}
+
+// Hard-off that does not depend on a healthy LEDC path.
+static void ledForceLowHw() {
+#if LED_GATE_PIN >= 0
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcDetach(LED_GATE_PIN);
+#else
+  ledcDetachPin(LED_GATE_PIN);
+#endif
+  pinMode(LED_GATE_PIN, OUTPUT);
+  digitalWrite(LED_GATE_PIN, LOW);
+#endif
+}
+
+// Set the physical drive. Any change of the EFFECTIVE level marks the next
+// emitted frame with led_transition=1 (conservative rule, PROTOCOL.md §5).
+static bool setLedDrive(bool on) {
+  uint8_t duty = on ? cfg.led_duty_cmd : 0;
+  if (!ledPwmOk) {
+    // OFF is achievable without working PWM; the host explicitly proceeds
+    // with led_pwm_ok=0 for non-LED trials.
+    if (duty != 0) return false;
+    ledForceLowHw();
+    if (ledAppliedDuty != 0) ledTransitionPending = true;
+    ledAppliedDuty = 0;
+    ledDriveOn = false;
+    return true;
+  }
+  if (duty != ledAppliedDuty) {
+    if (!ledWriteHw(duty)) {
+      logf("led: LEDC write FAILED (duty=%u)", duty);
+      ledPwmOk = false;
+      ledForceLowHw();
+      if (ledAppliedDuty != 0) ledTransitionPending = true;
+      ledAppliedDuty = 0;
+      ledDriveOn = false;
+      return duty == 0;  // an OFF request is now factually satisfied
+    }
+    ledAppliedDuty = duty;
+    ledTransitionPending = true;
+  }
+  ledDriveOn = on;
+  return true;
+}
+
+// ---------------- ranging frame emission ----------------
+static void emitRangingFrame(const VL53L5CX_ResultsData &d,
+                             uint8_t ledState, uint8_t ledTransition) {
+  static uint8_t p[FRAME_RAW_MAX];
+  size_t o = 0;
+
+  // header — layout per PROTOCOL.md §3.1
+  putU8(p, o, FRAME_RANGING);
+  putU8(p, o, PROTOCOL_VERSION);
+  putU32(p, o, seqNum++);
+  putU32(p, o, millis());
+  putU8(p, o, (uint8_t)(int8_t)-128);  // silicon_temp sentinel: not exposed by the SparkFun wrapper's bundled ULD
+  putU8(p, o, cfg.resolution);
+  putU8(p, o, (uint8_t)VL53L5CX_NB_TARGET_PER_ZONE);
+  putU8(p, o, ledState);               // actual drive during this frame
+  putU8(p, o, cfg.led_duty_cmd);       // commanded duty (remembered across LED OFF)
+  putU8(p, o, ledTransition);
+  putU8(p, o, cfg.sharpener);
+  putU8(p, o, cfg.target_order);
+  putU8(p, o, cfg.ranging_mode);
+  putU8(p, o, cfg.integration_ms);
+  putU8(p, o, cfg.freq_hz);
+  putU8(p, o, cfg.tag_len);
+  memcpy(p + o, cfg.tag, cfg.tag_len);
+  o += cfg.tag_len;
+
+  // zone block — native zone order, raw indices (host applies orientation)
+  const uint8_t Z = cfg.resolution;
+  for (uint8_t z = 0; z < Z; z++) {
+    putU32(p, o, d.ambient_per_spad[z]);
+    putU32(p, o, d.nb_spads_enabled[z]);
+    putU8(p, o, d.nb_target_detected[z]);
+  }
+
+  // zone-target block — zone-major, target-minor (ST ULD array layout)
+  for (uint8_t z = 0; z < Z; z++) {
+    for (uint8_t t = 0; t < VL53L5CX_NB_TARGET_PER_ZONE; t++) {
+      const uint16_t i = (uint16_t)z * VL53L5CX_NB_TARGET_PER_ZONE + t;
+      putU32(p, o, d.signal_per_spad[i]);
+      putU16(p, o, d.range_sigma_mm[i]);
+      putI16(p, o, d.distance_mm[i]);
+      putU8(p, o, d.target_status[i]);
+      putU8(p, o, d.reflectance[i]);
+    }
+  }
+
+  sendFrame(p, o);
+}
+
+// ---------------- sensor config ----------------
+// Setters/getters are only legal while ranging is stopped (the "config
+// dance", PROTOCOL.md §4.2). At boot that is guaranteed; command handlers go
+// through danceStop()/danceStart().
+static bool applySensorConfig() {
+  bool ok = true;
+  if (!tof.setResolution(cfg.resolution)) { logf("cfg: setResolution(%u) FAILED", cfg.resolution); ok = false; }
+  if (!tof.setRangingFrequency(cfg.freq_hz)) { logf("cfg: setRangingFrequency(%u) FAILED", cfg.freq_hz); ok = false; }
+  if (!tof.setRangingMode(cfg.ranging_mode ? SF_VL53L5CX_RANGING_MODE::AUTONOMOUS
+                                           : SF_VL53L5CX_RANGING_MODE::CONTINUOUS)) {
+    logf("cfg: setRangingMode FAILED"); ok = false;
+  }
+  if (!tof.setSharpenerPercent(cfg.sharpener)) { logf("cfg: setSharpenerPercent(%u) FAILED", cfg.sharpener); ok = false; }
+  if (!tof.setTargetOrder(cfg.target_order ? SF_VL53L5CX_TARGET_ORDER::STRONGEST
+                                           : SF_VL53L5CX_TARGET_ORDER::CLOSEST)) {
+    logf("cfg: setTargetOrder FAILED"); ok = false;
+  }
+  return ok;
+}
+
+// Read the sensor's actual accepted values back into cfg so the banner, every
+// frame header, and every ACK report silicon truth, not intent. Ranging must
+// be stopped when this is called.
+//
+// Read-backs are RANGE-CHECKED before caching: on a transient I2C fault the
+// SparkFun getters return 0 / enum ERROR, and caching garbage would poison
+// later validation math (a cached freq_hz=0 would make integCeiling() divide
+// by zero and panic-reboot the board). Invalid read-backs keep the previous
+// cached value and log loudly.
+static void refreshConfigFromSensor() {
+  uint8_t r = tof.getResolution();
+  if (r == VL53L5CX_RESOLUTION_4X4 || r == VL53L5CX_RESOLUTION_8X8) cfg.resolution = r;
+  else logf("cfg: getResolution read-back invalid (%u) — keeping %u", r, cfg.resolution);
+
+  uint8_t f = tof.getRangingFrequency();
+  if (f >= 1 && f <= 60) cfg.freq_hz = f;
+  else logf("cfg: getRangingFrequency read-back invalid (%u) — keeping %u", f, cfg.freq_hz);
+
+  uint8_t s = tof.getSharpenerPercent();
+  if (s <= 99) cfg.sharpener = s;
+  else logf("cfg: getSharpenerPercent read-back invalid (%u) — keeping %u", s, cfg.sharpener);
+
+  SF_VL53L5CX_TARGET_ORDER to = tof.getTargetOrder();
+  if (to == SF_VL53L5CX_TARGET_ORDER::STRONGEST) cfg.target_order = 1;
+  else if (to == SF_VL53L5CX_TARGET_ORDER::CLOSEST) cfg.target_order = 0;
+  else logf("cfg: getTargetOrder read-back ERROR — keeping %u", cfg.target_order);
+
+  SF_VL53L5CX_RANGING_MODE rm = tof.getRangingMode();
+  if (rm == SF_VL53L5CX_RANGING_MODE::AUTONOMOUS) cfg.ranging_mode = 1;
+  else if (rm == SF_VL53L5CX_RANGING_MODE::CONTINUOUS) cfg.ranging_mode = 0;
+  else logf("cfg: getRangingMode read-back ERROR — keeping %u", cfg.ranging_mode);
+
+  uint32_t integ = tof.getIntegrationTime();
+  if (integ >= 2 && integ <= 1000) cfg.integration_ms = (integ > 255) ? 255 : (uint8_t)integ;
+  else logf("cfg: getIntegrationTime read-back invalid (%lu) — keeping %u",
+            (unsigned long)integ, cfg.integration_ms);
+}
+
+// -- the config dance ------------------------------------------------------
+static bool danceStop() {
+  if (!tofOk) { ack("ERR sensor offline"); return false; }
+  if (!tof.stopRanging()) {
+    logf("cfg: stopRanging FAILED — configuration aborted");
+    ack("ERR stopRanging failed; configuration not applied");
+    return false;
+  }
+  return true;
+}
+
+// Refresh + restart. Returns false when ranging could not be restarted, in
+// which case the sensor is marked offline (visible via BANNER: sensor_online=0)
+// — the host is never left silently waiting for frames that won't come.
+static bool danceStart() {
+  refreshConfigFromSensor();
+  if (!tof.startRanging()) {
+    tofOk = false;
+    logf("cfg: startRanging FAILED after config change — sensor OFFLINE (BANNER shows sensor_online=0)");
+    return false;
+  }
+  return true;
+}
+
+// ---------------- banner ----------------
+// Replays CACHED values only — never calls sensor getters, so it is safe to
+// invoke (via the BANNER command) while ranging.
+static void printBanner() {
+  logf("MARKER_STUDY_BANNER");
+  logf("protocol_version=%d", PROTOCOL_VERSION);
+  logf("fw_build=%s %s", __DATE__, __TIME__);
+  logf("nb_target_per_zone=%u", (unsigned)VL53L5CX_NB_TARGET_PER_ZONE);
+#ifdef VL53L5CX_DISABLE_MOTION_INDICATOR
+  logf("motion_indicator=disabled");
+#else
+  logf("motion_indicator=ENABLED_EDIT_PLATFORM_H");
+#endif
+  logf("resolution=%u", cfg.resolution);
+  logf("ranging_freq_hz=%u", cfg.freq_hz);
+  logf("ranging_mode=%s", cfg.ranging_mode ? "autonomous" : "continuous");
+  logf("sharpener_pct=%u", cfg.sharpener);
+  logf("target_order=%s", cfg.target_order ? "strongest" : "closest");
+  logf("integration_ms=%u", cfg.integration_ms);
+  logf("led_gpio=%d", LED_GATE_PIN);
+  logf("led_state=%d", ledDriveOn ? 1 : 0);
+  logf("led_duty=%u", cfg.led_duty_cmd);
+  logf("led_blink=%d", cfg.led_blink ? 1 : 0);
+  logf("led_pwm_ok=%d", ledPwmOk ? 1 : 0);
+  logf("i2c_sda=%d", I2C_SDA_PIN);
+  logf("i2c_scl=%d", I2C_SCL_PIN);
+  logf("i2c_hz=%lu", (unsigned long)i2cHz);
+  logf("wire_max_packet=%d", WIRE_MAX_PACKET);
+  logf("serial_short_writes=%lu", (unsigned long)shortWrites);
+  logf("silicon_temp=unavailable_sentinel_-128");
+  logf("cmd_seq=%lu", (unsigned long)cmdSeq);
+  logf("sensor_online=%d", tofOk ? 1 : 0);
+  logf("streaming=%d", cfg.streaming ? 1 : 0);
+  logf("READY");
+}
+
+// ---------------- command handlers ----------------
+static void upstr(char *s) {
+  for (; *s; s++) *s = toupper((unsigned char)*s);
+}
+
+// strict integer parse of the whole token, range-checked
+static bool parseLong(const char *s, long lo, long hi, long *out) {
+  if (!s || !*s) return false;
+  char *end = nullptr;
+  long v = strtol(s, &end, 10);
+  if (end == s || *end != '\0') return false;
+  if (v < lo || v > hi) return false;
+  *out = v;
+  return true;
+}
+
+static void cmdCfg() {
+  char msg[224];
+  snprintf(msg, sizeof(msg),
+           "ACK CFG res=%u freq=%u mode=%s sharp=%u order=%s integ=%u tag=%s "
+           "led=%s duty=%u blink=%u stream=%u nbtgt=%u i2c_hz=%lu cmd_seq=%lu",
+           cfg.resolution, cfg.freq_hz,
+           cfg.ranging_mode ? "auto" : "cont",
+           cfg.sharpener,
+           cfg.target_order ? "strongest" : "closest",
+           cfg.integration_ms,
+           cfg.tag_len ? cfg.tag : "(none)",
+           ledDriveOn ? "on" : "off",
+           cfg.led_duty_cmd, cfg.led_blink ? 1 : 0, cfg.streaming ? 1 : 0,
+           (unsigned)VL53L5CX_NB_TARGET_PER_ZONE, (unsigned long)i2cHz,
+           (unsigned long)(cmdSeq + 1));  // +1: this CFG is itself an accepted command
+  ackOk(msg);
+}
+
+static void cmdTag(const char *args) {
+  char msg[CMD_LINE_MAX + 16];
+  if (!args || !*args) {
+    cfg.tag[0] = '\0';
+    cfg.tag_len = 0;
+    ackOk("ACK TAG (cleared)");
+    return;
+  }
+  size_t l = strlen(args);
+  if (l > TAG_MAX) {
+    snprintf(msg, sizeof(msg), "ERR TAG max %d bytes, got %u", TAG_MAX, (unsigned)l);
+    ack(msg);
+    return;
+  }
+  memcpy(cfg.tag, args, l + 1);  // case preserved — parser never uppercases args
+  cfg.tag_len = (uint8_t)l;
+  snprintf(msg, sizeof(msg), "ACK TAG %s", cfg.tag);
+  ackOk(msg);
+}
+
+static void cmdLed(char *args) {
+  char msg[64];
+  if (!args || !*args) { ack("ERR LED takes ON|OFF|DUTY <0-255>|BLINK <0|1>"); return; }
+  // split sub-verb / sub-arg, uppercase the sub-verb
+  char *sub = args;
+  char *val = strchr(args, ' ');
+  if (val) { *val++ = '\0'; while (*val == ' ') val++; }
+  upstr(sub);
+
+  if (strcmp(sub, "ON") == 0) {
+    if (!ledPwmOk) { ack("ERR LED PWM unavailable (banner led_pwm_ok=0)"); return; }
+    cfg.led_on = true;
+    if (!cfg.led_blink && !setLedDrive(true)) { ack("ERR LED ON hardware write failed"); return; }
+    ackOk("ACK LED ON");
+  } else if (strcmp(sub, "OFF") == 0) {
+    cfg.led_on = false;
+    if (!cfg.led_blink && !setLedDrive(false)) { ack("ERR LED OFF hardware write failed"); return; }
+    ackOk("ACK LED OFF");
+  } else if (strcmp(sub, "DUTY") == 0) {
+    long v;
+    if (!parseLong(val, 0, 255, &v)) { ack("ERR LED DUTY takes 0-255"); return; }
+    cfg.led_duty_cmd = (uint8_t)v;
+    if (ledDriveOn && !setLedDrive(true)) { ack("ERR LED DUTY hardware write failed"); return; }
+    snprintf(msg, sizeof(msg), "ACK LED DUTY %u", cfg.led_duty_cmd);
+    ackOk(msg);
+  } else if (strcmp(sub, "BLINK") == 0) {
+    long v;
+    if (!parseLong(val, 0, 1, &v)) { ack("ERR LED BLINK takes 0|1"); return; }
+    if (v == 1 && !ledPwmOk) { ack("ERR LED PWM unavailable (banner led_pwm_ok=0)"); return; }
+    cfg.led_blink = (v == 1);
+    if (!cfg.led_blink && !setLedDrive(cfg.led_on)) { ack("ERR LED BLINK restore failed"); return; }
+    snprintf(msg, sizeof(msg), "ACK LED BLINK %ld", v);
+    ackOk(msg);
+  } else {
+    ack("ERR LED takes ON|OFF|DUTY <0-255>|BLINK <0|1>");
+  }
+}
+
+static void cmdSharp(const char *args) {
+  long v;
+  if (!parseLong(args, 0, 99, &v)) { ack("ERR SHARP takes 0-99"); return; }
+  if (!danceStop()) return;
+  bool okSet = tof.setSharpenerPercent((uint8_t)v);
+  bool okStart = danceStart();
+  char msg[80];
+  if (okSet && okStart) {
+    snprintf(msg, sizeof(msg), "ACK SHARP %u", cfg.sharpener);  // read-back, not request
+    ackOk(msg);
+  } else {
+    snprintf(msg, sizeof(msg), "ERR SHARP apply=%d restart=%d readback=%u", okSet, okStart, cfg.sharpener);
+    ack(msg);
+  }
+}
+
+static void cmdOrder(char *args) {
+  if (args) upstr(args);
+  uint8_t want;
+  if (args && strcmp(args, "CLOSEST") == 0) want = 0;
+  else if (args && strcmp(args, "STRONGEST") == 0) want = 1;
+  else { ack("ERR ORDER takes CLOSEST|STRONGEST"); return; }
+  if (!danceStop()) return;
+  bool okSet = tof.setTargetOrder(want ? SF_VL53L5CX_TARGET_ORDER::STRONGEST
+                                       : SF_VL53L5CX_TARGET_ORDER::CLOSEST);
+  bool okStart = danceStart();
+  char msg[64];
+  if (okSet && okStart) {
+    snprintf(msg, sizeof(msg), "ACK ORDER %s", cfg.target_order ? "STRONGEST" : "CLOSEST");
+    ackOk(msg);
+  } else {
+    snprintf(msg, sizeof(msg), "ERR ORDER apply=%d restart=%d", okSet, okStart);
+    ack(msg);
+  }
+}
+
+static long reclampIntegration(uint8_t newRes, uint8_t newFreq,
+                               bool autoMode, bool *okSet);
+
+static void cmdMode(char *args) {
+  if (args) upstr(args);
+  uint8_t want;
+  if (args && strcmp(args, "CONT") == 0) want = 0;
+  else if (args && strcmp(args, "AUTO") == 0) want = 1;
+  else { ack("ERR MODE takes CONT|AUTO"); return; }
+  if (!danceStop()) return;
+  bool okSet = tof.setRangingMode(want ? SF_VL53L5CX_RANGING_MODE::AUTONOMOUS
+                                       : SF_VL53L5CX_RANGING_MODE::CONTINUOUS);
+  // entering AUTO re-exposes whatever integration time is programmed — it may
+  // be stale from an earlier AUTO stint at a lower frequency; re-clamp now
+  long ic = reclampIntegration(cfg.resolution, cfg.freq_hz, want == 1, &okSet);
+  bool okStart = danceStart();
+  char msg[80];
+  if (okSet && okStart) {
+    if (ic >= 0) snprintf(msg, sizeof(msg), "ACK MODE %s integ=%u (clamped)",
+                          cfg.ranging_mode ? "AUTO" : "CONT", cfg.integration_ms);
+    else         snprintf(msg, sizeof(msg), "ACK MODE %s", cfg.ranging_mode ? "AUTO" : "CONT");
+    ackOk(msg);
+  } else {
+    snprintf(msg, sizeof(msg), "ERR MODE apply=%d restart=%d", okSet, okStart);
+    ack(msg);
+  }
+}
+
+// At 8x8 a frame is composed of FOUR integration periods (one per firing
+// sequence); at 4x4 it is one. Their sum + ~1 ms must fit the measurement
+// period or the sensor silently slows the frame rate (PROTOCOL.md §4.3).
+// Parameterised so FREQ/RES can compute against their TARGET values.
+static long integCeilingFor(uint8_t res, uint8_t freq) {
+  if (freq < 1) freq = 1;  // defense in depth: read-backs are validated, but never divide by zero
+  long periods = (res == VL53L5CX_RESOLUTION_8X8) ? 4 : 1;
+  long ceil_ms = ((1000L / freq) - 1) / periods;
+  if (ceil_ms > 255) ceil_ms = 255;  // header integration_ms is uint8 (wire v1)
+  if (ceil_ms < 2) ceil_ms = 2;      // library minimum
+  return ceil_ms;
+}
+
+// PROTOCOL.md §4.3 must hold across FREQ/RES/MODE changes too, not only at
+// INTEG time — otherwise individually-valid commands can leave a stale large
+// integration time that silently drops the real frame rate while headers
+// still claim the commanded frequency. Applies inside the dance (ranging
+// stopped). Returns the clamped value, or -1 if no clamp was needed.
+static long reclampIntegration(uint8_t newRes, uint8_t newFreq, bool autoMode, bool *okSet) {
+  if (!autoMode) return -1;
+  long ceil_ms = integCeilingFor(newRes, newFreq);
+  if ((long)cfg.integration_ms <= ceil_ms) return -1;
+  *okSet &= tof.setIntegrationTime((uint32_t)ceil_ms);
+  return ceil_ms;
+}
+
+static void cmdInteg(const char *args) {
+  char msg[112];
+  if (cfg.ranging_mode == 0) { ack("ERR INTEG requires MODE AUTO (continuous mode ignores integration time)"); return; }
+  long ceil_ms = integCeilingFor(cfg.resolution, cfg.freq_hz);
+  long periods = (cfg.resolution == VL53L5CX_RESOLUTION_8X8) ? 4 : 1;
+  long v;
+  if (!parseLong(args, 2, ceil_ms, &v)) {
+    snprintf(msg, sizeof(msg), "ERR INTEG takes 2-%ld ms at %u Hz / res %u (%ld period%s + 1 ms must fit the frame period)",
+             ceil_ms, cfg.freq_hz, cfg.resolution, periods, periods == 1 ? "" : "s");
+    ack(msg);
+    return;
+  }
+  if (!danceStop()) return;
+  bool okSet = tof.setIntegrationTime((uint32_t)v);
+  bool okStart = danceStart();
+  if (okSet && okStart) {
+    snprintf(msg, sizeof(msg), "ACK INTEG %u", cfg.integration_ms);
+    ackOk(msg);
+  } else {
+    snprintf(msg, sizeof(msg), "ERR INTEG apply=%d restart=%d readback=%u", okSet, okStart, cfg.integration_ms);
+    ack(msg);
+  }
+}
+
+static void cmdFreq(const char *args) {
+  char msg[96];
+  long fceil = (cfg.resolution == VL53L5CX_RESOLUTION_8X8) ? 15 : 60;
+  long v;
+  if (!parseLong(args, 1, fceil, &v)) {
+    snprintf(msg, sizeof(msg), "ERR FREQ takes 1-%ld Hz at res %u", fceil, cfg.resolution);
+    ack(msg);
+    return;
+  }
+  if (!danceStop()) return;
+  bool okSet = tof.setRangingFrequency((uint8_t)v);
+  long ic = reclampIntegration(cfg.resolution, (uint8_t)v, cfg.ranging_mode == 1, &okSet);
+  bool okStart = danceStart();
+  if (okSet && okStart) {
+    if (ic >= 0) snprintf(msg, sizeof(msg), "ACK FREQ %u integ=%u (clamped)", cfg.freq_hz, cfg.integration_ms);
+    else         snprintf(msg, sizeof(msg), "ACK FREQ %u", cfg.freq_hz);
+    ackOk(msg);
+  } else {
+    snprintf(msg, sizeof(msg), "ERR FREQ apply=%d restart=%d readback=%u", okSet, okStart, cfg.freq_hz);
+    ack(msg);
+  }
+}
+
+static void cmdRes(const char *args) {
+  char msg[96];
+  long v;
+  if (!parseLong(args, 16, 64, &v) || (v != 16 && v != 64)) { ack("ERR RES takes 16|64"); return; }
+  long fceil = (v == 64) ? 15 : 60;
+  uint8_t targetFreq = (cfg.freq_hz > fceil) ? (uint8_t)fceil : cfg.freq_hz;
+  bool clamped = (targetFreq != cfg.freq_hz);
+  uint8_t oldFreq = cfg.freq_hz;
+  if (!danceStop()) return;
+  // resolution first, then re-apply the dependent settings deterministically —
+  // a resolution change can reset them inside the ULD
+  bool okSet = tof.setResolution((uint8_t)v);
+  okSet &= tof.setRangingFrequency(targetFreq);
+  okSet &= tof.setSharpenerPercent(cfg.sharpener);
+  okSet &= tof.setTargetOrder(cfg.target_order ? SF_VL53L5CX_TARGET_ORDER::STRONGEST
+                                               : SF_VL53L5CX_TARGET_ORDER::CLOSEST);
+  okSet &= tof.setRangingMode(cfg.ranging_mode ? SF_VL53L5CX_RANGING_MODE::AUTONOMOUS
+                                               : SF_VL53L5CX_RANGING_MODE::CONTINUOUS);
+  long ic = reclampIntegration((uint8_t)v, targetFreq, cfg.ranging_mode == 1, &okSet);
+  bool okStart = danceStart();
+  if (okSet && okStart) {
+    char extra[32] = "";
+    if (ic >= 0) snprintf(extra, sizeof(extra), " integ=%u (clamped)", cfg.integration_ms);
+    if (clamped) {
+      snprintf(msg, sizeof(msg), "ACK RES %u freq=%u (clamped from %u)%s", cfg.resolution, cfg.freq_hz, oldFreq, extra);
+    } else {
+      snprintf(msg, sizeof(msg), "ACK RES %u freq=%u%s", cfg.resolution, cfg.freq_hz, extra);
+    }
+    ackOk(msg);
+  } else {
+    snprintf(msg, sizeof(msg), "ERR RES apply=%d restart=%d readback=%u", okSet, okStart, cfg.resolution);
+    ack(msg);
+  }
+}
+
+// Timed-run watchdog: MOT commands arm a deadline; expiry coasts the motor.
+// Runs every loop() pass regardless of sensor state.
+static void motorService() {
+  uint32_t now = millis();
+  for (int i = 0; i < 2; i++) {
+    if (motStopAt[i] && (int32_t)(now - motStopAt[i]) >= 0) {
+      motStopAt[i] = 0;
+      setMotor(i == 1, 0);
+      logf("mot: %s auto-stop, enc L=%ld R=%ld", i ? "L" : "R",
+           (long)readEnc(encL), (long)readEnc(encR));
+    }
+  }
+}
+
+static void cmdMot(char *args) {
+  char msg[96];
+  if (!args || !*args) { ack("ERR MOT takes L|R <pct -100..100> <ms 50-10000> | STOP"); return; }
+  char *sub = args;
+  char *rest = strchr(args, ' ');
+  if (rest) { *rest++ = '\0'; while (*rest == ' ') rest++; }
+  upstr(sub);
+
+  if (strcmp(sub, "STOP") == 0) {
+    motStopAt[0] = motStopAt[1] = 0;
+    setMotor(false, 0);
+    setMotor(true, 0);
+    ackOk("ACK MOT STOP");
+    return;
+  }
+  // tokenize up to 3 numeric args after the sub-verb
+  char *tok[3] = {nullptr, nullptr, nullptr};
+  int ntok = 0;
+  for (char *t = rest; t && *t && ntok < 3; ) {
+    tok[ntok++] = t;
+    t = strchr(t, ' ');
+    if (t) { *t++ = '\0'; while (*t == ' ') t++; }
+  }
+
+  if (strcmp(sub, "B") == 0) {
+    // MOT B <pctL> <pctR> <ms>  — independent per-side values, same instant
+    // MOT B <pct> <ms>          — same value both sides
+    long pctL, pctR, ms;
+    bool ok3 = ntok == 3 && parseLong(tok[0], -100, 100, &pctL) &&
+               parseLong(tok[1], -100, 100, &pctR) &&
+               parseLong(tok[2], 50, MOT_MAX_MS, &ms);
+    bool ok2 = ntok == 2 && parseLong(tok[0], -100, 100, &pctL) &&
+               parseLong(tok[1], 50, MOT_MAX_MS, &ms);
+    if (ok2) pctR = pctL;
+    if (!ok3 && !ok2) {
+      ack("ERR MOT B takes <pctL> <pctR> <ms> or <pct> <ms>");
+      return;
+    }
+    uint32_t stopAt = millis() + (uint32_t)ms;
+    setMotor(true, (int)pctL);
+    setMotor(false, (int)pctR);
+    motStopAt[1] = motStopAt[0] = stopAt;
+    snprintf(msg, sizeof(msg), "ACK MOT B %ld %ld %ld enc L=%ld R=%ld",
+             pctL, pctR, ms, (long)readEnc(encL), (long)readEnc(encR));
+    ackOk(msg);
+    return;
+  }
+
+  bool left;
+  if (strcmp(sub, "L") == 0) left = true;
+  else if (strcmp(sub, "R") == 0) left = false;
+  else { ack("ERR MOT takes L|R|B <pct -100..100> <ms 50-10000> | STOP"); return; }
+  long pct, ms;
+  if (ntok != 2 || !parseLong(tok[0], -100, 100, &pct) ||
+      !parseLong(tok[1], 50, MOT_MAX_MS, &ms)) {
+    ack("ERR MOT takes L|R <pct -100..100> <ms 50-10000>");
+    return;
+  }
+  setMotor(left, (int)pct);
+  motStopAt[left ? 1 : 0] = millis() + (uint32_t)ms;
+  snprintf(msg, sizeof(msg), "ACK MOT %s %ld %ld enc L=%ld R=%ld",
+           left ? "L" : "R", pct, ms, (long)readEnc(encL), (long)readEnc(encR));
+  ackOk(msg);
+}
+
+static void cmdEnc() {
+  char msg[64];
+  snprintf(msg, sizeof(msg), "ACK ENC L=%ld R=%ld",
+           (long)readEnc(encL), (long)readEnc(encR));
+  ackOk(msg);
+}
+
+static void handleCommand(char *line) {
+  // trim trailing spaces
+  size_t len = strlen(line);
+  while (len > 0 && line[len - 1] == ' ') line[--len] = '\0';
+  if (len == 0) return;
+
+  // split verb / args; uppercase ONLY the verb (TAG must preserve case)
+  char *args = strchr(line, ' ');
+  if (args) {
+    *args++ = '\0';
+    while (*args == ' ') args++;
+    if (!*args) args = nullptr;
+  }
+  upstr(line);
+
+  if (strcmp(line, "PING") == 0)        { ackOk("ACK PONG"); }
+  else if (strcmp(line, "BANNER") == 0) { printBanner(); ackOk("ACK BANNER"); }
+  else if (strcmp(line, "CFG") == 0)    { cmdCfg(); }
+  else if (strcmp(line, "TAG") == 0)    { cmdTag(args); }
+  else if (strcmp(line, "LED") == 0)    { cmdLed(args); }
+  else if (strcmp(line, "SHARP") == 0)  { cmdSharp(args); }
+  else if (strcmp(line, "ORDER") == 0)  { cmdOrder(args); }
+  else if (strcmp(line, "MODE") == 0)   { cmdMode(args); }
+  else if (strcmp(line, "INTEG") == 0)  { cmdInteg(args); }
+  else if (strcmp(line, "FREQ") == 0)   { cmdFreq(args); }
+  else if (strcmp(line, "RES") == 0)    { cmdRes(args); }
+  else if (strcmp(line, "START") == 0)  { cfg.streaming = true;  ackOk("ACK START"); }
+  else if (strcmp(line, "STOP") == 0)   { cfg.streaming = false; ackOk("ACK STOP"); }
+  else if (strcmp(line, "MOT") == 0)    { cmdMot(args); }
+  else if (strcmp(line, "ENC") == 0)    { cmdEnc(); }
+  else {
+    char msg[CMD_LINE_MAX + 32];
+    snprintf(msg, sizeof(msg), "ERR unknown command: %s", line);
+    ack(msg);
+  }
+}
+
+static void pollCommands() {
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (cmdOverflow) {
+        cmdOverflow = false;  // overlong line fully swallowed; its single ERR ACK already went out
+        cmdLen = 0;
+      } else if (cmdLen > 0) {
+        cmdLine[cmdLen] = '\0';
+        handleCommand(cmdLine);
+        cmdLen = 0;
+      }
+    } else if (cmdOverflow) {
+      // discard until newline — the tail of an overlong line must never be
+      // parsed as a fresh command (one line, exactly one ACK; PROTOCOL.md §4)
+    } else if (cmdLen < CMD_LINE_MAX) {
+      cmdLine[cmdLen++] = c;
+    } else {
+      cmdOverflow = true;
+      cmdLen = 0;
+      ack("ERR command line too long");
+    }
+  }
+}
+
+// ---------------- setup / loop ----------------
+void setup() {
+  ledPwmOk = ledInitHw();  // RRV2: always false (no LED hardware)
+
+  // Motors first: DRV8410 inputs low (coast) before anything else can glitch them.
+  pinMode(PIN_R_DIR, OUTPUT);
+  digitalWrite(PIN_R_DIR, LOW);
+  pinMode(PIN_L_DIR, OUTPUT);
+  digitalWrite(PIN_L_DIR, LOW);
+  ledcSetup(MOT_CH_R, MOT_PWM_HZ, MOT_PWM_BITS);
+  ledcAttachPin(PIN_R_PWM, MOT_CH_R);
+  ledcWrite(MOT_CH_R, 0);
+  ledcSetup(MOT_CH_L, MOT_PWM_HZ, MOT_PWM_BITS);
+  ledcAttachPin(PIN_L_PWM, MOT_CH_L);
+  ledcWrite(MOT_CH_L, 0);
+  // Encoder lines pass 50k/100k dividers on the carrier: read with NO
+  // internal pulls — a pull-up shifts the divider's low level above threshold.
+  pinMode(PIN_R_ENC_A, INPUT);
+  pinMode(PIN_R_ENC_B, INPUT);
+  pinMode(PIN_L_ENC_A, INPUT);
+  pinMode(PIN_L_ENC_B, INPUT);
+  encR.prev = (digitalRead(PIN_R_ENC_A) << 1) | digitalRead(PIN_R_ENC_B);
+  encL.prev = (digitalRead(PIN_L_ENC_A) << 1) | digitalRead(PIN_L_ENC_B);
+  attachInterrupt(digitalPinToInterrupt(PIN_R_ENC_A), isrEncR, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_R_ENC_B), isrEncR, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_L_ENC_A), isrEncL, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_L_ENC_B), isrEncL, CHANGE);
+
+  Serial.begin(SERIAL_BAUD);
+  uint32_t t0 = millis();
+  while (!Serial && millis() - t0 < 3000) delay(10);  // native CDC: wait briefly for the host, never forever
+
+  logf("boot: RRV2 fw (VL53L5CX + interface), protocol v%d", PROTOCOL_VERSION);
+
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
+  Wire.setClock(I2C_HZ);
+
+  // begin() uploads ~84 kB of sensor firmware over I2C — a visible ~1-3 s
+  // pause here is NORMAL, not a hang. Use one clean attempt; if it fails,
+  // correct wiring/power and reset the board instead of continuing ambiguously.
+  logf("init: VL53L5CX begin() (I2C %lu Hz) — uploads ~84 kB over I2C, takes a few seconds...",
+       (unsigned long)i2cHz);
+  tofOk = tof.begin(TOF_I2C_ADDR, Wire);
+
+  if (tofOk) {
+    logf("init: sensor online (I2C %lu Hz)", (unsigned long)i2cHz);
+    // Must come AFTER begin(): the library allocates its internal IO object
+    // inside begin(); calling this earlier stores through a null pointer.
+    tof.setWireMaxPacketSize(WIRE_MAX_PACKET);
+    if (!applySensorConfig()) logf("init: WARNING — some config was rejected, banner shows read-back values");
+    refreshConfigFromSensor();
+    if (!tof.startRanging()) {
+      logf("init: startRanging FAILED");
+      tofOk = false;
+    }
+    // The banner is authoritative only after the initial ranging start has
+    // succeeded or failed.
+    printBanner();
+  } else {
+    logf("init: VL53L5CX NOT FOUND on 0x%02X (SDA=%d SCL=%d) — check wiring/power. Still answering commands.", TOF_I2C_ADDR, I2C_SDA_PIN, I2C_SCL_PIN);
+    printBanner();  // banner still goes out with sensor_online=0 so the host can see what happened
+  }
+}
+
+void loop() {
+  pollCommands();
+  motorService();  // must run even when the sensor is offline or paused
+
+  if (!tofOk || !cfg.streaming) return;
+
+  // Throttle only the I2C *polling*; emission is gated purely on data-ready,
+  // so exactly one telemetry frame goes out per new sensor frame.
+  uint32_t now = millis();
+  if (now - lastPollMs < POLL_INTERVAL_MS) return;
+  lastPollMs = now;
+
+  if (!tof.isDataReady()) return;
+
+  if (tof.getRangingData(&results)) {
+    // Capture the LED state this frame was (predominantly) integrated under
+    // BEFORE the blink toggle below, which belongs to the NEXT frame.
+    uint8_t frameLedState = ledDriveOn ? 1 : 0;
+    uint8_t frameTransition = ledTransitionPending ? 1 : 0;
+    ledTransitionPending = false;
+    if (cfg.led_blink && !setLedDrive(!ledDriveOn)) {
+      cfg.led_blink = false;
+      cfg.led_on = false;
+      logf("led: blink stopped after LEDC write failure");
+    }
+    emitRangingFrame(results, frameLedState, frameTransition);
+  } else {
+    logf("err: getRangingData failed (seq=%lu)", (unsigned long)seqNum);
+  }
+}

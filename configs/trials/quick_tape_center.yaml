@@ -1,0 +1,58 @@
+# Single-position 3M Scotchlite 03456 test: tape stays at 0.40 m, centre (~2 minutes).
+# One covered/exposed pair; the fixture must not move between the two captures.
+# Trimmed from quick_tape.yaml on user request: one placement, one report.
+#
+# expect.sharpener is 4, not 5: the VL53L5CX stores the sharpener as raw
+# 0-255, so the commanded 5% quantizes to raw 12 and reads back as 4%.
+
+trial:
+  marker_type: tape
+  hardware_supplied: "3M Scotchlite Silver Reflective Tape 03456, 2 in x 36 in"
+  quick_fixture: "2 in x 2 in tape square on rigid card with matte hinged cover"
+  distance_m: 0.4
+  bearing_deg: 0.0
+  yaw_deg: 0.0
+  lighting: "ordinary indoor lighting; record windows/lights in notes"
+
+defaults:
+  capture_frames: 15
+  settle_s: 0.40
+  countdown_s: 45
+
+setup_commands:
+  - "LED BLINK 0"
+  - "LED OFF"
+  - "LED DUTY 255"
+  - "RES 64"
+  - "FREQ 10"
+  - "MODE CONT"
+  - "SHARP 5"
+  - "ORDER STRONGEST"
+
+assert:
+  sig_floor_kcps: 80
+  amb_floor_kcps: 5
+
+quick_report:
+  marker_channel: signal
+  detection_floor_kcps: 80
+  comparisons:
+    - {id: centre, label: "0.4 m, centre", reference: tape_center_ref, active: tape_center_on, expected_distance_m: 0.4, expected_bearing_deg: 0.0, bearing_group: true}
+
+phases:
+  - name: tape_center_ref
+    type: manual
+    scene_state: S2
+    tag: s2-tc
+    distance_m: 0.4
+    bearing_deg: 0.0
+    prompt: "Put the COVERED 2 x 2 in tape square at sensor height, 0.40 m away and centred. Keep the matte cover flat against it."
+    expect: &base_expect {resolution: 64, ranging_freq: 10, sharpener: 4, target_order: 1, ranging_mode: 0, led_state: 0}
+  - name: tape_center_on
+    type: manual
+    scene_state: S3
+    tag: s3-tc
+    distance_m: 0.4
+    bearing_deg: 0.0
+    prompt: "Uncover the tape without moving the fixture."
+    expect: *base_expect

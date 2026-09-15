@@ -1,0 +1,94 @@
+# led_pilot — 940 nm IR LED characterization (~6 min with placement)
+#
+# The LED needs all four baseline layers: an unpowered LED is still a plastic
+# dome that reflects (S2), so S3-S2 is pure emission. Because the LED is
+# driven by the rig itself (GPIO13), S2 -> S3 needs no human touch — the
+# led_on phase is a command, which is exactly why the fixture wiring goes to
+# the ESP32 and not a bench supply.
+
+trial:
+  marker_type: led
+  distance_m: 1.0
+  bearing_deg: 0.0
+  yaw_deg: 0.0
+  lighting: "indoor, ceiling lights on"
+
+defaults:
+  capture_frames: 30
+  settle_s: 0.5
+  countdown_s: 30
+
+drift:
+  frames: 10
+  sig_threshold_kcps: 80
+  amb_threshold_kcps: 10
+  prompt_post: "LED fixture and objects out — back to the empty starting scene."
+
+assert:
+  sig_floor_kcps: 80
+  amb_floor_kcps: 8          # the LED signature lives in ambient; keep this floor tight
+
+phases:
+  - name: s0_room
+    type: manual
+    scene_state: S0
+    tag: s0
+    prompt: "Clear the scene: room + floor only."
+
+  - name: s1_objects
+    type: manual
+    scene_state: S1
+    tag: s1
+    prompt: "Place the scene objects (book, cup) — no fixture yet."
+
+  - name: s2_fixture
+    type: manual
+    scene_state: S2
+    tag: s2
+    prompt: "Mount the LED fixture at 1.0 m, wired to the rig. LED stays DARK (no command sent yet)."
+
+  - name: s3_led
+    type: led_on             # sends LED ON, awaits ACK, settles, captures
+    scene_state: S3
+    tag: s3
+
+  # Config sweep with the LED still lit. Integration time matters more for
+  # the ambient channel than the signal channel, hence the MODE AUTO + INTEG
+  # sub-sweep; INTEG needs AUTO mode (the firmware rejects it in CONT).
+  - name: s3_sweep
+    type: config_sweep
+    scene_state: S3
+    tag: s3sw
+    variants:
+      - {suffix: sh0,  commands: ["SHARP 0"]}
+      - {suffix: sh20, commands: ["SHARP 20"]}
+      - {suffix: ai5,  commands: ["SHARP 5", "MODE AUTO", "INTEG 5"]}
+      - {suffix: ai10, commands: ["MODE AUTO", "INTEG 10"]}
+      - {suffix: ai16, commands: ["MODE AUTO", "INTEG 16"]}
+      - {suffix: d64,  commands: ["MODE CONT", "LED DUTY 64"]}   # quarter drive: does the blind scale with emitter power?
+    restore: ["SHARP 5", "MODE CONT", "LED DUTY 255"]
+
+  # No blink phase in the pilot, deliberately: under the conservative
+  # led_transition rule (PROTOCOL.md §5) every post-flip frame is marked, so
+  # nothing downstream consumes blink data. Add a set_config phase with
+  # ["LED BLINK 1"] once the paired-frame analysis is designed — a decision
+  # best made after seeing how strong the LED actually is.
+
+  - name: s2_off
+    type: led_off              # back to S2: fixture present, dark
+    scene_state: S2
+    tag: s2off
+    capture_frames: 10
+
+  - name: s2_fixture_far
+    type: manual
+    scene_state: S2
+    tag: s2d18
+    distance_m: 1.8
+    prompt: "Move the LED fixture to 1.8 m (still wired, still dark)."
+
+  - name: s3_led_far
+    type: led_on
+    scene_state: S3
+    tag: s3d18
+    distance_m: 1.8
