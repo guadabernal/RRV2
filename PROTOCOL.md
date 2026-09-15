@@ -1,11 +1,15 @@
-# marker_study wire protocol — version 1
+# RRV2 wire protocol — version 1 (marker_study lineage)
 
-This file is the **authoritative** spec for the serial protocol between
-`firmware/marker_study/marker_study.ino` and the host tools in `host/`.
+This file is the **authoritative** spec for the serial protocol between the
+RRV2 firmware (`src/main.cpp`) and the host tools in `host/`. The protocol was
+defined for the `marker_study` rig and is carried over unchanged; §6 lists the
+additive RRV2 commands and §2 the banner values that differ on the robot.
 
-`host/protocol.py` and the firmware are both written against this document.
-**Any change here bumps `PROTOCOL_VERSION` and updates all three
-(this file, the `.ino`, `protocol.py`) in the same commit.**
+`host/protocol.py`, `host/tests/synth_device.py` (the executable spec used by
+the offline tests) and the firmware are all written against this document.
+**Any change here bumps `PROTOCOL_VERSION` and updates all four
+(this file, `src/main.cpp`, `protocol.py`, `synth_device.py`) in the same
+commit.**
 
 ---
 
@@ -62,16 +66,16 @@ motion_indicator=disabled
 resolution=64
 ranging_freq_hz=10
 ranging_mode=continuous
-sharpener_pct=5
+sharpener_pct=4
 target_order=strongest
-integration_ms=5
-led_gpio=13
-led_pwm_ok=1
+integration_ms=10
+led_gpio=-1
 led_state=0
 led_duty=255
 led_blink=0
+led_pwm_ok=0
 i2c_sda=8
-i2c_scl=9
+i2c_scl=7
 i2c_hz=400000
 wire_max_packet=128
 serial_short_writes=0
@@ -83,7 +87,18 @@ READY
 ```
 
 - Starts with the literal line `MARKER_STUDY_BANNER`, then `key=value` lines,
-  and ends with the literal line `READY`.
+  and ends with the literal line `READY`. The values above are what the RRV2
+  robot actually reports (2026-07-30); the rig reported `led_gpio=13`,
+  `led_pwm_ok=1`, `i2c_scl=9`.
+- `sharpener_pct` is a **quantized read-back**: the ULD stores `pct*255/100`
+  in one byte and reads back `reg*100/255`, so the firmware's default `SHARP 5`
+  reports **4** (`SHARP 10` reports 9, `SHARP 20` reports 20). Hosts that
+  validate frames against a plan (`expect:` blocks in `configs/trials/`) must
+  use the read-back value; `host/tests/synth_device.py` models the same rounding.
+- On RRV2 there is **no marker LED** (GPIO13 belongs to the SPI PLUS bus):
+  `led_gpio=-1`, `led_pwm_ok=0`, and `LED ON` / `LED BLINK 1` answer
+  `ERR LED PWM unavailable (banner led_pwm_ok=0)`. Plans with LED phases fail
+  by design; tape and visibility captures are unaffected.
 - Sensor-derived values (`resolution`, `ranging_freq_hz`, `sharpener_pct`,
   `target_order`, `ranging_mode`, `integration_ms`) are **read back from the
   sensor** after configuration, not echoed from intent — the banner shows what
@@ -212,10 +227,10 @@ All implemented as of M2.
 | `CFG` | `ACK CFG <k=v ...>` | full current config on one line (read-back values) |
 | `TAG <string>` | `ACK TAG <string>` | stamps subsequent frames; ≤32 bytes, **ASCII** (the command transport is ASCII lines, §1), case and inner spaces preserved |
 | `TAG` (no arg) | `ACK TAG (cleared)` | clears the tag |
-| `LED ON` / `LED OFF` | `ACK LED ON\|OFF` | duty-memory semantics §4.4 |
+| `LED ON` / `LED OFF` | `ACK LED ON\|OFF` | duty-memory semantics §4.4; on RRV2 `LED ON` answers `ERR LED PWM unavailable` (§2) |
 | `LED DUTY <0-255>` | `ACK LED DUTY <n>` | LEDC ~20 kHz, 8-bit; re-applied immediately if driven |
-| `LED BLINK <0\|1>` | `ACK LED BLINK <n>` | toggle after every emitted frame; marking rule §5 |
-| `SHARP <0-99>` | `ACK SHARP <n>` | config dance §4.2; ACK echoes read-back |
+| `LED BLINK <0\|1>` | `ACK LED BLINK <n>` | toggle after every emitted frame; marking rule §5; on RRV2 `LED BLINK 1` answers `ERR` (§2) |
+| `SHARP <0-99>` | `ACK SHARP <n>` | config dance §4.2; ACK echoes the quantized read-back (§2: `SHARP 5` → `ACK SHARP 4`) |
 | `ORDER CLOSEST\|STRONGEST` | `ACK ORDER <x>` | config dance |
 | `MODE CONT\|AUTO` | `ACK MODE <x>[ integ=<n> (clamped)]` | config dance; entering AUTO re-clamps a stale integration time (§4.3) |
 | `INTEG <ms>` | `ACK INTEG <n>` | autonomous only; validation §4.3; `ERR` in CONT mode |
@@ -333,3 +348,6 @@ unaffected.
 
 - **v1** — initial. 22-byte header + tag, 9-byte zone records, 10-byte
   zone-target records, PING/BANNER, command set as above.
+- **v1 + RRV2 extensions (2026-07-30)** — `MOT` / `ENC` commands (§6); no
+  marker LED on the robot (`led_gpio=-1`, LED drive commands answer `ERR`);
+  I2C on GPIO8/GPIO7. Wire format and `protocol_version` unchanged.

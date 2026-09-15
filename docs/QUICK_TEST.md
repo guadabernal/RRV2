@@ -1,4 +1,4 @@
-> **Reference copy (2026-09-15)** from the quick-test rig. On RRV2 there is no marker LED (GPIO13 is on the SPI bus), so the LED half of this plan fails by design; the tape half works unchanged.
+> **Reference copy (2026-09-15)** from the quick-test rig. On RRV2 there is no marker LED (GPIO13 is on the SPI bus), so the LED half of this plan fails by design; the tape half works unchanged. Paths in this document are the rig's: `marker_study/host` is `RRV2/host`, and the firmware is `src/main.cpp` flashed with `pio run -t upload` rather than the Arduino IDE.
 
 # 20-minute VL53L5CX marker feasibility test
 

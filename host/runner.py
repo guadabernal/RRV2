@@ -49,7 +49,7 @@ import yaml
 import link as linkmod
 import protocol
 
-BASE_DIR = Path(__file__).resolve().parents[1]          # marker_study/
+BASE_DIR = Path(__file__).resolve().parents[1]          # RRV2/
 DATA_DIR = BASE_DIR / "data"
 ORIENTATION_JSON = BASE_DIR / "configs" / "orientation.json"
 

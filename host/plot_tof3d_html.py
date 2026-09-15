@@ -2,7 +2,8 @@
 """Recreate the marker study's hand-rolled 3D rotatable viewer for a full
 collection timeline.
 
-Same rendering engine as marker_study's depth_3d.html — six synchronized
+Same rendering engine as the marker rig's depth_3d.html (now at
+~/dev/robot-data/marker_study/depth_3d_all_trials.html) — six synchronized
 canvas panels (distance as a true FOV-projected 3D point-cloud surface with
 sensor-origin rays; ambient / signal / sigma / reflectance / SPADs as
 value-relief terrains), drag any panel to rotate all, scroll to zoom, hover

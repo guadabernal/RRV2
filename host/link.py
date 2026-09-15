@@ -1,4 +1,4 @@
-"""Serial link to the marker_study firmware.
+"""Serial link to the RRV2 firmware (marker_study wire protocol v1, PROTOCOL.md).
 
 Handles: port discovery (macOS /dev/cu.usbmodem*, NEVER /dev/tty.*), COBS
 decode with resync, frame dispatch, boot-banner wait, and command/ACK.

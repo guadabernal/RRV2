@@ -84,9 +84,10 @@ device models the sharpener read-back quantization of the real silicon
 
 Flash → boot banner (`sensor_online=1`) → `PING`/`TAG` ACKs → 30/30 frames at
 exactly 10 Hz with consecutive seq numbers, 64/64 valid zones, zero COBS
-decode errors, via `host/link.py` + `host/protocol.py` unmodified. Robot
-rounds with both motors driven (`collect_video_round.py`) captured gapless
-10 Hz timelines the same evening.
+decode errors, via `host/link.py` + `host/protocol.py` unmodified. The same
+evening `collect_video_round.py` captured three robot rounds with both motors
+driven (`MOT B -80 80 500`) and two still rounds, all five with zero timeline
+gaps (`data/robot_video_20260730_*`).
 
 ## Robot integration status / next steps
 

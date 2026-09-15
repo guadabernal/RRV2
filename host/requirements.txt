@@ -9,3 +9,6 @@ matplotlib>=3.7
 # used from M3 on (runner.py trial configs, CSV analysis)
 PyYAML>=6.0
 pandas>=2.0
+
+# offline test-suite + synthetic device (host/tests): python -m pytest -q tests
+pytest>=7

@@ -44,7 +44,7 @@ import numpy as np
 import link as linkmod
 import protocol
 
-BASE_DIR = Path(__file__).resolve().parents[1]          # marker_study/
+BASE_DIR = Path(__file__).resolve().parents[1]          # RRV2/
 CONFIGS_DIR = BASE_DIR / "configs"
 DATA_DIR = BASE_DIR / "data"
 ORIENTATION_JSON = CONFIGS_DIR / "orientation.json"

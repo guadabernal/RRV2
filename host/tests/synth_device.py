@@ -2,7 +2,8 @@
 
 Implements the same transport interface the real serial port presents to
 link.Link (read/write/reset_input_buffer/close), the full PROTOCOL.md command
-set with the same ACK/ERR strings and semantics as marker_study.ino, and a
+set with the same ACK/ERR strings and semantics as src/main.cpp (ported from
+marker_study.ino), and a
 scene model that generates plausible ranging frames: a background plane,
 retroreflective-tape zones (huge signal + valid distance), and an IR-LED
 marker (ambient bump + SPAD blinding) coupled to the device's own LED state.
@@ -13,7 +14,7 @@ tags drive the simulated scene the same way a human placing markers would.
 
 Parity with the firmware is by construction and covered by
 test_commands_offline.py; anything only the real silicon can prove is listed
-in README §"verified on hardware only".
+in docs/marker_study_reference.md §10, "verified on hardware only".
 """
 
 from __future__ import annotations

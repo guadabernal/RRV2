@@ -1,4 +1,4 @@
-"""Wire-format pack/unpack for the marker_study rig.
+"""Wire-format pack/unpack for the RRV2 firmware (marker_study wire protocol v1).
 
 Mirrors PROTOCOL.md exactly — that file is authoritative. Any layout change
 updates PROTOCOL.md, the firmware, and this module in the same commit.
