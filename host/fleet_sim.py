@@ -1,0 +1,163 @@
+"""Differential-drive robot simulator using the exact ESP32 TCP packet layout."""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import math
+import time
+import uuid
+
+import fleet_protocol as wire
+from fleet_navigation import Profile
+
+
+def demo_profiles(count=2):
+    return {wire.robot_key(i + 1): Profile(
+        name=f"Sim robot {i + 1}", calibrated=True,
+        wheel_diameter_left_m=.065 + i * .01,
+        wheel_diameter_right_m=.065 + i * .01,
+        track_width_m=.14 + i * .03,
+        counts_per_rev_left=1440 + i * 240,
+        counts_per_rev_right=1440 + i * 240,
+        motor_sign_right=-1 if i % 2 else 1,
+        encoder_sign_left=-1 if i % 2 else 1,
+        min_pwm=12,
+    ) for i in range(count)}
+
+
+class SimRobot:
+    def __init__(self, robot_id: int, profile: Profile, token: str, tof=True,
+                 wheel_gain=(1.0, 1.0)):
+        self.robot_id = robot_id
+        self.profile = profile
+        self.token = token.encode("ascii")
+        self.has_tof = tof
+        self.capabilities = wire.MOTORS | wire.ENCODERS | (wire.TOF_SENSOR if tof else 0)
+        self.wheel_gain = wheel_gain
+        self.counts = [0.0, 0.0]
+        self.pwm = [0, 0]
+        self.deadline = 0.0
+        self.started = time.monotonic()
+        self.seq = self.command_seq = self.tof_seq = 0
+        self.session_id = 1
+        self.welcomed = False
+        self.send_state = True
+        self.ack_commands = True
+        self.stalled = [False, False]
+        self.commands = []
+        self.writer = None
+
+    def uptime(self):
+        return int((time.monotonic() - self.started) * 1000) & 0xFFFFFFFF
+
+    async def send(self, kind, payload):
+        self.seq = (self.seq + 1) & 0xFFFFFFFF
+        self.writer.write(wire.Packet(kind, self.robot_id, self.session_id,
+                                      self.seq, self.uptime(), payload).encode())
+        await self.writer.drain()
+
+    async def run(self, host, port, reconnect=True):
+        while True:
+            stream = None
+            try:
+                reader, self.writer = await asyncio.open_connection(host, port)
+                self.session_id = uuid.uuid4().int & 0xFFFFFFFF or 1
+                self.seq = self.command_seq = 0
+                self.welcomed = False
+                await self.send(wire.HELLO, wire.HELLO_DATA.pack(self.capabilities, self.token, b"RRV2 SIMULATOR"))
+                stream = asyncio.create_task(self._stream())
+                while True:
+                    packet = await wire.read_packet(reader, 60)
+                    await self._command(packet)
+            except (OSError, ValueError, asyncio.IncompleteReadError, asyncio.TimeoutError):
+                if not reconnect:
+                    return
+            finally:
+                self.pwm[:] = [0, 0]
+                if stream:
+                    stream.cancel()
+                    await asyncio.gather(stream, return_exceptions=True)
+                if self.writer:
+                    self.writer.close()
+                    try:
+                        await self.writer.wait_closed()
+                    except OSError:
+                        pass
+            await asyncio.sleep(.25)
+
+    async def _command(self, packet):
+        if packet.kind != wire.COMMAND or len(packet.payload) != wire.COMMAND_DATA.size:
+            raise wire.WireError("invalid command")
+        op, left, right, lease, token = wire.COMMAND_DATA.unpack(packet.payload)
+        code = 0
+        if packet.robot_id != self.robot_id or packet.session_id != self.session_id or not hmac.compare_digest(token, self.token):
+            code = 3
+        elif not wire.newer(packet.seq, self.command_seq):
+            code = 2
+        else:
+            self.command_seq = packet.seq
+            if op == wire.WELCOME:
+                self.welcomed = True
+            elif op == wire.DRIVE:
+                if abs(left) > 100 or abs(right) > 100 or not 50 <= lease <= 350:
+                    code = 1
+                elif not self.welcomed:
+                    code = 3
+                elif not self.capabilities & wire.MOTORS:
+                    code = 4
+                elif (self.uptime() - packet.uptime_ms) & 0xFFFFFFFF > 500:
+                    code = 2
+            elif op != wire.STOP:
+                code = 1
+        if code == 0 and op == wire.DRIVE:
+            self.pwm[:] = [left, right]
+            self.deadline = time.monotonic() + lease / 1000
+        else:
+            self.pwm[:] = [0, 0]
+        self.commands.append((packet.robot_id, packet.session_id, op, left, right, code))
+        self.commands[:] = self.commands[-500:]
+        if self.ack_commands:
+            await self.send(wire.ACK, wire.ACK_DATA.pack(packet.seq, code))
+
+    async def _stream(self):
+        last = time.monotonic()
+        last_tof = last
+        while True:
+            await asyncio.sleep(.05)
+            now = time.monotonic()
+            # Integrate only the part of the interval covered by the motor lease.
+            dt = max(0, min(now, self.deadline) - last)
+            p = self.profile
+            for i, diameter, cpr, motor_sign, encoder_sign in (
+                (0, p.wheel_diameter_left_m, p.counts_per_rev_left, p.motor_sign_left, p.encoder_sign_left),
+                (1, p.wheel_diameter_right_m, p.counts_per_rev_right, p.motor_sign_right, p.encoder_sign_right),
+            ):
+                speed = self.pwm[i] * motor_sign / 100 * p.wheel_speed_at_full_pwm_mps * self.wheel_gain[i]
+                if not self.stalled[i]:
+                    self.counts[i] += speed * dt / (math.pi * diameter) * cpr * encoder_sign
+            if now >= self.deadline:
+                self.pwm[:] = [0, 0]
+            last = now
+            if self.welcomed and self.send_state:
+                counts = [(round(value) + 2**31) % 2**32 - 2**31 for value in self.counts]
+                await self.send(wire.STATE, wire.STATE_DATA.pack(*counts, *self.pwm, -42,
+                                                                 3 if self.has_tof else 0, 180000, self.tof_seq))
+            if self.welcomed and self.has_tof and now - last_tof >= .1:
+                last_tof = now
+                await self.send(wire.TOF, self._tof())
+
+    def _tof(self):
+        import numpy as np
+        import protocol
+        self.tof_seq += 1
+        z, t = 64, 1
+        distance = np.array([900 + int(120 * math.sin(i / 7 + self.tof_seq / 30)) for i in range(z)], dtype=np.int16).reshape(z, t)
+        frame = protocol.RangingFrame(
+            protocol_version=1, seq=self.tof_seq, esp_millis=self.uptime(), silicon_temp=-128,
+            resolution=z, targets_per_zone=t, led_state=0, led_duty=0, led_transition=0,
+            sharpener=4, target_order=1, ranging_mode=0, integration_ms=10, ranging_freq=10, tag="sim",
+            amb=np.full(z, 25, dtype=np.uint32), spads=np.full(z, 8000, dtype=np.uint32),
+            ntgt=np.ones(z, dtype=np.uint8), sig=np.full((z, t), 2500, dtype=np.uint32),
+            sigma=np.full((z, t), 5, dtype=np.uint16), dist=distance,
+            status=np.full((z, t), 5, dtype=np.uint8), refl=np.full((z, t), 30, dtype=np.uint8))
+        return protocol.pack_ranging(frame)

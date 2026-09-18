@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+"""LAN fleet server, capture recorder and waypoint controller (1–4 robots).
+
+Run `python host/fleet_server.py --demo` for the native live GUI with two
+simulated TCP robots, or see docs/WIFI_FLEET.md for physical robots.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+from collections import deque
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+import hmac
+import json
+import math
+import os
+from pathlib import Path
+import re
+import socket
+import time
+import uuid
+
+import fleet_protocol as wire
+from fleet_navigation import Odometry, Profile, Waypoint, guide
+
+DEMO_TOKEN = "0" * 32
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_profiles(path: Path | None) -> dict[str, Profile]:
+    if path is None:
+        return {}
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict) or set(data) != {"robots"} or not isinstance(data["robots"], dict):
+        raise ValueError("fleet config must contain a robots object")
+    profiles = {}
+    for key, values in data["robots"].items():
+        if not re.fullmatch(r"[0-9a-fA-F]{12,16}", key) or int(key, 16) == 0:
+            raise ValueError(f"replace {key!r} with the chip ID shown in the GUI or USB banner")
+        normalized = wire.robot_key(int(key, 16))
+        if normalized in profiles:
+            raise ValueError(f"duplicate robot ID {key}")
+        profiles[normalized] = Profile(**values)
+    return profiles
+
+
+class Recorder:
+    def __init__(self, directory: Path):
+        directory.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        self.path = directory / f"fleet_{stamp}_{uuid.uuid4().hex[:8]}.jsonl"
+        self.file = self.path.open("x", encoding="utf-8")
+        self.count = 0
+
+    def write(self, robot_id: str, event: str, **data):
+        record = dict(host_time=time.time(), robot_id=robot_id, event=event, **data)
+        self.file.write(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
+        self.file.flush()
+        self.count += 1
+
+    def close(self):
+        self.file.close()
+
+
+@dataclass
+class Session:
+    robot_id: int
+    session_id: int
+    writer: asyncio.StreamWriter
+    profile: Profile
+    capabilities: int
+    firmware: str
+    peer: str
+    rx_seq: int
+    uptime_ms: int
+    odom: Odometry = field(init=False)
+    ready: bool = False
+    connected: bool = True
+    last_state_at: float = 0
+    last_tof_at: float = 0
+    last_drive_at: float = 0
+    tx_seq: int = 0
+    pending: dict = field(default_factory=dict)
+    state: dict = field(default_factory=dict)
+    tof: dict | None = None
+    goal: Waypoint | None = None
+    status: str = "handshake"
+    last_command: str = ""
+    last_change: list = field(default_factory=lambda: [time.monotonic()] * 2)
+    trajectory: deque = field(default_factory=lambda: deque(maxlen=300))
+    samples: deque = field(default_factory=lambda: deque(maxlen=40))
+    packets: int = 0
+    sequence_gaps: int = 0
+    controller: asyncio.Task | None = None
+
+    def __post_init__(self):
+        self.odom = Odometry(self.profile)
+
+    @property
+    def key(self):
+        return wire.robot_key(self.robot_id)
+
+
+class FleetServer:
+    def __init__(self, token: str, profiles: dict[str, Profile] | None = None,
+                 capture_dir: Path = ROOT / "data", max_robots: int = 4):
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", token):
+            raise ValueError("RRV2_FLEET_TOKEN must be exactly 32 hex characters")
+        if not 1 <= max_robots <= 4:
+            raise ValueError("max_robots must be between 1 and 4")
+        self.token = token.encode("ascii")
+        self.profiles = profiles or {}
+        self.max_robots = max_robots
+        self.sessions: dict[str, Session] = {}
+        self.recorder = Recorder(capture_dir)
+        self.events = deque(maxlen=40)
+        self.listener = None
+        self.handlers = set()
+        self.closing = False
+        self.address = ""
+
+    async def start(self, bind: str = "0.0.0.0", port: int = 7447):
+        self.listener = await asyncio.start_server(self._accept, bind, port, limit=8192, backlog=8)
+        self.port = self.listener.sockets[0].getsockname()[1]
+        self.address = f"{bind}:{self.port}"
+
+    def event(self, session: Session, text: str):
+        self.events.append(f"{session.profile.name} [{session.key}]: {text}")
+        self.recorder.write(session.key, "event", session_id=session.session_id, text=text)
+
+    async def _send(self, s: Session, op: int, left=0, right=0, purpose=""):
+        if not s.connected:
+            raise ConnectionError("robot disconnected")
+        if len(s.pending) >= 8:
+            raise ConnectionError("command acknowledgment backlog")
+        s.tx_seq = (s.tx_seq + 1) & 0xFFFFFFFF
+        payload = wire.COMMAND_DATA.pack(op, left, right, 300, self.token)
+        packet = wire.Packet(wire.COMMAND, s.robot_id, s.session_id, s.tx_seq, s.uptime_ms, payload)
+        s.pending[s.tx_seq] = (op, time.monotonic(), purpose)
+        s.last_command = f"{['WELCOME', 'DRIVE', 'STOP'][op]} #{s.tx_seq} ({left}, {right}) — waiting for ACK"
+        # Tokens are never written to disk or displayed in snapshots.
+        self.recorder.write(s.key, "tx", session_id=s.session_id, seq=s.tx_seq,
+                            uptime_ms=s.uptime_ms, op=op, left_pwm=left, right_pwm=right,
+                            lease_ms=300, purpose=purpose)
+        s.writer.write(packet.encode())
+        await asyncio.wait_for(s.writer.drain(), .2)
+
+    async def _accept(self, reader, writer):
+        task = asyncio.current_task()
+        s = None
+        if self.closing or len(self.handlers) >= 8:
+            writer.close()
+            return
+        self.handlers.add(task)
+        try:
+            first = await wire.read_packet(reader)
+            if first.kind != wire.HELLO or len(first.payload) != wire.HELLO_DATA.size:
+                raise wire.WireError("expected HELLO")
+            capabilities, token, firmware = wire.HELLO_DATA.unpack(first.payload)
+            if not hmac.compare_digest(token, self.token):
+                raise wire.WireError("invalid fleet token")
+            key = wire.robot_key(first.robot_id)
+            if key in self.sessions and self.sessions[key].connected:
+                raise wire.WireError(f"duplicate active robot ID {key}")
+            if sum(x.connected for x in self.sessions.values()) >= self.max_robots:
+                raise wire.WireError("fleet is full")
+            # Keep bounded history even if many previously unknown IDs connect.
+            if len(self.sessions) >= 16 and key not in self.sessions:
+                oldest = next((k for k, value in self.sessions.items() if not value.connected), None)
+                if oldest:
+                    del self.sessions[oldest]
+            s = Session(first.robot_id, first.session_id, writer,
+                        self.profiles.get(key, Profile(name=f"Robot {key[-6:]}")), capabilities,
+                        firmware.rstrip(b"\0").decode("utf-8", errors="replace"),
+                        writer.get_extra_info("peername")[0], first.seq, first.uptime_ms)
+            self.sessions[key] = s
+            writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self.recorder.write(key, "hello", session_id=s.session_id, seq=first.seq,
+                                uptime_ms=first.uptime_ms, capabilities=capabilities,
+                                firmware=s.firmware, peer=s.peer, profile=asdict(s.profile))
+            self.event(s, "connected; local odometry origin reset")
+            await self._send(s, wire.WELCOME)
+            s.controller = asyncio.create_task(self._controller(s))
+            while not self.closing:
+                packet = await wire.read_packet(reader, 1.0)
+                if packet.robot_id != s.robot_id or packet.session_id != s.session_id:
+                    raise wire.WireError("packet identity/session changed")
+                if not wire.newer(packet.seq, s.rx_seq):
+                    raise wire.WireError("replayed/out-of-order packet")
+                gap = ((packet.seq - s.rx_seq) & 0xFFFFFFFF) - 1
+                s.sequence_gaps += gap
+                s.rx_seq = packet.seq
+                s.packets += 1
+                await self._receive(s, packet)
+        except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
+            if s:
+                self.event(s, f"connection closed: {str(exc) or type(exc).__name__}")
+            else:
+                self.events.append(f"Connection rejected: {str(exc) or type(exc).__name__}")
+        finally:
+            if s:
+                if s.controller:
+                    s.controller.cancel()
+                    await asyncio.gather(s.controller, return_exceptions=True)
+                if s.connected:
+                    try:
+                        await self._send(s, wire.STOP, purpose="disconnect")
+                    except (OSError, ValueError, asyncio.TimeoutError):
+                        pass
+                s.connected = s.ready = False
+                s.status = "offline"
+                if s.goal and s.goal.status in ("moving", "stopping"):
+                    s.goal.status, s.goal.reason = "fault", "connection lost"
+                self.event(s, "offline; waypoint will not resume on reconnect")
+            writer.close()
+            try:
+                await asyncio.wait_for(writer.wait_closed(), .3)
+            except (OSError, asyncio.TimeoutError):
+                pass
+            self.handlers.discard(task)
+
+    async def _receive(self, s: Session, packet: wire.Packet):
+        now = time.monotonic()
+        data = {}
+        if packet.kind == wire.STATE:
+            if not s.ready:
+                raise wire.WireError("state before welcome ACK")
+            data = wire.unpack_state(packet.payload)
+            for i, name in enumerate(("encoder_left", "encoder_right")):
+                if s.state.get(name) != data[name]:
+                    s.last_change[i] = now
+            if s.profile.calibrated and s.capabilities & wire.ENCODERS:
+                s.odom.update(data["encoder_left"], data["encoder_right"], packet.uptime_ms)
+            s.state = data
+            s.uptime_ms = packet.uptime_ms  # command freshness is anchored to actual state samples
+            s.last_state_at = now
+            s.samples.append(now)
+            s.trajectory.append((s.odom.pose.x_m, s.odom.pose.y_m))
+            if s.goal and s.goal.status == "stopping" and not any(data[k] for k in ("pwm_left", "pwm_right")):
+                if not any(op == wire.STOP for op, _, _ in s.pending.values()):
+                    s.goal.status = "reached" if s.goal.error(s.odom.pose) <= s.profile.waypoint_tolerance_m else "fault"
+                    s.goal.reason = "" if s.goal.status == "reached" else "coasted outside waypoint tolerance"
+                    s.status = s.goal.status
+                    self.event(s, f"waypoint {s.goal.status}; error {s.goal.error(s.odom.pose):.3f} m")
+        elif packet.kind == wire.TOF:
+            if not s.ready or not s.capabilities & wire.TOF_SENSOR:
+                raise wire.WireError("unadvertised ToF stream")
+            data = wire.unpack_tof(packet.payload)
+            s.tof = data
+            s.last_tof_at = now
+        elif packet.kind == wire.ACK:
+            if len(packet.payload) != wire.ACK_DATA.size:
+                raise wire.WireError("invalid ACK length")
+            command_seq, result = wire.ACK_DATA.unpack(packet.payload)
+            data = dict(command_seq=command_seq, result=result)
+            pending = s.pending.pop(command_seq, None)
+            if pending is None:
+                raise wire.WireError("ACK references an unknown command")
+            op, _, purpose = pending
+            s.last_command = f"{['WELCOME', 'DRIVE', 'STOP'][op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
+            if result:
+                if op != wire.DRIVE:
+                    raise wire.WireError(f"command {command_seq} rejected: {result}")
+                await self.halt(s, f"drive rejected by firmware (code {result})", "fault")
+            elif op == wire.WELCOME:
+                s.ready = True
+                s.status = "idle" if s.profile.calibrated else "needs calibration"
+        elif packet.kind == wire.LOG:
+            data = dict(text=packet.payload.decode("utf-8", errors="replace"))
+            self.events.append(f"{s.key}: {data['text']}")
+        else:
+            raise wire.WireError("unexpected device packet type")
+        self.recorder.write(s.key, "rx", session_id=s.session_id, seq=packet.seq,
+                            uptime_ms=packet.uptime_ms, kind=packet.kind, data=data,
+                            pose=asdict(s.odom.pose) if s.profile.calibrated else None)
+
+    def _can_move(self, s: Session):
+        if not s.connected or not s.ready or time.monotonic() - s.last_state_at > .35:
+            raise ValueError(f"{s.key}: waiting for fresh telemetry")
+        if not s.profile.calibrated:
+            raise ValueError(f"{s.key}: calibrate the profile before moving")
+        if s.capabilities & (wire.MOTORS | wire.ENCODERS) != (wire.MOTORS | wire.ENCODERS):
+            raise ValueError(f"{s.key}: motors and encoders are required for waypoint control")
+        if s.goal and s.goal.status in ("moving", "stopping"):
+            raise ValueError(f"{s.key}: already executing a waypoint")
+        if s.pending:
+            raise ValueError(f"{s.key}: waiting for command acknowledgment")
+
+    async def waypoint(self, key: str, x_m: float, y_m: float):
+        s = self.sessions[key]
+        self._can_move(s)
+        pose = s.odom.pose
+        if not all(math.isfinite(v) for v in (x_m, y_m)) or not .03 <= math.hypot(x_m - pose.x_m, y_m - pose.y_m) <= 2:
+            raise ValueError("waypoint must be finite and 0.03–2 m from the current local pose")
+        s.goal = Waypoint(x_m, y_m, time.monotonic())
+        s.goal.initial_distance_m = s.goal.error(pose)
+        s.last_change = [time.monotonic()] * 2
+        s.status = "moving"
+        self.event(s, f"waypoint accepted: ({x_m:.3f}, {y_m:.3f}) m in this robot's local frame")
+        self.recorder.write(s.key, "waypoint", session_id=s.session_id, target=asdict(s.goal))
+
+    async def forward(self, keys: list[str], distance: float = .5):
+        # Preflight all selected robots before starting any of them.
+        if not keys or len(keys) != len(set(keys)) or not .03 <= distance <= 2:
+            raise ValueError("select unique robots and a distance of 0.03–2 m")
+        for key in keys:
+            self._can_move(self.sessions[key])
+        for key in keys:
+            pose = self.sessions[key].odom.pose
+            await self.waypoint(key, pose.x_m + distance * math.cos(pose.heading_rad),
+                                pose.y_m + distance * math.sin(pose.heading_rad))
+
+    async def halt(self, s: Session, reason="operator stop", status="stopped"):
+        if s.goal:
+            s.goal.status, s.goal.reason = status, reason
+        s.status = status
+        self.event(s, reason)
+        if s.connected:
+            await self._send(s, wire.STOP, purpose=status)
+
+    async def stop(self, keys: list[str] | None = None):
+        selected = [s for k, s in self.sessions.items() if s.connected and (keys is None or k in keys)]
+        results = await asyncio.gather(*(self.halt(s) for s in selected), return_exceptions=True)
+        for s, result in zip(selected, results):
+            if isinstance(result, BaseException):
+                s.writer.close()  # Firmware lease also expires if STOP cannot be delivered.
+
+    async def _controller(self, s: Session):
+        try:
+            while s.connected and not self.closing:
+                await asyncio.sleep(.05)
+                now = time.monotonic()
+                if any(now - sent > .4 for _, sent, _ in s.pending.values()):
+                    await self.halt(s, "command acknowledgment timeout", "fault")
+                    s.writer.close()
+                    return
+                goal = s.goal
+                if not goal or goal.status not in ("moving", "stopping"):
+                    continue
+                if now - s.last_state_at > .35:
+                    await self.halt(s, "telemetry timeout", "fault")
+                elif now - goal.started_at > s.profile.waypoint_timeout_s:
+                    await self.halt(s, "waypoint timeout; check wheel calibration", "fault")
+                elif goal.error(s.odom.pose) > goal.initial_distance_m + .15:
+                    await self.halt(s, "moving away from waypoint; check motor/encoder signs", "fault")
+                elif goal.status == "moving":
+                    left, right = guide(s.profile, s.odom.pose, goal)
+                    if not left and not right:
+                        goal.status = s.status = "stopping"
+                        await self._send(s, wire.STOP, purpose="reached")
+                    elif any(abs(s.state.get(name, 0)) >= max(1, s.profile.min_pwm) and
+                             now - s.last_change[i] > s.profile.stall_timeout_s
+                             for i, name in enumerate(("pwm_left", "pwm_right"))):
+                        await self.halt(s, "wheel stalled or encoder not reporting", "fault")
+                    elif now - s.last_drive_at >= .1 and not s.pending:
+                        await self._send(s, wire.DRIVE, left, right)
+                        s.last_drive_at = now
+        except (OSError, ValueError, asyncio.TimeoutError) as exc:
+            self.event(s, f"controller stopped: {str(exc) or type(exc).__name__}")
+            s.writer.close()
+
+    def snapshot(self) -> dict:
+        now = time.monotonic()
+        robots = []
+        for s in self.sessions.values():
+            rate = (len(s.samples) - 1) / (s.samples[-1] - s.samples[0]) if len(s.samples) > 1 else 0
+            robots.append(dict(robot_id=s.key, session_id=s.session_id, name=s.profile.name,
+                               peer=s.peer, firmware=s.firmware, connected=s.connected, ready=s.ready,
+                               calibrated=s.profile.calibrated, capabilities=s.capabilities,
+                               age_s=now - s.last_state_at if s.last_state_at else None,
+                               tof_age_s=now - s.last_tof_at if s.last_tof_at else None,
+                               status=s.status, state=s.state.copy(), tof=s.tof,
+                               pose=asdict(s.odom.pose) if s.profile.calibrated else None,
+                               goal=asdict(s.goal) if s.goal else None,
+                               goal_error_m=s.goal.error(s.odom.pose) if s.goal else None,
+                               profile=asdict(s.profile), trajectory=list(s.trajectory),
+                               last_command=s.last_command, state_hz=rate, packets=s.packets,
+                               sequence_gaps=s.sequence_gaps))
+        return dict(address=self.address, capture=str(self.recorder.path),
+                    records=self.recorder.count, robots=robots, events=list(self.events))
+
+    async def close(self):
+        if self.closing:
+            return
+        self.closing = True
+        if self.listener:
+            self.listener.close()
+            await self.listener.wait_closed()
+        await self.stop()
+        for s in self.sessions.values():
+            s.writer.close()
+        if self.handlers:
+            await asyncio.gather(*list(self.handlers), return_exceptions=True)
+        self.recorder.close()
+
+
+async def run(args, publish=None, ready=None, shutdown=None):
+    from fleet_sim import SimRobot, demo_profiles
+    profiles = demo_profiles(args.robots) if args.demo else load_profiles(args.config)
+    server = FleetServer(DEMO_TOKEN if args.demo else args.token, profiles, args.capture_dir, args.max_robots)
+    tasks = []
+    result = 0
+    try:
+        await server.start(args.bind or ("127.0.0.1" if args.demo else "0.0.0.0"), args.port)
+        if ready:
+            ready(server)
+        print(f"Fleet listening on {server.address}; capture: {server.recorder.path}", flush=True)
+        if args.demo:
+            for key, profile in profiles.items():
+                simulator = SimRobot(int(key, 16), profile, DEMO_TOKEN, tof=key == next(iter(profiles)))
+                tasks.append(asyncio.create_task(simulator.run("127.0.0.1", server.port)))
+        started = time.monotonic()
+        test_started = False
+        while shutdown is None or not shutdown.is_set():
+            await asyncio.sleep(.1)
+            if publish:
+                publish(server.snapshot())
+            if args.test_forward:
+                connected = [s for s in server.sessions.values() if s.ready and s.state]
+                if not test_started and len(connected) == args.robots:
+                    await server.forward([s.key for s in connected])
+                    test_started = True
+                if test_started and all(s.goal and s.goal.status == "reached" for s in connected) and len(connected) == args.robots:
+                    print(json.dumps({s.key: dict(status=s.goal.status, error_m=s.goal.error(s.odom.pose),
+                                                   pose=asdict(s.odom.pose)) for s in connected}, indent=2), flush=True)
+                    break
+                if any(s.goal and s.goal.status == "fault" for s in server.sessions.values()) or time.monotonic() - started > 25:
+                    print("Waypoint rehearsal failed; inspect the capture.", flush=True)
+                    result = 1
+                    break
+    finally:
+        await server.close()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--demo", action="store_true", help="connect simulated robots over real loopback TCP")
+    parser.add_argument("--robots", type=int, choices=range(1, 5), default=2, help="demo robot count")
+    parser.add_argument("--max-robots", type=int, choices=range(1, 5), default=4)
+    parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--test-forward", action="store_true", help="automated 0.5 m test; requires --demo --headless")
+    parser.add_argument("--bind")
+    parser.add_argument("--port", type=int, default=7447)
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--token", default=os.getenv("RRV2_FLEET_TOKEN", ""), help="prefer the RRV2_FLEET_TOKEN environment variable")
+    parser.add_argument("--capture-dir", type=Path, default=ROOT / "data")
+    args = parser.parse_args()
+    if args.test_forward and not (args.demo and args.headless):
+        parser.error("--test-forward requires --demo --headless")
+    if args.demo and args.robots > args.max_robots:
+        parser.error("--robots exceeds --max-robots")
+    if not 0 <= args.port <= 65535:
+        parser.error("port must be 0–65535")
+    if not args.demo and not re.fullmatch(r"[0-9a-fA-F]{32}", args.token):
+        parser.error("set RRV2_FLEET_TOKEN to match include/robot_local.h")
+    try:
+        if args.headless:
+            return asyncio.run(run(args))
+        from fleet_gui import launch
+        return launch(args)
+    except KeyboardInterrupt:
+        return 0
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"fleet: {exc}\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,110 @@
+# RRV2 Wi-Fi fleet protocol v1
+
+This protocol is separate from the unchanged legacy USB/COBS protocol in
+[PROTOCOL.md](../PROTOCOL.md). Its authoritative implementations are
+`include/fleet_wire.h` and `host/fleet_protocol.py`. TCP preserves frame order;
+readers accumulate partial headers/payloads and disconnect on malformed data.
+There is no delimiter or COBS layer on TCP.
+
+Robots connect to the computer's IPv4 address, TCP port **7447** by default.
+Each packet in **both directions**, including commands, acknowledgments, logs,
+and measurements, carries its robot ID and connection session ID. An ID is
+`ESP.getEfuseMac()`, rendered as at least 12 lowercase hex digits on the host.
+Names and geometry are host profile data; neither an IP address nor connection
+order is an identity. A nonzero random session is generated on every connect.
+
+## Envelope
+
+All integers are little endian. Header: **26 bytes**, Python `<2sBBHQIII`.
+
+| Offset | Field | Bytes |
+| ---: | --- | ---: |
+| 0 | ASCII `RR` | 2 |
+| 2 | Fleet protocol version, `1` | 1 |
+| 3 | Packet kind | 1 |
+| 4 | Payload length, maximum 4096 | 2 |
+| 6 | Factory robot ID, uint64 | 8 |
+| 14 | Connection session ID, uint32 | 4 |
+| 18 | Sender sequence number, uint32 | 4 |
+| 22 | ESP32 uptime in milliseconds, uint32 | 4 |
+
+Each side increments its own envelope sequence on every packet. A reconnect
+starts new counters with a new session; sequences and uptime use unsigned
+32-bit wrap arithmetic. Commands echo the latest received **state** uptime,
+allowing firmware to reject delayed motion without synchronizing wall clocks.
+
+## Packet kinds and payloads
+
+| Kind | Direction | Payload |
+| --- | --- | --- |
+| 1 HELLO | robot → host | `<I32s48s`: capability bits, fleet token, NUL-padded firmware/build string |
+| 2 STATE | robot → host | `<iibbbBII`, 20 bytes: encoder L/R int32, actual PWM L/R int8, RSSI int8, flags uint8, free heap uint32, next USB ranging sequence uint32 |
+| 3 TOF | robot → host | Entire decoded v1 ranging payload, including its `0x01` type byte; see legacy protocol §3 |
+| 4 ACK | robot → host | `<IB`: acknowledged host command sequence and result |
+| 5 COMMAND | host → robot | `<BbbH32s`, 37 bytes: opcode, signed PWM L/R, lease milliseconds, fleet token |
+| 6 LOG | robot → host | UTF-8 diagnostic text |
+
+Capability bits: `1` motors, `2` quadrature encoders, `4` VL53L5CX ToF.
+They describe installed/configured hardware. STATE flag `1` means the ToF is
+currently online, `2` means ranging output is enabled. A configured but failed
+ToF is distinguishable from an absent sensor. No IMU or battery values are
+fabricated; drivers for those are not present in this repository.
+
+STATE is sent at approximately **20 Hz**, even without a ToF or while ranging
+is paused. TOF is sent on every new sensor result at its configured frequency
+(default 10 Hz), preserving all 16/64 zones, all compiled targets, distances,
+status, signal, ambient, SPAD counts, sigma, reflectance, and configuration.
+The GUI can show all these fields; JSONL captures keep every received value.
+
+## Handshake and commands
+
+1. Robot sends HELLO. Host checks the shared token, available fleet capacity,
+   and duplicate active IDs. A second connection cannot replace an active ID.
+2. Host sends WELCOME (`opcode 0`) with matching ID/session/token. Firmware
+   stops motors, acknowledges it, and starts streaming.
+3. Host accepts movement only after WELCOME ACK and fresh state, and only for
+   a calibrated robot advertising both motors and encoders.
+4. DRIVE (`opcode 1`) sets both PWMs together. STOP (`opcode 2`) coasts both
+   motors and cancels their deadlines. WELCOME also stops the motors.
+
+ACK results: `0` accepted, `1` malformed/invalid, `2` expired or replayed,
+`3` wrong identity/session/token or not welcomed, `4` motors unavailable.
+Rejected commands stop the motors. The host correlates ACKs by robot,
+connection session, and command sequence, and faults a rejected drive.
+
+DRIVE must have PWM in `[-100,100]`, a lease in `[50,350]` ms, and a state
+timestamp no older than **500 ms**. The host uses **300 ms** leases, refreshes
+at up to 10 Hz, and requires acknowledgment before another DRIVE. STOP still
+works with an old timestamp, but must have a valid ID, session, token, and new
+sequence. No queued motion is resumed after a reconnect or OTA reboot.
+
+Firmware output is bounded to 8192 bytes; backpressure exceeding 250 ms or
+buffer exhaustion closes the connection and stops motors. Receive work is
+bounded per loop. A separate 10 ms ESP timer task enforces motor deadlines
+even if sensor/serial work stalls the Arduino loop. USB motion commands are
+rejected while the fleet controller owns the motors; USB `MOT STOP` also
+closes the fleet session so the old waypoint cannot re-drive the motors.
+
+Host telemetry staleness over 350 ms stops an active waypoint. Missing ACKs
+over 400 ms, encoder discontinuities, waypoint timeout, movement away from the
+target, and per-wheel stalls
+also fault it. Closing the GUI/server sends STOP, closes sockets, and flushes
+the capture. Each robot has its own network/control task, so one stalled peer
+does not block another robot's controller.
+
+## Capture format and security scope
+
+Each JSONL record has `host_time` (Unix seconds), `robot_id`, `session_id`, and
+`event`. Events include `hello`, `rx`, `tx`, `waypoint`, and `event`. Packet
+records include envelope sequence and ESP uptime. `rx.data` contains the
+decoded measurement/ACK/log. Calibrated state records also include local
+odometry. The hello record preserves the exact robot calibration used.
+Transmit records preserve opcode/PWM/lease/command sequence; tokens are
+redacted from all captures and GUI snapshots.
+
+This is a **trusted-LAN protocol**, with a shared access token and plaintext
+TCP. The token and OTA password do not provide transport encryption, verified
+device attestation, or signed firmware. Use the router's WPA2/WPA3 network,
+keep these services off the internet, and use a separate robot LAN if needed.
+Internet operation would require authenticated encryption and a separate
+firmware-signing/provisioning design.

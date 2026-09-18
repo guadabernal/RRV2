@@ -1,0 +1,66 @@
+#pragma once
+// Three VL53L5CX sensors on one I2C bus. Each sensor's LPn (active-low I2C
+// disable) is driven by a decoder/XOR network selected with two GPIOs and gated
+// by a physical ENABLE switch (active low; boots HIGH = every sensor disabled).
+//
+//   ENABLE  SEL_B(GPIO10)  SEL_A(GPIO9)  enabled
+//   HIGH    x              x             none
+//   LOW     0              0             A only
+//   LOW     0              1             B only
+//   LOW     1              0             C only
+//   LOW     1              1             all three
+//
+// Every sensor boots at 0x29, so they are brought up one at a time and moved to
+// their own address. Addresses live in sensor RAM: they survive LPn toggles and
+// ESP32 resets (reflash, OTA reboot) but not a power cycle, so the sequence runs
+// on every boot and must cope with sensors that are already at their address.
+// A sensor left ranging keeps answering with LPn low, so those are re-initialised
+// and stopped first (see assignAll).
+#include <Arduino.h>
+#include <Wire.h>
+#include <SparkFun_VL53L5CX_Library.h>
+
+namespace tofm {
+constexpr int N = 3;
+constexpr uint8_t DEFAULT_ADDR = 0x29;
+constexpr uint8_t ADDR[N] = {0x2A, 0x2B, 0x2C};  // never the default, so an unassigned sensor cannot collide
+constexpr char NAME[N] = {'A', 'B', 'C'};
+constexpr int PIN_SEL_A = 9;   // LSB
+constexpr int PIN_SEL_B = 10;  // MSB
+enum Sel : uint8_t { SEL_A = 0b00, SEL_B = 0b01, SEL_C = 0b10, SEL_ALL = 0b11 };
+enum Result { OK, SENSOR_MISSING, SWITCH_TIMEOUT, DECODER_FAULT, INIT_FAILED, ASSIGN_FAILED };
+
+struct Fleet {
+  SparkFun_VL53L5CX sensor[N];
+  bool present[N] = {false, false, false};
+  Sel sel = SEL_A;
+};
+
+const char *resultName(Result r);
+// Raw register access, no library object needed (16-bit register addresses).
+bool rawWrite(TwoWire &bus, uint8_t addr, uint16_t reg, uint8_t val);
+bool rawRead(TwoWire &bus, uint8_t addr, uint16_t reg, uint8_t &val);
+// Device/revision id (0xF0/0x02 on a VL53L5CX) through the raw path: proves data
+// transactions work with that sensor, not just address ACKs.
+bool rawDeviceId(TwoWire &bus, uint8_t addr, uint8_t &id, uint8_t &rev);
+// ST's stop-ranging register sequence, applied without initialising. Returns
+// true when the MCU reports stopped. Takes a few ms on a ranging sensor.
+bool rawStopRanging(TwoWire &bus, uint8_t addr, Stream *log = nullptr);
+// True if any sensor answers with everything enabled (default or assigned
+// address). A few probes; leaves the select lines at 00. Used to notice the
+// ENABLE switch being turned on after boot.
+bool anySensor(Fleet &f, TwoWire &bus);
+// I2C bus recovery: if a slave was left mid-transaction by a reset it can hold SDA
+// low; clock SCL until it releases, then issue a STOP. Call before Wire.begin().
+void busRecover(int sda, int scl, Stream *log = nullptr);
+const char *selName(Sel s);
+bool probe(TwoWire &bus, uint8_t addr);
+// Drive the select lines to `next`, one bit per step (a two-bit change goes
+// through an intermediate state). Call only with no I2C transaction in flight.
+void selectLines(Fleet &f, Sel next);
+// The whole startup sequence. OK: every sensor assigned, all enabled.
+// SENSOR_MISSING (only with continueOnMissing): sensors that never answered were
+// skipped, the rest are enabled. Any other result aborts with the select lines
+// left in the state where it failed, never in the all-enabled state.
+Result assignAll(Fleet &f, TwoWire &bus, Stream &log, uint32_t switchTimeoutMs, bool continueOnMissing);
+}  // namespace tofm

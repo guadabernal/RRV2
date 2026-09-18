@@ -1,0 +1,218 @@
+# Wi-Fi OTA and the first two-robot waypoint test
+
+The computer runs a Python TCP server, capture recorder, waypoint controller,
+and native Tk GUI. ESP32 firmware remains C++. Connect the computer and **1–4
+robots** to the same router; ESP32 requires a **2.4 GHz** Wi-Fi network. A
+computer on Ethernet or the router's bridged 5 GHz network also works. Disable
+wireless client isolation and reserve the computer's IPv4 address in DHCP.
+
+```text
+Robot A (factory ID, its sensors) ─┐
+Robot B (factory ID, its sensors) ─┼─ Wi-Fi router ─ Computer :7447
+Robot C/D (optional) ─────────────┘                 server + recorder + GUI
+                                                  per-robot waypoint guidance
+```
+
+The GUI shows stable ID, name, IP, capabilities, connection state, encoders,
+PWM, local position/heading, stream rate, signal strength, waypoint progress,
+and ToF grids. The “All streamed values” tab includes complete measurements,
+firmware/session information, configuration, and command ACKs. Every received
+packet and sent command is recorded under `data/fleet_*.jsonl` with robot ID
+and session. No cloud, MQTT broker, or browser service is needed.
+
+## 1. Run the two-robot rehearsal
+
+Use Python with **Tk 8.6 or newer** for the GUI. The server itself also works
+headlessly in the existing `host/.venv`. Apple's legacy system Python/Tk 8.5
+is unsuitable for the GUI on current macOS; use a recent Python distribution
+with Tk, or a uv-managed Python 3.12. Install Tk separately on Linux if your
+distribution packages it as `python3-tk`.
+
+With uv installed:
+
+```bash
+uv venv --python 3.12 host/.venv-fleet
+uv pip install --python host/.venv-fleet/bin/python -r host/requirements-fleet.txt
+host/.venv-fleet/bin/python host/fleet_server.py --demo
+```
+
+Or create `.venv-fleet` with your Tk-capable Python's `-m venv` and use its
+`-m pip install -r host/requirements-fleet.txt`. On Windows, use the equivalent
+`Scripts/python.exe` paths.
+
+Select both robot cards, then click **Selected robots → 0.5 m forward**.
+Each gets a target half a metre along its current heading in its own local
+odometry frame. The two simulators have different geometry and motor/encoder
+signs; one has a ToF and the other does not. Both connect through real TCP.
+The GUI labels the session SIMULATION. Stop a single robot with its button,
+or all robots with **STOP ALL / Escape**.
+
+Automated rehearsal, with an exit code and complete capture:
+
+```bash
+host/.venv/bin/python host/fleet_server.py --demo --headless --test-forward --port 0
+host/.venv/bin/python host/fleet_server.py --demo --headless --test-forward --robots 4 --port 0
+```
+
+The automatic motion flag works only in simulation. `--headless` by itself
+runs the service without a window; the `FleetServer.forward`, `waypoint`, and
+`stop` async methods are the integration points for a future planner.
+
+## 2. Configure and install the firmware once over USB
+
+Copy `include/robot_local.example.h` to the ignored `include/robot_local.h`.
+Set the Wi-Fi SSID/password, the computer's numeric IPv4 address, and port.
+Generate a fleet token, place it in that header, and use the **same token**
+when starting the host. Exactly 32 hex characters are required:
+
+```bash
+python3 -c 'import secrets; print(secrets.token_hex(16))'
+```
+
+Set a separate OTA password of at least 12 characters. Empty network settings
+leave Wi-Fi disabled; an absent/short OTA password leaves OTA disabled.
+Keep the private header out of source control. The same network credentials
+can be compiled into all robots; factory IDs distinguish them automatically.
+
+```bash
+pio run -e rrv2
+pio run -e rrv2 -t upload --upload-port /dev/cu.usbmodemFIRST
+pio run -e rrv2 -t upload --upload-port /dev/cu.usbmodemSECOND
+```
+
+Replace the port names with the actual devices (`pio device list`). Upload
+one board at a time if necessary. The initial USB upload installs the OTA
+partition layout: two 6.25 MiB application slots on the **16 MB XIAO ESP32S3
+Plus**. Different flash sizes/boards require a matching PlatformIO board and
+OTA partition table. Subsequent OTA uploads contain only the application.
+PlatformIO documents the [ESP32 OTA upload and partition configuration](https://docs.platformio.org/en/latest/platforms/espressif32.html).
+
+For robots with different hardware, configure `RRV2_HAS_MOTORS`,
+`RRV2_HAS_ENCODERS`, and `RRV2_HAS_TOF` as 0/1 in the local header. Motor and
+encoder pin macros (`PIN_L_PWM`, `PIN_R_PWM`, `PIN_L_DIR`, `PIN_R_DIR`, and
+`PIN_*_ENC_A/B`) are overridable there too. A missing/failed ToF does not
+prevent the independent encoder/system stream. IMU and battery acquisition
+are not implemented; the firmware advertises only the drivers it has.
+Different motor drivers need a board-specific implementation of `setMotor`.
+
+## 3. Identify and calibrate the physical robots
+
+Start the GUI with the same fleet token. This example prompts without adding
+the token to shell history:
+
+```bash
+read -r -s -p "Fleet token: " RRV2_FLEET_TOKEN
+export RRV2_FLEET_TOKEN
+host/.venv-fleet/bin/python host/fleet_server.py
+```
+
+Allow the server through the computer's firewall on TCP 7447. Each connected
+robot appears with factory ID and IP, and streams immediately. Unknown robots
+show **needs calibration** and cannot move. Match each ID to its physical
+robot by powering them one at a time and labeling the chassis. IDs also appear
+as `robot_id` in the USB boot banner and `rrv2-<ID>.local` OTA hostname.
+
+Copy `configs/fleet.example.json` to ignored `configs/fleet.local.json`, replace
+the two placeholder keys with the real IDs, and enter the measured parameters:
+
+| Parameter | How to determine it |
+| --- | --- |
+| Left/right wheel diameter | Effective rolling diameter in metres, including tire |
+| Track width | Distance between left/right wheel contact centres, metres |
+| Left/right counts/revolution | Count change for **one output wheel** revolution, with this firmware's x4 quadrature decoding; include gearbox ratio |
+| Encoder signs | `+1` or `-1` so counts converted to distance increase for chassis-forward wheel rotation |
+| Motor signs | `+1` or `-1` so positive logical wheel speed drives that wheel forward |
+| Minimum PWM | Lowest dependable rolling PWM under load |
+| Maximum PWM | Conservative duty cap, at most 70 in this initial controller |
+| Wheel speed at full PWM | Wheel linear speed scale, m/s, estimated from a measured duty/speed relationship |
+| Cruise speed | Start at a low measured speed; default 0.12 m/s |
+
+Numbers in the example are placeholders, **not calibration for your robots**.
+Only set `calibrated: true` after verifying dimensions, counts, and signs.
+With the fleet server stopped, the existing USB bring-up/MOT/ENC tools can
+test each side with wheels lifted. The hardware capture history used opposite
+raw motor signs for the two sides; do not assume both signs are `+1`.
+
+Restart with the profiles:
+
+```bash
+host/.venv-fleet/bin/python host/fleet_server.py --config configs/fleet.local.json
+```
+
+Profile changes are loaded at startup and included in the capture, so each
+recording is traceable to its calibration. Factory ID and connection session
+are independent of profile names or geometry.
+
+## 4. Perform the physical 0.5 m test
+
+Place the robots in separate clear lanes, mark their starting positions, and
+measure a line 0.5 m forward for each. The controller uses encoder odometry;
+this is not SLAM or external localization, and there is no collision planner.
+The first test needs supervised motion with room for stopping/coasting.
+
+1. Confirm both cards show fresh telemetry, the correct IDs, and calibrated
+   profiles. Verify the expected sensor capabilities.
+2. Select both robots and click **Selected robots → 0.5 m forward**. This sets
+   their targets in one server action; motor start times may differ by a
+   control/network cycle and are not hardware synchronized.
+3. Watch encoder counts, PWM, position, target error, and streaming sensor
+   values. “Reached” requires the configured tolerance (default 0.02 m), STOP
+   acknowledgment, and a subsequent state with zero commanded PWM.
+4. Measure actual chassis travel with a ruler/tape. Correct wheel scale/signs
+   and repeat if actual distance differs from odometry. Wheel slip is not
+   observable from encoders alone; `reached` is not a ground-truth measurement.
+5. Check a supervised stop/disconnect test. A lost network connection or
+   missing telemetry cancels the waypoint. Reconnection starts a new local
+   origin and never resumes the old motion automatically.
+
+The host updates motor commands from measured pose at up to 10 Hz. Firmware
+requires short leases; a separate timer stops motors after expiry. Per-wheel
+encoder stalls, missing command ACKs, malformed packets, and excessive encoder
+jumps also stop/fault the affected robot. See the exact bounds in
+[FLEET_PROTOCOL.md](FLEET_PROTOCOL.md). These are software protections; keep
+physical access to power during the bench test.
+
+## 5. Update one robot over Wi-Fi
+
+Stop its waypoint in the GUI. Note the **ID and IP** on that robot's card.
+Keep the same network settings and that robot's hardware flags in the build.
+Use the new firmware's build string in the GUI to confirm the update afterward.
+
+```bash
+read -r -s -p "OTA password: " RRV2_OTA_PASSWORD
+export RRV2_OTA_PASSWORD
+pio run -e rrv2_ota -t upload --upload-port 192.168.1.123
+```
+
+Replace the example IP with the intended robot's IP. `rrv2-<ID>.local` may also
+work where mDNS is available. Upload explicitly to one robot at a time. The
+Arduino OTA service authenticates the password and stops motors before
+writing flash. It closes the fleet session; after reboot, the same ID returns
+with a new session and no active waypoint. The firmware uses Espressif's
+[ArduinoOTA implementation](https://github.com/espressif/arduino-esp32/tree/2.0.17/libraries/ArduinoOTA).
+
+Allow UDP 3232 to the robot and the uploader's return TCP connection through
+the host firewall; see [PlatformIO's OTA options](https://docs.platformio.org/en/latest/platforms/espressif32.html#over-the-air-ota-update).
+Use USB recovery if a new image cannot join Wi-Fi. This implementation does
+not promise automatic rollback of a faulty application. Credentials are
+compiled into firmware; preserve them when rebuilding, and use this system
+on a trusted local network.
+
+## Validation and limits
+
+```bash
+host/.venv/bin/python -m pytest -q host/tests
+pio run -e rrv2
+```
+
+The suite exercises Python/C++ packet compatibility and the actual C++ command
+guard, fragmented/bad packets, duplicate IDs, capacity limits, token checks,
+ID spoofing, different geometry/signs, heading-relative targets, capture
+contents, per-robot fault isolation, lease expiry, reconnect behavior, and
+uncalibrated/sensor-limited robots. USB regression tests remain included.
+
+Hardware Wi-Fi, OTA flashing, encoder calibration, motor response, and measured
+0.5 m travel still require the physical bench procedure above. The simulator
+validates software integration, not tire traction or real sensor wiring.
+See [the software validation record](VALIDATION_WIFI_2026-09-15.md) for the
+tested builds, 49-test result, rehearsal measurements, and GUI QA limitations.

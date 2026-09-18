@@ -26,6 +26,11 @@
 #include <Wire.h>
 #include <SparkFun_VL53L5CX_Library.h>
 #include <esp_arduino_version.h>
+#include <esp_timer.h>
+#include "fleet_config.h"
+#include "fleet_network.h"
+#include "tof_multi.h"
+#include <WiFi.h>
 
 #if VL53L5CX_NB_TARGET_PER_ZONE < 1 || VL53L5CX_NB_TARGET_PER_ZONE > 2
 #error "This rig supports VL53L5CX_NB_TARGET_PER_ZONE = 1 or 2."
@@ -53,14 +58,30 @@
 // Motors: DRV8410 dual H-bridge on the carrier (IN/IN interface per bridge;
 // xIN2 low + PWM on xIN1 = forward, xIN2 high + inverted PWM = reverse).
 // RRV2 extension commands: MOT L|R <pct> <ms> (timed, auto-stop), MOT STOP, ENC.
+#ifndef PIN_R_PWM
 #define PIN_R_PWM   3   // AIN1 (XIAO D2)
+#endif
+#ifndef PIN_R_DIR
 #define PIN_R_DIR   4   // AIN2 (XIAO D3)
+#endif
+#ifndef PIN_L_PWM
 #define PIN_L_PWM   5   // BIN1 (XIAO D4)
+#endif
+#ifndef PIN_L_DIR
 #define PIN_L_DIR   6   // BIN2 (XIAO D5)
+#endif
+#ifndef PIN_R_ENC_A
 #define PIN_R_ENC_A 2   // RH1  (XIAO D1)
+#endif
+#ifndef PIN_R_ENC_B
 #define PIN_R_ENC_B 44  // RH2  (XIAO D7)
+#endif
+#ifndef PIN_L_ENC_A
 #define PIN_L_ENC_A 1   // LH1  (XIAO D0)
+#endif
+#ifndef PIN_L_ENC_B
 #define PIN_L_ENC_B 43  // LH2  (XIAO D6)
+#endif
 #define MOT_CH_R    0   // LEDC channels 0/1 (LED define above reserves 2)
 #define MOT_CH_L    1
 #define MOT_PWM_HZ  20000
@@ -88,7 +109,13 @@ static_assert(FRAME_ENC_MAX >= FRAME_RAW_MAX + (FRAME_RAW_MAX + 253) / 254 + 2,
               "FRAME_ENC_MAX must cover COBS overhead ceil(raw/254) + encoder scratch byte + 0x00 delimiter");
 
 // ---------------- state ----------------
-SparkFun_VL53L5CX tof;
+// Three VL53L5CX behind the LPn decoder (include/tof_multi.h). The legacy USB
+// ranging stream and every sensor command act on position A; B and C are
+// addressed and initialised at boot but not yet streamed.
+static tofm::Fleet tofFleet;
+static SparkFun_VL53L5CX &tof = tofFleet.sensor[0];
+#define TOF_SWITCH_TIMEOUT_MS 3000    // boot waits this long for the ENABLE switch; loop() retries later
+#define TOF_RETRY_MS 3000             // how often loop() looks for sensors while none is online
 static VL53L5CX_ResultsData results;  // ~1.9 kB with 2 targets — keep global, not on the stack
 
 struct Config {
@@ -151,9 +178,13 @@ static int32_t readEnc(Encoder &e) {
 }
 
 static uint32_t motStopAt[2] = {0, 0};  // [0]=R, [1]=L; 0 = no deadline armed
+static volatile int8_t motorPct[2] = {0, 0};
+static SemaphoreHandle_t motorMutex;
+static esp_timer_handle_t motorTimer;
 
-// pct: -100..100, 0 = coast
+// Caller holds motorMutex. pct: -100..100, 0 = coast.
 static void setMotor(bool left, int pct) {
+  if (!RRV2_HAS_MOTORS) return;
   if (pct < -100) pct = -100;
   if (pct > 100) pct = 100;
   uint8_t ch = left ? MOT_CH_L : MOT_CH_R;
@@ -166,6 +197,22 @@ static void setMotor(bool left, int pct) {
     digitalWrite(dirPin, HIGH);
     ledcWrite(ch, MOT_PWM_MAX - duty);
   }
+  motorPct[left ? 1 : 0] = pct;
+}
+
+static void stopAllMotors() {
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
+  motStopAt[0] = motStopAt[1] = 0;
+  setMotor(false, 0); setMotor(true, 0);
+  xSemaphoreGive(motorMutex);
+}
+
+static void driveBoth(int left, int right, uint16_t ms) {
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
+  uint32_t deadline = millis() + ms;
+  motStopAt[0] = motStopAt[1] = deadline ? deadline : 1;
+  setMotor(true, left); setMotor(false, right);
+  xSemaphoreGive(motorMutex);
 }
 
 // ---------------- COBS + frame TX ----------------
@@ -198,7 +245,7 @@ static void sendFrame(const uint8_t *payload, size_t len) {
   // One write per frame: encoded block + delimiter. A short write means the
   // host stopped draining USB — that frame is torn on the wire (the host's
   // COBS resync drops it). Counted and reported in the banner.
-  if (Serial.write(enc, n) != n) shortWrites++;
+  if (Serial && Serial.write(enc, n) != n) shortWrites++;
 }
 
 static void sendText(uint8_t type, const char *s) {
@@ -217,6 +264,7 @@ static void logf(const char *fmt, ...) {
   vsnprintf(tmp, sizeof(tmp), fmt, args);
   va_end(args);
   sendText(FRAME_LOG, tmp);
+  fleetSendLog(tmp);
 }
 
 static void ack(const char *s) { sendText(FRAME_ACK, s); }
@@ -348,6 +396,7 @@ static void emitRangingFrame(const VL53L5CX_ResultsData &d,
   }
 
   sendFrame(p, o);
+  fleetSendTof(p, o);
 }
 
 // ---------------- sensor config ----------------
@@ -439,6 +488,8 @@ static void printBanner() {
   logf("MARKER_STUDY_BANNER");
   logf("protocol_version=%d", PROTOCOL_VERSION);
   logf("fw_build=%s %s", __DATE__, __TIME__);
+  logf("robot_id=%s", fleetRobotId());
+  logf("fleet_protocol_version=1");
   logf("nb_target_per_zone=%u", (unsigned)VL53L5CX_NB_TARGET_PER_ZONE);
 #ifdef VL53L5CX_DISABLE_MOTION_INDICATOR
   logf("motion_indicator=disabled");
@@ -464,6 +515,8 @@ static void printBanner() {
   logf("silicon_temp=unavailable_sentinel_-128");
   logf("cmd_seq=%lu", (unsigned long)cmdSeq);
   logf("sensor_online=%d", tofOk ? 1 : 0);
+  logf("tof_positions=A@0x%02X:%d B@0x%02X:%d C@0x%02X:%d", tofm::ADDR[0], tofFleet.present[0],
+       tofm::ADDR[1], tofFleet.present[1], tofm::ADDR[2], tofFleet.present[2]);
   logf("streaming=%d", cfg.streaming ? 1 : 0);
   logf("READY");
 }
@@ -735,15 +788,17 @@ static void cmdRes(const char *args) {
 // Timed-run watchdog: MOT commands arm a deadline; expiry coasts the motor.
 // Runs every loop() pass regardless of sensor state.
 static void motorService() {
+  // Independent 10 ms esp_timer task also calls this: a stalled main loop,
+  // serial reader, or sensor transaction cannot keep extending a motor lease.
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
   uint32_t now = millis();
   for (int i = 0; i < 2; i++) {
     if (motStopAt[i] && (int32_t)(now - motStopAt[i]) >= 0) {
       motStopAt[i] = 0;
       setMotor(i == 1, 0);
-      logf("mot: %s auto-stop, enc L=%ld R=%ld", i ? "L" : "R",
-           (long)readEnc(encL), (long)readEnc(encR));
     }
   }
+  xSemaphoreGive(motorMutex);
 }
 
 static void cmdMot(char *args) {
@@ -755,11 +810,13 @@ static void cmdMot(char *args) {
   upstr(sub);
 
   if (strcmp(sub, "STOP") == 0) {
-    motStopAt[0] = motStopAt[1] = 0;
-    setMotor(false, 0);
-    setMotor(true, 0);
+    stopAllMotors();
+    fleetStopSession();  // Cancel host ownership too; an old waypoint cannot re-drive.
     ackOk("ACK MOT STOP");
     return;
+  }
+  if (!RRV2_HAS_MOTORS || fleetOwnsMotors() || fleetUpdating()) {
+    ack("ERR motors unavailable or owned by WiFi fleet controller"); return;
   }
   // tokenize up to 3 numeric args after the sub-verb
   char *tok[3] = {nullptr, nullptr, nullptr};
@@ -784,10 +841,7 @@ static void cmdMot(char *args) {
       ack("ERR MOT B takes <pctL> <pctR> <ms> or <pct> <ms>");
       return;
     }
-    uint32_t stopAt = millis() + (uint32_t)ms;
-    setMotor(true, (int)pctL);
-    setMotor(false, (int)pctR);
-    motStopAt[1] = motStopAt[0] = stopAt;
+    driveBoth((int)pctL, (int)pctR, (uint16_t)ms);
     snprintf(msg, sizeof(msg), "ACK MOT B %ld %ld %ld enc L=%ld R=%ld",
              pctL, pctR, ms, (long)readEnc(encL), (long)readEnc(encR));
     ackOk(msg);
@@ -804,8 +858,11 @@ static void cmdMot(char *args) {
     ack("ERR MOT takes L|R <pct -100..100> <ms 50-10000>");
     return;
   }
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
+  uint32_t deadline = millis() + (uint32_t)ms;
+  motStopAt[left ? 1 : 0] = deadline ? deadline : 1;
   setMotor(left, (int)pct);
-  motStopAt[left ? 1 : 0] = millis() + (uint32_t)ms;
+  xSemaphoreGive(motorMutex);
   snprintf(msg, sizeof(msg), "ACK MOT %s %ld %ld enc L=%ld R=%ld",
            left ? "L" : "R", pct, ms, (long)readEnc(encL), (long)readEnc(encR));
   ackOk(msg);
@@ -881,54 +938,24 @@ static void pollCommands() {
 }
 
 // ---------------- setup / loop ----------------
-void setup() {
-  ledPwmOk = ledInitHw();  // RRV2: always false (no LED hardware)
-
-  // Motors first: DRV8410 inputs low (coast) before anything else can glitch them.
-  pinMode(PIN_R_DIR, OUTPUT);
-  digitalWrite(PIN_R_DIR, LOW);
-  pinMode(PIN_L_DIR, OUTPUT);
-  digitalWrite(PIN_L_DIR, LOW);
-  ledcSetup(MOT_CH_R, MOT_PWM_HZ, MOT_PWM_BITS);
-  ledcAttachPin(PIN_R_PWM, MOT_CH_R);
-  ledcWrite(MOT_CH_R, 0);
-  ledcSetup(MOT_CH_L, MOT_PWM_HZ, MOT_PWM_BITS);
-  ledcAttachPin(PIN_L_PWM, MOT_CH_L);
-  ledcWrite(MOT_CH_L, 0);
-  // Encoder lines pass 50k/100k dividers on the carrier: read with NO
-  // internal pulls — a pull-up shifts the divider's low level above threshold.
-  pinMode(PIN_R_ENC_A, INPUT);
-  pinMode(PIN_R_ENC_B, INPUT);
-  pinMode(PIN_L_ENC_A, INPUT);
-  pinMode(PIN_L_ENC_B, INPUT);
-  encR.prev = (digitalRead(PIN_R_ENC_A) << 1) | digitalRead(PIN_R_ENC_B);
-  encL.prev = (digitalRead(PIN_L_ENC_A) << 1) | digitalRead(PIN_L_ENC_B);
-  attachInterrupt(digitalPinToInterrupt(PIN_R_ENC_A), isrEncR, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_R_ENC_B), isrEncR, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_L_ENC_A), isrEncL, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_L_ENC_B), isrEncL, CHANGE);
-
-  Serial.begin(SERIAL_BAUD);
-  uint32_t t0 = millis();
-  while (!Serial && millis() - t0 < 3000) delay(10);  // native CDC: wait briefly for the host, never forever
-
-  logf("boot: RRV2 fw (VL53L5CX + interface), protocol v%d", PROTOCOL_VERSION);
-
-  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
-  Wire.setClock(I2C_HZ);
-
-  // begin() uploads ~84 kB of sensor firmware over I2C — a visible ~1-3 s
-  // pause here is NORMAL, not a hang. Use one clean attempt; if it fails,
-  // correct wiring/power and reset the board instead of continuing ambiguously.
-  logf("init: VL53L5CX begin() (I2C %lu Hz) — uploads ~84 kB over I2C, takes a few seconds...",
-       (unsigned long)i2cHz);
-  tofOk = tof.begin(TOF_I2C_ADDR, Wire);
+// Runs the three-sensor assignment sequence and, if A is present, applies the
+// configured ranging settings and starts streaming. Called at boot and again
+// from loop() when sensors show up later (ENABLE switch flipped after power-up).
+static void bringUpTof(uint32_t switchTimeoutMs) {
+  tofOk = false;
+  if (RRV2_HAS_TOF) {
+    // Brings A/B/C up one at a time through the LPn decoder and gives each its
+    // own address (0x2A/0x2B/0x2C). Blocks until the ENABLE switch is on, at
+    // most TOF_SWITCH_TIMEOUT_MS. Missing B or C is tolerated; A is required.
+    tofm::Result r = tofm::assignAll(tofFleet, Wire, Serial, switchTimeoutMs, true);
+    logf("init: tof sequence %s, A=%d B=%d C=%d", tofm::resultName(r),
+         tofFleet.present[0], tofFleet.present[1], tofFleet.present[2]);
+    tofOk = (r == tofm::OK || r == tofm::SENSOR_MISSING) && tofFleet.present[0];
+  }
 
   if (tofOk) {
-    logf("init: sensor online (I2C %lu Hz)", (unsigned long)i2cHz);
-    // Must come AFTER begin(): the library allocates its internal IO object
-    // inside begin(); calling this earlier stores through a null pointer.
-    tof.setWireMaxPacketSize(WIRE_MAX_PACKET);
+    logf("init: sensor A online at 0x%02X (I2C %lu Hz)", tofm::ADDR[0], (unsigned long)i2cHz);
+    // assignAll() already raised the Wire packet size after each begin().
     if (!applySensorConfig()) logf("init: WARNING — some config was rejected, banner shows read-back values");
     refreshConfigFromSensor();
     if (!tof.startRanging()) {
@@ -939,14 +966,107 @@ void setup() {
     // succeeded or failed.
     printBanner();
   } else {
-    logf("init: VL53L5CX NOT FOUND on 0x%02X (SDA=%d SCL=%d) — check wiring/power. Still answering commands.", TOF_I2C_ADDR, I2C_SDA_PIN, I2C_SCL_PIN);
+    logf("init: VL53L5CX A NOT READY (SDA=%d SCL=%d) — ENABLE switch, wiring or power. Still answering commands.", I2C_SDA_PIN, I2C_SCL_PIN);
     printBanner();  // banner still goes out with sensor_online=0 so the host can see what happened
   }
+}
+
+void setup() {
+  motorMutex = xSemaphoreCreateMutex();
+  configASSERT(motorMutex);
+  ledPwmOk = ledInitHw();  // RRV2: always false (no LED hardware)
+
+  // Motors first: DRV8410 inputs low (coast) before anything else can glitch them.
+#if RRV2_HAS_MOTORS
+  pinMode(PIN_R_DIR, OUTPUT);
+  digitalWrite(PIN_R_DIR, LOW);
+  pinMode(PIN_L_DIR, OUTPUT);
+  digitalWrite(PIN_L_DIR, LOW);
+  ledcSetup(MOT_CH_R, MOT_PWM_HZ, MOT_PWM_BITS);
+  ledcAttachPin(PIN_R_PWM, MOT_CH_R);
+  ledcWrite(MOT_CH_R, 0);
+  ledcSetup(MOT_CH_L, MOT_PWM_HZ, MOT_PWM_BITS);
+  ledcAttachPin(PIN_L_PWM, MOT_CH_L);
+  ledcWrite(MOT_CH_L, 0);
+#endif
+  esp_timer_create_args_t timerArgs = {};
+  timerArgs.callback = [](void *) { motorService(); };
+  timerArgs.name = "motor_lease";
+  ESP_ERROR_CHECK(esp_timer_create(&timerArgs, &motorTimer));
+  ESP_ERROR_CHECK(esp_timer_start_periodic(motorTimer, 10000));
+  // Encoder lines pass 50k/100k dividers on the carrier: read with NO
+  // internal pulls — a pull-up shifts the divider's low level above threshold.
+#if RRV2_HAS_ENCODERS
+  pinMode(PIN_R_ENC_A, INPUT);
+  pinMode(PIN_R_ENC_B, INPUT);
+  pinMode(PIN_L_ENC_A, INPUT);
+  pinMode(PIN_L_ENC_B, INPUT);
+  encR.prev = (digitalRead(PIN_R_ENC_A) << 1) | digitalRead(PIN_R_ENC_B);
+  encL.prev = (digitalRead(PIN_L_ENC_A) << 1) | digitalRead(PIN_L_ENC_B);
+  attachInterrupt(digitalPinToInterrupt(PIN_R_ENC_A), isrEncR, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_R_ENC_B), isrEncR, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_L_ENC_A), isrEncL, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_L_ENC_B), isrEncL, CHANGE);
+#endif
+
+  Serial.begin(SERIAL_BAUD);
+  Serial.setTxTimeoutMs(10);
+  fleetBegin(driveBoth, stopAllMotors);
+  uint32_t t0 = millis();
+  while (!Serial && millis() - t0 < 3000) delay(10);  // native CDC: wait briefly for the host, never forever
+
+  logf("boot: RRV2 fw (VL53L5CX + interface), protocol v%d", PROTOCOL_VERSION);
+
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
+  Wire.setClock(I2C_HZ);
+  Wire.setTimeOut(20);
+
+  // begin() uploads ~84 kB of sensor firmware over I2C — a visible ~1-3 s
+  // pause here is NORMAL, not a hang. Use one clean attempt; if it fails,
+  // correct wiring/power and reset the board instead of continuing ambiguously.
+  logf("init: VL53L5CX begin() (I2C %lu Hz) — uploads ~84 kB over I2C, takes a few seconds...",
+       (unsigned long)i2cHz);
+  bringUpTof(TOF_SWITCH_TIMEOUT_MS);
+}
+
+static void logWifiChanges() {
+  static uint32_t last = 0;
+  static int lastStatus = -1;
+  uint32_t now = millis();
+  if (now - last < 1000) return;
+  last = now;
+  int s = WiFi.status();
+  if (s == lastStatus) return;
+  lastStatus = s;
+  if (s == WL_CONNECTED) logf("wifi: connected ssid=%s ip=%s rssi=%d host=rrv2-%s ota=%s",
+                              WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI(),
+                              fleetRobotId(), strlen(RRV2_OTA_PASSWORD) >= 12 ? "on" : "off");
+  else logf("wifi: not connected (status %d)", s);
+}
+
+// Sensors that were off at boot (ENABLE switch, power) are brought up as soon
+// as they appear. The sequence blocks for ~8 s, so the fleet session is closed
+// first: motors coast, the host sees a clean disconnect, and the robot
+// reconnects with a new session afterwards.
+static void retryTofIfAbsent() {
+  static uint32_t last = 0;
+  if (!RRV2_HAS_TOF || tofOk || fleetUpdating()) return;
+  uint32_t now = millis();
+  if (now - last < TOF_RETRY_MS) return;
+  last = now;
+  if (!tofm::anySensor(tofFleet, Wire)) return;
+  logf("tof: sensors detected after boot, running bring-up (fleet session closed meanwhile)");
+  fleetStopSession();
+  bringUpTof(500);
 }
 
 void loop() {
   pollCommands();
   motorService();  // must run even when the sensor is offline or paused
+  logWifiChanges();
+  retryTofIfAbsent();
+  fleetPoll(readEnc(encL), readEnc(encR), motorPct[1], motorPct[0],
+            tofOk, cfg.streaming, seqNum);
 
   if (!tofOk || !cfg.streaming) return;
 

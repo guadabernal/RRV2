@@ -7,17 +7,48 @@ H-bridge with quadrature encoders. This is the live descendant of the
 ([PROTOCOL.md](PROTOCOL.md), still v1, plus the additive §6 motor commands)
 and the host tools that produced the rig's captures run here unmodified.
 
+## Wi-Fi fleet, OTA, and live waypoint GUI
+
+The C++ firmware now supports Wi-Fi streaming and password-protected OTA.
+The computer's fleet server handles **1–4 robots** with factory chip IDs,
+per-robot hardware/calibration profiles, full sensor captures, encoder-based
+waypoint guidance, and a native live GUI. Every Wi-Fi packet carries a robot
+ID and connection session. The initial preset is **0.5 m forward** for the
+selected robots, with command acknowledgments and onboard motor timeouts.
+
+Start with the two-robot simulator:
+
+```bash
+uv venv --python 3.12 host/.venv-fleet
+uv pip install --python host/.venv-fleet/bin/python -r host/requirements-fleet.txt
+host/.venv-fleet/bin/python host/fleet_server.py --demo
+```
+
+See **[Wi-Fi fleet setup and two-robot test](docs/WIFI_FLEET.md)** for router
+settings, initial USB installation, calibration, running on physical robots,
+and OTA upload commands. [Fleet protocol](docs/FLEET_PROTOCOL.md) specifies the
+new network framing; the existing USB format is unchanged. Example geometry
+must be measured and marked calibrated before a physical robot can move.
+
 ## Layout
 
 ```
 RRV2/
-├── platformio.ini            two envs: rrv2 (main firmware), bringup (bare-metal console)
+├── platformio.ini            rrv2, rrv2_ota, bringup, conntest, tofinit
 ├── src/main.cpp              VL53L5CX + COBS wire protocol + MOT/ENC motor commands
+├── src/fleet_network.cpp     Wi-Fi streaming, command routing, ArduinoOTA
+├── src/tof_multi.cpp         three VL53L5CX on one bus via the LPn decoder (include/tof_multi.h)
+├── include/fleet_*.h         network config, packet format, command guards
 ├── src/bringup.cpp           motor ramp / encoder direction / I2C scan / ToF id probe
+├── src/conntest.cpp          USB/serial/I2C/SPI connection test (env conntest)
+├── src/tofinit.cpp           three-sensor bring-up bench sketch (env tofinit)
 ├── PROTOCOL.md               authoritative wire spec (v1 + §6 RRV2 extensions)
 ├── configs/trials/           trial YAMLs (schema below)
 ├── host/                     Python host tools (venv in host/.venv)
 │   ├── link.py, protocol.py             serial link, COBS, frame pack/unpack
+│   ├── fleet_server.py, fleet_gui.py    concurrent fleet server + native live GUI
+│   ├── fleet_navigation.py             per-robot odometry + waypoint guidance
+│   ├── fleet_protocol.py, fleet_sim.py  Wi-Fi framing + simulated TCP robots
 │   ├── orient.py                        two-position orientation wizard (run after mounting)
 │   ├── runner.py, quick_test.py         trial state machine; one-command tape/LED test
 │   ├── quick_report.py, plot_grid.py, analyze.py     figures + metrics from a trial dir
@@ -43,6 +74,27 @@ RRV2/
 transform depends on how the sensor is mounted, and the robot mount is new.
 The first real `quick_test.py` run launches the two-position wizard
 automatically (or run `host/orient.py`).
+
+## Three ToF sensors on one bus
+
+The sense board carries three VL53L5CX on I2C line 1 (GPIO8/7) behind an
+SN74LVC139 + LVC86 network that drives each sensor's LPn. Select bits are
+GPIO9 (LSB) and GPIO10 (MSB); a physical ENABLE switch (active low) gates all
+three. Every VL53L5CX boots at 0x29, so `src/tof_multi.cpp` brings them up one
+at a time and moves A/B/C to 0x2A/0x2B/0x2C (7-bit) on every boot. Addresses
+survive ESP32 resets and LPn toggles but not a sensor power cycle; a sensor
+that has ranged keeps answering with LPn low, so warm sensors are stopped and
+re-initialised first. `main.cpp` streams position A over USB and Wi-Fi and
+retries the bring-up if the sensors appear after boot. Bench tools:
+`pio run -e tofinit -t upload` (INIT/SCAN/WALK/SEL/PINS/LPNTEST/RAWID/STOPRAW
+over a 115200 monitor) and `pio run -e conntest -t upload`.
+
+Verified 2026-09-18 on robot `ccac39d9b4dc`: cold and warm boots, all three
+ranging 8x8 @10 Hz, two OTA updates over the Opal bench router with the robot
+on its own power. Every fault found during bring-up was a cold solder joint
+(GPIO10 to the decoder, B's LPn plug); the boards and firmware were fine.
+Three ranging sensors plus Wi-Fi exceed the XIAO's 3.3 V regulator; give the
+sensors their own regulator before running the fleet firmware for real.
 
 ## Build and flash
 
@@ -72,7 +124,7 @@ plain ASCII lines — a serial monitor can type `PING`, `CFG`, `BANNER`,
 cd host && .venv/bin/python -m pytest -q tests
 ```
 
-28 tests: COBS/link resync, every command's ACK/ERR against the synthetic
+Tests cover COBS/link resync, every command's ACK/ERR against the synthetic
 device (`tests/synth_device.py`, the executable spec of the firmware),
 dihedral transforms, a full mini-trial through the runner, and the quick
 tape/LED workflow end to end. `--synth` on `runner.py` and `quick_test.py`
@@ -95,8 +147,8 @@ gaps (`data/robot_video_20260730_*`).
   encoders D0/D6/D1/D7 (read with **no internal pulls** — the carrier has
   50k/100k dividers). `MOT L|R|B <pct> <ms>` timed runs, `MOT STOP`, and `ENC`
   per PROTOCOL.md §6; `collect_round.py` / `collect_video_round.py` use them.
-  Encoder counts appear only in command ACKs so far, not in the ranging
-  frame stream.
+  Encoder counts also stream at 20 Hz in the Wi-Fi fleet STATE packets.
+  The legacy USB ranging frame layout remains unchanged.
 - BNO085 IMU on CN1 (SPI) not yet brought up.
 - Second I2C line (GPIO41/42) and the SN74LVC139/86 multi-sensor select
   scheme not yet in use.

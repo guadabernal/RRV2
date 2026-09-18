@@ -1,0 +1,86 @@
+"""Bounded, ID-addressed Wi-Fi packets. Independent of the legacy USB framing."""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+import struct
+
+VERSION = 1
+HEADER = struct.Struct("<2sBBHQIII")
+HELLO_DATA = struct.Struct("<I32s48s")
+STATE_DATA = struct.Struct("<iibbbBII")
+ACK_DATA = struct.Struct("<IB")
+COMMAND_DATA = struct.Struct("<BbbH32s")
+HELLO, STATE, TOF, ACK, COMMAND, LOG = range(1, 7)
+WELCOME, DRIVE, STOP = range(3)
+MOTORS, ENCODERS, TOF_SENSOR = 1, 2, 4
+MAX_PAYLOAD = 4096
+
+
+class WireError(ValueError):
+    pass
+
+
+def robot_key(robot_id: int) -> str:
+    return f"{robot_id:012x}"
+
+
+def newer(seq: int, previous: int) -> bool:
+    return 0 < ((seq - previous) & 0xFFFFFFFF) < 0x80000000
+
+
+@dataclass
+class Packet:
+    kind: int
+    robot_id: int
+    session_id: int
+    seq: int
+    uptime_ms: int
+    payload: bytes = b""
+
+    def encode(self) -> bytes:
+        if not 0 < self.robot_id <= 0xFFFFFFFFFFFFFFFF or not self.session_id:
+            raise WireError("robot ID and session ID must be nonzero")
+        if len(self.payload) > MAX_PAYLOAD or self.kind not in range(1, 7):
+            raise WireError("invalid packet type or length")
+        return HEADER.pack(b"RR", VERSION, self.kind, len(self.payload),
+                           self.robot_id, self.session_id, self.seq, self.uptime_ms) + self.payload
+
+
+async def read_packet(reader: asyncio.StreamReader, timeout: float = 2.0) -> Packet:
+    async def read():
+        raw = await reader.readexactly(HEADER.size)
+        magic, version, kind, size, robot_id, session, seq, uptime = HEADER.unpack(raw)
+        if magic != b"RR" or version != VERSION or kind not in range(1, 7):
+            raise WireError("invalid fleet header")
+        if size > MAX_PAYLOAD or not robot_id or not session:
+            raise WireError("invalid fleet length or identity")
+        payload = await reader.readexactly(size)
+        return Packet(kind, robot_id, session, seq, uptime, payload)
+    return await asyncio.wait_for(read(), timeout)
+
+
+def unpack_state(payload: bytes) -> dict:
+    if len(payload) != STATE_DATA.size:
+        raise WireError("invalid state size")
+    left, right, pwm_l, pwm_r, rssi, flags, heap, tof_seq = STATE_DATA.unpack(payload)
+    if abs(pwm_l) > 100 or abs(pwm_r) > 100:
+        raise WireError("invalid motor PWM")
+    return dict(encoder_left=left, encoder_right=right, pwm_left=pwm_l, pwm_right=pwm_r,
+                rssi_dbm=rssi, sensor_online=bool(flags & 1), streaming=bool(flags & 2),
+                free_heap_bytes=heap, tof_seq=tof_seq)
+
+
+def unpack_tof(payload: bytes) -> dict:
+    # Retain every sensor value, including all targets, status, signal and ambient.
+    import dataclasses
+    import protocol
+    try:
+        frame = protocol.unpack_ranging(payload)
+    except protocol.ProtocolError as exc:
+        raise WireError(str(exc)) from exc
+    result = {}
+    for field in dataclasses.fields(frame):
+        value = getattr(frame, field.name)
+        result[field.name] = value.tolist() if hasattr(value, "tolist") else value
+    return result

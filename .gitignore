@@ -14,5 +14,10 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+.venv-fleet/
 
 .DS_Store
+
+# LAN credentials / per-robot calibration
+include/robot_local.h
+configs/fleet.local.json

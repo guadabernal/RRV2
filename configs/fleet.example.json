@@ -1,0 +1,34 @@
+{
+  "robots": {
+    "REPLACE_WITH_FIRST_CHIP_ID": {
+      "name": "Robot 1",
+      "calibrated": false,
+      "wheel_diameter_left_m": 0.065,
+      "wheel_diameter_right_m": 0.065,
+      "track_width_m": 0.14,
+      "counts_per_rev_left": 1440,
+      "counts_per_rev_right": 1440,
+      "encoder_sign_left": 1,
+      "encoder_sign_right": 1,
+      "motor_sign_left": 1,
+      "motor_sign_right": -1,
+      "min_pwm": 25,
+      "max_pwm": 55,
+      "wheel_speed_at_full_pwm_mps": 0.4,
+      "cruise_speed_mps": 0.12
+    },
+    "REPLACE_WITH_SECOND_CHIP_ID": {
+      "name": "Robot 2",
+      "calibrated": false,
+      "wheel_diameter_left_m": 0.08,
+      "wheel_diameter_right_m": 0.08,
+      "track_width_m": 0.18,
+      "counts_per_rev_left": 1920,
+      "counts_per_rev_right": 1920,
+      "encoder_sign_left": 1,
+      "encoder_sign_right": 1,
+      "motor_sign_left": 1,
+      "motor_sign_right": 1
+    }
+  }
+}
