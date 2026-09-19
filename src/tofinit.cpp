@@ -114,7 +114,7 @@ static void runInit() {
   heldSel = -1;
   prefs.remove("hold");
   for (int i = 0; i < tofm::N; ++i) { ranging[i] = false; frames[i] = 0; }
-  tofm::Result r = tofm::assignAll(fleet, Wire, Serial, 60000, true);
+  tofm::Result r = tofm::assignAll(fleet, Serial, 60000, true);
   Serial.printf("tof: sequence result = %s\n", tofm::resultName(r));
   if (r != tofm::OK && r != tofm::SENSOR_MISSING) return;
   for (int i = 0; i < tofm::N; ++i) {

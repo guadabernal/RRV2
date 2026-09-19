@@ -71,15 +71,21 @@ def unpack_state(payload: bytes) -> dict:
                 free_heap_bytes=heap, tof_seq=tof_seq)
 
 
+MAX_SENSORS = 3
+
+
 def unpack_tof(payload: bytes) -> dict:
-    # Retain every sensor value, including all targets, status, signal and ambient.
+    # Payload = [sensor index][legacy v1 ranging payload]. Retain every sensor
+    # value, including all targets, status, signal and ambient.
     import dataclasses
     import protocol
+    if not payload or payload[0] >= MAX_SENSORS:
+        raise WireError("invalid ToF sensor index")
     try:
-        frame = protocol.unpack_ranging(payload)
+        frame = protocol.unpack_ranging(payload[1:])
     except protocol.ProtocolError as exc:
         raise WireError(str(exc)) from exc
-    result = {}
+    result = {"sensor": payload[0]}
     for field in dataclasses.fields(frame):
         value = getattr(frame, field.name)
         result[field.name] = value.tolist() if hasattr(value, "tolist") else value

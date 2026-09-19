@@ -19,21 +19,31 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <SparkFun_VL53L5CX_Library.h>
+#include "board_config.h"
 
 namespace tofm {
-constexpr int N = 3;
+constexpr int N = TOF_COUNT;
 constexpr uint8_t DEFAULT_ADDR = 0x29;
-constexpr uint8_t ADDR[N] = {0x2A, 0x2B, 0x2C};  // never the default, so an unassigned sensor cannot collide
-constexpr char NAME[N] = {'A', 'B', 'C'};
-constexpr int PIN_SEL_A = 9;   // LSB
-constexpr int PIN_SEL_B = 10;  // MSB
+constexpr char NAME[3] = {'A', 'B', 'C'};
+#if defined(TOF_TOPOLOGY_DECODER)
+// Three sensors on one bus: each is moved off 0x29 to its own address at boot.
+constexpr uint8_t ADDR[3] = {0x2A, 0x2B, 0x2C};  // never the default, so an unassigned sensor cannot collide
+constexpr int PIN_SEL_A = TOF_SEL_A_PIN;   // LSB
+constexpr int PIN_SEL_B = TOF_SEL_B_PIN;   // MSB
+#else
+// One sensor per bus: all stay at the factory address; a shared LPn is held high.
+constexpr uint8_t ADDR[3] = {0x29, 0x29, 0x29};
+constexpr int PIN_ENABLE = TOF_ENABLE_PIN;
+#endif
 enum Sel : uint8_t { SEL_A = 0b00, SEL_B = 0b01, SEL_C = 0b10, SEL_ALL = 0b11 };
 enum Result { OK, SENSOR_MISSING, SWITCH_TIMEOUT, DECODER_FAULT, INIT_FAILED, ASSIGN_FAILED };
 
 struct Fleet {
   SparkFun_VL53L5CX sensor[N];
-  bool present[N] = {false, false, false};
+  TwoWire *bus[N];                 // the I2C bus each position lives on
+  bool present[N] = {};
   Sel sel = SEL_A;
+  Fleet();
 };
 
 const char *resultName(Result r);
@@ -49,7 +59,7 @@ bool rawStopRanging(TwoWire &bus, uint8_t addr, Stream *log = nullptr);
 // True if any sensor answers with everything enabled (default or assigned
 // address). A few probes; leaves the select lines at 00. Used to notice the
 // ENABLE switch being turned on after boot.
-bool anySensor(Fleet &f, TwoWire &bus);
+bool anySensor(Fleet &f);
 // I2C bus recovery: if a slave was left mid-transaction by a reset it can hold SDA
 // low; clock SCL until it releases, then issue a STOP. Call before Wire.begin().
 void busRecover(int sda, int scl, Stream *log = nullptr);
@@ -57,10 +67,12 @@ const char *selName(Sel s);
 bool probe(TwoWire &bus, uint8_t addr);
 // Drive the select lines to `next`, one bit per step (a two-bit change goes
 // through an intermediate state). Call only with no I2C transaction in flight.
-void selectLines(Fleet &f, Sel next);
+void selectLines(Fleet &f, Sel next);   // no-op in the per-bus topology
 // The whole startup sequence. OK: every sensor assigned, all enabled.
 // SENSOR_MISSING (only with continueOnMissing): sensors that never answered were
 // skipped, the rest are enabled. Any other result aborts with the select lines
 // left in the state where it failed, never in the all-enabled state.
-Result assignAll(Fleet &f, TwoWire &bus, Stream &log, uint32_t switchTimeoutMs, bool continueOnMissing);
+// Buses must already be begun. Decoder topology: the LPn select walk. Per-bus
+// topology: enable line high, then each sensor initialised on its own bus.
+Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueOnMissing);
 }  // namespace tofm

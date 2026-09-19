@@ -7,7 +7,8 @@
 void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)());
 void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
                bool sensorOnline, bool streaming, uint32_t tofSeq);
-void fleetSendTof(const uint8_t *payload, size_t length);
+// TOF packet payload = [sensor index 0..2][legacy v1 ranging payload].
+void fleetSendTof(uint8_t sensor, const uint8_t *payload, size_t length);
 void fleetSendLog(const char *text);
 bool fleetOwnsMotors();
 bool fleetUpdating();

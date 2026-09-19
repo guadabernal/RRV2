@@ -174,7 +174,13 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
   }
 }
 
-void fleetSendTof(const uint8_t *p, size_t n) { if (guard.welcomed) queue(fleet::TOF, p, n); }
+void fleetSendTof(uint8_t sensor, const uint8_t *p, size_t n) {
+  static uint8_t buf[fleet::MAX_PAYLOAD];
+  if (!guard.welcomed || n + 1 > sizeof(buf)) return;
+  buf[0] = sensor;
+  memcpy(buf + 1, p, n);
+  queue(fleet::TOF, buf, n + 1);
+}
 void fleetSendLog(const char *s) { if (guard.welcomed) queue(fleet::LOG, reinterpret_cast<const uint8_t *>(s), strlen(s)); }
 bool fleetOwnsMotors() { return guard.welcomed; }
 bool fleetUpdating() { return updating; }

@@ -39,7 +39,7 @@ allowing firmware to reject delayed motion without synchronizing wall clocks.
 | --- | --- | --- |
 | 1 HELLO | robot → host | `<I32s48s`: capability bits, fleet token, NUL-padded firmware/build string |
 | 2 STATE | robot → host | `<iibbbBII`, 20 bytes: encoder L/R int32, actual PWM L/R int8, RSSI int8, flags uint8, free heap uint32, next USB ranging sequence uint32 |
-| 3 TOF | robot → host | Entire decoded v1 ranging payload, including its `0x01` type byte; see legacy protocol §3 |
+| 3 TOF | robot → host | One byte sensor index (0 = A, 1 = B, 2 = C), then the entire v1 ranging payload including its `0x01` type byte; see legacy protocol §3 |
 | 4 ACK | robot → host | `<IB`: acknowledged host command sequence and result |
 | 5 COMMAND | host → robot | `<BbbH32s`, 37 bytes: opcode, signed PWM L/R, lease milliseconds, fleet token |
 | 6 LOG | robot → host | UTF-8 diagnostic text |
@@ -51,8 +51,8 @@ ToF is distinguishable from an absent sensor. No IMU or battery values are
 fabricated; drivers for those are not present in this repository.
 
 STATE is sent at approximately **20 Hz**, even without a ToF or while ranging
-is paused. TOF is sent on every new sensor result at its configured frequency
-(default 10 Hz), preserving all 16/64 zones, all compiled targets, distances,
+is paused. TOF is sent on every new result of every sensor at its configured frequency
+(default 10 Hz each; three sensors share the bus), preserving all 16/64 zones, all compiled targets, distances,
 status, signal, ambient, SPAD counts, sigma, reflectance, and configuration.
 The GUI can show all these fields; JSONL captures keep every received value.
 

@@ -75,6 +75,22 @@ transform depends on how the sensor is mounted, and the robot mount is new.
 The first real `quick_test.py` run launches the two-position wizard
 automatically (or run `host/orient.py`).
 
+## Boards and pins
+
+Every GPIO each robot uses is recorded in one file per board under
+`include/boards/`, selected at build time:
+
+| Robot | Module | Env | Pin map | ToF | IMU | Camera |
+|---|---|---|---|---|---|---|
+| 1 | XIAO ESP32S3 Plus, 16 MB | `rrv2`, `rrv2_ota` | `include/boards/plus.h` | 3 on I2C line 1 behind the LPn decoder (SEL GPIO9/10) | BNO085 on SPI PLUS 1 (13/12/11, CS 38, INT 39, RST 40) | none |
+| 2 "CAM" | XIAO ESP32S3 Sense, 8 MB + PSRAM | `rrv2_cam`, `rrv2_cam_ota` | `include/boards/cam.h` | 2, one per I2C line (8/7 and 41/42), shared LPn GPIO9 | not attached; must be I2C | OV3660, GPIO10-18/38-40/47/48 |
+
+`include/board_config.h` picks the file from `-DRRV2_BOARD_PLUS` or
+`-DRRV2_BOARD_CAM`; `include/robot_local.h` (git-ignored) can still override
+any guarded pin for a single unit. The boot banner reports `board=` and
+`tof_positions=`. Robot 2's motor and encoder pins are assumed to match
+robot 1 until its carrier is checked.
+
 ## Three ToF sensors on one bus
 
 The sense board carries three VL53L5CX on I2C line 1 (GPIO8/7) behind an

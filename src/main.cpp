@@ -28,6 +28,7 @@
 #include <esp_arduino_version.h>
 #include <esp_timer.h>
 #include "fleet_config.h"
+#include "board_config.h"   // per-robot pin map (include/boards/*.h)
 #include "fleet_network.h"
 #include "tof_multi.h"
 #include <WiFi.h>
@@ -43,12 +44,11 @@
 #define PROTOCOL_VERSION 1
 
 #define SERIAL_BAUD   921600
-#define I2C_SDA_PIN   8           // sense-board I2C Line 1 (XIAO D9)
-#define I2C_SCL_PIN   7           // sense-board I2C Line 1 (XIAO D8)
+#define I2C_SDA_PIN   I2C1_SDA_PIN   // ToF bus, from the board file
+#define I2C_SCL_PIN   I2C1_SCL_PIN
 #define I2C_HZ        400000UL
 #define WIRE_MAX_PACKET 128       // SparkFun default is 32; ESP32 Wire buffer is 128. Only settable AFTER begin().
 
-#define LED_GATE_PIN  -1          // RRV2: no marker LED; GPIO13 is claimed by the SPI PLUS bus
 #define LED_PWM_HZ    20000
 #define LED_PWM_BITS  8
 #define LED_PWM_CHANNEL 2         // core 2.x LEDC API only; 0/1 reserved for future motor PWM
@@ -58,30 +58,7 @@
 // Motors: DRV8410 dual H-bridge on the carrier (IN/IN interface per bridge;
 // xIN2 low + PWM on xIN1 = forward, xIN2 high + inverted PWM = reverse).
 // RRV2 extension commands: MOT L|R <pct> <ms> (timed, auto-stop), MOT STOP, ENC.
-#ifndef PIN_R_PWM
-#define PIN_R_PWM   3   // AIN1 (XIAO D2)
-#endif
-#ifndef PIN_R_DIR
-#define PIN_R_DIR   4   // AIN2 (XIAO D3)
-#endif
-#ifndef PIN_L_PWM
-#define PIN_L_PWM   5   // BIN1 (XIAO D4)
-#endif
-#ifndef PIN_L_DIR
-#define PIN_L_DIR   6   // BIN2 (XIAO D5)
-#endif
-#ifndef PIN_R_ENC_A
-#define PIN_R_ENC_A 2   // RH1  (XIAO D1)
-#endif
-#ifndef PIN_R_ENC_B
-#define PIN_R_ENC_B 44  // RH2  (XIAO D7)
-#endif
-#ifndef PIN_L_ENC_A
-#define PIN_L_ENC_A 1   // LH1  (XIAO D0)
-#endif
-#ifndef PIN_L_ENC_B
-#define PIN_L_ENC_B 43  // LH2  (XIAO D6)
-#endif
+// Motor and encoder pins come from the board file (include/boards/*.h).
 #define MOT_CH_R    0   // LEDC channels 0/1 (LED define above reserves 2)
 #define MOT_CH_L    1
 #define MOT_PWM_HZ  20000
@@ -350,15 +327,17 @@ static bool setLedDrive(bool on) {
 }
 
 // ---------------- ranging frame emission ----------------
-static void emitRangingFrame(const VL53L5CX_ResultsData &d,
-                             uint8_t ledState, uint8_t ledTransition) {
-  static uint8_t p[FRAME_RAW_MAX];
+// Builds the v1 ranging payload (PROTOCOL.md §3.1) for any of the three
+// sensors into p; returns its length. Config fields describe position A's
+// settings, which B and C copy at boot (§3 config commands act on A only).
+static size_t buildRangingPayload(uint8_t *p, const VL53L5CX_ResultsData &d, uint32_t seq,
+                                  uint8_t ledState, uint8_t ledTransition) {
   size_t o = 0;
 
   // header — layout per PROTOCOL.md §3.1
   putU8(p, o, FRAME_RANGING);
   putU8(p, o, PROTOCOL_VERSION);
-  putU32(p, o, seqNum++);
+  putU32(p, o, seq);
   putU32(p, o, millis());
   putU8(p, o, (uint8_t)(int8_t)-128);  // silicon_temp sentinel: not exposed by the SparkFun wrapper's bundled ULD
   putU8(p, o, cfg.resolution);
@@ -395,15 +374,32 @@ static void emitRangingFrame(const VL53L5CX_ResultsData &d,
     }
   }
 
+  return o;
+}
+
+// Position A: legacy USB stream plus fleet sensor 0.
+static void emitRangingFrame(const VL53L5CX_ResultsData &d,
+                             uint8_t ledState, uint8_t ledTransition) {
+  static uint8_t p[FRAME_RAW_MAX];
+  size_t o = buildRangingPayload(p, d, seqNum++, ledState, ledTransition);
   sendFrame(p, o);
-  fleetSendTof(p, o);
+  fleetSendTof(0, p, o);
+}
+
+// Positions B and C: fleet only (sensor 1 and 2), own sequence counters.
+static uint32_t auxSeq[tofm::N] = {};
+static bool auxRanging[tofm::N] = {};
+static void emitAuxRangingFrame(int i, const VL53L5CX_ResultsData &d) {
+  static uint8_t p[FRAME_RAW_MAX];
+  size_t o = buildRangingPayload(p, d, auxSeq[i]++, 0, 0);
+  fleetSendTof(uint8_t(i), p, o);
 }
 
 // ---------------- sensor config ----------------
 // Setters/getters are only legal while ranging is stopped (the "config
 // dance", PROTOCOL.md §4.2). At boot that is guaranteed; command handlers go
 // through danceStop()/danceStart().
-static bool applySensorConfig() {
+static bool applySensorConfigTo(SparkFun_VL53L5CX &tof) {
   bool ok = true;
   if (!tof.setResolution(cfg.resolution)) { logf("cfg: setResolution(%u) FAILED", cfg.resolution); ok = false; }
   if (!tof.setRangingFrequency(cfg.freq_hz)) { logf("cfg: setRangingFrequency(%u) FAILED", cfg.freq_hz); ok = false; }
@@ -418,6 +414,7 @@ static bool applySensorConfig() {
   }
   return ok;
 }
+static bool applySensorConfig() { return applySensorConfigTo(tof); }
 
 // Read the sensor's actual accepted values back into cfg so the banner, every
 // frame header, and every ACK report silicon truth, not intent. Ranging must
@@ -489,6 +486,7 @@ static void printBanner() {
   logf("protocol_version=%d", PROTOCOL_VERSION);
   logf("fw_build=%s %s", __DATE__, __TIME__);
   logf("robot_id=%s", fleetRobotId());
+  logf("board=%s tof_count=%d", RRV2_BOARD_NAME, tofm::N);
   logf("fleet_protocol_version=1");
   logf("nb_target_per_zone=%u", (unsigned)VL53L5CX_NB_TARGET_PER_ZONE);
 #ifdef VL53L5CX_DISABLE_MOTION_INDICATOR
@@ -515,8 +513,12 @@ static void printBanner() {
   logf("silicon_temp=unavailable_sentinel_-128");
   logf("cmd_seq=%lu", (unsigned long)cmdSeq);
   logf("sensor_online=%d", tofOk ? 1 : 0);
-  logf("tof_positions=A@0x%02X:%d B@0x%02X:%d C@0x%02X:%d", tofm::ADDR[0], tofFleet.present[0],
-       tofm::ADDR[1], tofFleet.present[1], tofm::ADDR[2], tofFleet.present[2]);
+  {
+    char pos[64]; size_t n = 0;
+    for (int i = 0; i < tofm::N && n < sizeof(pos) - 12; ++i)
+      n += snprintf(pos + n, sizeof(pos) - n, "%s%c@0x%02X:%d", i ? " " : "", tofm::NAME[i], tofm::ADDR[i], tofFleet.present[i]);
+    logf("tof_positions=%s", pos);
+  }
   logf("streaming=%d", cfg.streaming ? 1 : 0);
   logf("READY");
 }
@@ -947,9 +949,9 @@ static void bringUpTof(uint32_t switchTimeoutMs) {
     // Brings A/B/C up one at a time through the LPn decoder and gives each its
     // own address (0x2A/0x2B/0x2C). Blocks until the ENABLE switch is on, at
     // most TOF_SWITCH_TIMEOUT_MS. Missing B or C is tolerated; A is required.
-    tofm::Result r = tofm::assignAll(tofFleet, Wire, Serial, switchTimeoutMs, true);
-    logf("init: tof sequence %s, A=%d B=%d C=%d", tofm::resultName(r),
-         tofFleet.present[0], tofFleet.present[1], tofFleet.present[2]);
+    tofm::Result r = tofm::assignAll(tofFleet, Serial, switchTimeoutMs, true);
+    logf("init: tof sequence %s, present=%d/%d", tofm::resultName(r),
+         (int)(tofFleet.present[0] + (tofm::N > 1 ? tofFleet.present[1] : 0) + (tofm::N > 2 ? tofFleet.present[2] : 0)), tofm::N);
     tofOk = (r == tofm::OK || r == tofm::SENSOR_MISSING) && tofFleet.present[0];
   }
 
@@ -965,6 +967,14 @@ static void bringUpTof(uint32_t switchTimeoutMs) {
     // The banner is authoritative only after the initial ranging start has
     // succeeded or failed.
     printBanner();
+    // B and C copy A's configuration and stream over the fleet link only.
+    for (int i = 1; i < tofm::N; ++i) {
+      auxRanging[i] = false;
+      if (!tofFleet.present[i]) continue;
+      bool ok = applySensorConfigTo(tofFleet.sensor[i]) && tofFleet.sensor[i].startRanging();
+      auxRanging[i] = ok;
+      logf("init: sensor %c at 0x%02X %s", tofm::NAME[i], tofm::ADDR[i], ok ? "ranging (fleet only)" : "config/start FAILED");
+    }
   } else {
     logf("init: VL53L5CX A NOT READY (SDA=%d SCL=%d) — ENABLE switch, wiring or power. Still answering commands.", I2C_SDA_PIN, I2C_SCL_PIN);
     printBanner();  // banner still goes out with sensor_online=0 so the host can see what happened
@@ -1017,9 +1027,16 @@ void setup() {
 
   logf("boot: RRV2 fw (VL53L5CX + interface), protocol v%d", PROTOCOL_VERSION);
 
+  tofm::busRecover(I2C_SDA_PIN, I2C_SCL_PIN, nullptr);
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
   Wire.setClock(I2C_HZ);
   Wire.setTimeOut(20);
+#if defined(TOF_TOPOLOGY_PER_BUS)
+  tofm::busRecover(I2C2_SDA_PIN, I2C2_SCL_PIN, nullptr);
+  Wire1.begin(I2C2_SDA_PIN, I2C2_SCL_PIN);
+  Wire1.setClock(I2C_HZ);
+  Wire1.setTimeOut(20);
+#endif
 
   // begin() uploads ~84 kB of sensor firmware over I2C — a visible ~1-3 s
   // pause here is NORMAL, not a hang. Use one clean attempt; if it fails,
@@ -1054,7 +1071,7 @@ static void retryTofIfAbsent() {
   uint32_t now = millis();
   if (now - last < TOF_RETRY_MS) return;
   last = now;
-  if (!tofm::anySensor(tofFleet, Wire)) return;
+  if (!tofm::anySensor(tofFleet)) return;
   logf("tof: sensors detected after boot, running bring-up (fleet session closed meanwhile)");
   fleetStopSession();
   bringUpTof(500);
@@ -1075,6 +1092,12 @@ void loop() {
   uint32_t now = millis();
   if (now - lastPollMs < POLL_INTERVAL_MS) return;
   lastPollMs = now;
+
+  // B and C first: their frames go to the fleet link only.
+  for (int i = 1; i < tofm::N; ++i) {
+    if (!auxRanging[i] || !tofFleet.sensor[i].isDataReady()) continue;
+    if (tofFleet.sensor[i].getRangingData(&results)) emitAuxRangingFrame(i, results);
+  }
 
   if (!tof.isDataReady()) return;
 

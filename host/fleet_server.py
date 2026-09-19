@@ -79,6 +79,8 @@ class Session:
     connected: bool = True
     last_state_at: float = 0
     last_tof_at: float = 0
+    tofs: dict = field(default_factory=dict)          # sensor index -> latest decoded frame
+    tof_at: dict = field(default_factory=dict)        # sensor index -> monotonic time
     last_drive_at: float = 0
     tx_seq: int = 0
     pending: dict = field(default_factory=dict)
@@ -247,7 +249,10 @@ class FleetServer:
             if not s.ready or not s.capabilities & wire.TOF_SENSOR:
                 raise wire.WireError("unadvertised ToF stream")
             data = wire.unpack_tof(packet.payload)
-            s.tof = data
+            s.tofs[data["sensor"]] = data
+            s.tof_at[data["sensor"]] = now
+            if data["sensor"] == 0:
+                s.tof = data
             s.last_tof_at = now
         elif packet.kind == wire.ACK:
             if len(packet.payload) != wire.ACK_DATA.size:
@@ -371,6 +376,7 @@ class FleetServer:
                                age_s=now - s.last_state_at if s.last_state_at else None,
                                tof_age_s=now - s.last_tof_at if s.last_tof_at else None,
                                status=s.status, state=s.state.copy(), tof=s.tof,
+                               tofs=dict(s.tofs), tof_ages_s={k: now - v for k, v in s.tof_at.items()},
                                pose=asdict(s.odom.pose) if s.profile.calibrated else None,
                                goal=asdict(s.goal) if s.goal else None,
                                goal_error_m=s.goal.error(s.odom.pose) if s.goal else None,

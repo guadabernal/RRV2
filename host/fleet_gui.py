@@ -94,6 +94,10 @@ class Dashboard:
         tk.Label(choices, text="Robot", bg=BG, fg=FG).pack(side="left", padx=8)
         self.sensor_choice = ttk.Combobox(choices, state="readonly", width=25)
         self.sensor_choice.pack(side="left")
+        tk.Label(choices, text="Sensor", bg=BG, fg=FG).pack(side="left", padx=8)
+        self.sensor_index = ttk.Combobox(choices, state="readonly", width=3, values=("A", "B", "C"))
+        self.sensor_index.set("A")
+        self.sensor_index.pack(side="left")
         tk.Label(choices, text="Channel", bg=BG, fg=FG).pack(side="left", padx=8)
         self.channel = ttk.Combobox(choices, state="readonly", width=12,
                                     values=("dist", "status", "sig", "sigma", "refl", "amb", "spads", "ntgt"))
@@ -236,18 +240,20 @@ class Dashboard:
         robot = next((r for r in robots if r["robot_id"] == self.sensor_choice.get()), None)
         canvas = self.heatmap
         canvas.delete("all")
-        tof = robot["tof"] if robot else None
+        index = "ABC".index(self.sensor_index.get() or "A")
+        tofs = (robot or {}).get("tofs") or {}
+        tof = tofs.get(index) if tofs else (robot["tof"] if robot and index == 0 else None)
         if not tof:
-            self.sensor_info.configure(text="No ToF data. Robots without this sensor still stream encoder and system values.")
+            self.sensor_info.configure(text=f"No ToF data from sensor {'ABC'[index]}. Robots without this sensor still stream encoder and system values.")
             return
         field, target = self.channel.get(), int(self.target.get())
         if target >= tof["targets_per_zone"]:
             target = 0
             self.target.set("0")
         units = {"dist": "mm", "sigma": "mm", "sig": "kcps/SPAD", "amb": "kcps/SPAD", "refl": "%"}.get(field, "raw")
-        age = robot.get("tof_age_s")
+        age = ((robot.get("tof_ages_s") or {}).get(index)) if robot.get("tof_ages_s") else robot.get("tof_age_s")
         freshness = f" · last sample {age:.1f} s ago" if age is not None else ""
-        self.sensor_info.configure(text=f"{robot['robot_id']} · sensor seq {tof['seq']} · {field} ({units}) · target {target} · raw sensor orientation{freshness}")
+        self.sensor_info.configure(text=f"{robot['robot_id']} · sensor {'ABC'[index]} seq {tof['seq']} · {field} ({units}) · target {target} · raw sensor orientation{freshness}")
         values = [x[target] if isinstance(x, list) else x for x in tof[field]]
         side = math.isqrt(tof["resolution"])
         cell = min((canvas.winfo_width() - 25) / side, (canvas.winfo_height() - 20) / side)

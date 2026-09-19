@@ -75,15 +75,22 @@ bool rawStopRanging(TwoWire &bus, uint8_t addr, Stream *log) {
   return stopped;
 }
 
-bool anySensor(Fleet &f, TwoWire &bus) {
+bool anySensor(Fleet &f) {
+#if defined(TOF_TOPOLOGY_DECODER)
   pinMode(PIN_SEL_A, OUTPUT);
   pinMode(PIN_SEL_B, OUTPUT);
   selectLines(f, SEL_ALL);
   delay(1);
-  bool any = probe(bus, DEFAULT_ADDR);
-  for (int i = 0; i < N && !any; ++i) any = probe(bus, ADDR[i]);
+  bool any = probe(*f.bus[0], DEFAULT_ADDR);
+  for (int i = 0; i < N && !any; ++i) any = probe(*f.bus[0], ADDR[i]);
   selectLines(f, SEL_A);
   return any;
+#else
+  pinMode(PIN_ENABLE, OUTPUT);
+  digitalWrite(PIN_ENABLE, HIGH);
+  for (int i = 0; i < N; ++i) if (probe(*f.bus[i], DEFAULT_ADDR)) return true;
+  return false;
+#endif
 }
 
 void busRecover(int sda, int scl, Stream *log) {
@@ -113,6 +120,14 @@ bool probe(TwoWire &bus, uint8_t addr) {
   return bus.endTransmission() == 0;
 }
 
+Fleet::Fleet() {
+  for (int i = 0; i < N; ++i) bus[i] = &Wire;
+#if defined(TOF_TOPOLOGY_PER_BUS)
+  if (N > 1) bus[1] = &Wire1;
+#endif
+}
+
+#if defined(TOF_TOPOLOGY_DECODER)
 static void writeSel(Sel s) {
   digitalWrite(PIN_SEL_A, (s & 1) ? HIGH : LOW);
   digitalWrite(PIN_SEL_B, (s & 2) ? HIGH : LOW);
@@ -124,6 +139,9 @@ void selectLines(Fleet &f, Sel next) {
   writeSel(next);
   f.sel = next;
 }
+#else
+void selectLines(Fleet &f, Sel next) { f.sel = next; }
+#endif
 
 // Which of the known addresses answer right now. Returns true if the sensor's
 // expected pair (default or own) answered; fills counts for the fault checks.
@@ -135,12 +153,52 @@ static void census(TwoWire &bus, int i, bool &atDefault, bool &atOwn, int &other
     if (j != i && probe(bus, ADDR[j])) ++others;
 }
 
-Result assignAll(Fleet &f, TwoWire &bus, Stream &log, uint32_t switchTimeoutMs, bool continueOnMissing) {
+Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueOnMissing) {
+  for (int i = 0; i < N; ++i) f.present[i] = false;
+#if defined(TOF_TOPOLOGY_PER_BUS)
+  pinMode(PIN_ENABLE, OUTPUT);
+  digitalWrite(PIN_ENABLE, HIGH);   // shared LPn: every sensor enabled, each alone on its bus
+  log.printf("tof: per-bus topology, %d sensor(s), LPn on GPIO%d driven high\n", N, PIN_ENABLE);
+  uint32_t t0 = millis();
+  bool any = false;
+  while (!any) {
+    for (int i = 0; i < N; ++i) any = any || probe(*f.bus[i], DEFAULT_ADDR);
+    if (any) break;
+    if (millis() - t0 > switchTimeoutMs) {
+      log.printf("tof: no sensor answers at 0x%02X on any bus after %lu ms: wiring or power\n", DEFAULT_ADDR, (unsigned long)switchTimeoutMs);
+      return SWITCH_TIMEOUT;
+    }
+    delay(100);
+  }
+  bool missing = false;
+  for (int i = 0; i < N; ++i) {
+    if (!probe(*f.bus[i], DEFAULT_ADDR)) {
+      log.printf("tof: sensor %c missing on its bus (nothing at 0x%02X)\n", NAME[i], DEFAULT_ADDR);
+      if (!continueOnMissing) return SENSOR_MISSING;
+      missing = true;
+      continue;
+    }
+    rawStopRanging(*f.bus[i], DEFAULT_ADDR, nullptr);   // harmless when not ranging; needed after a warm reset
+    uint32_t t1 = millis();
+    log.printf("tof: %c init at 0x%02X (firmware upload, ~2 s)...\n", NAME[i], DEFAULT_ADDR);
+    if (!f.sensor[i].begin(DEFAULT_ADDR, *f.bus[i])) {
+      log.printf("tof: %c init FAILED\n", NAME[i]);
+      return INIT_FAILED;
+    }
+    f.sensor[i].setWireMaxPacketSize(128);
+    f.present[i] = true;
+    log.printf("tof: %c ready at 0x%02X (%lu ms)\n", NAME[i], DEFAULT_ADDR, (unsigned long)(millis() - t1));
+  }
+  log.print("tof: ready:");
+  for (int i = 0; i < N; ++i) if (f.present[i]) log.printf(" %c@0x%02X", NAME[i], ADDR[i]);
+  log.println();
+  return missing ? SENSOR_MISSING : OK;
+#else
+  TwoWire &bus = *f.bus[0];
   pinMode(PIN_SEL_A, OUTPUT);
   pinMode(PIN_SEL_B, OUTPUT);
   writeSel(SEL_A);
   f.sel = SEL_A;
-  for (int i = 0; i < N; ++i) f.present[i] = false;
 
   // Switch detection: poll for A at its default OR assigned address (a warm restart
   // leaves powered sensors at their assigned addresses, so 0x29 alone would hang).
@@ -177,7 +235,7 @@ Result assignAll(Fleet &f, TwoWire &bus, Stream &log, uint32_t switchTimeoutMs, 
   // harmless because its address is unique, so warm sensors are exempt from the
   // gating checks below. They are stopped here so their re-init does not crawl.
   // Sensors still at 0x29 are left alone because several may share it.
-  bool warm[N] = {false, false, false};
+  bool warm[N] = {};
   selectLines(f, SEL_ALL);
   delay(2);
   for (int i = 0; i < N; ++i) {
@@ -278,6 +336,7 @@ Result assignAll(Fleet &f, TwoWire &bus, Stream &log, uint32_t switchTimeoutMs, 
   for (int i = 0; i < N; ++i) if (f.present[i]) log.printf(" %c@0x%02X", NAME[i], ADDR[i]);
   log.println();
   return missing ? SENSOR_MISSING : OK;
+#endif
 }
 
 }  // namespace tofm

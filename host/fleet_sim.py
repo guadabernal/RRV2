@@ -144,14 +144,16 @@ class SimRobot:
                                                                  3 if self.has_tof else 0, 180000, self.tof_seq))
             if self.welcomed and self.has_tof and now - last_tof >= .1:
                 last_tof = now
-                await self.send(wire.TOF, self._tof())
+                self.tof_seq += 1
+                for sensor in range(wire.MAX_SENSORS):
+                    await self.send(wire.TOF, bytes([sensor]) + self._tof(sensor))
 
-    def _tof(self):
+    def _tof(self, sensor=0):
         import numpy as np
         import protocol
-        self.tof_seq += 1
         z, t = 64, 1
-        distance = np.array([900 + int(120 * math.sin(i / 7 + self.tof_seq / 30)) for i in range(z)], dtype=np.int16).reshape(z, t)
+        distance = np.array([900 + 300 * sensor + int(120 * math.sin(i / 7 + self.tof_seq / 30 + sensor)) for i in range(z)],
+                            dtype=np.int16).reshape(z, t)
         frame = protocol.RangingFrame(
             protocol_version=1, seq=self.tof_seq, esp_millis=self.uptime(), silicon_temp=-128,
             resolution=z, targets_per_zone=t, led_state=0, led_duty=0, led_transition=0,
