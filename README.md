@@ -99,8 +99,8 @@ about 80 % PWM to start moving; 40 % does not overcome stiction.
 `include/board_config.h` picks the file from `-DRRV2_BOARD_PLUS` or
 `-DRRV2_BOARD_CAM`; `include/robot_local.h` (git-ignored) can still override
 any guarded pin for a single unit. The boot banner reports `board=` and
-`tof_positions=`. Robot 2's motor and encoder pins are assumed to match
-robot 1 until its carrier is checked.
+`tof_positions=`. Robot 2's motor and encoder pins match robot 1; both mappings were verified
+by driving one wheel at a time.
 
 ### Known hardware faults
 
