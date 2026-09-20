@@ -30,6 +30,10 @@ constexpr char NAME[3] = {'A', 'B', 'C'};
 constexpr uint8_t ADDR[3] = {0x2A, 0x2B, 0x2C};  // never the default, so an unassigned sensor cannot collide
 constexpr int PIN_SEL_A = TOF_SEL_A_PIN;   // LSB
 constexpr int PIN_SEL_B = TOF_SEL_B_PIN;   // MSB
+#elif defined(TOF_TOPOLOGY_ONE_LPN)
+// Two sensors on one bus; only A's LPn is controllable (B's is tied high).
+constexpr uint8_t ADDR[3] = {0x2A, 0x2B, 0x2C};
+constexpr int PIN_LPN = TOF_LPN_PIN;
 #else
 // One sensor per bus: all stay at the factory address; a shared LPn is held high.
 constexpr uint8_t ADDR[3] = {0x29, 0x29, 0x29};

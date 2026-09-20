@@ -9,6 +9,6 @@
 #elif defined(RRV2_BOARD_PLUS) || 1
 #include "boards/plus.h"
 #endif
-#if !defined(TOF_TOPOLOGY_DECODER) && !defined(TOF_TOPOLOGY_PER_BUS)
+#if !defined(TOF_TOPOLOGY_DECODER) && !defined(TOF_TOPOLOGY_PER_BUS) && !defined(TOF_TOPOLOGY_ONE_LPN)
 #error "board file must define a ToF topology"
 #endif

@@ -85,6 +85,13 @@ bool anySensor(Fleet &f) {
   for (int i = 0; i < N && !any; ++i) any = probe(*f.bus[0], ADDR[i]);
   selectLines(f, SEL_A);
   return any;
+#elif defined(TOF_TOPOLOGY_ONE_LPN)
+  pinMode(PIN_LPN, OUTPUT);
+  digitalWrite(PIN_LPN, HIGH);
+  delay(1);
+  bool any = probe(*f.bus[0], DEFAULT_ADDR);
+  for (int i = 0; i < N && !any; ++i) any = probe(*f.bus[0], ADDR[i]);
+  return any;
 #else
   pinMode(PIN_ENABLE, OUTPUT);
   digitalWrite(PIN_ENABLE, HIGH);
@@ -190,6 +197,87 @@ Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueO
     log.printf("tof: %c ready at 0x%02X (%lu ms)\n", NAME[i], DEFAULT_ADDR, (unsigned long)(millis() - t1));
   }
   log.print("tof: ready:");
+  for (int i = 0; i < N; ++i) if (f.present[i]) log.printf(" %c@0x%02X", NAME[i], ADDR[i]);
+  log.println();
+  return missing ? SENSOR_MISSING : OK;
+#elif defined(TOF_TOPOLOGY_ONE_LPN)
+  TwoWire &bus = *f.bus[0];
+  pinMode(PIN_LPN, OUTPUT);
+  digitalWrite(PIN_LPN, LOW);      // A gated off: only B (LPn tied high) can answer at 0x29
+  delay(2);
+  log.printf("tof: one-LPn topology, %d sensors on one bus, A's LPn on GPIO%d\n", N, PIN_LPN);
+  uint32_t t0 = millis();
+  while (!probe(bus, DEFAULT_ADDR) && !probe(bus, ADDR[0]) && !probe(bus, ADDR[1])) {
+    if (millis() - t0 > switchTimeoutMs) {
+      log.printf("tof: nothing answers after %lu ms: wiring or power\n", (unsigned long)switchTimeoutMs);
+      return SWITCH_TIMEOUT;
+    }
+    delay(100);
+  }
+  // Warm sensors keep answering regardless of LPn; stop them so re-init is quick.
+  bool warm[N] = {};
+  for (int i = 0; i < N; ++i) {
+    if (!probe(bus, ADDR[i])) continue;
+    warm[i] = true;
+    log.printf("tof: %c already at 0x%02X from a previous run (warm), stopping it\n", NAME[i], ADDR[i]);
+    rawStopRanging(bus, ADDR[i], &log);
+  }
+  bool missing = false;
+  // Step 1, LPn low: B alone (cold at 0x29, or warm at 0x2B).
+  // Step 2, LPn high: A joins (cold at 0x29, or warm at 0x2A); B is off 0x29 by then.
+  const int order[2] = {1, 0};
+  for (int step = 0; step < 2; ++step) {
+    int i = order[step];
+    digitalWrite(PIN_LPN, step == 0 ? LOW : HIGH);
+    delay(2);
+    bool atDefault = probe(bus, DEFAULT_ADDR), atOwn = probe(bus, ADDR[i]);
+    if (!atDefault && !atOwn) {
+      log.printf("tof: sensor %c missing (LPn %s, nothing at 0x%02X or 0x%02X)%s\n", NAME[i], step == 0 ? "low" : "high",
+                 DEFAULT_ADDR, ADDR[i], (step == 1 && f.present[1] && !warm[1]) ? "; if A's LPn line is open, A took B's address" : "");
+      if (!continueOnMissing) return SENSOR_MISSING;
+      missing = true;
+      continue;
+    }
+    uint8_t startAddr = atOwn ? ADDR[i] : DEFAULT_ADDR;
+    uint32_t t1 = millis();
+    if (atOwn) log.printf("tof: %c already at 0x%02X, re-initializing\n", NAME[i], ADDR[i]);
+    log.printf("tof: %c init at 0x%02X (firmware upload, ~2 s)...\n", NAME[i], startAddr);
+    if (!f.sensor[i].begin(startAddr, bus)) {
+      log.printf("tof: %c init FAILED at 0x%02X\n", NAME[i], startAddr);
+      return INIT_FAILED;
+    }
+    f.sensor[i].setWireMaxPacketSize(128);
+    if (!atOwn && !f.sensor[i].setAddress(ADDR[i])) {
+      log.printf("tof: %c address write to 0x%02X FAILED\n", NAME[i], ADDR[i]);
+      return ASSIGN_FAILED;
+    }
+    delay(2);
+    if (!f.sensor[i].isConnected()) {
+      log.printf("tof: %c does not answer at 0x%02X after assignment\n", NAME[i], ADDR[i]);
+      return ASSIGN_FAILED;
+    }
+    if (probe(bus, DEFAULT_ADDR)) {
+      log.printf("tof: 0x%02X still answers after moving %c: another sensor is enabled that should not be\n", DEFAULT_ADDR, NAME[i]);
+      return DECODER_FAULT;
+    }
+    f.present[i] = true;
+    log.printf("tof: %c ready at 0x%02X (%lu ms)\n", NAME[i], ADDR[i], (unsigned long)(millis() - t1));
+  }
+  // Gating check for a cold A: with LPn low it must go silent. Warm A ignores LPn.
+  if (f.present[0] && !warm[0]) {
+    digitalWrite(PIN_LPN, LOW);
+    delay(2);
+    bool leak = probe(bus, ADDR[0]);
+    digitalWrite(PIN_LPN, HIGH);
+    delay(2);
+    if (leak) {
+      log.printf("tof: A still answers at 0x%02X with its LPn low: the LPn line to A is open, aborting\n", ADDR[0]);
+      return DECODER_FAULT;
+    }
+  }
+  digitalWrite(PIN_LPN, HIGH);
+  delay(2);
+  log.print("tof: LPn high, ready:");
   for (int i = 0; i < N; ++i) if (f.present[i]) log.printf(" %c@0x%02X", NAME[i], ADDR[i]);
   log.println();
   return missing ? SENSOR_MISSING : OK;

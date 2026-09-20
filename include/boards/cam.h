@@ -2,22 +2,22 @@
 // Robot 2 ("CAM"): Seeed XIAO ESP32S3 Sense (8 MB flash, 8 MB OPI PSRAM, camera
 // expansion with an OV3660). Every GPIO the firmware touches on this robot is listed
 // here. The camera claims GPIO10-18, 38-40, 47, 48; the SD slot shares GPIO7/8/9
-// with I2C line 1 and the ToF enable, so keep the slot empty.
+// with I2C line 1 and the ToF LPn, so keep the slot empty.
 #define RRV2_BOARD_NAME "cam"
 
-// I2C line 1: ToF sensor 1.
+// I2C line 1: both ToF sensors.
 #ifndef I2C1_SDA_PIN
 #define I2C1_SDA_PIN 8    // XIAO D9
 #endif
 #ifndef I2C1_SCL_PIN
 #define I2C1_SCL_PIN 7    // XIAO D8
 #endif
-// I2C line 2: ToF sensor 2.
+// I2C line 2: free (GPIO41/42, underside pads). Candidate for the IMU.
 #ifndef I2C2_SDA_PIN
-#define I2C2_SDA_PIN 41   // XIAO D14 (underside pad)
+#define I2C2_SDA_PIN 41
 #endif
 #ifndef I2C2_SCL_PIN
-#define I2C2_SCL_PIN 42   // XIAO D15 (underside pad)
+#define I2C2_SCL_PIN 42
 #endif
 
 // Motors and encoders: ASSUMED identical to robot 1 (D0-D7). Confirm on the carrier.
@@ -46,12 +46,13 @@
 #define PIN_L_ENC_B 43
 #endif
 
-// ToF: two VL53L5CX, one per I2C line, both at the factory address 0x29 (no
-// assignment needed). One shared LPn line, driven high at boot.
-#define TOF_TOPOLOGY_PER_BUS 1
+// ToF: two VL53L5CX sharing I2C line 1. Sensor A's LPn is driven by GPIO9;
+// sensor B's LPn is left high (its board pull-up). Boot: GPIO9 low so only B
+// answers, move B to 0x2B, release GPIO9, move A to 0x2A.
+#define TOF_TOPOLOGY_ONE_LPN 1
 #define TOF_COUNT 2
-#ifndef TOF_ENABLE_PIN
-#define TOF_ENABLE_PIN 9  // LPn of both sensors (XIAO D10)
+#ifndef TOF_LPN_PIN
+#define TOF_LPN_PIN 9     // LPn of sensor A only (XIAO D10)
 #endif
 
 // IMU: not attached yet. Camera owns the SPI-capable pins, so when it arrives it
