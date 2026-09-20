@@ -213,7 +213,7 @@ bool begin(uint16_t reportMs) {
   return true;
 }
 bool online() { return isOnline; }
-void hold(int level) { holdReset = level; }
+void hold(int level) { if (txQueue) holdReset = level; }
 int  intLevel() { return digitalRead(IMU_INT_PIN); }
 bool latest(Sample &out) {
   portENTER_CRITICAL(&lock); out = sample; portEXIT_CRITICAL(&lock);
@@ -229,6 +229,7 @@ size_t drain(Sample *out, size_t max) {
 Stats stats() { return st; }
 const char *takeLog() {
   static char b[96];
+  if (!logQueue) return nullptr;   // begin() was never called (diagnostic builds)
   return xQueueReceive(logQueue, b, 0) == pdTRUE ? b : nullptr;
 }
 }  // namespace imu

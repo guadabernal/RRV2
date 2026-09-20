@@ -34,6 +34,7 @@
 #include <WiFi.h>
 #include "imu_bno085.h"
 #include <esp_system.h>
+#include "esp32-hal-i2c.h"
 
 #if VL53L5CX_NB_TARGET_PER_ZONE < 1 || VL53L5CX_NB_TARGET_PER_ZONE > 2
 #error "This rig supports VL53L5CX_NB_TARGET_PER_ZONE = 1 or 2."
@@ -48,7 +49,9 @@
 #define SERIAL_BAUD   921600
 #define I2C_SDA_PIN   I2C1_SDA_PIN   // ToF bus, from the board file
 #define I2C_SCL_PIN   I2C1_SCL_PIN
+#ifndef I2C_HZ
 #define I2C_HZ        1000000UL   // fast-mode plus; three 8x8 frames per 100 ms do not fit at 400 kHz
+#endif
 #define I2C_HZ_FALLBACK 400000UL
 #define WIRE_MAX_PACKET 128       // SparkFun default is 32; ESP32 Wire buffer is 128. Only settable AFTER begin().
 
@@ -982,50 +985,126 @@ static void pollCommands() {
 }
 
 // ---------------- setup / loop ----------------
-// Runs the three-sensor assignment sequence and, if A is present, applies the
-// configured ranging settings and starts streaming. Called at boot and again
-// from loop() when sensors show up later (ENABLE switch flipped after power-up).
-static void bringUpTof(uint32_t switchTimeoutMs) {
-  tofOk = false;
-  if (RRV2_HAS_TOF) {
-    // Brings A/B/C up one at a time through the LPn decoder and gives each its
-    // own address (0x2A/0x2B/0x2C). Blocks until the ENABLE switch is on, at
-    // most TOF_SWITCH_TIMEOUT_MS. Missing B or C is tolerated; A is required.
-    tofm::Result r = tofm::assignAll(tofFleet, Serial, switchTimeoutMs, true);
-    if ((r == tofm::INIT_FAILED || r == tofm::ASSIGN_FAILED) && i2cHz != I2C_HZ_FALLBACK) {
-      i2cHz = I2C_HZ_FALLBACK;
-      Wire.setClock(i2cHz);
-      logf("init: tof sequence %s at %lu Hz, retrying at %lu Hz", tofm::resultName(r), (unsigned long)I2C_HZ, (unsigned long)i2cHz);
-      r = tofm::assignAll(tofFleet, Serial, switchTimeoutMs, true);
-    }
-    logf("init: tof sequence %s, present=%d/%d", tofm::resultName(r),
-         (int)(tofFleet.present[0] + (tofm::N > 1 ? tofFleet.present[1] : 0) + (tofm::N > 2 ? tofFleet.present[2] : 0)), tofm::N);
-    tofOk = (r == tofm::OK || r == tofm::SENSOR_MISSING) && tofFleet.present[0];
+// The ToF assignment sequence runs in its own task so a sensor that stalls its
+// firmware upload can never block the main loop (Wi-Fi, fleet link, OTA, USB
+// commands keep running). Its log lines go through a queue and are printed by
+// the loop; when the task finishes, the loop applies the ranging configuration,
+// starts streaming, and prints the banner. Nothing else touches the ToF bus
+// while the task is busy.
+class QueuedLog : public Print {
+ public:
+  QueueHandle_t q = nullptr; char line[120]; size_t n = 0;
+  size_t write(uint8_t c) override {
+    if (c == '\n') { line[n] = 0; if (q) xQueueSend(q, line, 0); n = 0; return 1; }
+    if (n < sizeof(line) - 1) line[n++] = (char)c;
+    return 1;
   }
+};
+static QueuedLog tofLog;
+static volatile bool tofBusy = false, tofDone = false;
+static tofm::Result tofResult = tofm::SWITCH_TIMEOUT;
+static uint32_t tofTaskSwitchMs = 0, tofTaskStartedMs = 0;
+static TaskHandle_t tofTaskHandle = nullptr;
+static int tofKills = 0;                    // bring-ups abandoned this boot
+#define TOF_BRINGUP_TIMEOUT_MS 40000        // whole-sequence limit (safety net)
+#define TOF_UPLOAD_TIMEOUT_MS 20000         // one upload takes ~2-3 s; a stall abandoned earlier than this leaves the sensor mid-transfer and the retry stalls too
+#define TOF_MAX_KILLS 3
 
+static void tofTaskFn(void *) {
+  // Firmware uploads run at 400 kHz (long back-to-back writes are the transfers
+  // most likely to trip the driver on a marginal bus); ranging runs at I2C_HZ.
+  tofFleet.bus[0]->setClock(I2C_HZ_FALLBACK);
+  tofResult = tofm::assignAll(tofFleet, tofLog, tofTaskSwitchMs, true);
+  tofFleet.bus[0]->setClock(i2cHz);
+  tofDone = true;
+  tofTaskHandle = nullptr;
+  vTaskDelete(nullptr);
+}
+
+static void bringUpTof(uint32_t switchTimeoutMs) {
+  if (tofBusy || !RRV2_HAS_TOF || tofKills >= TOF_MAX_KILLS) return;
+  if (!tofLog.q) tofLog.q = xQueueCreate(48, 120);
+  tofOk = false; tofBusy = true; tofDone = false; tofTaskSwitchMs = switchTimeoutMs; tofTaskStartedMs = millis();
+  xTaskCreatePinnedToCore(tofTaskFn, "tof", 8192, nullptr, 1, &tofTaskHandle, 1);
+}
+
+// A sensor that stalls its firmware upload would hang the bring-up task inside
+// the I2C driver forever. After TOF_BRINGUP_TIMEOUT_MS the task is deleted and
+// the bus is rebuilt on a fresh driver instance (the old Wire object's mutex
+// may be held by the dead task, so it is never used again). Bounded per boot.
+static void abandonTofBringUp() {
+  if (tofTaskHandle) { vTaskDelete(tofTaskHandle); tofTaskHandle = nullptr; }
+  ++tofKills;
+  i2cDeinit(0);
+  tofm::busRecover(I2C_SDA_PIN, I2C_SCL_PIN, nullptr);
+  TwoWire *fresh = new TwoWire(0);
+  fresh->begin(I2C_SDA_PIN, I2C_SCL_PIN, i2cHz);
+  fresh->setTimeOut(20);
+  for (int i = 0; i < tofm::N; ++i) {
+#if defined(TOF_TOPOLOGY_PER_BUS)
+    if (i == 0)
+#endif
+      tofFleet.bus[i] = fresh;
+    tofFleet.present[i] = false;
+  }
+  tofBusy = false; tofDone = false; tofOk = false;
+  logf("tof: bring-up abandoned after %lu s (a sensor stalled its firmware upload); I2C driver rebuilt; ToF offline (%d/%d attempts)",
+       (unsigned long)((millis() - tofTaskStartedMs) / 1000), tofKills, TOF_MAX_KILLS);
+  tofm::uploadStartedMs = 0;
+  if (tofKills >= TOF_MAX_KILLS) logf("tof: giving up on the sensors until the next reboot");
+  printBanner();
+}
+
+// Called from loop(): drains the task's log lines and finishes the bring-up.
+static void serviceTofBringUp() {
+  static char line[120];
+  // Hold the sequence's log lines until the fleet link is welcomed (or 20 s),
+  // so a boot watched from the fleet server still shows the whole sequence.
+  if (tofLog.q && !fleetOwnsMotors() && millis() < 20000 && !Serial) return;
+  while (tofLog.q && xQueueReceive(tofLog.q, line, 0) == pdTRUE) logf("%s", line);
+  if (!tofBusy) return;
+  if (!tofDone) {
+    uint32_t up = tofm::uploadStartedMs;
+    if ((up && millis() - up > TOF_UPLOAD_TIMEOUT_MS) || millis() - tofTaskStartedMs > TOF_BRINGUP_TIMEOUT_MS) abandonTofBringUp();
+    return;
+  }
+  tofBusy = false;
+  int present = 0;
+  for (int i = 0; i < tofm::N; ++i) present += tofFleet.present[i] ? 1 : 0;
+  logf("init: tof sequence %s, present=%d/%d", tofm::resultName(tofResult), present, tofm::N);
+  tofOk = (tofResult == tofm::OK || tofResult == tofm::SENSOR_MISSING) && present > 0;
   if (tofOk) {
-    logf("init: sensor A online at 0x%02X (I2C %lu Hz)", tofm::ADDR[0], (unsigned long)i2cHz);
-    // assignAll() already raised the Wire packet size after each begin().
-    if (!applySensorConfig()) logf("init: WARNING — some config was rejected, banner shows read-back values");
-    refreshConfigFromSensor();
-    if (!tof.startRanging()) {
-      logf("init: startRanging FAILED");
-      tofOk = false;
+    // Configure and start every present sensor. If anything fails at the
+    // ranging bus speed, drop to the fallback speed for this boot and try once
+    // more: a bus that uploads fine at 400 kHz may not be clean at 1 MHz.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+      bool allOk = true;
+      if (tofFleet.present[0]) {
+        bool ok = applySensorConfig();
+        refreshConfigFromSensor();
+        ok = tof.startRanging() && ok;
+        if (!ok) allOk = false;
+        logf("init: sensor A at 0x%02X %s (I2C %lu Hz)", tofm::ADDR[0], ok ? "ranging (USB + fleet)" : "config/start FAILED", (unsigned long)i2cHz);
+      } else {
+        logf("init: sensor A absent; USB ranging stream idle, other positions stream over the fleet link");
+      }
+      for (int i = 1; i < tofm::N; ++i) {
+        auxRanging[i] = false;
+        if (!tofFleet.present[i]) continue;
+        bool ok = applySensorConfigTo(tofFleet.sensor[i]) && tofFleet.sensor[i].startRanging();
+        auxRanging[i] = ok;
+        if (!ok) allOk = false;
+        logf("init: sensor %c at 0x%02X %s", tofm::NAME[i], tofm::ADDR[i], ok ? "ranging (fleet only)" : "config/start FAILED");
+      }
+      if (allOk || i2cHz == I2C_HZ_FALLBACK) break;
+      i2cHz = I2C_HZ_FALLBACK;
+      tofFleet.bus[0]->setClock(i2cHz);
+      logf("init: retrying sensor config at %lu Hz", (unsigned long)i2cHz);
     }
-    // The banner is authoritative only after the initial ranging start has
-    // succeeded or failed.
     printBanner();
-    // B and C copy A's configuration and stream over the fleet link only.
-    for (int i = 1; i < tofm::N; ++i) {
-      auxRanging[i] = false;
-      if (!tofFleet.present[i]) continue;
-      bool ok = applySensorConfigTo(tofFleet.sensor[i]) && tofFleet.sensor[i].startRanging();
-      auxRanging[i] = ok;
-      logf("init: sensor %c at 0x%02X %s", tofm::NAME[i], tofm::ADDR[i], ok ? "ranging (fleet only)" : "config/start FAILED");
-    }
   } else {
     logf("init: VL53L5CX A NOT READY (SDA=%d SCL=%d) — ENABLE switch, wiring or power. Still answering commands.", I2C_SDA_PIN, I2C_SCL_PIN);
-    printBanner();  // banner still goes out with sensor_online=0 so the host can see what happened
+    printBanner();
   }
 }
 
@@ -1094,8 +1173,7 @@ void setup() {
   logf("boot: RRV2 fw (VL53L5CX + interface), protocol v%d", PROTOCOL_VERSION);
 
   tofm::busRecover(I2C_SDA_PIN, I2C_SCL_PIN, nullptr);
-  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
-  Wire.setClock(I2C_HZ);
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, I2C_HZ);   // frequency given to begin(), same path as the driver rebuild
   Wire.setTimeOut(20);
 #if defined(TOF_TOPOLOGY_PER_BUS)
   tofm::busRecover(I2C2_SDA_PIN, I2C2_SCL_PIN, nullptr);
@@ -1109,8 +1187,26 @@ void setup() {
   // correct wiring/power and reset the board instead of continuing ambiguously.
   logf("init: VL53L5CX begin() (I2C %lu Hz) — uploads ~84 kB over I2C, takes a few seconds...",
        (unsigned long)i2cHz);
+#ifdef RRV2_PIN_PATTERN
+  // Diagnostic build (-DRRV2_PIN_PATTERN=1 or 2): no sensor drivers; every
+  // sensor-facing line is parked at a fixed level so the connectors can be
+  // probed with a meter while the sensor boards are unplugged. Wi-Fi and the
+  // fleet link stay up, so the next OTA restores a normal build.
+  {
+    const int pins[] = {I2C1_SCL_PIN, I2C1_SDA_PIN, TOF_SEL_A_PIN, TOF_SEL_B_PIN, I2C2_SDA_PIN, I2C2_SCL_PIN,
+                        IMU_SCK_PIN, IMU_MISO_PIN, IMU_MOSI_PIN, IMU_CS_PIN, IMU_INT_PIN, IMU_RST_PIN};
+    const int lv1[]  = {0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0};
+    Wire.end();
+    for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]); ++i) {
+      int lv = (RRV2_PIN_PATTERN == 2) ? !lv1[i] : lv1[i];
+      pinMode(pins[i], OUTPUT); digitalWrite(pins[i], lv);
+      logf("pattern%d: GPIO%d=%d", (int)RRV2_PIN_PATTERN, pins[i], lv);
+    }
+  }
+#else
   bringUpTof(TOF_SWITCH_TIMEOUT_MS);
   bringUpImu();
+#endif
 }
 
 static void logWifiChanges() {
@@ -1133,10 +1229,13 @@ static void logWifiChanges() {
 // first: motors coast, the host sees a clean disconnect, and the robot
 // reconnects with a new session afterwards.
 static void retryTofIfAbsent() {
+#ifdef RRV2_PIN_PATTERN
+  return;   // diagnostic build: the select lines are parked for a meter
+#endif
   static uint32_t last = 0;
-  if (!RRV2_HAS_TOF || tofOk || fleetUpdating()) return;
+  if (!RRV2_HAS_TOF || tofOk || tofBusy || fleetUpdating() || tofKills >= TOF_MAX_KILLS) return;
   uint32_t now = millis();
-  if (now - last < TOF_RETRY_MS) return;
+  if (now - last < (tofKills >= 2 ? 60000u : (uint32_t)TOF_RETRY_MS)) return;   // one quick retry after the first rebuild, then back off
   last = now;
   if (!tofm::anySensor(tofFleet)) return;
   logf("tof: sensors detected after boot, running bring-up (fleet session closed meanwhile)");
@@ -1161,6 +1260,7 @@ void loop() {
   pollCommands();
   motorService();  // must run even when the sensor is offline or paused
   logWifiChanges();
+  serviceTofBringUp();
   retryTofIfAbsent();
   pollImu();
   profReport();
@@ -1188,7 +1288,7 @@ void loop() {
     if (tofFleet.sensor[i].getRangingData(&results)) emitAuxRangingFrame(i, results);
   }
 
-  if (!tof.isDataReady()) return;
+  if (!tofFleet.present[0] || !tof.isDataReady()) return;
 
   if (tof.getRangingData(&results)) {
     // Capture the LED state this frame was (predominantly) integrated under

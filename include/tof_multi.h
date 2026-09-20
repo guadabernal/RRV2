@@ -51,22 +51,27 @@ struct Fleet {
 };
 
 const char *resultName(Result r);
+// millis() at which the current firmware upload started, 0 when none is running.
+extern volatile uint32_t uploadStartedMs;
 // Raw register access, no library object needed (16-bit register addresses).
 bool rawWrite(TwoWire &bus, uint8_t addr, uint16_t reg, uint8_t val);
 bool rawRead(TwoWire &bus, uint8_t addr, uint16_t reg, uint8_t &val);
 // Device/revision id (0xF0/0x02 on a VL53L5CX) through the raw path: proves data
 // transactions work with that sensor, not just address ACKs.
 bool rawDeviceId(TwoWire &bus, uint8_t addr, uint8_t &id, uint8_t &rev);
+// Bulk data path check: two 32-byte register reads. A sensor that ACKs and
+// answers single reads but fails these will not take its firmware upload.
+bool rawBulkCheck(TwoWire &bus, uint8_t addr);
 // ST's stop-ranging register sequence, applied without initialising. Returns
 // true when the MCU reports stopped. Takes a few ms on a ranging sensor.
-bool rawStopRanging(TwoWire &bus, uint8_t addr, Stream *log = nullptr);
+bool rawStopRanging(TwoWire &bus, uint8_t addr, Print *log = nullptr);
 // True if any sensor answers with everything enabled (default or assigned
 // address). A few probes; leaves the select lines at 00. Used to notice the
 // ENABLE switch being turned on after boot.
 bool anySensor(Fleet &f);
 // I2C bus recovery: if a slave was left mid-transaction by a reset it can hold SDA
 // low; clock SCL until it releases, then issue a STOP. Call before Wire.begin().
-void busRecover(int sda, int scl, Stream *log = nullptr);
+void busRecover(int sda, int scl, Print *log = nullptr);
 const char *selName(Sel s);
 bool probe(TwoWire &bus, uint8_t addr);
 // Drive the select lines to `next`, one bit per step (a two-bit change goes
@@ -78,5 +83,5 @@ void selectLines(Fleet &f, Sel next);   // no-op in the per-bus topology
 // left in the state where it failed, never in the all-enabled state.
 // Buses must already be begun. Decoder topology: the LPn select walk. Per-bus
 // topology: enable line high, then each sensor initialised on its own bus.
-Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueOnMissing);
+Result assignAll(Fleet &f, Print &log, uint32_t switchTimeoutMs, bool continueOnMissing);
 }  // namespace tofm

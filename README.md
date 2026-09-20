@@ -90,12 +90,18 @@ pio run -e rrv2_cam_ota -t upload --upload-port 192.168.8.201    # robot 4
    that enforces motor leases even if the main loop stalls.
 2. Starts Wi-Fi and the fleet client (`fleet_network.cpp`). The OTA listener
    comes up as soon as the network does.
-3. Brings up the ToF sensors (`tof_multi.cpp`): every VL53L5CX powers up at
-   0x29, so they are enabled one at a time and given their own addresses
-   (0x2A, 0x2B, 0x2C). Sensors still powered from a previous run are
-   recognised at their addresses and re-initialised. If no sensor answers
-   within 3 s the loop keeps looking every 3 s and brings them up when they
-   appear. Position A streams over USB and Wi-Fi; the others over Wi-Fi.
+3. Brings up the ToF sensors (`tof_multi.cpp`) in a separate task, so a
+   misbehaving sensor cannot hold up the boot, the network, or OTA. Every
+   VL53L5CX powers up at 0x29, so they are enabled one at a time and given
+   their own addresses (0x2A, 0x2B, 0x2C); sensors still powered from a
+   previous run are recognised at their addresses and re-initialised.
+   Uploads run at 400 kHz; a sensor that stalls its upload is abandoned after
+   20 s, the I2C driver is rebuilt, and the sequence retries (three attempts
+   per boot). Ranging runs at 1 MHz with a per-boot fallback to 400 kHz. Any
+   present sensor puts the subsystem online: position A streams over USB and
+   Wi-Fi, the others over Wi-Fi. If no sensor answers, the loop keeps looking
+   every 3 s. The sequence's log lines are held until the fleet link is up,
+   so a boot can be watched from the fleet server.
 4. Starts the IMU task (`imu_bno085.cpp`) when the board file has one.
 5. Prints the banner (`robot_id`, `board`, `fw_build`, `last_reset`,
    sensor and IMU status) and enters the loop: USB commands, motor service,

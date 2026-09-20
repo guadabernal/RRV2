@@ -9,6 +9,8 @@
 
 namespace tofm {
 
+volatile uint32_t uploadStartedMs = 0;
+
 const char *resultName(Result r) {
   switch (r) {
     case OK: return "OK";
@@ -53,7 +55,21 @@ bool rawDeviceId(TwoWire &bus, uint8_t addr, uint8_t &id, uint8_t &rev) {
   return ok;
 }
 
-bool rawStopRanging(TwoWire &bus, uint8_t addr, Stream *log) {
+bool rawBulkCheck(TwoWire &bus, uint8_t addr) {
+  if (!rawWrite(bus, addr, 0x7fff, 0x00)) return false;
+  bool ok = true;
+  for (int pass = 0; pass < 2 && ok; ++pass) {
+    bus.beginTransmission(addr);
+    bus.write(0x00); bus.write(0x00);
+    if (bus.endTransmission(false) != 0) { ok = false; break; }
+    if (bus.requestFrom(int(addr), 32) != 32) { ok = false; break; }
+    for (int i = 0; i < 32; ++i) bus.read();
+  }
+  rawWrite(bus, addr, 0x7fff, 0x02);
+  return ok;
+}
+
+bool rawStopRanging(TwoWire &bus, uint8_t addr, Print *log) {
   bool ok = rawWrite(bus, addr, 0x7fff, 0x00);
   ok = ok && rawWrite(bus, addr, 0x0015, 0x16);   // provoke MCU stop
   ok = ok && rawWrite(bus, addr, 0x0014, 0x01);
@@ -100,7 +116,7 @@ bool anySensor(Fleet &f) {
 #endif
 }
 
-void busRecover(int sda, int scl, Stream *log) {
+void busRecover(int sda, int scl, Print *log) {
   pinMode(sda, INPUT_PULLUP);
   pinMode(scl, INPUT_PULLUP);
   delayMicroseconds(10);
@@ -160,7 +176,7 @@ static void census(TwoWire &bus, int i, bool &atDefault, bool &atOwn, int &other
     if (j != i && probe(bus, ADDR[j])) ++others;
 }
 
-Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueOnMissing) {
+Result assignAll(Fleet &f, Print &log, uint32_t switchTimeoutMs, bool continueOnMissing) {
   for (int i = 0; i < N; ++i) f.present[i] = false;
 #if defined(TOF_TOPOLOGY_PER_BUS)
   pinMode(PIN_ENABLE, OUTPUT);
@@ -186,9 +202,21 @@ Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueO
       continue;
     }
     rawStopRanging(*f.bus[i], DEFAULT_ADDR, nullptr);   // harmless when not ranging; needed after a warm reset
+    {
+      uint8_t id = 0, rev = 0;
+      if (!rawDeviceId(*f.bus[i], DEFAULT_ADDR, id, rev) || !rawBulkCheck(*f.bus[i], DEFAULT_ADDR)) {
+        log.printf("tof: %c ACKs but bulk register reads FAIL (bus level, wiring, or a wedged sensor); skipping\n", NAME[i]);
+        if (!continueOnMissing) return INIT_FAILED;
+        missing = true;
+        continue;
+      }
+    }
     uint32_t t1 = millis();
     log.printf("tof: %c init at 0x%02X (firmware upload, ~2 s)...\n", NAME[i], DEFAULT_ADDR);
-    if (!f.sensor[i].begin(DEFAULT_ADDR, *f.bus[i])) {
+    uploadStartedMs = millis();
+    bool began = f.sensor[i].begin(DEFAULT_ADDR, *f.bus[i]);
+    uploadStartedMs = 0;
+    if (!began) {
       log.printf("tof: %c init FAILED\n", NAME[i]);
       return INIT_FAILED;
     }
@@ -241,8 +269,22 @@ Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueO
     uint8_t startAddr = atOwn ? ADDR[i] : DEFAULT_ADDR;
     uint32_t t1 = millis();
     if (atOwn) log.printf("tof: %c already at 0x%02X, re-initializing\n", NAME[i], ADDR[i]);
+    {
+      uint8_t id = 0, rev = 0;
+      if (!rawDeviceId(bus, startAddr, id, rev) || !rawBulkCheck(bus, startAddr)) {
+        log.printf("tof: %c at 0x%02X ACKs but bulk register reads FAIL (bus level, wiring, or a wedged sensor); skipping\n", NAME[i], startAddr);
+        if (!continueOnMissing) return INIT_FAILED;
+        missing = true;
+        continue;
+      }
+    }
     log.printf("tof: %c init at 0x%02X (firmware upload, ~2 s)...\n", NAME[i], startAddr);
-    if (!f.sensor[i].begin(startAddr, bus)) {
+    bus.setTimeOut(5);   // a stalled upload then fails in seconds, not minutes
+    uploadStartedMs = millis();
+    bool began = f.sensor[i].begin(startAddr, bus);
+    uploadStartedMs = 0;
+    bus.setTimeOut(20);
+    if (!began) {
       log.printf("tof: %c init FAILED at 0x%02X\n", NAME[i], startAddr);
       return INIT_FAILED;
     }
@@ -387,8 +429,25 @@ Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueO
     uint8_t startAddr = atOwn ? ADDR[i] : DEFAULT_ADDR;
     uint32_t t1 = millis();
     if (atOwn) log.printf("tof: %c already at 0x%02X (kept since power-up), re-initializing\n", NAME[i], ADDR[i]);
+    {
+      // A sensor that ACKs its address but cannot complete a register read will
+      // make begin() crawl for minutes (every upload chunk times out). Check
+      // the data path first and skip such a sensor with a clear message.
+      uint8_t id = 0, rev = 0;
+      if (!rawDeviceId(bus, startAddr, id, rev) || !rawBulkCheck(bus, startAddr)) {
+        log.printf("tof: %c at 0x%02X ACKs but bulk register reads FAIL (bus level, wiring, or a wedged sensor); skipping\n", NAME[i], startAddr);
+        if (!continueOnMissing) return INIT_FAILED;
+        missing = true;
+        continue;
+      }
+    }
     log.printf("tof: %c init at 0x%02X (firmware upload, ~2 s)...\n", NAME[i], startAddr);
-    if (!f.sensor[i].begin(startAddr, bus)) {
+    bus.setTimeOut(5);   // a stalled upload then fails in seconds, not minutes
+    uploadStartedMs = millis();
+    bool began = f.sensor[i].begin(startAddr, bus);
+    uploadStartedMs = 0;
+    bus.setTimeOut(20);
+    if (!began) {
       log.printf("tof: %c init FAILED at 0x%02X; aborting before the all-enabled state\n", NAME[i], startAddr);
       return INIT_FAILED;
     }
