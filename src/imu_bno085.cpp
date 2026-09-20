@@ -147,7 +147,7 @@ void task(void *) {
     }
     if (digitalRead(IMU_INT_PIN) == HIGH) {
       if (phase == RUNNING && millis() - lastInt > STALL_MS) { ++st.stalls; say("stream stalled %lu ms, resetting", (unsigned long)STALL_MS); phase = BOOT; }
-      else if (phase != RUNNING && millis() - phaseAt > 3000) { say("handshake stuck in phase %d; if this repeats, RST is not rebooting the chip (known fault): power-cycle the sensor rail", (int)phase); phase = BOOT; }
+      else if (phase != RUNNING && millis() - phaseAt > 3000) { say("handshake stuck in phase %d; if this repeats, power-cycle the sensor rail", (int)phase); phase = BOOT; }
       vTaskDelay(1);
       continue;
     }
@@ -160,7 +160,7 @@ void task(void *) {
       // off so a dead sensor costs nothing, and retry a reset every few seconds.
       if (++badRun >= 20) {
         badRun = 0;
-        say("INT low but no valid packets; RST does not reboot this chip (known fault): power-cycle the sensor rail");
+        say("INT low but no valid packets; if RST is not rebooting the chip, power-cycle the sensor rail");
         phase = BOOT; vTaskDelay(3000);
       }
       else vTaskDelay(5);

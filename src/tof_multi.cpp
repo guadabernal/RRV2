@@ -338,9 +338,21 @@ Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueO
   // Gating check: every COLD sensor assigned so far must be silent in a state
   // that does not select it. One that still answers has an open LPn line (cold
   // joint) or a decoder fault, and would swallow the next address write.
+  // A freshly initialised sensor can keep answering for a fraction of a second
+  // after its LPn falls, so a leak is declared only if the address still
+  // answers after 1.5 s. A board whose LPn is really open answers forever, so
+  // the wait cannot mask a fault; a healthy one is confirmed silent 3 times.
   auto coldLeak = [&](int state) -> int {
-    for (int j = 0; j < N; ++j)
-      if (f.present[j] && !warm[j] && j != state && probe(bus, ADDR[j])) return j;
+    for (int j = 0; j < N; ++j) {
+      if (!f.present[j] || warm[j] || j == state) continue;
+      uint32_t t0 = millis(); int silent = 0; bool leak = true;
+      while (millis() - t0 < 1500) {
+        if (probe(bus, ADDR[j])) silent = 0; else if (++silent >= 3) { leak = false; break; }
+        delay(20);
+      }
+      if (leak) return j;
+      if (millis() - t0 > 50) log.printf("tof: %c took %lu ms to drop off the bus after LPn fell\n", NAME[j], (unsigned long)(millis() - t0));
+    }
     return -1;
   };
 
@@ -419,7 +431,7 @@ Result assignAll(Fleet &f, Stream &log, uint32_t switchTimeoutMs, bool continueO
     }
   }
   if (probe(bus, DEFAULT_ADDR))
-    log.printf("tof: WARNING something still answers at 0x%02X with all enabled (an unassigned sensor); it is never addressed\n", DEFAULT_ADDR);
+    log.printf("tof: WARNING something answers at 0x%02X with all enabled: an unassigned sensor, or one that RESET ITSELF during the sequence (rail dip?)\n", DEFAULT_ADDR);
   log.printf("tof: select=%s, ready:", selName(f.sel));
   for (int i = 0; i < N; ++i) if (f.present[i]) log.printf(" %c@0x%02X", NAME[i], ADDR[i]);
   log.println();

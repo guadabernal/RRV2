@@ -20,9 +20,9 @@
 #define I2C2_SCL_PIN 42
 #endif
 
-// Motors and encoders: identical to robot 1 (verified 2026-09-19 by driving one wheel at a time).
-// Left/right here mean the CHASSIS side. The carrier's AIN/RH silkscreen is the
-// LEFT wheel and BIN/LH the RIGHT wheel (verified on robot 2 as well, 2026-09-19).
+// Motors and encoders: identical to robot 1.
+// Left/right here mean the CHASSIS side: the carrier's AIN/RH silkscreen is the
+// left wheel and BIN/LH the right wheel.
 #ifndef PIN_R_PWM
 #define PIN_R_PWM   5
 #endif

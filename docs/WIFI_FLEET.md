@@ -1,4 +1,4 @@
-# Wi-Fi OTA and the first two-robot waypoint test
+# Wi-Fi fleet setup, calibration, and OTA
 
 The computer runs a Python TCP server, capture recorder, waypoint controller,
 and native Tk GUI. ESP32 firmware remains C++. Connect the computer and **1–4
@@ -75,25 +75,23 @@ Keep the private header out of source control. The same network credentials
 can be compiled into all robots; factory IDs distinguish them automatically.
 
 ```bash
-pio run -e rrv2
-pio run -e rrv2 -t upload --upload-port /dev/cu.usbmodemFIRST
-pio run -e rrv2 -t upload --upload-port /dev/cu.usbmodemSECOND
+pio run -e rrv2 -t upload --upload-port /dev/cu.usbmodemXXXX       # robots 1-3 (XIAO ESP32S3 Plus)
+pio run -e rrv2_cam -t upload --upload-port /dev/cu.usbmodemXXXX   # robot 4 (XIAO ESP32S3 Sense)
 ```
 
-Replace the port names with the actual devices (`pio device list`). Upload
-one board at a time if necessary. The initial USB upload installs the OTA
-partition layout: two 6.25 MiB application slots on the **16 MB XIAO ESP32S3
-Plus**. Different flash sizes/boards require a matching PlatformIO board and
-OTA partition table. Subsequent OTA uploads contain only the application.
-PlatformIO documents the [ESP32 OTA upload and partition configuration](https://docs.platformio.org/en/latest/platforms/espressif32.html).
+Replace the port with the actual device (`pio device list`), one board at a
+time. The env selects the board file in `include/boards/` (pin map, ToF
+topology) and the flash layout: two OTA application slots on both modules.
+The first USB upload installs that layout; every later update can go over
+Wi-Fi. PlatformIO documents the [ESP32 OTA upload and partition
+configuration](https://docs.platformio.org/en/latest/platforms/espressif32.html).
 
-For robots with different hardware, configure `RRV2_HAS_MOTORS`,
-`RRV2_HAS_ENCODERS`, and `RRV2_HAS_TOF` as 0/1 in the local header. Motor and
-encoder pin macros (`PIN_L_PWM`, `PIN_R_PWM`, `PIN_L_DIR`, `PIN_R_DIR`, and
-`PIN_*_ENC_A/B`) are overridable there too. A missing/failed ToF does not
-prevent the independent encoder/system stream. IMU and battery acquisition
-are not implemented; the firmware advertises only the drivers it has.
-Different motor drivers need a board-specific implementation of `setMotor`.
+For a unit with different hardware, set `RRV2_HAS_MOTORS`, `RRV2_HAS_ENCODERS`,
+and `RRV2_HAS_TOF` to 0/1 in the local header; any guarded pin in the board
+file can be overridden there too. A missing ToF does not prevent the encoder
+and system stream. The BNO085 IMU is streamed whenever the board file has one;
+there is no battery telemetry. A different motor driver needs its own
+`setMotor` implementation.
 
 ## 3. Identify and calibrate the physical robots
 
@@ -174,21 +172,22 @@ physical access to power during the bench test.
 
 ## 5. Update one robot over Wi-Fi
 
-Stop its waypoint in the GUI. Note the **ID and IP** on that robot's card.
-Keep the same network settings and that robot's hardware flags in the build.
-Use the new firmware's build string in the GUI to confirm the update afterward.
+Stop its waypoint in the GUI. Note the **ID and IP** on that robot's card, or
+use the `rrv2-<ID>.local` name. Use the OTA env that matches the robot's
+board, and confirm the update afterwards from the build string in the GUI or
+the `fw_build` banner line.
 
 ```bash
-read -r -s -p "OTA password: " RRV2_OTA_PASSWORD
-export RRV2_OTA_PASSWORD
-pio run -e rrv2_ota -t upload --upload-port 192.168.1.123
+export RRV2_OTA_PASSWORD=$(sed -n 's/.*RRV2_OTA_PASSWORD "\(.*\)"/\1/p' include/robot_local.h)
+pio run -e rrv2_ota -t upload --upload-port 192.168.8.164       # robots 1-3
+pio run -e rrv2_cam_ota -t upload --upload-port 192.168.8.201   # robot 4
 ```
 
-Replace the example IP with the intended robot's IP. `rrv2-<ID>.local` may also
-work where mDNS is available. Upload explicitly to one robot at a time. The
-Arduino OTA service authenticates the password and stops motors before
-writing flash. It closes the fleet session; after reboot, the same ID returns
-with a new session and no active waypoint. The firmware uses Espressif's
+Upload to one robot at a time. The Arduino OTA service authenticates the
+password and stops the motors before writing flash. It closes the fleet
+session; after the reboot the same ID returns with a new session and no
+active waypoint, and the ToF sensors, still powered, are re-initialised at
+their assigned addresses. The firmware uses Espressif's
 [ArduinoOTA implementation](https://github.com/espressif/arduino-esp32/tree/2.0.17/libraries/ArduinoOTA).
 
 Allow UDP 3232 to the robot and the uploader's return TCP connection through

@@ -1,63 +1,203 @@
-# RRV2 — robot sensor + interface
+# RRV2 — robot firmware and host tools
 
-Firmware and host tooling for the assembled robot: Seeed XIAO ESP32S3 Plus on
-the custom carrier, VL53L5CX ToF sensor on the sense board, DRV8410 dual
-H-bridge with quadrature encoders. This is the live descendant of the
-`marker_study` rig (2026-07-22 → 07-28): the wire protocol is unchanged
-([PROTOCOL.md](PROTOCOL.md), still v1, plus the additive §6 motor commands)
-and the host tools that produced the rig's captures run here unmodified.
+Firmware and host tooling for a small fleet of ESP32-S3 robots built on the
+Seeed XIAO ESP32S3 and a custom carrier: VL53L5CX time-of-flight sensors, a
+BNO085 IMU, a DRV8410 dual H-bridge with quadrature encoders, and on one robot
+an OV3660 camera. Each robot streams its sensors over Wi-Fi to a Python fleet
+server with a live GUI, takes drive commands from it, and accepts over-the-air
+firmware updates. The USB serial protocol of the original `marker_study` rig
+is unchanged ([PROTOCOL.md](PROTOCOL.md), v1 plus the §6 motor commands), so
+the rig's capture and analysis tools run here as they are.
 
-## Wi-Fi fleet, OTA, and live waypoint GUI
+## Fleet
 
-The C++ firmware now supports Wi-Fi streaming and password-protected OTA.
-The computer's fleet server handles **1–4 robots** with factory chip IDs,
-per-robot hardware/calibration profiles, full sensor captures, encoder-based
-waypoint guidance, and a native live GUI. Every Wi-Fi packet carries a robot
-ID and connection session. The initial preset is **0.5 m forward** for the
-selected robots, with command acknowledgments and onboard motor timeouts.
+| Robot | Module | Board file | Build envs | Sensors |
+|---|---|---|---|---|
+| 1 | XIAO ESP32S3 Plus, 16 MB | `include/boards/plus.h` | `rrv2`, `rrv2_ota` | 3 × VL53L5CX behind an LPn decoder, BNO085 over SPI |
+| 2, 3 | copies of robot 1 | `include/boards/plus.h` | `rrv2`, `rrv2_ota` | as robot 1 |
+| 4 "CAM" | XIAO ESP32S3 Sense, 8 MB + 8 MB PSRAM | `include/boards/cam.h` | `rrv2_cam`, `rrv2_cam_ota` | 2 × VL53L5CX on one bus, OV3660 camera |
 
-Start with the two-robot simulator:
-
-```bash
-uv venv --python 3.12 host/.venv-fleet
-uv pip install --python host/.venv-fleet/bin/python -r host/requirements-fleet.txt
-host/.venv-fleet/bin/python host/fleet_server.py --demo
-```
-
-See **[Wi-Fi fleet setup and two-robot test](docs/WIFI_FLEET.md)** for router
-settings, initial USB installation, calibration, running on physical robots,
-and OTA upload commands. [Fleet protocol](docs/FLEET_PROTOCOL.md) specifies the
-new network framing; the existing USB format is unchanged. Example geometry
-must be measured and marked calibrated before a physical robot can move.
+Robots are told apart by their factory chip ID, which is the `robot_id` in the
+USB banner, the `rrv2-<id>.local` hostname, and the key in the fleet server's
+per-robot profile file. Every robot is built from the same sources: the board
+file selected by the env's `-DRRV2_BOARD_*` flag supplies the pin map and
+sensor topology, and the git-ignored `include/robot_local.h` supplies the
+Wi-Fi credentials, fleet token, OTA password, and per-unit hardware flags.
 
 ## Layout
 
 ```
 RRV2/
-├── platformio.ini            rrv2, rrv2_ota, bringup, conntest, tofinit
-├── src/main.cpp              VL53L5CX + COBS wire protocol + MOT/ENC motor commands
-├── src/fleet_network.cpp     Wi-Fi streaming, command routing, ArduinoOTA
-├── src/tof_multi.cpp         three VL53L5CX on one bus via the LPn decoder (include/tof_multi.h)
-├── include/fleet_*.h         network config, packet format, command guards
-├── src/bringup.cpp           motor ramp / encoder direction / I2C scan / ToF id probe
-├── src/conntest.cpp          USB/serial/I2C/SPI connection test (env conntest)
-├── src/tofinit.cpp           three-sensor bring-up bench sketch (env tofinit)
-├── PROTOCOL.md               authoritative wire spec (v1 + §6 RRV2 extensions)
-├── configs/trials/           trial YAMLs (schema below)
-├── host/                     Python host tools (venv in host/.venv)
-│   ├── link.py, protocol.py             serial link, COBS, frame pack/unpack
-│   ├── fleet_server.py, fleet_gui.py    concurrent fleet server + native live GUI
-│   ├── fleet_navigation.py             per-robot odometry + waypoint guidance
-│   ├── fleet_protocol.py, fleet_sim.py  Wi-Fi framing + simulated TCP robots
-│   ├── orient.py                        two-position orientation wizard (run after mounting)
-│   ├── runner.py, quick_test.py         trial state machine; one-command tape/LED test
-│   ├── quick_report.py, plot_grid.py, analyze.py     figures + metrics from a trial dir
-│   ├── collect_round.py, collect_video_round.py      robot rounds: idle → motors → idle
-│   ├── plot_depth3d.py, plot_video_html.py, plot_tof3d_html.py   timeline viewers
-│   └── tests/                           offline suite + synthetic device (no hardware)
-├── docs/                     reference docs inherited from the rig (see below)
-└── data/                     captures + generated figures (git-ignored)
+├── platformio.ini                build envs (table below)
+├── src/
+│   ├── main.cpp                  robot firmware: USB protocol, motors/encoders, sensors, fleet link, OTA
+│   ├── fleet_network.cpp         Wi-Fi fleet client: TCP stream, command guard, ArduinoOTA
+│   ├── tof_multi.cpp             multi-sensor VL53L5CX bring-up (three bus topologies)
+│   ├── imu_bno085.cpp            BNO085 SHTP-over-SPI transport in its own task
+│   ├── bringup.cpp               bare-metal console: motor ramp, encoder direction, I2C scan
+│   ├── conntest.cpp              connection test: USB, both I2C lines, BNO085 over SPI/I2C/UART
+│   ├── tofinit.cpp               ToF bench sketch: assignment sequence, select-line holds, pin drive
+│   └── camtest.cpp               camera test for the Sense: JPEG over USB
+├── include/
+│   ├── board_config.h            selects a board file from the build flag
+│   ├── boards/plus.h, cam.h      every GPIO each robot uses, plus sensor topology
+│   ├── robot_local.example.h     template for the private include/robot_local.h
+│   ├── fleet_config.h            network defaults and RRV2_HAS_* hardware flags
+│   ├── fleet_wire.h              fleet packet format and command guard (shared with the host tests)
+│   ├── fleet_network.h, tof_multi.h, imu_bno085.h
+├── PROTOCOL.md                   USB wire protocol (v1 + §6 motor commands)
+├── docs/
+│   ├── FLEET_PROTOCOL.md         Wi-Fi fleet protocol
+│   ├── WIFI_FLEET.md             network setup, first install, calibration, OTA
+│   ├── VALIDATION_*.md           validation records
+│   └── marker_study*, quick_test* reference docs inherited from the rig
+├── configs/
+│   ├── fleet.example.json        per-robot profile template → fleet.local.json (ignored)
+│   └── trials/*.yaml             trial plans for the rig tools
+├── host/
+│   ├── fleet_server.py, fleet_gui.py, fleet_navigation.py, fleet_protocol.py, fleet_sim.py
+│   ├── bench/                    serial_log.py, motor_pulse.py, enc_watch.py
+│   ├── link.py, protocol.py, runner.py, quick_test.py, collect_*.py, plot_*.py, analyze.py, orient.py
+│   └── tests/                    offline suite, synthetic device, fleet integration tests
+└── data/                         captures and figures (ignored)
 ```
+
+## Firmware
+
+### Build environments
+
+| Env | Board | Purpose |
+|---|---|---|
+| `rrv2` | Plus | robot firmware for robots 1–3, USB upload |
+| `rrv2_ota` | Plus | same image over Wi-Fi (`espota`, password from `RRV2_OTA_PASSWORD`) |
+| `rrv2_cam` | Sense | robot firmware for robot 4, USB upload |
+| `rrv2_cam_ota` | Sense | same over Wi-Fi |
+| `bringup` | either | bare-metal console at 115200: motor ramp, encoder direction, I2C scan |
+| `conntest` | either | connection test at 115200: `SCAN`, `SPI`, `UARTRVC` |
+| `tofinit` | either | ToF bench sketch at 115200 (commands below) |
+| `camtest` | Sense | camera test at 115200: `SNAP` sends a JPEG as base64 |
+
+```bash
+pio run -e rrv2 -t upload --upload-port /dev/cu.usbmodemXXXX     # first install, also lays down the OTA partitions
+export RRV2_OTA_PASSWORD=$(sed -n 's/.*RRV2_OTA_PASSWORD "\(.*\)"/\1/p' include/robot_local.h)
+pio run -e rrv2_ota -t upload --upload-port 192.168.8.164        # every update after that
+pio run -e rrv2_cam_ota -t upload --upload-port 192.168.8.201    # robot 4
+```
+
+### What the robot firmware does at boot
+
+1. Puts the H-bridge into coast before anything else and starts a 10 ms timer
+   that enforces motor leases even if the main loop stalls.
+2. Starts Wi-Fi and the fleet client (`fleet_network.cpp`). The OTA listener
+   comes up as soon as the network does.
+3. Brings up the ToF sensors (`tof_multi.cpp`): every VL53L5CX powers up at
+   0x29, so they are enabled one at a time and given their own addresses
+   (0x2A, 0x2B, 0x2C). Sensors still powered from a previous run are
+   recognised at their addresses and re-initialised. If no sensor answers
+   within 3 s the loop keeps looking every 3 s and brings them up when they
+   appear. Position A streams over USB and Wi-Fi; the others over Wi-Fi.
+4. Starts the IMU task (`imu_bno085.cpp`) when the board file has one.
+5. Prints the banner (`robot_id`, `board`, `fw_build`, `last_reset`,
+   sensor and IMU status) and enters the loop: USB commands, motor service,
+   fleet poll, sensor frames, IMU samples.
+
+### Configuration
+
+- `include/robot_local.h` (copy of `robot_local.example.h`, git-ignored):
+  Wi-Fi SSID and password, the host's IPv4 address and port, the 32-hex fleet
+  token, the OTA password, `RRV2_HAS_MOTORS/ENCODERS/TOF`, and optional pin
+  overrides. The same file is compiled into every robot.
+- `include/boards/*.h`: the complete pin map of each board and its ToF
+  topology. Left and right mean the chassis side.
+- `platformio.ini`: the env picks the board file and the flash/PSRAM layout.
+
+### Sensors
+
+**ToF.** `tof_multi` supports three ways of putting several VL53L5CX on the
+I2C lines, selected by the board file:
+
+| Topology | Board | How sensors are isolated at boot |
+|---|---|---|
+| `TOF_TOPOLOGY_DECODER` | Plus | one bus, an SN74LVC139 + LVC86 network drives each LPn from two select GPIOs; a physical ENABLE switch gates all |
+| `TOF_TOPOLOGY_ONE_LPN` | CAM | one bus, one controllable LPn (the other tied high) |
+| `TOF_TOPOLOGY_PER_BUS` | — | one sensor per I2C line, addresses unchanged |
+
+The bus runs at 1 MHz with a 400 kHz fallback. Config commands over USB act on
+position A; the other positions copy A's settings at boot.
+
+**IMU.** The BNO085 is driven over SPI by a small SHTP transport that follows
+the no-WAKE rules: every transaction happens inside an INT window, host writes
+ride the next window, and the sensor is serviced from its own task so INT is
+answered within a millisecond. Rotation vector, calibrated gyro, and
+accelerometer at 100 Hz go to the fleet as IMU packets; `IMU` over USB prints
+the latest sample.
+
+**Camera.** `camtest` captures JPEG frames from the Sense's OV3660 over USB.
+Streaming frames into the fleet protocol is not implemented yet.
+
+### USB commands
+
+All the v1 commands in [PROTOCOL.md](PROTOCOL.md) (`PING`, `CFG`, `BANNER`,
+`RES`, `FREQ`, `SHARP`, `TAG`, …), the §6 motor commands (`MOT L|R|B <pct>
+<ms>`, `MOT STOP`, `ENC`), and `IMU` (latest sample) and `IMURST LOW|HIGH|RUN`
+(park the IMU reset line for a meter). Serial is 921600; frames are
+COBS-framed binary, commands are ASCII lines. USB motion commands are refused
+while the fleet controller owns the motors.
+
+### Bench sketch commands (`tofinit`, 115200)
+
+`INIT` runs the assignment sequence and starts ranging on every sensor found;
+`SCAN` lists bus addresses; `WALK` steps through the four select states and
+lists who answers in each; `SEL 00|01|10|11` parks a select state (kept across
+resets until `INIT`); `LPNTEST` checks that an assigned address survives an
+LPn toggle and measures how fast a board drops off the bus; `RAWID <hex>` and
+`STOPRAW <hex>` talk to a sensor through raw registers; `BUSCLR` runs I2C bus
+recovery; `PINS` dumps the select GPIOs' register configuration; `DRIVE
+<gpio> 0|1|z`, `PATTERN`, `PATTERN2` park the sensor-connector lines for a
+meter.
+
+## Network
+
+Robots connect to the host's TCP port 7447 and speak the fleet protocol in
+[docs/FLEET_PROTOCOL.md](docs/FLEET_PROTOCOL.md): HELLO with capabilities and
+the shared token, STATE at 20 Hz (encoders, PWM, RSSI, heap), TOF frames per
+sensor with a sensor index, IMU samples at 100 Hz, LOG lines, and host DRIVE /
+STOP commands guarded by session, sequence, lease, and age checks. Setup,
+calibration, and OTA are in [docs/WIFI_FLEET.md](docs/WIFI_FLEET.md).
+
+## Host
+
+```bash
+uv venv --python 3.12 host/.venv-fleet                                    # Tk 8.6 for the GUI
+uv pip install --python host/.venv-fleet/bin/python -r host/requirements-fleet.txt
+host/.venv-fleet/bin/python host/fleet_server.py --demo                   # two simulated robots
+RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/fleet_server.py --config configs/fleet.local.json
+```
+
+- **`fleet_server.py`, `fleet_gui.py`, `fleet_navigation.py`**: server,
+  recorder, waypoint controller, and the live GUI (per-robot cards, a sensor
+  selector for the ToF heatmap, IMU and all streamed values). Captures go to
+  `data/fleet_*.jsonl` with every packet and command.
+- **`host/bench/`**: `serial_log.py` (read a robot's USB port, optionally send
+  a command), `motor_pulse.py` (welcome one robot by ID and pulse each wheel,
+  reporting applied PWM and encoder deltas), `enc_watch.py` (log encoder
+  counts while wheels are turned by hand).
+- **Rig tools** (`host/.venv`, `requirements.txt`): `quick_test.py`,
+  `runner.py`, `collect_round.py`, `collect_video_round.py`, `orient.py`, the
+  `plot_*.py` viewers, `analyze.py`, `quick_report.py`.
+
+### Tests (offline, no hardware)
+
+```bash
+cd host && .venv/bin/python -m pytest -q tests
+```
+
+The suite covers the USB protocol and every command against the synthetic
+device, the dihedral transforms and trial runner, and the fleet: Python/C++
+packet compatibility (the C++ command guard is compiled and run), bad and
+fragmented packets, duplicate IDs, token checks, per-robot fault isolation,
+lease expiry, reconnects, calibration gating, and full captures with three
+simulated sensors per robot.
 
 ## Differences from the marker_study rig
 
@@ -74,126 +214,6 @@ RRV2/
 transform depends on how the sensor is mounted, and the robot mount is new.
 The first real `quick_test.py` run launches the two-position wizard
 automatically (or run `host/orient.py`).
-
-## Boards and pins
-
-Every GPIO each robot uses is recorded in one file per board under
-`include/boards/`, selected at build time:
-
-| Robot | Module | Env | Pin map | ToF | IMU | Camera |
-|---|---|---|---|---|---|---|
-| 1 | XIAO ESP32S3 Plus, 16 MB | `rrv2`, `rrv2_ota` | `include/boards/plus.h` | 3 on I2C line 1 behind the LPn decoder (SEL GPIO9/10) | BNO085 on SPI PLUS 1 (13/12/11, CS 38, INT 39, RST 40) | none |
-| 2, 3 | copies of robot 1 | `rrv2`, `rrv2_ota` | `include/boards/plus.h` | as robot 1 | as robot 1 | none |
-| 4 "CAM" | XIAO ESP32S3 Sense, 8 MB + PSRAM | `rrv2_cam`, `rrv2_cam_ota` | `include/boards/cam.h` | 2 on I2C line 1 (8/7), A's LPn on GPIO9, B's tied high | not attached; must be I2C | OV3660, GPIO10-18/38-40/47/48 |
-
-The fleet is four robots: robot 1 (`ccac39d9b4dc`, the verified build),
-robots 2 (`68b639d9b4dc`) and 3 as exact copies of it, and robot 4 with the
-camera (`70b48b0af6e8`). Chip IDs tell them apart;
-every robot runs the same `include/robot_local.h` network settings. All GPIOs
-on the Plus carrier are spoken for, so there is no battery-voltage telemetry:
-a drained pack looks like a robot that never joins Wi-Fi (2026-09-19). Left
-and right in the board files mean the chassis side, verified by driving one
-wheel at a time; the carrier's AIN/RH silkscreen is the left wheel. Four
-DRV8410 controller boards were tested and all drive identically. Motors need
-about 80 % PWM to start moving; 40 % does not overcome stiction.
-
-`include/board_config.h` picks the file from `-DRRV2_BOARD_PLUS` or
-`-DRRV2_BOARD_CAM`; `include/robot_local.h` (git-ignored) can still override
-any guarded pin for a single unit. The boot banner reports `board=` and
-`tof_positions=`. Robot 2's motor and encoder pins match robot 1; both mappings were verified
-by driving one wheel at a time.
-
-### Known hardware faults
-
-- **Robot 1 IMU reset line (2026-09-19).** The BNO085's RST pin does not reset
-  the chip even though GPIO40 drives its pad to 0 V; the breakout's reset path
-  is suspect since the PS0/PS1 jumper rework. **The IMU only starts from a cold
-  power-up. After every OTA update or USB reconnect, switch the robot's battery
-  off and on or the IMU stays offline** (HELLO without the IMU bit, log
-  `imu: reset ok, INT after 0 ms` then `handshake stuck`). Details in
-  `include/boards/plus.h`. Not being repaired for now.
-
-## Three ToF sensors on one bus
-
-The sense board carries three VL53L5CX on I2C line 1 (GPIO8/7) behind an
-SN74LVC139 + LVC86 network that drives each sensor's LPn. Select bits are
-GPIO9 (LSB) and GPIO10 (MSB); a physical ENABLE switch (active low) gates all
-three. Every VL53L5CX boots at 0x29, so `src/tof_multi.cpp` brings them up one
-at a time and moves A/B/C to 0x2A/0x2B/0x2C (7-bit) on every boot. Addresses
-survive ESP32 resets and LPn toggles but not a sensor power cycle; a sensor
-that has ranged keeps answering with LPn low, so warm sensors are stopped and
-re-initialised first. `main.cpp` streams position A over USB and Wi-Fi and
-retries the bring-up if the sensors appear after boot. Bench tools:
-`pio run -e tofinit -t upload` (INIT/SCAN/WALK/SEL/PINS/LPNTEST/RAWID/STOPRAW
-over a 115200 monitor) and `pio run -e conntest -t upload`.
-
-Verified 2026-09-18 on robot `ccac39d9b4dc`: cold and warm boots, all three
-ranging 8x8 @10 Hz, two OTA updates over the Opal bench router with the robot
-on its own power. Every fault found during bring-up was a cold solder joint
-(GPIO10 to the decoder, B's LPn plug); the boards and firmware were fine.
-Three ranging sensors plus Wi-Fi exceed the XIAO's 3.3 V regulator; give the
-sensors their own regulator before running the fleet firmware for real.
-
-## Build and flash
-
-```bash
-pio run -t upload              # main firmware (env rrv2); PlatformIO fetches the SparkFun library
-pio run -e bringup -t upload   # bare-metal bring-up console, then a serial monitor at 115200
-```
-
-## Host
-
-```bash
-cd host
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # once
-.venv/bin/python quick_test.py both --synth --no-show    # offline rehearsal, no hardware
-.venv/bin/python quick_test.py tape                      # real capture workflow
-.venv/bin/python runner.py ../configs/trials/quick_tape.yaml
-.venv/bin/python collect_video_round.py --pct 80 --ms 500   # robot round: idle → both motors → idle
-```
-
-Serial: 921600 (native CDC), frames are COBS-framed binary, commands are
-plain ASCII lines — a serial monitor can type `PING`, `CFG`, `BANNER`,
-`MOT B 60 500`, `ENC`, etc.
-
-### Tests (offline, no hardware)
-
-```bash
-cd host && .venv/bin/python -m pytest -q tests
-```
-
-Tests cover COBS/link resync, every command's ACK/ERR against the synthetic
-device (`tests/synth_device.py`, the executable spec of the firmware),
-dihedral transforms, a full mini-trial through the runner, and the quick
-tape/LED workflow end to end. `--synth` on `runner.py` and `quick_test.py`
-rehearses a whole trial against that same synthetic device. The synthetic
-device models the sharpener read-back quantization of the real silicon
-(`SHARP 5` reads back as 4), which is why the quick plans expect 4.
-
-## Verified on hardware (2026-07-30)
-
-Flash → boot banner (`sensor_online=1`) → `PING`/`TAG` ACKs → 30/30 frames at
-exactly 10 Hz with consecutive seq numbers, 64/64 valid zones, zero COBS
-decode errors, via `host/link.py` + `host/protocol.py` unmodified. The same
-evening `collect_video_round.py` captured three robot rounds with both motors
-driven (`MOT B -80 80 500`) and two still rounds, all five with zero timeline
-gaps (`data/robot_video_20260730_*`).
-
-## Robot integration status / next steps
-
-- **Motors + encoders are in `src/main.cpp`.** DRV8410 on D2–D5, quadrature
-  encoders D0/D6/D1/D7 (read with **no internal pulls** — the carrier has
-  50k/100k dividers). `MOT L|R|B <pct> <ms>` timed runs, `MOT STOP`, and `ENC`
-  per PROTOCOL.md §6; `collect_round.py` / `collect_video_round.py` use them.
-  Encoder counts also stream at 20 Hz in the Wi-Fi fleet STATE packets.
-  The legacy USB ranging frame layout remains unchanged.
-- BNO085 IMU on CN1 (SPI) not yet brought up.
-- Second I2C line (GPIO41/42) and the SN74LVC139/86 multi-sensor select
-  scheme not yet in use.
-- No bridge yet from these captures to the SLAM estimator in
-  `~/dev/tempTOFPrototype` (it reads a per-recording
-  `imu.csv` / `odom.csv` / `tof.csv` / `ground_truth.csv` layout). That needs
-  the IMU and in-frame encoder counts first.
 
 ## Trial YAML schema
 
@@ -281,13 +301,17 @@ tape, blinding for LED), `quick_summary.txt`, and the `quick_*.png` figures.
 
 ## Reference docs (`docs/`)
 
-- `marker_study_reference.md` — the original rig README, verbatim: command
-  reference, CSV column dictionary, run order, tests, known deviations and
-  sentinels, and the judgment calls behind the design.
-- `quick_test_rig.md` and `QUICK_TEST.md` — the 20-minute feasibility plan
-  the `quick_*.yaml` implement.
-- `VALIDATION_2026-07-28.md` — validation record of the rig package.
-- `marker_study.ino` — the Waveshare-board rig firmware that `src/main.cpp` was ported from, verbatim.
+- `FLEET_PROTOCOL.md` — the Wi-Fi fleet protocol: envelope, packet kinds,
+  handshake, command guard, capture format.
+- `WIFI_FLEET.md` — router requirements, first USB install, robot profiles and
+  calibration, the physical 0.5 m test, OTA updates.
+- `VALIDATION_2026-07-28.md`, `VALIDATION_WIFI_2026-09-15.md` — validation
+  records of the rig package and of the fleet software.
+- `marker_study_reference.md` — the original rig README: command reference,
+  CSV column dictionary, run order, known deviations.
+- `quick_test_rig.md`, `QUICK_TEST.md` — the 20-minute feasibility plan the
+  `quick_*.yaml` implement.
+- `marker_study.ino` — the rig firmware `src/main.cpp` was ported from.
 
 ## Lineage
 

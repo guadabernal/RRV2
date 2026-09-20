@@ -85,9 +85,15 @@ static void lpnTest() {
     if (!tmp.begin(0x29, Wire) || !tmp.setAddress(0x2A)) { Serial.println("  init/assign at 0x29 failed"); return; }
     Serial.println("  assigned 0x29 -> 0x2A at state 00");
   } else Serial.println("  already at 0x2A at state 00");
-  tofm::selectLines(fleet, tofm::SEL_B); delay(5);
-  bool silent = !tofm::probe(Wire, 0x2A) && !tofm::probe(Wire, 0x29);
-  Serial.printf("  state 01 (LPn low): %s\n", silent ? "silent, LPn gating works" : "STILL ANSWERS, LPn is not gating this board");
+  tofm::selectLines(fleet, tofm::SEL_B);
+  uint32_t t0 = millis(); int quiet = 0; uint32_t silentAt = 0;
+  while (millis() - t0 < 3000) {   // probe every 5 ms: when does the board stop answering?
+    if (tofm::probe(Wire, 0x2A)) quiet = 0; else if (++quiet == 3) { silentAt = millis() - t0 - 10; break; }
+    delay(5);
+  }
+  bool silent = quiet >= 3;
+  Serial.printf("  state 01 (LPn low): %s%s\n", silent ? "silent after " : "STILL ANSWERS after 3 s: LPn is not gating this board",
+                silent ? (String(silentAt) + " ms").c_str() : "");
   tofm::selectLines(fleet, tofm::SEL_A); delay(5);
   bool back = tofm::probe(Wire, 0x2A), reverted = tofm::probe(Wire, 0x29);
   Serial.printf("  state 00 again: 0x2A %s, 0x29 %s -> %s\n", back ? "answers" : "silent", reverted ? "answers" : "silent",
@@ -193,6 +199,25 @@ void loop() {
       } else tofm::rawStopRanging(Wire, a, &Serial);
     }
     else if (line == "BUSCLR") { Wire.end(); tofm::busRecover(SDA_PIN, SCL_PIN, &Serial); Wire.begin(SDA_PIN, SCL_PIN, 400000); Wire.setTimeOut(20); }
+    else if (line.startsWith("DRIVE ")) {          // DRIVE <gpio> 0|1|z : park one pin for a meter
+      int gpio = line.substring(6).toInt(); char lvl = line.charAt(line.length() - 1);
+      Wire.end();
+      if (lvl == 'z') pinMode(gpio, INPUT); else { pinMode(gpio, OUTPUT); digitalWrite(gpio, lvl == '1' ? HIGH : LOW); }
+      Serial.printf("GPIO%d driven %c, reads back %d\n", gpio, lvl, digitalRead(gpio));
+    }
+    else if (line == "PATTERN") {                   // sensor-connector pattern: SCL=0 SDA=1 SEL_A=1 SEL_B=0
+      Wire.end();
+      const int pins[4] = {SCL_PIN, SDA_PIN, tofm::PIN_SEL_A, tofm::PIN_SEL_B}; const int lv[4] = {0, 1, 1, 0};
+      for (int i = 0; i < 4; ++i) { pinMode(pins[i], OUTPUT); digitalWrite(pins[i], lv[i]); }
+      Serial.printf("pattern: SCL GPIO%d=0  SDA GPIO%d=1  SEL_A GPIO%d=1  SEL_B GPIO%d=0 (readback %d %d %d %d)\n",
+                    SCL_PIN, SDA_PIN, tofm::PIN_SEL_A, tofm::PIN_SEL_B, digitalRead(SCL_PIN), digitalRead(SDA_PIN), digitalRead(tofm::PIN_SEL_A), digitalRead(tofm::PIN_SEL_B));
+    }
+    else if (line == "PATTERN2") {                  // inverse pattern: SCL=1 SDA=0 SEL_A=0 SEL_B=1
+      Wire.end();
+      const int pins[4] = {SCL_PIN, SDA_PIN, tofm::PIN_SEL_A, tofm::PIN_SEL_B}; const int lv[4] = {1, 0, 0, 1};
+      for (int i = 0; i < 4; ++i) { pinMode(pins[i], OUTPUT); digitalWrite(pins[i], lv[i]); }
+      Serial.printf("pattern2: SCL GPIO%d=1  SDA GPIO%d=0  SEL_A GPIO%d=0  SEL_B GPIO%d=1\n", SCL_PIN, SDA_PIN, tofm::PIN_SEL_A, tofm::PIN_SEL_B);
+    }
     else if (line == "PINS") { pinReport(tofm::PIN_SEL_A); pinReport(tofm::PIN_SEL_B); }
     else if (line.startsWith("SEL ")) {           // SEL 00|01|10|11: hold a select state for probing
       String b = line.substring(4); b.trim();

@@ -20,8 +20,8 @@
 #endif
 
 // DRV8410 dual H-bridge (IN/IN per bridge).
-// Left/right here mean the CHASSIS side. The carrier's AIN/RH silkscreen is the
-// LEFT wheel and BIN/LH the RIGHT wheel (verified 2026-09-19: driving the old "L" pins turned the chassis's RIGHT wheel).
+// Left/right here mean the CHASSIS side: the carrier's AIN/RH silkscreen is the
+// left wheel and BIN/LH the right wheel.
 #ifndef PIN_R_PWM
 #define PIN_R_PWM   5     // BIN1 (XIAO D4)
 #endif
@@ -57,27 +57,20 @@
 #define TOF_SEL_A_PIN 9   // LSB (XIAO D10)
 #endif
 #ifndef TOF_SEL_B_PIN
-#define TOF_SEL_B_PIN 10  // MSB (XIAO D16, Plus underside pad; cold joint found 2026-09-18)
+#define TOF_SEL_B_PIN 10  // MSB (XIAO D16, Plus underside pad)
 #endif
 
-// IMU: BNO085 (GY-BNO085) on the "SPI PLUS 1" connector, PS0/PS1 jumpered high.
-//
-// *** KNOWN HARDWARE FAULT (2026-09-19): the RST line does not reset the chip. ***
-// GPIO40 reaches the breakout's RST pad (measures 0 V when driven low) but the
-// BNO085 never reboots: INT stays asserted and no fresh advertisement follows.
-// Reset worked before the PS0/PS1 jumper rework, so the breakout's reset path
-// is suspect. Not being fixed for now. Consequence: the IMU only starts from a
-// cold power-up of the sensor rail. After ANY ESP32 reboot (OTA update, USB
-// reconnect, watchdog) the IMU stays offline until the battery is switched off
-// and on again. The firmware reports this as "imu: reset ok, INT after 0 ms"
-// followed by "handshake stuck", and the fleet HELLO omits the IMU capability.
+// IMU: BNO085 (GY-BNO085) on the "SPI PLUS 1" connector, PS0/PS1 jumpered high
+// for SPI mode. WAKE is unavailable (PS0 is tied high), so the transport in
+// src/imu_bno085.cpp writes only inside INT windows. If RST does not reboot the
+// chip, the IMU starts only from a cold power-up of the sensor rail.
 #define IMU_BNO085 1
 #define IMU_SPI 1
 #define IMU_SCK_PIN  13   // carrier label SCL/SCK/RX  (XIAO D17)
 #define IMU_MISO_PIN 12   // carrier label SDA/MISO/TX (XIAO D18)
 #define IMU_MOSI_PIN 11   // carrier label ADDR/MOSI   (XIAO D19)
 #define IMU_CS_PIN   38   // XIAO D11
-#define IMU_INT_PIN  39   // XIAO D12 (cold joint fixed 2026-09-19)
+#define IMU_INT_PIN  39   // XIAO D12
 #define IMU_RST_PIN  40   // XIAO D13
 
 // No marker LED: GPIO13 belongs to the SPI PLUS bus. No camera.
