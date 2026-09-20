@@ -169,6 +169,21 @@ static void bnoI2cCheck(uint8_t addr) {
   pinMode(BNO_RST, INPUT_PULLUP);
 }
 
+// BNO085 with PS1 low and PS0 high runs UART-RVC: 19-byte frames (0xAA 0xAA ...)
+// at 115200 baud, 100 Hz, on its TX pin = the SDA/MISO pad (GPIO12). If we see
+// them, exactly one of the PS jumpers is bridged.
+static void uartRvcProbe() {
+  spiPlus.end();
+  Serial1.begin(115200, SERIAL_8N1, 12, -1);
+  uint32_t t0 = millis(); int bytes = 0, frames = 0; uint8_t prev = 0;
+  while (millis() - t0 < 1000) {
+    while (Serial1.available()) { uint8_t b = Serial1.read(); ++bytes; if (prev == 0xAA && b == 0xAA) ++frames; prev = b; }
+  }
+  Serial1.end();
+  Serial.printf("UART-RVC listen on GPIO12 @115200 for 1 s: %d bytes, %d 0xAAAA headers -> %s\n", bytes, frames,
+                frames > 20 ? "BNO085 IS IN UART-RVC MODE (PS0 high, PS1 low): bridge PS1 too" : bytes > 50 ? "traffic but not RVC frames (plain UART mode? PS1 high, PS0 low)" : "silent");
+}
+
 static void spiProbe() {
   bool idleLow[3] = {false, false, false};
   spiIdle(idleLow);
@@ -229,6 +244,7 @@ void loop() {
     if (!line.length()) continue;
     if (line == "SCAN") scanAll();
     else if (line == "SPI") spiProbe();
+    else if (line == "UARTRVC") uartRvcProbe();
     else Serial.printf("echo: %s\n", line.c_str());
   }
 }

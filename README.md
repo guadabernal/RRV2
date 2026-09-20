@@ -83,11 +83,12 @@ Every GPIO each robot uses is recorded in one file per board under
 | Robot | Module | Env | Pin map | ToF | IMU | Camera |
 |---|---|---|---|---|---|---|
 | 1 | XIAO ESP32S3 Plus, 16 MB | `rrv2`, `rrv2_ota` | `include/boards/plus.h` | 3 on I2C line 1 behind the LPn decoder (SEL GPIO9/10) | BNO085 on SPI PLUS 1 (13/12/11, CS 38, INT 39, RST 40) | none |
-| 2 "CAM" | XIAO ESP32S3 Sense, 8 MB + PSRAM | `rrv2_cam`, `rrv2_cam_ota` | `include/boards/cam.h` | 2 on I2C line 1 (8/7), A's LPn on GPIO9, B's tied high | not attached; must be I2C | OV3660, GPIO10-18/38-40/47/48 |
-| 3, 4 | copies of robot 1 | `rrv2`, `rrv2_ota` | `include/boards/plus.h` | as robot 1 | as robot 1 | none |
+| 2, 3 | copies of robot 1 | `rrv2`, `rrv2_ota` | `include/boards/plus.h` | as robot 1 | as robot 1 | none |
+| 4 "CAM" | XIAO ESP32S3 Sense, 8 MB + PSRAM | `rrv2_cam`, `rrv2_cam_ota` | `include/boards/cam.h` | 2 on I2C line 1 (8/7), A's LPn on GPIO9, B's tied high | not attached; must be I2C | OV3660, GPIO10-18/38-40/47/48 |
 
-The fleet is four robots: robot 1 (the verified build), robots 3 and 4 as
-exact copies of it, and robot 2 with the camera. Chip IDs tell them apart;
+The fleet is four robots: robot 1 (`ccac39d9b4dc`, the verified build),
+robots 2 (`68b639d9b4dc`) and 3 as exact copies of it, and robot 4 with the
+camera (`70b48b0af6e8`). Chip IDs tell them apart;
 every robot runs the same `include/robot_local.h` network settings. All GPIOs
 on the Plus carrier are spoken for, so there is no battery-voltage telemetry:
 a drained pack looks like a robot that never joins Wi-Fi (2026-09-19). Left
