@@ -32,6 +32,7 @@
 #include "fleet_network.h"
 #include "tof_multi.h"
 #include <WiFi.h>
+#include "imu_bno085.h"
 
 #if VL53L5CX_NB_TARGET_PER_ZONE < 1 || VL53L5CX_NB_TARGET_PER_ZONE > 2
 #error "This rig supports VL53L5CX_NB_TARGET_PER_ZONE = 1 or 2."
@@ -46,7 +47,8 @@
 #define SERIAL_BAUD   921600
 #define I2C_SDA_PIN   I2C1_SDA_PIN   // ToF bus, from the board file
 #define I2C_SCL_PIN   I2C1_SCL_PIN
-#define I2C_HZ        400000UL
+#define I2C_HZ        1000000UL   // fast-mode plus; three 8x8 frames per 100 ms do not fit at 400 kHz
+#define I2C_HZ_FALLBACK 400000UL
 #define WIRE_MAX_PACKET 128       // SparkFun default is 32; ESP32 Wire buffer is 128. Only settable AFTER begin().
 
 #define LED_PWM_HZ    20000
@@ -113,6 +115,12 @@ struct Config {
 } cfg;
 
 static bool     tofOk = false;
+// BNO085 IMU (board file says whether it exists and on which pins). Handled by
+// src/imu_bno085.cpp in its own task; the loop forwards samples to the fleet
+// and answers the USB IMU command from the latest copy.
+#define IMU_REPORT_MS 10
+static bool     imuOk = false;
+static imu::Sample imuLast;
 static uint32_t i2cHz = I2C_HZ;
 static uint32_t shortWrites = 0;   // Serial.write() calls that accepted fewer bytes than asked
 static uint32_t seqNum = 0;
@@ -382,7 +390,9 @@ static void emitRangingFrame(const VL53L5CX_ResultsData &d,
                              uint8_t ledState, uint8_t ledTransition) {
   static uint8_t p[FRAME_RAW_MAX];
   size_t o = buildRangingPayload(p, d, seqNum++, ledState, ledTransition);
-  sendFrame(p, o);
+  // With no USB host attached the CDC write of a ~1 kB frame blocks in 64-byte
+  // chunks until each tx timeout, which was dragging the whole loop to ~8 Hz.
+  if (Serial) sendFrame(p, o);
   fleetSendTof(0, p, o);
 }
 
@@ -487,6 +497,11 @@ static void printBanner() {
   logf("fw_build=%s %s", __DATE__, __TIME__);
   logf("robot_id=%s", fleetRobotId());
   logf("board=%s tof_count=%d", RRV2_BOARD_NAME, tofm::N);
+  {
+    imu::Stats s = imu::stats();
+    logf("imu_online=%d imu_samples=%lu imu_resets=%lu imu_bad_headers=%lu imu_sw=%u.%u", imu::online() ? 1 : 0,
+         (unsigned long)imuLast.seq, (unsigned long)s.resets, (unsigned long)s.badHeaders, s.swMajor, s.swMinor);
+  }
   logf("fleet_protocol_version=1");
   logf("nb_target_per_zone=%u", (unsigned)VL53L5CX_NB_TARGET_PER_ZONE);
 #ifdef VL53L5CX_DISABLE_MOTION_INDICATOR
@@ -894,6 +909,22 @@ static void handleCommand(char *line) {
 
   if (strcmp(line, "PING") == 0)        { ackOk("ACK PONG"); }
   else if (strcmp(line, "BANNER") == 0) { printBanner(); ackOk("ACK BANNER"); }
+  else if (strcmp(line, "IMURST") == 0) {           // IMURST LOW|HIGH|RUN: park the reset line for a meter, or resume
+    const char *a = args ? args : "";
+    if (!strcasecmp(a, "LOW")) imu::hold(0); else if (!strcasecmp(a, "HIGH")) imu::hold(1); else if (!strcasecmp(a, "RUN")) imu::hold(-1);
+    else { ack("ERR usage: IMURST LOW|HIGH|RUN"); return; }
+    char b[80]; snprintf(b, sizeof(b), "ACK IMURST %s int=%d", a, imu::intLevel()); ackOk(b);
+  }
+  else if (strcmp(line, "IMU") == 0) {
+    if (!imu::online()) { ack("ERR imu offline"); return; }
+    imu::Sample s; imu::latest(s); imu::Stats k = imu::stats();
+    char b[220];
+    snprintf(b, sizeof(b), "ACK IMU seq=%lu age_ms=%lu q=%.4f,%.4f,%.4f,%.4f gyro=%.3f,%.3f,%.3f accel=%.2f,%.2f,%.2f acc=%u reports=%lu bad=%lu",
+             (unsigned long)s.seq, (unsigned long)(millis() - s.ms), s.q[0], s.q[1], s.q[2], s.q[3],
+             s.gyro[0], s.gyro[1], s.gyro[2], s.accel[0], s.accel[1], s.accel[2], s.accuracy,
+             (unsigned long)k.reports, (unsigned long)k.badHeaders);
+    ackOk(b);
+  }
   else if (strcmp(line, "CFG") == 0)    { cmdCfg(); }
   else if (strcmp(line, "TAG") == 0)    { cmdTag(args); }
   else if (strcmp(line, "LED") == 0)    { cmdLed(args); }
@@ -950,6 +981,12 @@ static void bringUpTof(uint32_t switchTimeoutMs) {
     // own address (0x2A/0x2B/0x2C). Blocks until the ENABLE switch is on, at
     // most TOF_SWITCH_TIMEOUT_MS. Missing B or C is tolerated; A is required.
     tofm::Result r = tofm::assignAll(tofFleet, Serial, switchTimeoutMs, true);
+    if ((r == tofm::INIT_FAILED || r == tofm::ASSIGN_FAILED) && i2cHz != I2C_HZ_FALLBACK) {
+      i2cHz = I2C_HZ_FALLBACK;
+      Wire.setClock(i2cHz);
+      logf("init: tof sequence %s at %lu Hz, retrying at %lu Hz", tofm::resultName(r), (unsigned long)I2C_HZ, (unsigned long)i2cHz);
+      r = tofm::assignAll(tofFleet, Serial, switchTimeoutMs, true);
+    }
     logf("init: tof sequence %s, present=%d/%d", tofm::resultName(r),
          (int)(tofFleet.present[0] + (tofm::N > 1 ? tofFleet.present[1] : 0) + (tofm::N > 2 ? tofFleet.present[2] : 0)), tofm::N);
     tofOk = (r == tofm::OK || r == tofm::SENSOR_MISSING) && tofFleet.present[0];
@@ -978,6 +1015,24 @@ static void bringUpTof(uint32_t switchTimeoutMs) {
   } else {
     logf("init: VL53L5CX A NOT READY (SDA=%d SCL=%d) — ENABLE switch, wiring or power. Still answering commands.", I2C_SDA_PIN, I2C_SCL_PIN);
     printBanner();  // banner still goes out with sensor_online=0 so the host can see what happened
+  }
+}
+
+static void bringUpImu() {
+  imuOk = imu::begin(IMU_REPORT_MS);
+  if (imuOk) logf("init: BNO085 task started (SPI, reports every %d ms); status lines follow as imu:", IMU_REPORT_MS);
+}
+
+static void pollImu() {
+  while (const char *m = imu::takeLog()) logf("imu: %s", m);
+  static bool wasOnline = false;
+  bool on = imu::online();
+  if (on != wasOnline) { wasOnline = on; fleetSetCapability(FLEET_CAP_IMU, on); }
+  if (on) {
+    static imu::Sample batch[32];
+    size_t n = imu::drain(batch, 32);
+    for (size_t i = 0; i < n; ++i) fleetSendImu(batch[i].seq, batch[i].q, batch[i].gyro, batch[i].accel, batch[i].accuracy);
+    if (n) imuLast = batch[n - 1];
   }
 }
 
@@ -1044,6 +1099,7 @@ void setup() {
   logf("init: VL53L5CX begin() (I2C %lu Hz) — uploads ~84 kB over I2C, takes a few seconds...",
        (unsigned long)i2cHz);
   bringUpTof(TOF_SWITCH_TIMEOUT_MS);
+  bringUpImu();
 }
 
 static void logWifiChanges() {
@@ -1077,13 +1133,33 @@ static void retryTofIfAbsent() {
   bringUpTof(500);
 }
 
+// Loop profiler: passes per second and the worst pass, reported every 10 s.
+static uint32_t profPasses = 0, profWorstUs = 0, profAt = 0, profTofUs = 0, profNetUs = 0;
+static void profReport() {
+  uint32_t now = millis();
+  if (now - profAt < 10000) return;
+  float s = (now - profAt) / 1000.0f;
+  logf("loop: %.1f passes/s, worst %lu ms, tof reads %lu ms/s, net %lu ms/s", profPasses / s, (unsigned long)(profWorstUs / 1000),
+       (unsigned long)(profTofUs / 1000 / s), (unsigned long)(profNetUs / 1000 / s));
+  profPasses = 0; profWorstUs = 0; profTofUs = 0; profNetUs = 0; profAt = now;
+}
+
 void loop() {
+  uint32_t passStart = micros();
+  ++profPasses;
   pollCommands();
   motorService();  // must run even when the sensor is offline or paused
   logWifiChanges();
   retryTofIfAbsent();
-  fleetPoll(readEnc(encL), readEnc(encR), motorPct[1], motorPct[0],
-            tofOk, cfg.streaming, seqNum);
+  pollImu();
+  profReport();
+  {
+    uint32_t t0 = micros();
+    fleetPoll(readEnc(encL), readEnc(encR), motorPct[1], motorPct[0],
+              tofOk, cfg.streaming, seqNum);
+    profNetUs += micros() - t0;
+  }
+  struct PassEnd { uint32_t start; ~PassEnd() { uint32_t d = micros() - start; if (d > profWorstUs) profWorstUs = d; } } passEnd{passStart};
 
   if (!tofOk || !cfg.streaming) return;
 
@@ -1093,6 +1169,8 @@ void loop() {
   if (now - lastPollMs < POLL_INTERVAL_MS) return;
   lastPollMs = now;
 
+  uint32_t tofStart = micros();
+  struct TofEnd { uint32_t start; ~TofEnd() { profTofUs += micros() - start; } } tofEnd{tofStart};
   // B and C first: their frames go to the fleet link only.
   for (int i = 1; i < tofm::N; ++i) {
     if (!auxRanging[i] || !tofFleet.sensor[i].isDataReady()) continue;

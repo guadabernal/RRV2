@@ -58,8 +58,17 @@
 #define TOF_SEL_B_PIN 10  // MSB (XIAO D16, Plus underside pad; cold joint found 2026-09-18)
 #endif
 
-// IMU: BNO085 on the "SPI PLUS 1" connector. SPI needs PS0 and PS1 tied high on
-// the breakout; with them low the chip boots as I2C at 0x4B on the same SCL/SDA.
+// IMU: BNO085 (GY-BNO085) on the "SPI PLUS 1" connector, PS0/PS1 jumpered high.
+//
+// *** KNOWN HARDWARE FAULT (2026-09-19): the RST line does not reset the chip. ***
+// GPIO40 reaches the breakout's RST pad (measures 0 V when driven low) but the
+// BNO085 never reboots: INT stays asserted and no fresh advertisement follows.
+// Reset worked before the PS0/PS1 jumper rework, so the breakout's reset path
+// is suspect. Not being fixed for now. Consequence: the IMU only starts from a
+// cold power-up of the sensor rail. After ANY ESP32 reboot (OTA update, USB
+// reconnect, watchdog) the IMU stays offline until the battery is switched off
+// and on again. The firmware reports this as "imu: reset ok, INT after 0 ms"
+// followed by "handshake stuck", and the fleet HELLO omits the IMU capability.
 #define IMU_BNO085 1
 #define IMU_SPI 1
 #define IMU_SCK_PIN  13   // carrier label SCL/SCK/RX  (XIAO D17)

@@ -86,6 +86,9 @@ class Session:
     pending: dict = field(default_factory=dict)
     state: dict = field(default_factory=dict)
     tof: dict | None = None
+    imu: dict | None = None
+    last_imu_at: float = 0
+    imu_count: int = 0
     goal: Waypoint | None = None
     status: str = "handshake"
     last_command: str = ""
@@ -254,6 +257,13 @@ class FleetServer:
             if data["sensor"] == 0:
                 s.tof = data
             s.last_tof_at = now
+        elif packet.kind == wire.IMU:
+            if not s.ready or not s.capabilities & wire.IMU_SENSOR:
+                raise wire.WireError("unadvertised IMU stream")
+            data = wire.unpack_imu(packet.payload)
+            s.imu = data
+            s.last_imu_at = now
+            s.imu_count += 1
         elif packet.kind == wire.ACK:
             if len(packet.payload) != wire.ACK_DATA.size:
                 raise wire.WireError("invalid ACK length")
@@ -377,6 +387,7 @@ class FleetServer:
                                tof_age_s=now - s.last_tof_at if s.last_tof_at else None,
                                status=s.status, state=s.state.copy(), tof=s.tof,
                                tofs=dict(s.tofs), tof_ages_s={k: now - v for k, v in s.tof_at.items()},
+                               imu=s.imu, imu_age_s=now - s.last_imu_at if s.last_imu_at else None, imu_count=s.imu_count,
                                pose=asdict(s.odom.pose) if s.profile.calibrated else None,
                                goal=asdict(s.goal) if s.goal else None,
                                goal_error_m=s.goal.error(s.odom.pose) if s.goal else None,

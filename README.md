@@ -91,6 +91,16 @@ any guarded pin for a single unit. The boot banner reports `board=` and
 `tof_positions=`. Robot 2's motor and encoder pins are assumed to match
 robot 1 until its carrier is checked.
 
+### Known hardware faults
+
+- **Robot 1 IMU reset line (2026-09-19).** The BNO085's RST pin does not reset
+  the chip even though GPIO40 drives its pad to 0 V; the breakout's reset path
+  is suspect since the PS0/PS1 jumper rework. **The IMU only starts from a cold
+  power-up. After every OTA update or USB reconnect, switch the robot's battery
+  off and on or the IMU stays offline** (HELLO without the IMU bit, log
+  `imu: reset ok, INT after 0 ms` then `handshake stuck`). Details in
+  `include/boards/plus.h`. Not being repaired for now.
+
 ## Three ToF sensors on one bus
 
 The sense board carries three VL53L5CX on I2C line 1 (GPIO8/7) behind an

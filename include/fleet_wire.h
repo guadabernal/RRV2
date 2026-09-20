@@ -12,10 +12,10 @@ constexpr size_t HEADER_SIZE = 26;
 constexpr size_t MAX_PAYLOAD = 4096;
 constexpr uint16_t MAX_LEASE_MS = 350;
 constexpr uint32_t MAX_COMMAND_AGE_MS = 500;
-enum Type : uint8_t { HELLO = 1, STATE = 2, TOF = 3, ACK = 4, COMMAND = 5, LOG = 6 };
+enum Type : uint8_t { HELLO = 1, STATE = 2, TOF = 3, ACK = 4, COMMAND = 5, LOG = 6, IMU = 7 };
 enum Op : uint8_t { WELCOME = 0, DRIVE = 1, STOP = 2 };
 enum Result : uint8_t { OK = 0, INVALID = 1, EXPIRED = 2, UNAUTHORIZED = 3, DISABLED = 4 };
-enum Capability : uint32_t { MOTORS = 1, ENCODERS = 2, TOF_SENSOR = 4 };
+enum Capability : uint32_t { MOTORS = 1, ENCODERS = 2, TOF_SENSOR = 4, IMU_SENSOR = 8 };
 
 inline uint64_t get(const uint8_t *p, size_t n) {
   uint64_t v = 0;

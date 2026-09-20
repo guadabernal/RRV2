@@ -1,0 +1,31 @@
+#pragma once
+// BNO085 over SPI without WAKE (GY-BNO085, PS0/PS1 hardwired high). Minimal
+// SHTP transport per the bring-up spec: every transaction happens inside an INT
+// window, one CS assertion per packet, host writes ride the next window
+// full-duplex. Runs in its own FreeRTOS task so INT is serviced within ~1 ms.
+#include <stdint.h>
+#include <stddef.h>
+
+namespace imu {
+struct Sample {
+  uint32_t seq = 0, ms = 0;
+  float q[4] = {0, 0, 0, 1};     // rotation vector i j k real
+  float gyro[3] = {0, 0, 0};     // rad/s, calibrated
+  float accel[3] = {0, 0, 0};    // m/s^2
+  uint8_t accuracy = 0;          // 0..3 from the rotation vector status
+};
+struct Stats {
+  uint32_t resets = 0, exchanges = 0, reports = 0, badHeaders = 0, stalls = 0, intWaitMs = 0, advertBytes = 0;
+  uint8_t swMajor = 0, swMinor = 0; uint32_t swPart = 0;
+};
+// Starts the task. reportMs = interval for rotation vector, gyro, accel.
+bool begin(uint16_t reportMs);
+bool online();                   // handshake done and reports enabled
+bool latest(Sample &out);        // newest sample; true if new since the previous call
+size_t drain(Sample *out, size_t max);   // all samples not yet drained (oldest first), up to max
+Stats stats();
+const char *takeLog();           // next queued status line (call from the main loop), or nullptr
+// Diagnostics: park the RST line at 0 or 1 with the task paused (-1 resumes), and read INT.
+void hold(int level);
+int  intLevel();
+}  // namespace imu

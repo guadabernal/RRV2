@@ -11,7 +11,7 @@
 namespace {
 int sock = -1;
 bool connecting = false, enabled = false, otaStarted = false, updating = false;
-uint32_t retryAt = 0, connectionAt = 0, txSeq = 0, lastStateAt = 0, queuedAt = 0;
+uint32_t retryAt = 0, connectionAt = 0, txSeq = 0, lastStateAt = 0, queuedAt = 0, extraCaps = 0;
 fleet::CommandGuard guard;
 char idText[17], hostname[24];
 uint8_t tx[8192], rx[fleet::HEADER_SIZE + 37];
@@ -48,7 +48,7 @@ void connected() {
   uint8_t hello[84] = {};
   uint32_t capabilities = (RRV2_HAS_MOTORS ? fleet::MOTORS : 0) |
                           (RRV2_HAS_ENCODERS ? fleet::ENCODERS : 0) |
-                          (RRV2_HAS_TOF ? fleet::TOF_SENSOR : 0);
+                          (RRV2_HAS_TOF ? fleet::TOF_SENSOR : 0) | extraCaps;
   fleet::put(hello, capabilities, 4);
   strncpy(reinterpret_cast<char *>(hello + 4), RRV2_FLEET_TOKEN, 32);
   snprintf(reinterpret_cast<char *>(hello + 36), 48, "RRV2 %s %s", __DATE__, __TIME__);
@@ -182,6 +182,16 @@ void fleetSendTof(uint8_t sensor, const uint8_t *p, size_t n) {
   queue(fleet::TOF, buf, n + 1);
 }
 void fleetSendLog(const char *s) { if (guard.welcomed) queue(fleet::LOG, reinterpret_cast<const uint8_t *>(s), strlen(s)); }
+void fleetSendImu(uint32_t seq, const float q[4], const float gyro[3], const float accel[3], uint8_t accuracy) {
+  if (!guard.welcomed || !(extraCaps & fleet::IMU_SENSOR)) return;
+  uint8_t p[45];
+  fleet::put(p, seq, 4);
+  const float v[10] = {q[0], q[1], q[2], q[3], gyro[0], gyro[1], gyro[2], accel[0], accel[1], accel[2]};
+  memcpy(p + 4, v, 40);   // little-endian float32 on this MCU
+  p[44] = accuracy;
+  queue(fleet::IMU, p, sizeof(p));
+}
+void fleetSetCapability(uint32_t bit, bool on) { if (on) extraCaps |= bit; else extraCaps &= ~bit; }
 bool fleetOwnsMotors() { return guard.welcomed; }
 bool fleetUpdating() { return updating; }
 void fleetStopSession() { disconnect(); }

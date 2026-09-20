@@ -43,8 +43,9 @@ allowing firmware to reject delayed motion without synchronizing wall clocks.
 | 4 ACK | robot → host | `<IB`: acknowledged host command sequence and result |
 | 5 COMMAND | host → robot | `<BbbH32s`, 37 bytes: opcode, signed PWM L/R, lease milliseconds, fleet token |
 | 6 LOG | robot → host | UTF-8 diagnostic text |
+| 7 IMU | robot → host | `<I10fB`, 45 bytes: sequence, quaternion i j k real, gyro x y z (rad/s), accel x y z (m/s²), accuracy 0–3. BNO085 rotation vector at 100 Hz |
 
-Capability bits: `1` motors, `2` quadrature encoders, `4` VL53L5CX ToF.
+Capability bits: `1` motors, `2` quadrature encoders, `4` VL53L5CX ToF, `8` BNO085 IMU.
 They describe installed/configured hardware. STATE flag `1` means the ToF is
 currently online, `2` means ranging output is enabled. A configured but failed
 ToF is distinguishable from an absent sensor. No IMU or battery values are

@@ -11,9 +11,10 @@ HELLO_DATA = struct.Struct("<I32s48s")
 STATE_DATA = struct.Struct("<iibbbBII")
 ACK_DATA = struct.Struct("<IB")
 COMMAND_DATA = struct.Struct("<BbbH32s")
-HELLO, STATE, TOF, ACK, COMMAND, LOG = range(1, 7)
+HELLO, STATE, TOF, ACK, COMMAND, LOG, IMU = range(1, 8)
+IMU_DATA = struct.Struct("<I10fB")
 WELCOME, DRIVE, STOP = range(3)
-MOTORS, ENCODERS, TOF_SENSOR = 1, 2, 4
+MOTORS, ENCODERS, TOF_SENSOR, IMU_SENSOR = 1, 2, 4, 8
 MAX_PAYLOAD = 4096
 
 
@@ -41,7 +42,7 @@ class Packet:
     def encode(self) -> bytes:
         if not 0 < self.robot_id <= 0xFFFFFFFFFFFFFFFF or not self.session_id:
             raise WireError("robot ID and session ID must be nonzero")
-        if len(self.payload) > MAX_PAYLOAD or self.kind not in range(1, 7):
+        if len(self.payload) > MAX_PAYLOAD or self.kind not in range(1, 8):
             raise WireError("invalid packet type or length")
         return HEADER.pack(b"RR", VERSION, self.kind, len(self.payload),
                            self.robot_id, self.session_id, self.seq, self.uptime_ms) + self.payload
@@ -51,7 +52,7 @@ async def read_packet(reader: asyncio.StreamReader, timeout: float = 2.0) -> Pac
     async def read():
         raw = await reader.readexactly(HEADER.size)
         magic, version, kind, size, robot_id, session, seq, uptime = HEADER.unpack(raw)
-        if magic != b"RR" or version != VERSION or kind not in range(1, 7):
+        if magic != b"RR" or version != VERSION or kind not in range(1, 8):
             raise WireError("invalid fleet header")
         if size > MAX_PAYLOAD or not robot_id or not session:
             raise WireError("invalid fleet length or identity")
@@ -72,6 +73,15 @@ def unpack_state(payload: bytes) -> dict:
 
 
 MAX_SENSORS = 3
+
+
+def unpack_imu(payload: bytes) -> dict:
+    if len(payload) != IMU_DATA.size:
+        raise WireError("invalid IMU size")
+    seq, qi, qj, qk, qr, gx, gy, gz, ax, ay, az, acc = IMU_DATA.unpack(payload)
+    if acc > 3:
+        raise WireError("invalid IMU accuracy")
+    return dict(seq=seq, quat=[qi, qj, qk, qr], gyro_rads=[gx, gy, gz], accel_ms2=[ax, ay, az], accuracy=acc)
 
 
 def unpack_tof(payload: bytes) -> dict:
