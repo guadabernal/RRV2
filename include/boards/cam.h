@@ -21,29 +21,31 @@
 #endif
 
 // Motors and encoders: ASSUMED identical to robot 1 (D0-D7). Confirm on the carrier.
+// Left/right here mean the CHASSIS side. The carrier's AIN/RH silkscreen is the
+// LEFT wheel and BIN/LH the RIGHT wheel (copied from robot 1's verified swap; robot 2 itself not yet checked).
 #ifndef PIN_R_PWM
-#define PIN_R_PWM   3
+#define PIN_R_PWM   5
 #endif
 #ifndef PIN_R_DIR
-#define PIN_R_DIR   4
+#define PIN_R_DIR   6
 #endif
 #ifndef PIN_L_PWM
-#define PIN_L_PWM   5
+#define PIN_L_PWM   3
 #endif
 #ifndef PIN_L_DIR
-#define PIN_L_DIR   6
+#define PIN_L_DIR   4
 #endif
 #ifndef PIN_R_ENC_A
-#define PIN_R_ENC_A 2
+#define PIN_R_ENC_A 1
 #endif
 #ifndef PIN_R_ENC_B
-#define PIN_R_ENC_B 44
+#define PIN_R_ENC_B 43
 #endif
 #ifndef PIN_L_ENC_A
-#define PIN_L_ENC_A 1
+#define PIN_L_ENC_A 2
 #endif
 #ifndef PIN_L_ENC_B
-#define PIN_L_ENC_B 43
+#define PIN_L_ENC_B 44
 #endif
 
 // ToF: two VL53L5CX sharing I2C line 1. Sensor A's LPn is driven by GPIO9;

@@ -20,30 +20,32 @@
 #endif
 
 // DRV8410 dual H-bridge (IN/IN per bridge).
+// Left/right here mean the CHASSIS side. The carrier's AIN/RH silkscreen is the
+// LEFT wheel and BIN/LH the RIGHT wheel (verified 2026-09-19: driving the old "L" pins turned the chassis's RIGHT wheel).
 #ifndef PIN_R_PWM
-#define PIN_R_PWM   3     // AIN1 (XIAO D2)
+#define PIN_R_PWM   5     // BIN1 (XIAO D4)
 #endif
 #ifndef PIN_R_DIR
-#define PIN_R_DIR   4     // AIN2 (XIAO D3)
+#define PIN_R_DIR   6     // BIN2 (XIAO D5)
 #endif
 #ifndef PIN_L_PWM
-#define PIN_L_PWM   5     // BIN1 (XIAO D4)
+#define PIN_L_PWM   3     // AIN1 (XIAO D2)
 #endif
 #ifndef PIN_L_DIR
-#define PIN_L_DIR   6     // BIN2 (XIAO D5)
+#define PIN_L_DIR   4     // AIN2 (XIAO D3)
 #endif
 // Quadrature encoders. No internal pulls: the carrier has 50k/100k dividers.
 #ifndef PIN_R_ENC_A
-#define PIN_R_ENC_A 2     // RH1 (XIAO D1)
+#define PIN_R_ENC_A 1     // LH1 (XIAO D0)
 #endif
 #ifndef PIN_R_ENC_B
-#define PIN_R_ENC_B 44    // RH2 (XIAO D7)
+#define PIN_R_ENC_B 43    // LH2 (XIAO D6)
 #endif
 #ifndef PIN_L_ENC_A
-#define PIN_L_ENC_A 1     // LH1 (XIAO D0)
+#define PIN_L_ENC_A 2     // RH1 (XIAO D1)
 #endif
 #ifndef PIN_L_ENC_B
-#define PIN_L_ENC_B 43    // LH2 (XIAO D6)
+#define PIN_L_ENC_B 44    // RH2 (XIAO D7)
 #endif
 
 // ToF: three VL53L5CX on I2C line 1 behind the SN74LVC139 + LVC86 LPn network.

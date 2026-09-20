@@ -33,6 +33,7 @@
 #include "tof_multi.h"
 #include <WiFi.h>
 #include "imu_bno085.h"
+#include <esp_system.h>
 
 #if VL53L5CX_NB_TARGET_PER_ZONE < 1 || VL53L5CX_NB_TARGET_PER_ZONE > 2
 #error "This rig supports VL53L5CX_NB_TARGET_PER_ZONE = 1 or 2."
@@ -497,6 +498,16 @@ static void printBanner() {
   logf("fw_build=%s %s", __DATE__, __TIME__);
   logf("robot_id=%s", fleetRobotId());
   logf("board=%s tof_count=%d", RRV2_BOARD_NAME, tofm::N);
+  {
+    // No battery telemetry pins on this carrier: the reset cause is the only
+    // hint. A brown-out reset is what a sagging or drained pack produces.
+    esp_reset_reason_t why = esp_reset_reason();
+    const char *name = why == ESP_RST_POWERON ? "power-on" : why == ESP_RST_SW ? "software" : why == ESP_RST_PANIC ? "panic"
+                     : why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT ? "watchdog"
+                     : why == ESP_RST_BROWNOUT ? "BROWN-OUT (check the battery)" : why == ESP_RST_DEEPSLEEP ? "deep-sleep" : "other";
+    logf("last_reset=%s", name);
+    if (why == ESP_RST_BROWNOUT) logf("WARNING: last reset was a brown-out. Battery sagging or drained; charge or swap it.");
+  }
   {
     imu::Stats s = imu::stats();
     logf("imu_online=%d imu_samples=%lu imu_resets=%lu imu_bad_headers=%lu imu_sw=%u.%u", imu::online() ? 1 : 0,
