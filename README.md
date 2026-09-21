@@ -17,6 +17,9 @@ the rig's capture and analysis tools run here as they are.
 | 2, 3 | copies of robot 1 | `include/boards/plus.h` | `rrv2`, `rrv2_ota` | as robot 1 |
 | 4 "CAM" | XIAO ESP32S3 Sense, 8 MB + 8 MB PSRAM | `include/boards/cam.h` | `rrv2_cam`, `rrv2_cam_ota` | 2 × VL53L5CX on one bus, OV3660 camera |
 
+Current state of each robot, verified features, and open items are in
+[STATUS.md](STATUS.md).
+
 Robots are told apart by their factory chip ID, which is the `robot_id` in the
 USB banner, the `rrv2-<id>.local` hostname, and the key in the fleet server's
 per-robot profile file. Every robot is built from the same sources: the board
@@ -28,6 +31,7 @@ Wi-Fi credentials, fleet token, OTA password, and per-unit hardware flags.
 
 ```
 RRV2/
+├── STATUS.md                     fleet status: what works on which robot, critical details, open items
 ├── platformio.ini                build envs (table below)
 ├── src/
 │   ├── main.cpp                  robot firmware: USB protocol, motors/encoders, sensors, fleet link, OTA

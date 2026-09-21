@@ -48,14 +48,16 @@ allowing firmware to reject delayed motion without synchronizing wall clocks.
 Capability bits: `1` motors, `2` quadrature encoders, `4` VL53L5CX ToF, `8` BNO085 IMU.
 They describe installed/configured hardware. STATE flag `1` means the ToF is
 currently online, `2` means ranging output is enabled. A configured but failed
-ToF is distinguishable from an absent sensor. No IMU or battery values are
-fabricated; drivers for those are not present in this repository.
+ToF is distinguishable from an absent sensor. The IMU bit is set only once the
+BNO085 driver is streaming; there is no battery telemetry.
 
 STATE is sent at approximately **20 Hz**, even without a ToF or while ranging
 is paused. TOF is sent on every new result of every sensor at its configured frequency
 (default 10 Hz each; three sensors share the bus), preserving all 16/64 zones, all compiled targets, distances,
 status, signal, ambient, SPAD counts, sigma, reflectance, and configuration.
 The GUI can show all these fields; JSONL captures keep every received value.
+IMU packets are sent per rotation-vector sample, about 100 Hz, once the driver
+is online.
 
 ## Handshake and commands
 
