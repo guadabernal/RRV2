@@ -1,4 +1,4 @@
-# Fleet status — 2026-09-20
+# Fleet status — 2026-09-21
 
 Four robots. All share one firmware source tree, one private network header
 (`include/robot_local.h`, git-ignored), and one fleet server. Robots are
@@ -9,7 +9,7 @@ identified by chip ID; IPs come from the router's DHCP and can change, the
 
 | Robot | Chip ID | Board / env | ToF | IMU | Motors + encoders | Camera | Wi-Fi / OTA |
 |---|---|---|---|---|---|---|---|
-| 1 | `ccac39d9b4dc` | Plus / `rrv2` | 3 of 3 ranging | **working** over SPI | verified, drives straight | — | working, antenna on |
+| 1 | `ccac39d9b4dc` | Plus / `rrv2` | 3 of 3 ranging | **working** over SPI | verified, drives straight | — | working, antenna on; on the current firmware (2026-09-21) |
 | 2 | `68b639d9b4dc` | Plus / `rrv2` | 3 of 3 ranging | not talking: asserts INT, answers on no interface | not yet tested | — | working |
 | 3 | `f0b239d9b4dc` | Plus / `rrv2` | 3 of 3 ranging (sensor A's board was replaced; the old one is dead) | not talking: asserts INT, SPI returns garbage | not yet tested | — | working, antenna on |
 | 4 "CAM" | `70b48b0af6e8` | Sense / `rrv2_cam` | 2 of 2 ranging | none fitted | verified, drives straight | captures JPEG over USB (`camtest`); not in the fleet stream yet | working, **no antenna** (weak signal) |
@@ -25,6 +25,8 @@ Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
   `rrv2_cam_ota`). A stalled or missing sensor no longer affects any of that.
 - Robot 1: BNO085 rotation vector, gyro, and accelerometer at ~100 Hz over
   the fleet link after a cold power-up.
+- Robot 1 on the current build from a cold power-up: all three ToF at 10 Hz,
+  IMU at 100 Hz, motors pulsed over Wi-Fi (2026-09-21).
 - Robots 1 and 4: motors driven over Wi-Fi and USB, encoders counting, the
   chassis goes straight on L +80 / R -80. Four DRV8410 controller boards
   tested, all equivalent.
