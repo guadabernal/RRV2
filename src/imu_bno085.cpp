@@ -135,19 +135,28 @@ bool resetAndWaitInt() {
 
 void task(void *) {
   enum Phase { BOOT, ADVERT, RESET_DONE, ENABLING, RUNNING } phase = BOOT;
-  uint32_t lastInt = 0; int enablesSent = 0; uint32_t phaseAt = 0; int badRun = 0;
+  uint32_t lastInt = 0; int enablesSent = 0; uint32_t phaseAt = 0; int badRun = 0; bool quietBoot = false;
   for (;;) {
     if (holdReset >= 0) { digitalWrite(IMU_RST_PIN, holdReset); isOnline = false; phase = BOOT; vTaskDelay(50); continue; }
     if (phase == BOOT) {
       isOnline = false; enablesSent = 0;
       TxPacket drop; while (xQueueReceive(txQueue, &drop, 0)) {}
       if (!resetAndWaitInt()) { say("no INT within 1 s of reset: hardware fault (power, jumpers, INT/RST lines)"); vTaskDelay(2000); continue; }
-      say("reset ok, INT after %lu ms", (unsigned long)st.intWaitMs);
+      if (!quietBoot) say("reset ok, INT after %lu ms", (unsigned long)st.intWaitMs);
       phase = ADVERT; phaseAt = millis(); lastInt = millis();
     }
     if (digitalRead(IMU_INT_PIN) == HIGH) {
       if (phase == RUNNING && millis() - lastInt > STALL_MS) { ++st.stalls; say("stream stalled %lu ms, resetting", (unsigned long)STALL_MS); phase = BOOT; }
-      else if (phase != RUNNING && millis() - phaseAt > 3000) { say("handshake stuck in phase %d; if this repeats, power-cycle the sensor rail", (int)phase); phase = BOOT; }
+      else if (phase != RUNNING && millis() - phaseAt > 3000) {
+        // Retry quietly: detail for the first attempts, then one line a minute.
+        static uint32_t attempts = 0, lastSaid = 0;
+        ++attempts;
+        if (attempts <= 3 || millis() - lastSaid > 60000) {
+          lastSaid = millis();
+          say("handshake stuck in phase %d (attempt %lu); if this repeats, power-cycle the sensor rail", (int)phase, (unsigned long)attempts);
+        }
+        phase = BOOT; quietBoot = attempts > 3;
+      }
       vTaskDelay(1);
       continue;
     }
