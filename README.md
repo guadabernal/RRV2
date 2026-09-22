@@ -38,6 +38,7 @@ RRV2/
 │   ├── fleet_network.cpp         Wi-Fi fleet client: TCP stream, command guard, ArduinoOTA
 │   ├── tof_multi.cpp             multi-sensor VL53L5CX bring-up (three bus topologies)
 │   ├── imu_bno085.cpp            BNO085 SHTP-over-SPI transport in its own task
+│   ├── camera_stream.cpp         CAM board: HTTP viewer, JPEG capture, MJPEG stream, sensor standby
 │   ├── bringup.cpp               bare-metal console: motor ramp, encoder direction, I2C scan
 │   ├── conntest.cpp              connection test: USB, both I2C lines, BNO085 over SPI/I2C/UART
 │   ├── tofinit.cpp               ToF bench sketch: assignment sequence, select-line holds, pin drive
@@ -48,7 +49,7 @@ RRV2/
 │   ├── robot_local.example.h     template for the private include/robot_local.h
 │   ├── fleet_config.h            network defaults and RRV2_HAS_* hardware flags
 │   ├── fleet_wire.h              fleet packet format and command guard (shared with the host tests)
-│   ├── fleet_network.h, tof_multi.h, imu_bno085.h
+│   ├── fleet_network.h, tof_multi.h, imu_bno085.h, camera_stream.h
 ├── PROTOCOL.md                   USB wire protocol (v1 + §6 motor commands)
 ├── docs/
 │   ├── FLEET_PROTOCOL.md         Wi-Fi fleet protocol
@@ -142,8 +143,14 @@ answered within a millisecond. Rotation vector, calibrated gyro, and
 accelerometer at 100 Hz go to the fleet as IMU packets; `IMU` over USB prints
 the latest sample.
 
-**Camera.** `camtest` captures JPEG frames from the Sense's OV3660 over USB.
-Streaming frames into the fleet protocol is not implemented yet.
+**Camera.** On the CAM board the firmware runs a small HTTP server
+(`camera_stream.cpp`): `http://<robot>/` is a viewer page with Play and Pause,
+`/capture` returns one JPEG, and the MJPEG stream is on port 81 at `/stream`
+(its own server, so the controls stay responsive). The page loads paused. The
+sensor runs at 10 MHz, the stream is capped at 10 fps, and Pause, closing the
+page, or 30 s without a request puts the sensor into software standby and
+stops its clock: it runs hot at full rate. Frames are not part of the fleet
+protocol. `camtest` is the USB-only test sketch for the same sensor.
 
 ### USB commands
 

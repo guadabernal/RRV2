@@ -1,4 +1,4 @@
-# Fleet status — 2026-09-21
+# Fleet status — 2026-09-22
 
 Four robots. All share one firmware source tree, one private network header
 (`include/robot_local.h`, git-ignored), and one fleet server. Robots are
@@ -12,7 +12,7 @@ identified by chip ID; IPs come from the router's DHCP and can change, the
 | 1 | `ccac39d9b4dc` | Plus / `rrv2` | 3 of 3 ranging | **working** over SPI | verified, drives straight | — | working, antenna on; on the current firmware (2026-09-21) |
 | 2 | `68b639d9b4dc` | Plus / `rrv2` | 3 of 3 ranging | not talking: asserts INT, answers on no interface | not yet tested | — | working |
 | 3 | `f0b239d9b4dc` | Plus / `rrv2` | 3 of 3 ranging (sensor A's board was replaced; the old one is dead) | not talking: asserts INT, SPI returns garbage | not yet tested | — | working, antenna on |
-| 4 "CAM" | `70b48b0af6e8` | Sense / `rrv2_cam` | 2 of 2 ranging | none fitted | verified, drives straight | captures JPEG over USB (`camtest`); not in the fleet stream yet | working, **no antenna** (weak signal) |
+| 4 "CAM" | `70b48b0af6e8` | Sense / `rrv2_cam` | 2 of 2 ranging | none fitted | verified, drives straight | **live MJPEG** at `http://<robot>/` (Play/Pause, port 81 stream); new OV3660 module; not in the fleet protocol | working, antenna on |
 
 Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
 `192.168.8.104`, robot 3 `192.168.8.194`, robot 4 `192.168.8.201`.
@@ -25,6 +25,8 @@ Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
   `rrv2_cam_ota`). A stalled or missing sensor no longer affects any of that.
 - Robot 1: BNO085 rotation vector, gyro, and accelerometer at ~100 Hz over
   the fleet link after a cold power-up.
+- Robot 4: camera streams 10 fps over Wi-Fi with Play/Pause and sensor standby;
+  motors pulsed on the camera build (2026-09-22).
 - Robot 1 on the current build from a cold power-up: all three ToF at 10 Hz,
   IMU at 100 Hz, motors pulsed over Wi-Fi (2026-09-21).
 - Robots 1 and 4: motors driven over Wi-Fi and USB, encoders counting, the
@@ -59,6 +61,9 @@ Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
   stiction. The fleet profile defaults (25 % min, 55 % max) are below that
   and must be raised before waypoint tests. Forward is left +, right -;
   both encoders count down when rolling forward.
+- **Camera heat**: the OV3660 module runs hot at full rate. The firmware keeps
+  it at 10 MHz and 10 fps and puts it in standby when paused or idle; open the
+  viewer only while watching.
 - **Drive asymmetry**: a negative motor command runs about 40 % faster than a
   positive one at the same duty because the two directions use different
   H-bridge decay modes. Not yet fixed; it will fight the waypoint controller.
@@ -75,8 +80,8 @@ Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
   robots 1 and 4.
 - Symmetric motor drive (same decay mode both directions).
 - IMU sample batching: the 100 packets/s cost the other streams a few percent.
-- Camera frames from robot 4 into the fleet protocol.
-- Robot 2 and 3 IMUs; robot 2 and 3 motor tests; robot 4 antenna.
+- Camera frames from robot 4 into the fleet protocol (the HTTP stream exists).
+- Robot 2 and 3 IMUs; robot 2 and 3 motor tests.
 - A first fleet connection after boot was seen to drop once and reconnect;
   not yet investigated.
 

@@ -90,12 +90,12 @@ async def main():
         try:
             await session(reader, writer)
         except SkipRobot as e:
-            print("ignoring", e); writer.close(); return
+            print("ignoring", e); writer.close(); return   # keep waiting for the target robot
         except Exception as e:
             print("session error:", repr(e))
         finally:
             writer.close()
-            if not done.done(): done.set_result(True)
+        if not done.done(): done.set_result(True)
 
     srv = await asyncio.start_server(handle, a.bind, a.port)
     print("listening; waiting for the robot (it retries every 2 s)...")

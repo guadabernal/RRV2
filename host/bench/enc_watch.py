@@ -23,11 +23,13 @@ async def main():
     done = asyncio.get_event_loop().create_future()
 
     async def handle(reader, writer):
+        nonlocal_rid = [None]
         try:
             hello = await w.read_packet(reader, 10)
             rid, sid = hello.robot_id, hello.session_id
+            nonlocal_rid[0] = rid
             if rid != TARGET:
-                writer.close(); return
+                writer.close(); return   # keep waiting for the target robot
             writer.write(w.Packet(w.COMMAND, rid, sid, 1, hello.uptime_ms, w.COMMAND_DATA.pack(w.WELCOME, 0, 0, 0, TOKEN)).encode())
             await writer.drain()
             t0 = time.time(); last = 0; first = None
@@ -46,7 +48,7 @@ async def main():
             print("error:", repr(e))
         finally:
             writer.close()
-            if not done.done(): done.set_result(True)
+        if nonlocal_rid[0] == TARGET and not done.done(): done.set_result(True)
 
     srv = await asyncio.start_server(handle, a.bind, a.port)
     print("listening; turn the wheels once the counts start printing")

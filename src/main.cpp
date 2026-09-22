@@ -33,6 +33,7 @@
 #include "tof_multi.h"
 #include <WiFi.h>
 #include "imu_bno085.h"
+#include "camera_stream.h"
 #include <esp_system.h>
 #include "esp32-hal-i2c.h"
 
@@ -501,6 +502,9 @@ static void printBanner() {
   logf("fw_build=%s %s", __DATE__, __TIME__);
   logf("robot_id=%s", fleetRobotId());
   logf("board=%s tof_count=%d", RRV2_BOARD_NAME, tofm::N);
+#if CAMERA_OV
+  logf("camera=%s state=%s frames_served=%lu", camera::detected() ? camera::sensorName() : "none", camera::online() ? "on" : "idle-off", (unsigned long)camera::framesServed());
+#endif
   {
     // No battery telemetry pins on this carrier: the reset cause is the only
     // hint. A brown-out reset is what a sagging or drained pack produces.
@@ -1207,6 +1211,10 @@ void setup() {
   bringUpTof(TOF_SWITCH_TIMEOUT_MS);
   bringUpImu();
 #endif
+#if CAMERA_OV
+  if (camera::begin()) { camera::startServer(); logf("init: camera %s detected; viewer http://<robot>/ , stream :81/stream (10 fps cap, sensor off when idle)", camera::sensorName()); }
+  else logf("init: camera NOT found (expansion board seated? ribbon?)");
+#endif
 }
 
 static void logWifiChanges() {
@@ -1260,6 +1268,9 @@ void loop() {
   pollCommands();
   motorService();  // must run even when the sensor is offline or paused
   logWifiChanges();
+#if CAMERA_OV
+  camera::service();
+#endif
   serviceTofBringUp();
   retryTofIfAbsent();
   pollImu();
