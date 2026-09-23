@@ -7,23 +7,32 @@
 #include <lwip/sockets.h>
 #include <fcntl.h>
 #include <errno.h>
+// Arduino defines DISABLED as a macro, which collides with fleet::DISABLED below.
+#ifdef DISABLED
+#undef DISABLED
+#endif
 
 namespace {
 int sock = -1;
 bool connecting = false, enabled = false, otaStarted = false, updating = false;
-uint32_t retryAt = 0, connectionAt = 0, txSeq = 0, lastStateAt = 0, queuedAt = 0, extraCaps = 0;
+uint32_t retryAt = 0, connectionAt = 0, txSeq = 0, lastStateAt = 0, queuedAt = 0, lastFlushAt = 0, extraCaps = 0;
+bool flushNow = false;   // an ACK is waiting; do not hold it for the flush cadence
 fleet::CommandGuard guard;
 char idText[17], hostname[24];
-uint8_t tx[8192], rx[fleet::HEADER_SIZE + 37];
+uint8_t tx[8192], rx[fleet::HEADER_SIZE + fleet::MAX_COMMAND];
+size_t rxWant = 0;   // bytes of the current command packet (header + payload)
 size_t txSize = 0, txSent = 0, rxSize = 0;
 void (*driveMotors)(int, int, uint16_t) = nullptr;
 void (*stopMotors)() = nullptr;
+void (*driveSpeedCb)(int16_t, int16_t, uint16_t) = nullptr;
+void (*configureCb)(const FleetSpeedConfig &) = nullptr;
 
 void disconnect() {
+  flushNow = false;
   if (stopMotors && (sock >= 0 || guard.welcomed)) stopMotors();
   if (sock >= 0) close(sock);
   sock = -1; connecting = false; guard.welcomed = false;
-  txSize = txSent = rxSize = 0;
+  txSize = txSent = rxSize = 0; rxWant = 0;
   retryAt = millis() + 2000;
 }
 
@@ -34,10 +43,21 @@ bool queue(fleet::Type type, const uint8_t *data, size_t size) {
     return false;
   }
   if (txSize == 0) queuedAt = millis();
+  if (type == fleet::ACK) flushNow = true;
   fleet::header(tx + txSize, type, size, guard.id, guard.session, ++txSeq, millis());
   memcpy(tx + txSize + fleet::HEADER_SIZE, data, size);
   txSize += fleet::HEADER_SIZE + size;
   return true;
+}
+
+wifi_power_t txPowerFor(int dbm) {   // the largest driver step that does not exceed the requested power
+  static const struct { int dbm; wifi_power_t level; } steps[] = {
+    {19, WIFI_POWER_19dBm}, {18, WIFI_POWER_18_5dBm}, {17, WIFI_POWER_17dBm}, {15, WIFI_POWER_15dBm},
+    {13, WIFI_POWER_13dBm}, {11, WIFI_POWER_11dBm}, {8, WIFI_POWER_8_5dBm}, {7, WIFI_POWER_7dBm},
+    {5, WIFI_POWER_5dBm}, {2, WIFI_POWER_2dBm}};
+  if (dbm >= 19) return dbm > 19 ? WIFI_POWER_19_5dBm : WIFI_POWER_19dBm;
+  for (auto &s : steps) if (dbm >= s.dbm) return s.level;
+  return WIFI_POWER_MINUS_1dBm;
 }
 
 void connected() {
@@ -58,7 +78,7 @@ void connected() {
 void receive() {
   // At most four commands per loop pass. Only command-sized buffers are accepted.
   for (int packet = 0; packet < 4 && sock >= 0; ++packet) {
-    size_t want = rxSize < fleet::HEADER_SIZE ? fleet::HEADER_SIZE : sizeof(rx);
+    size_t want = rxSize < fleet::HEADER_SIZE ? fleet::HEADER_SIZE : rxWant;
     int n = recv(sock, rx + rxSize, want - rxSize, MSG_DONTWAIT);
     if (n == 0) { disconnect(); return; }
     if (n < 0) {
@@ -67,30 +87,40 @@ void receive() {
     }
     rxSize += n;
     if (rxSize < fleet::HEADER_SIZE) return;
-    if (rx[0] != 'R' || rx[1] != 'R' || rx[2] != fleet::VERSION ||
-        rx[3] != fleet::COMMAND || fleet::get(rx + 4, 2) != 37) {
+    size_t len = fleet::get(rx + 4, 2);
+    if (rx[0] != 'R' || rx[1] != 'R' || rx[2] != fleet::VERSION || rx[3] != fleet::COMMAND ||
+        (len != fleet::COMMAND_SIZE && len != fleet::SPEED_SIZE && len != fleet::CONFIG_SIZE)) {
       disconnect(); return;
     }
-    if (rxSize < sizeof(rx)) continue;
+    rxWant = fleet::HEADER_SIZE + len;
+    if (rxSize < rxWant) continue;
     const uint8_t *p = rx + fleet::HEADER_SIZE;
-    fleet::Result status = guard.check(rx, p, 37, millis(), RRV2_FLEET_TOKEN,
+    fleet::Result status = guard.check(rx, p, len, millis(), RRV2_FLEET_TOKEN,
                                       RRV2_HAS_MOTORS && !updating);
     if (status == fleet::OK) {
       if (p[0] == fleet::DRIVE) driveMotors(int8_t(p[1]), int8_t(p[2]), fleet::get(p + 3, 2));
-      else stopMotors();
+      else if (p[0] == fleet::DRIVE_SPEED) {
+        if (driveSpeedCb) driveSpeedCb(int16_t(fleet::get(p + 1, 2)), int16_t(fleet::get(p + 3, 2)), fleet::get(p + 5, 2));
+        else status = fleet::DISABLED;
+      } else if (p[0] == fleet::CONFIG) {
+        fleet::SpeedConfig c; fleet::decodeConfig(p, c);
+        FleetSpeedConfig fc = {{c.motorSign[0], c.motorSign[1]}, {c.encSign[0], c.encSign[1]}, c.kff, c.kp, c.ki, c.minPwm};
+        if (configureCb) configureCb(fc);
+      } else stopMotors();
     } else {
       stopMotors();
     }
     uint8_t ack[5];
     memcpy(ack, rx + 18, 4); ack[4] = status;
     queue(fleet::ACK, ack, sizeof(ack));
-    rxSize = 0;
+    rxSize = 0; rxWant = 0;
   }
 }
 }  // namespace
 
-void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)()) {
-  driveMotors = drive; stopMotors = stop;
+void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
+                void (*driveSpeed)(int16_t, int16_t, uint16_t), void (*configure)(const FleetSpeedConfig &)) {
+  driveMotors = drive; stopMotors = stop; driveSpeedCb = driveSpeed; configureCb = configure;
   guard.id = ESP.getEfuseMac();
   snprintf(idText, sizeof(idText), "%012llx", (unsigned long long)guard.id);
   snprintf(hostname, sizeof(hostname), "rrv2-%s", idText);
@@ -101,9 +131,10 @@ void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)()) {
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(hostname);
-  WiFi.setSleep(false);
+  WiFi.setSleep(RRV2_WIFI_MODEM_SLEEP ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
   WiFi.setAutoReconnect(true);
   WiFi.begin(RRV2_WIFI_SSID, RRV2_WIFI_PASSWORD);
+  WiFi.setTxPower(txPowerFor(RRV2_WIFI_TX_DBM));   // after begin(): the driver must be running
   // Empty passwords disable OTA. No unauthenticated updater is opened.
   if (strlen(RRV2_OTA_PASSWORD) >= 12) {
     ArduinoOTA.setHostname(hostname);
@@ -166,6 +197,9 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
   }
   if (sock < 0) return;
   if (txSize > txSent) {
+    // Coalesce: one TCP segment (one radio frame) per flush period instead of one per packet.
+    if (!flushNow && now - lastFlushAt < RRV2_FLEET_FLUSH_MS && txSize - txSent < 1400) return;
+    lastFlushAt = now; flushNow = false;
     int n = send(sock, tx + txSent, txSize - txSent, MSG_DONTWAIT);
     if (n > 0) txSent += n;
     else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) { disconnect(); return; }

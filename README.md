@@ -92,9 +92,13 @@ pio run -e rrv2_cam_ota -t upload --upload-port 192.168.8.201    # robot 4
 ### What the robot firmware does at boot
 
 1. Puts the H-bridge into coast before anything else and starts a 10 ms timer
-   that enforces motor leases even if the main loop stalls.
-2. Starts Wi-Fi and the fleet client (`fleet_network.cpp`). The OTA listener
-   comes up as soon as the network does.
+   that enforces motor leases and runs the per-wheel speed loop (a PI
+   controller on encoder counts/s, symmetric slow-decay drive) even if the
+   main loop stalls.
+2. Starts Wi-Fi and the fleet client (`fleet_network.cpp`): modem sleep on,
+   11 dBm transmit power, outgoing packets batched into one TCP segment per
+   25 ms (all three overridable in the local header). The OTA listener comes
+   up as soon as the network does.
 3. Brings up the ToF sensors (`tof_multi.cpp`) in a separate task, so a
    misbehaving sensor cannot hold up the boot, the network, or OTA. Every
    VL53L5CX powers up at 0x29, so they are enabled one at a time and given
@@ -152,12 +156,22 @@ page, or 30 s without a request puts the sensor into software standby and
 stops its clock: it runs hot at full rate. Frames are not part of the fleet
 protocol. `camtest` is the USB-only test sketch for the same sensor.
 
+**Sensors range only while a host is collecting.** A welcomed fleet session,
+or a USB host holding the port with streaming on, keeps the ToF sensors
+ranging and the IMU at 100 Hz. One second after the last host goes away the
+ToF sensors are stopped and put in the VL53L5CX low-power mode (firmware and
+configuration retained, so a wake takes milliseconds) and the IMU drops to a
+4 Hz keep-alive rate, which it needs because without a WAKE line it can only
+be reconfigured inside its own report windows. The bring-up at boot still
+starts every sensor once, so the boot log shows their health, then idles them.
+
 ### USB commands
 
 All the v1 commands in [PROTOCOL.md](PROTOCOL.md) (`PING`, `CFG`, `BANNER`,
 `RES`, `FREQ`, `SHARP`, `TAG`, …), the §6 motor commands (`MOT L|R|B <pct>
-<ms>`, `MOT STOP`, `ENC`), and `IMU` (latest sample) and `IMURST LOW|HIGH|RUN`
-(park the IMU reset line for a meter). Serial is 921600; frames are
+<ms>`, `MOT STOP`, `ENC`), `SPD <leftCps> <rightCps> <ms>` (speed-loop drive
+with the current CONFIG signs), and `IMU` (latest sample) and `IMURST
+LOW|HIGH|RUN` (park the IMU reset line for a meter). Serial is 921600; frames are
 COBS-framed binary, commands are ASCII lines. USB motion commands are refused
 while the fleet controller owns the motors.
 
@@ -178,8 +192,10 @@ meter.
 Robots connect to the host's TCP port 7447 and speak the fleet protocol in
 [docs/FLEET_PROTOCOL.md](docs/FLEET_PROTOCOL.md): HELLO with capabilities and
 the shared token, STATE at 20 Hz (encoders, PWM, RSSI, heap), TOF frames per
-sensor with a sensor index, IMU samples at 100 Hz, LOG lines, and host DRIVE /
-STOP commands guarded by session, sequence, lease, and age checks. Setup,
+sensor with a sensor index, IMU samples at 100 Hz, LOG lines, and host
+CONFIG (profile signs and gains), DRIVE_SPEED (wheel speeds in counts/s),
+raw DRIVE and STOP commands guarded by session, sequence, lease, and age
+checks. Setup,
 calibration, and OTA are in [docs/WIFI_FLEET.md](docs/WIFI_FLEET.md).
 
 ## Host
@@ -196,8 +212,9 @@ RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/fleet_server.py --config c
   selector for the ToF heatmap, IMU and all streamed values). Captures go to
   `data/fleet_*.jsonl` with every packet and command.
 - **`host/bench/`**: `serial_log.py` (read a robot's USB port, optionally send
-  a command), `motor_pulse.py` (welcome one robot by ID and pulse each wheel,
-  reporting applied PWM and encoder deltas), `enc_watch.py` (log encoder
+  a command), `motor_pulse.py` (welcome one robot by ID and pulse each wheel
+  with raw PWM or, with `--speed`, through the firmware speed loop, reporting
+  applied PWM and encoder deltas), `enc_watch.py` (log encoder
   counts while wheels are turned by hand).
 - **Rig tools** (`host/.venv`, `requirements.txt`): `quick_test.py`,
   `runner.py`, `collect_round.py`, `collect_video_round.py`, `orient.py`, the

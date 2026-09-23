@@ -41,7 +41,7 @@ allowing firmware to reject delayed motion without synchronizing wall clocks.
 | 2 STATE | robot → host | `<iibbbBII`, 20 bytes: encoder L/R int32, actual PWM L/R int8, RSSI int8, flags uint8, free heap uint32, next USB ranging sequence uint32 |
 | 3 TOF | robot → host | One byte sensor index (0 = A, 1 = B, 2 = C), then the entire v1 ranging payload including its `0x01` type byte; see legacy protocol §3 |
 | 4 ACK | robot → host | `<IB`: acknowledged host command sequence and result |
-| 5 COMMAND | host → robot | `<BbbH32s`, 37 bytes: opcode, signed PWM L/R, lease milliseconds, fleet token |
+| 5 COMMAND | host → robot | Opcode-dependent length, opcode first. WELCOME/DRIVE/STOP: `<BbbH32s`, 37 bytes: opcode, signed PWM L/R, lease milliseconds, fleet token. DRIVE_SPEED: `<BhhH32s`, 39 bytes: opcode, wheel speed L/R in encoder counts per second (chassis-forward positive), lease, token. CONFIG: `<B32sbbbbfffB`, 50 bytes: opcode, token, motor sign L/R, encoder sign L/R (each ±1), kff, kp, ki (float32), minimum PWM |
 | 6 LOG | robot → host | UTF-8 diagnostic text |
 | 7 IMU | robot → host | `<I10fB`, 45 bytes: sequence, quaternion i j k real, gyro x y z (rad/s), accel x y z (m/s²), accuracy 0–3. BNO085 rotation vector at 100 Hz |
 
@@ -64,10 +64,20 @@ is online.
 1. Robot sends HELLO. Host checks the shared token, available fleet capacity,
    and duplicate active IDs. A second connection cannot replace an active ID.
 2. Host sends WELCOME (`opcode 0`) with matching ID/session/token. Firmware
-   stops motors, acknowledges it, and starts streaming.
+   stops motors, acknowledges it, wakes the sensors (ToF ranging starts, the
+   IMU returns to 100 Hz) and starts streaming. One second after the session
+   ends the ToF sensors are stopped and put in their low-power mode and the
+   IMU drops to 4 Hz; a robot with no host connected does not range.
 3. Host accepts movement only after WELCOME ACK and fresh state, and only for
    a calibrated robot advertising both motors and encoders.
-4. DRIVE (`opcode 1`) sets both PWMs together. STOP (`opcode 2`) coasts both
+4. CONFIG (`opcode 4`) loads the robot's profile into the firmware: which
+   command sign drives each wheel forward, which encoder sign counts forward,
+   the PI gains, and the PWM floor. The host sends it right after the WELCOME
+   ACK for every calibrated profile with `speed_control` on.
+5. DRIVE_SPEED (`opcode 3`) sets a target speed for each wheel in encoder
+   counts per second; the firmware's 100 Hz per-wheel PI loop chooses the
+   PWM. DRIVE (`opcode 1`) sets both raw PWMs together (bench use, and the
+   fallback when the firmware rejects CONFIG). STOP (`opcode 2`) coasts both
    motors and cancels their deadlines. WELCOME also stops the motors.
 
 ACK results: `0` accepted, `1` malformed/invalid, `2` expired or replayed,
@@ -75,14 +85,35 @@ ACK results: `0` accepted, `1` malformed/invalid, `2` expired or replayed,
 Rejected commands stop the motors. The host correlates ACKs by robot,
 connection session, and command sequence, and faults a rejected drive.
 
-DRIVE must have PWM in `[-100,100]`, a lease in `[50,350]` ms, and a state
-timestamp no older than **500 ms**. The host uses **300 ms** leases, refreshes
-at up to 10 Hz, and requires acknowledgment before another DRIVE. STOP still
-works with an old timestamp, but must have a valid ID, session, token, and new
-sequence. No queued motion is resumed after a reconnect or OTA reboot.
+DRIVE must have PWM in `[-100,100]`, DRIVE_SPEED speeds in `[-20000,20000]`
+counts/s, both a lease in `[50,350]` ms and a state timestamp no older than
+**500 ms**. CONFIG needs signs of ±1, `0 ≤ kff < 1`, `0 ≤ kp < 1`,
+`0 ≤ ki < 10`, a floor of at most 100, and a completed WELCOME. The host uses
+**300 ms** leases, refreshes at up to 10 Hz, and requires acknowledgment
+before another drive command. STOP still works with an old timestamp, but
+must have a valid ID, session, token, and new sequence. No queued motion is
+resumed after a reconnect or OTA reboot; a reboot also forgets CONFIG, which
+the host resends on the new session.
+
+Speed loop (firmware, in the 10 ms motor timer): measured speed is the
+encoder delta per 10 ms scaled to counts/s with the configured encoder sign
+and a light first-order filter; `pwm = kff·target + kp·error + ki·∫error`
+with the integral clamped at 60 % of duty and frozen while the output is
+pinned at a limit (no wind-up), a floor of `min_pwm` in the target's
+direction while the target is non-zero, coasting instead of reverse drive
+when the loop wants to brake, a clamp at ±100, and the configured motor sign
+applied last. A wheel that runs against its target for 300 ms (wrong sign in the
+profile) is stopped and reported over LOG; the next CONFIG clears the fault.
+The H-bridge is driven symmetrically (slow decay, PWM on both inputs) so a
+given duty produces the same speed in either direction.
 
 Firmware output is bounded to 8192 bytes; backpressure exceeding 250 ms or
-buffer exhaustion closes the connection and stops motors. Receive work is
+buffer exhaustion closes the connection and stops motors. Queued packets are
+sent together, one TCP segment per 25 ms flush period (`RRV2_FLEET_FLUSH_MS`)
+or sooner when 1400 bytes are waiting; an ACK flushes at once. Readers must
+therefore parse the byte stream by header length, never assume one packet
+per segment. The radio uses modem sleep and 11 dBm transmit power by default
+(`RRV2_WIFI_MODEM_SLEEP`, `RRV2_WIFI_TX_DBM` in the local header). Receive work is
 bounded per loop. A separate 10 ms ESP timer task enforces motor deadlines
 even if sensor/serial work stalls the Arduino loop. USB motion commands are
 rejected while the fleet controller owns the motors; USB `MOT STOP` also
@@ -102,8 +133,9 @@ Each JSONL record has `host_time` (Unix seconds), `robot_id`, `session_id`, and
 records include envelope sequence and ESP uptime. `rx.data` contains the
 decoded measurement/ACK/log. Calibrated state records also include local
 odometry. The hello record preserves the exact robot calibration used.
-Transmit records preserve opcode/PWM/lease/command sequence; tokens are
-redacted from all captures and GUI snapshots.
+Transmit records preserve opcode, left/right value with its unit (`pwm` or
+`cps`), lease, purpose, and command sequence; tokens are redacted from all
+captures and GUI snapshots.
 
 This is a **trusted-LAN protocol**, with a shared access token and plaintext
 TCP. The token and OTA password do not provide transport encryption, verified

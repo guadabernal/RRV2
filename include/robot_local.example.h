@@ -12,3 +12,8 @@
 #define RRV2_HAS_MOTORS 1
 #define RRV2_HAS_ENCODERS 1
 #define RRV2_HAS_TOF 1
+
+// Optional radio settings (defaults in include/fleet_network.h):
+// #define RRV2_WIFI_MODEM_SLEEP 1   // 0 keeps the radio awake between beacons (+50 mA or more)
+// #define RRV2_WIFI_TX_DBM 11       // 2..19; raise it if the robot roams far from the router
+// #define RRV2_FLEET_FLUSH_MS 25    // packets are batched into one TCP segment per period

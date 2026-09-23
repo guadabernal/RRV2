@@ -21,6 +21,7 @@ struct Stats {
 // Starts the task. reportMs = interval for rotation vector, gyro, accel.
 bool begin(uint16_t reportMs);
 bool online();                   // handshake done and reports enabled
+void setRate(uint16_t reportMs);  // change the interval while running; takes effect after the next few INT windows
 bool latest(Sample &out);        // newest sample; true if new since the previous call
 size_t drain(Sample *out, size_t max);   // all samples not yet drained (oldest first), up to max
 Stats stats();

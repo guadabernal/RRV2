@@ -236,7 +236,7 @@ All implemented as of M2.
 | `INTEG <ms>` | `ACK INTEG <n>` | autonomous only; validation §4.3; `ERR` in CONT mode |
 | `FREQ <hz>` | `ACK FREQ <n>[ integ=<i> (clamped)]` | 1–15 at 8x8, 1–60 at 4x4; `ERR` names the ceiling; re-clamps integration in AUTO (§4.3) |
 | `RES <16\|64>` | `ACK RES <n> freq=<f>[ (clamped from <old>)][ integ=<i> (clamped)]` | clamps freq to the new ceiling and says so; re-applies freq/sharp/order/mode and re-clamps integration (§4.3) |
-| `START` / `STOP` | `ACK START\|STOP` | frame streaming on/off (boot default: on); sensor keeps ranging |
+| `START` / `STOP` | `ACK START\|STOP` | frame streaming on/off (boot default: on). With `STOP`, or with no host holding the port, the sensors are stopped and put to sleep a second later |
 | anything else | `ERR unknown ...` | one `ERR` per line, including overlong lines (rest of line discarded) |
 
 ### 4.1 ACK grammar

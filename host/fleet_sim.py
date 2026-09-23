@@ -45,6 +45,8 @@ class SimRobot:
         self.ack_commands = True
         self.stalled = [False, False]
         self.commands = []
+        self.config = None          # last accepted CONFIG (signs, gains) or None
+        self.reject_config = False  # pretend to be firmware without the speed loop
         self.writer = None
 
     def uptime(self):
@@ -85,10 +87,26 @@ class SimRobot:
                         pass
             await asyncio.sleep(.25)
 
+    def _speed_to_pwm(self, cps, diameter, cpr, motor_sign):
+        """Ideal speed loop: the PWM this simulated wheel needs for the requested counts/s."""
+        mps = cps * math.pi * diameter / cpr
+        return motor_sign * max(-100, min(100, round(mps / self.profile.wheel_speed_at_full_pwm_mps * 100)))
+
     async def _command(self, packet):
-        if packet.kind != wire.COMMAND or len(packet.payload) != wire.COMMAND_DATA.size:
+        if packet.kind != wire.COMMAND or not packet.payload:
             raise wire.WireError("invalid command")
-        op, left, right, lease, token = wire.COMMAND_DATA.unpack(packet.payload)
+        op = packet.payload[0]
+        size = {wire.DRIVE_SPEED: wire.SPEED_DATA.size, wire.CONFIG: wire.CONFIG_DATA.size}.get(op, wire.COMMAND_DATA.size)
+        if len(packet.payload) != size:
+            raise wire.WireError("invalid command")
+        config = None
+        if op == wire.DRIVE_SPEED:
+            _, left, right, lease, token = wire.SPEED_DATA.unpack(packet.payload)
+        elif op == wire.CONFIG:
+            _, token, *config = wire.CONFIG_DATA.unpack(packet.payload)
+            left = right = lease = 0
+        else:
+            op, left, right, lease, token = wire.COMMAND_DATA.unpack(packet.payload)
         code = 0
         if packet.robot_id != self.robot_id or packet.session_id != self.session_id or not hmac.compare_digest(token, self.token):
             code = 3
@@ -98,8 +116,9 @@ class SimRobot:
             self.command_seq = packet.seq
             if op == wire.WELCOME:
                 self.welcomed = True
-            elif op == wire.DRIVE:
-                if abs(left) > 100 or abs(right) > 100 or not 50 <= lease <= 350:
+            elif op in (wire.DRIVE, wire.DRIVE_SPEED):
+                limit = wire.MAX_CPS if op == wire.DRIVE_SPEED else 100
+                if abs(left) > limit or abs(right) > limit or not 50 <= lease <= 350:
                     code = 1
                 elif not self.welcomed:
                     code = 3
@@ -107,12 +126,27 @@ class SimRobot:
                     code = 4
                 elif (self.uptime() - packet.uptime_ms) & 0xFFFFFFFF > 500:
                     code = 2
+                elif op == wire.DRIVE_SPEED and self.config is None:
+                    code = 4
+            elif op == wire.CONFIG:
+                if any(sign not in (-1, 1) for sign in config[:4]) or not (0 <= config[4] < 1 and 0 <= config[5] < 1
+                                                                          and 0 <= config[6] < 10 and config[7] <= 100):
+                    code = 1
+                elif not self.welcomed or self.reject_config:
+                    code = 3
+                else:
+                    self.config = tuple(config)
             elif op != wire.STOP:
                 code = 1
+        p = self.profile
         if code == 0 and op == wire.DRIVE:
             self.pwm[:] = [left, right]
             self.deadline = time.monotonic() + lease / 1000
-        else:
+        elif code == 0 and op == wire.DRIVE_SPEED:
+            self.pwm[:] = [self._speed_to_pwm(left, p.wheel_diameter_left_m, p.counts_per_rev_left, p.motor_sign_left),
+                           self._speed_to_pwm(right, p.wheel_diameter_right_m, p.counts_per_rev_right, p.motor_sign_right)]
+            self.deadline = time.monotonic() + lease / 1000
+        elif op != wire.CONFIG or code:
             self.pwm[:] = [0, 0]
         self.commands.append((packet.robot_id, packet.session_id, op, left, right, code))
         self.commands[:] = self.commands[-500:]

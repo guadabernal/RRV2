@@ -9,7 +9,7 @@ identified by chip ID; IPs come from the router's DHCP and can change, the
 
 | Robot | Chip ID | Board / env | ToF | IMU | Motors + encoders | Camera | Wi-Fi / OTA |
 |---|---|---|---|---|---|---|---|
-| 1 | `ccac39d9b4dc` | Plus / `rrv2` | 3 of 3 ranging | **working** over SPI | verified, drives straight | — | working, antenna on; on the current firmware (2026-09-21) |
+| 1 | `ccac39d9b4dc` | Plus / `rrv2` | 3 of 3 ranging; sleep/wake verified | **working** over SPI (offline after an OTA until a battery power cycle) | verified; speed loop holds both wheels within 3.5 % on a 1.5 s straight pulse | — | working, antenna on; on the current firmware (2026-09-23) |
 | 2 | `68b639d9b4dc` | Plus / `rrv2` | 3 of 3 ranging | not talking: asserts INT, answers on no interface | not yet tested | — | working |
 | 3 | `f0b239d9b4dc` | Plus / `rrv2` | 3 of 3 ranging (sensor A's board was replaced; the old one is dead) | not talking: asserts INT, SPI returns garbage | not yet tested | — | working, antenna on |
 | 4 "CAM" | `70b48b0af6e8` | Sense / `rrv2_cam` | 2 of 2 ranging | none fitted | verified, drives straight | **live MJPEG** at `http://<robot>/` (Play/Pause, port 81 stream); new OV3660 module; not in the fleet protocol | working, antenna on |
@@ -56,17 +56,44 @@ Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
   but which looks like a random sensor dropout in captures.
 - **No battery telemetry** (no free pin). A drained pack looks like a robot
   that never joins Wi-Fi; the boot banner's `last_reset=BROWN-OUT` line is the
-  only hint. Robot 1's pack drained fully on 2026-09-19.
-- **Motors need about 80 % PWM to start moving**; 40 % does not overcome
-  stiction. The fleet profile defaults (25 % min, 55 % max) are below that
-  and must be raised before waypoint tests. Forward is left +, right -;
-  both encoders count down when rolling forward.
+  only hint. Robot 1's pack drained fully on 2026-09-19 and again while
+  idle on 2026-09-22.
+- **Sensors range only while a host is collecting** (2026-09-23 build, on
+  robot 1): with no fleet session and no USB host the ToF sensors are
+  stopped and asleep and the IMU reports at 4 Hz; the radio uses modem sleep,
+  11 dBm and batched packets. Verified on robot 1: the sensors woke and
+  ranged at 10 Hz on two consecutive connections after idling. Before this build a powered robot ran three
+  ranging sensors, the IMU at 100 Hz and a wide-awake radio from boot, which
+  is what drained robot 1's full pack while it sat idle on 2026-09-22. Idle
+  draw is now the ESP32 plus the radio; still switch robots off overnight.
+- **Motors need about 80 % raw PWM to start moving**; 40 % does not
+  overcome stiction. The firmware speed loop ramps through that on its own;
+  the profile's `min_pwm` (40 for robot 1) is only a floor. Forward on robot
+  1 is left -, right + with the left encoder counting up and the right
+  counting down while rolling forward (2026-09-22). The motors were swapped
+  again on 2026-09-23 and the swap crossed the sides: the driver's left
+  channel now drives the chassis-right wheel and its encoder. Robot 1's
+  profile carries `swap_sides: true` with the signs in chassis terms
+  (forward = left -, right +; left encoder counts up, right counts down);
+  the host maps sides to channels at the wire. A straight drive with equal
+  counts cannot reveal a side swap; command one side faster and watch which
+  way the robot turns. A wrong sign stops that wheel after 300 ms and is
+  logged.
 - **Camera heat**: the OV3660 module runs hot at full rate. The firmware keeps
   it at 10 MHz and 10 fps and puts it in standby when paused or idle; open the
   viewer only while watching.
-- **Drive asymmetry**: a negative motor command runs about 40 % faster than a
-  positive one at the same duty because the two directions use different
-  H-bridge decay modes. Not yet fixed; it will fight the waypoint controller.
+- **Wheel-speed control** (2026-09-23, verified on robot 1): the H-bridge
+  is driven symmetrically and a 100 Hz per-wheel PI loop in the firmware
+  holds a commanded speed in encoder counts/s (`DRIVE_SPEED`), with signs
+  and gains loaded by `CONFIG` from the profile. On the bench a 1.5 s pulse
+  at 2500 counts/s gave 4160 / 4017 counts (left / right, forward-corrected),
+  with the loop settling at about 50 % duty on the left and 54 % on the
+  right; the same test with raw ±80 % PWM the day before gave 4133 / 5577
+  and a visible curve. Robot 4 has not run the test yet.
+- **State packets arrive at about 16 Hz, not 20**: reading three ToF sensors
+  takes about 0.7 s of every second of loop time and a long read delays the
+  50 ms state timer (p90 gap 89 ms, worst 230 ms). Within the host's 350 ms
+  staleness limit; moving the ToF reads into the ToF task would fix it.
 - **Sensor addresses are volatile**: they survive ESP32 resets and LPn
   toggles but not a sensor power cycle. The bench sketch's `SEL` hold is
   saved to flash and skips the sequence at boot until `INIT`; don't leave a
@@ -74,11 +101,29 @@ Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
 
 ## Not done yet
 
-- `configs/fleet.local.json`: no robot is calibrated. Needed per robot: wheel
-  diameter, track width, counts per revolution (hand-turn test with
-  `host/bench/enc_watch.py`), minimum and maximum PWM. Signs are known for
-  robots 1 and 4.
-- Symmetric motor drive (same decay mode both directions).
+- Flash the 2026-09-23 firmware to robots 2, 3 and 4 and run the
+  straight-line pulse on robot 4: `motor_pulse.py --robot 70b48b0af6e8
+  --speed 2500 --seconds 1.5 --signs=<motor L,R,encoder L,R> --gains 0.02,0.01,0.05,40
+  --pulses FORWARD:1,1`; matching left/right counts is the pass mark (robot
+  1 passed).
+- `configs/fleet.local.json`: robot 1 is calibrated from measured floor runs
+  on 2026-09-23 (62 mm wheels, 6 cm track as measured between the wheels,
+  3151 / 3068 counts per turn left / right, the right wheel covering about
+  2.7 % more ground per count). Confirm the track is centre-to-centre.
+  Robot 4 has signs and gains only; robots 2 and 3 have no profile yet.
+- **Closed-loop 0.5 m forward works on robot 1** (2026-09-23,
+  `host/bench/forward_test.py`): reached in 5.2 s, odometry 0.488 m forward
+  and 0.002 m sideways against 0.48 m and 0.015 m left measured on the
+  floor; heading held within 1 degree at cruise and the run looked smooth. Open-loop
+  pulses still drift a few centimetres over 0.66 m (one wheel breaks free
+  first; on a 6 cm track 3 mm of head start is 3 degrees), which the
+  waypoint controller's heading feedback removes. In the last 5 cm both
+  wheels sit at the 20 % floor, so the heading can wander a few degrees
+  there; the gyro heading planned next will show whether that is real.
+- The first closed-loop run exposed a speed-loop bug (floor applied in the
+  output's sign plus integral wind-up drove a wheel backwards at 40 % during
+  the approach); fixed the same day with anti-windup, a floor that follows
+  the target, and coasting instead of reverse drive.
 - IMU sample batching: the 100 packets/s cost the other streams a few percent.
 - Camera frames from robot 4 into the fleet protocol (the HTTP stream exists).
 - Robot 2 and 3 IMUs; robot 2 and 3 motor tests.

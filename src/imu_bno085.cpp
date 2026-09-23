@@ -16,6 +16,7 @@ SPIClass spi(FSPI);
 uint8_t rx[RX_MAX];
 uint8_t txSeq[6] = {0, 0, 0, 0, 0, 0};
 uint16_t reportInterval = 10;
+volatile bool rateChange = false;   // setRate() asked for a new interval; applied from the task
 
 // One queued outgoing packet (channel + body), sent on the next INT window.
 struct TxPacket { uint8_t channel; uint8_t len; uint8_t body[20]; };
@@ -145,6 +146,12 @@ void task(void *) {
       if (!quietBoot) say("reset ok, INT after %lu ms", (unsigned long)st.intWaitMs);
       phase = ADVERT; phaseAt = millis(); lastInt = millis();
     }
+    if (phase == RUNNING && rateChange) {
+      rateChange = false;
+      uint32_t us = (uint32_t)reportInterval * 1000;
+      queueSetFeature(0x05, us); queueSetFeature(0x02, us); queueSetFeature(0x01, us);
+      say("report interval now %u ms", reportInterval);
+    }
     if (digitalRead(IMU_INT_PIN) == HIGH) {
       if (phase == RUNNING && millis() - lastInt > STALL_MS) { ++st.stalls; say("stream stalled %lu ms, resetting", (unsigned long)STALL_MS); phase = BOOT; }
       else if (phase != RUNNING && millis() - phaseAt > 3000) {
@@ -222,6 +229,7 @@ bool begin(uint16_t reportMs) {
   return true;
 }
 bool online() { return isOnline; }
+void setRate(uint16_t ms) { if (ms && ms != reportInterval) { reportInterval = ms; rateChange = true; } }
 void hold(int level) { if (txQueue) holdReset = level; }
 int  intLevel() { return digitalRead(IMU_INT_PIN); }
 bool latest(Sample &out) {
@@ -247,6 +255,7 @@ const char *takeLog() {
 namespace imu {
 bool begin(uint16_t) { return false; }
 bool online() { return false; }
+void setRate(uint16_t) {}
 void hold(int) {}
 int  intLevel() { return 1; }
 bool latest(Sample &) { return false; }

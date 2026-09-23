@@ -22,7 +22,7 @@ import time
 import uuid
 
 import fleet_protocol as wire
-from fleet_navigation import Odometry, Profile, Waypoint, guide
+from fleet_navigation import counts_per_second, to_channels, to_chassis, wheel_speeds, Odometry, Profile, Waypoint, guide
 
 DEMO_TOKEN = "0" * 32
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +43,9 @@ def load_profiles(path: Path | None) -> dict[str, Profile]:
             raise ValueError(f"duplicate robot ID {key}")
         profiles[normalized] = Profile(**values)
     return profiles
+
+
+OP_NAMES = ("WELCOME", "DRIVE", "STOP", "DRIVE_SPEED", "CONFIG")
 
 
 class Recorder:
@@ -92,6 +95,7 @@ class Session:
     goal: Waypoint | None = None
     status: str = "handshake"
     last_command: str = ""
+    speed_mode: bool = False     # firmware accepted this profile's CONFIG; guide with DRIVE_SPEED
     last_change: list = field(default_factory=lambda: [time.monotonic()] * 2)
     trajectory: deque = field(default_factory=lambda: deque(maxlen=300))
     samples: deque = field(default_factory=lambda: deque(maxlen=40))
@@ -140,14 +144,23 @@ class FleetServer:
         if len(s.pending) >= 8:
             raise ConnectionError("command acknowledgment backlog")
         s.tx_seq = (s.tx_seq + 1) & 0xFFFFFFFF
-        payload = wire.COMMAND_DATA.pack(op, left, right, 300, self.token)
+        p = s.profile
+        ch_left, ch_right = to_channels(p, left, right)   # chassis sides -> driver channels
+        if op == wire.DRIVE_SPEED:
+            payload = wire.pack_speed(ch_left, ch_right, 300, self.token)
+        elif op == wire.CONFIG:
+            motor = to_channels(p, p.motor_sign_left, p.motor_sign_right)
+            enc = to_channels(p, p.encoder_sign_left, p.encoder_sign_right)
+            payload = wire.pack_config(self.token, *motor, *enc, p.kff, p.kp, p.ki, p.min_pwm)
+        else:
+            payload = wire.COMMAND_DATA.pack(op, ch_left, ch_right, 300, self.token)
         packet = wire.Packet(wire.COMMAND, s.robot_id, s.session_id, s.tx_seq, s.uptime_ms, payload)
         s.pending[s.tx_seq] = (op, time.monotonic(), purpose)
-        s.last_command = f"{['WELCOME', 'DRIVE', 'STOP'][op]} #{s.tx_seq} ({left}, {right}) — waiting for ACK"
+        s.last_command = f"{OP_NAMES[op]} #{s.tx_seq} ({left}, {right}) — waiting for ACK"
         # Tokens are never written to disk or displayed in snapshots.
         self.recorder.write(s.key, "tx", session_id=s.session_id, seq=s.tx_seq,
-                            uptime_ms=s.uptime_ms, op=op, left_pwm=left, right_pwm=right,
-                            lease_ms=300, purpose=purpose)
+                            uptime_ms=s.uptime_ms, op=op, left=left, right=right,
+                            unit="cps" if op == wire.DRIVE_SPEED else "pwm", lease_ms=300, purpose=purpose)
         s.writer.write(packet.encode())
         await asyncio.wait_for(s.writer.drain(), .2)
 
@@ -231,7 +244,7 @@ class FleetServer:
         if packet.kind == wire.STATE:
             if not s.ready:
                 raise wire.WireError("state before welcome ACK")
-            data = wire.unpack_state(packet.payload)
+            data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
             for i, name in enumerate(("encoder_left", "encoder_right")):
                 if s.state.get(name) != data[name]:
                     s.last_change[i] = now
@@ -273,14 +286,24 @@ class FleetServer:
             if pending is None:
                 raise wire.WireError("ACK references an unknown command")
             op, _, purpose = pending
-            s.last_command = f"{['WELCOME', 'DRIVE', 'STOP'][op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
+            s.last_command = f"{OP_NAMES[op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
             if result:
-                if op != wire.DRIVE:
+                if op == wire.CONFIG:
+                    s.speed_mode = False
+                    self.event(s, f"firmware rejected the speed profile (code {result}); guiding with raw PWM")
+                elif op in (wire.DRIVE, wire.DRIVE_SPEED):
+                    await self.halt(s, f"drive rejected by firmware (code {result})", "fault")
+                else:
                     raise wire.WireError(f"command {command_seq} rejected: {result}")
-                await self.halt(s, f"drive rejected by firmware (code {result})", "fault")
             elif op == wire.WELCOME:
                 s.ready = True
                 s.status = "idle" if s.profile.calibrated else "needs calibration"
+                if s.profile.calibrated and s.profile.speed_control and \
+                        s.capabilities & (wire.MOTORS | wire.ENCODERS) == (wire.MOTORS | wire.ENCODERS):
+                    await self._send(s, wire.CONFIG, purpose="profile")
+            elif op == wire.CONFIG:
+                s.speed_mode = True
+                self.event(s, "wheel-speed control configured from the profile")
         elif packet.kind == wire.LOG:
             data = dict(text=packet.payload.decode("utf-8", errors="replace"))
             self.events.append(f"{s.key}: {data['text']}")
@@ -360,7 +383,10 @@ class FleetServer:
                 elif goal.error(s.odom.pose) > goal.initial_distance_m + .15:
                     await self.halt(s, "moving away from waypoint; check motor/encoder signs", "fault")
                 elif goal.status == "moving":
-                    left, right = guide(s.profile, s.odom.pose, goal)
+                    if s.speed_mode:
+                        left, right = counts_per_second(s.profile, *wheel_speeds(s.profile, s.odom.pose, goal))
+                    else:
+                        left, right = guide(s.profile, s.odom.pose, goal)
                     if not left and not right:
                         goal.status = s.status = "stopping"
                         await self._send(s, wire.STOP, purpose="reached")
@@ -369,7 +395,7 @@ class FleetServer:
                              for i, name in enumerate(("pwm_left", "pwm_right"))):
                         await self.halt(s, "wheel stalled or encoder not reporting", "fault")
                     elif now - s.last_drive_at >= .1 and not s.pending:
-                        await self._send(s, wire.DRIVE, left, right)
+                        await self._send(s, wire.DRIVE_SPEED if s.speed_mode else wire.DRIVE, left, right)
                         s.last_drive_at = now
         except (OSError, ValueError, asyncio.TimeoutError) as exc:
             self.event(s, f"controller stopped: {str(exc) or type(exc).__name__}")
@@ -392,7 +418,7 @@ class FleetServer:
                                goal=asdict(s.goal) if s.goal else None,
                                goal_error_m=s.goal.error(s.odom.pose) if s.goal else None,
                                profile=asdict(s.profile), trajectory=list(s.trajectory),
-                               last_command=s.last_command, state_hz=rate, packets=s.packets,
+                               last_command=s.last_command, speed_mode=s.speed_mode, state_hz=rate, packets=s.packets,
                                sequence_gaps=s.sequence_gaps))
         return dict(address=self.address, capture=str(self.recorder.path),
                     records=self.recorder.count, robots=robots, events=list(self.events))

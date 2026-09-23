@@ -86,6 +86,11 @@ The first USB upload installs that layout; every later update can go over
 Wi-Fi. PlatformIO documents the [ESP32 OTA upload and partition
 configuration](https://docs.platformio.org/en/latest/platforms/espressif32.html).
 
+Radio power defaults are modem sleep on, 11 dBm transmit power, and packets
+batched into one TCP segment every 25 ms. A robot that must work far from the
+router can raise `RRV2_WIFI_TX_DBM` (up to 19) in the local header; the boot
+log's `wifi: connected` line shows the settings in force.
+
 For a unit with different hardware, set `RRV2_HAS_MOTORS`, `RRV2_HAS_ENCODERS`,
 and `RRV2_HAS_TOF` to 0/1 in the local header; any guarded pin in the board
 file can be overridden there too. A missing ToF does not prevent the encoder
@@ -120,16 +125,23 @@ the two placeholder keys with the real IDs, and enter the measured parameters:
 | Left/right counts/revolution | Count change for **one output wheel** revolution, with this firmware's x4 quadrature decoding; include gearbox ratio |
 | Encoder signs | `+1` or `-1` so counts converted to distance increase for chassis-forward wheel rotation |
 | Motor signs | `+1` or `-1` so positive logical wheel speed drives that wheel forward |
-| Minimum PWM | Lowest dependable rolling PWM under load |
-| Maximum PWM | Conservative duty cap, at most 70 in this initial controller |
-| Wheel speed at full PWM | Wheel linear speed scale, m/s, estimated from a measured duty/speed relationship |
+| Minimum PWM | PWM floor the firmware speed loop applies while a wheel has a non-zero target, in the target's direction; set it below the duty the wheel needs at cruise or the loop cannot slow that wheel (robot 1 runs 2000 counts/s at about 45 %, floor 20). Also the raw-PWM minimum |
+| Maximum PWM | Raw-PWM duty cap, at most 70 (only used when `speed_control` is off) |
+| Wheel speed at full PWM | Wheel linear speed scale, m/s; used for raw-PWM guidance and the encoder-jump check |
+| `speed_control` | `true` (default): the host sends wheel speeds in counts/s and the firmware PI loop holds them; `false`: raw PWM guidance |
+| `swap_sides` | `true` when the driver's left channel is wired to the chassis-right wheel and its encoder. Every other field is in chassis terms; the host swaps at the wire. A straight drive with equal counts cannot reveal this: check it by commanding one side faster and watching which way the robot turns |
+| `kff`, `kp`, `ki` | Firmware speed-loop gains in PWM percent per count/s (feed-forward, proportional) and per accumulated count (integral); defaults 0.02 / 0.01 / 0.05 |
 | Cruise speed | Start at a low measured speed; default 0.12 m/s |
+| `min_speed_mps` | Slowest wheel speed the guidance commands while approaching a waypoint (default 0.04 m/s); below the speed a wheel can hold, the loop only jerks between floor and coast |
 
 Numbers in the example are placeholders, **not calibration for your robots**.
 Only set `calibrated: true` after verifying dimensions, counts, and signs.
-With the fleet server stopped, the existing USB bring-up/MOT/ENC tools can
-test each side with wheels lifted. The hardware capture history used opposite
-raw motor signs for the two sides; do not assume both signs are `+1`.
+With the fleet server stopped, `host/bench/motor_pulse.py` pulses each side
+by chip ID and prints the encoder deltas; `--speed <cps> --signs ml,mr,el,er`
+runs the same pulses through the firmware speed loop with the profile's
+signs, which is the quickest straight-line check. The two sides use opposite
+raw motor signs on these chassis; do not assume both signs are `+1`. A wrong
+sign makes the firmware stop that wheel after 300 ms and log it.
 
 Restart with the profiles:
 

@@ -13,13 +13,28 @@ ACK_DATA = struct.Struct("<IB")
 COMMAND_DATA = struct.Struct("<BbbH32s")
 HELLO, STATE, TOF, ACK, COMMAND, LOG, IMU = range(1, 8)
 IMU_DATA = struct.Struct("<I10fB")
-WELCOME, DRIVE, STOP = range(3)
+WELCOME, DRIVE, STOP, DRIVE_SPEED, CONFIG = range(5)
+SPEED_DATA = struct.Struct("<BhhH32s")           # opcode, left/right counts per second, lease ms, token
+CONFIG_DATA = struct.Struct("<B32sbbbbfffB")      # opcode, token, motor signs L/R, encoder signs L/R, kff, kp, ki, min pwm
+MAX_CPS = 20000
 MOTORS, ENCODERS, TOF_SENSOR, IMU_SENSOR = 1, 2, 4, 8
 MAX_PAYLOAD = 4096
 
 
 class WireError(ValueError):
     pass
+
+
+def pack_speed(left_cps: int, right_cps: int, lease_ms: int, token: bytes) -> bytes:
+    left_cps = max(-MAX_CPS, min(MAX_CPS, int(round(left_cps))))
+    right_cps = max(-MAX_CPS, min(MAX_CPS, int(round(right_cps))))
+    return SPEED_DATA.pack(DRIVE_SPEED, left_cps, right_cps, lease_ms, token)
+
+
+def pack_config(token: bytes, motor_sign_left: int, motor_sign_right: int, encoder_sign_left: int,
+                encoder_sign_right: int, kff: float = 0.02, kp: float = 0.01, ki: float = 0.05, min_pwm: int = 0) -> bytes:
+    return CONFIG_DATA.pack(CONFIG, token, motor_sign_left, motor_sign_right, encoder_sign_left, encoder_sign_right,
+                            kff, kp, ki, min_pwm)
 
 
 def robot_key(robot_id: int) -> str:

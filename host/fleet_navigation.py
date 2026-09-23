@@ -29,19 +29,30 @@ class Profile:
     min_pwm: int = 20
     max_pwm: int = 55
     wheel_speed_at_full_pwm_mps: float = 0.4
+    speed_control: bool = True      # send wheel speeds (counts/s) to the firmware PI loop instead of raw PWM
+    swap_sides: bool = False        # the driver's left channel is wired to the chassis-right wheel (and its encoder)
+    kff: float = 0.02               # PWM percent per count/s of target (feed-forward)
+    kp: float = 0.01                # PWM percent per count/s of error
+    ki: float = 0.05                # PWM percent per count of accumulated error
+    min_speed_mps: float = 0.04     # slowest commanded wheel speed while approaching; below it the loop only jerks
     cruise_speed_mps: float = 0.12
     waypoint_tolerance_m: float = 0.02
     waypoint_timeout_s: float = 20.0
     stall_timeout_s: float = 1.5
 
     def __post_init__(self):
-        if not isinstance(self.name, str) or not self.name.strip() or type(self.calibrated) is not bool:
-            raise ValueError("profile name/calibrated must be a string/boolean")
+        if not isinstance(self.name, str) or not self.name.strip() or type(self.calibrated) is not bool \
+                or type(self.speed_control) is not bool or type(self.swap_sides) is not bool:
+            raise ValueError("profile name/calibrated/speed_control/swap_sides must be a string and booleans")
+        for name, high in (("kff", 1), ("kp", 1), ("ki", 10)):
+            value = getattr(self, name)
+            if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value < high:
+                raise ValueError(f"invalid {name}: {value!r} (need 0 <= value < {high})")
         for name, low, high in (
             ("wheel_diameter_left_m", .005, 1), ("wheel_diameter_right_m", .005, 1),
             ("track_width_m", .01, 2), ("counts_per_rev_left", 1, 1000000),
             ("counts_per_rev_right", 1, 1000000),
-            ("wheel_speed_at_full_pwm_mps", .01, 3), ("cruise_speed_mps", .01, .3),
+            ("wheel_speed_at_full_pwm_mps", .01, 3), ("cruise_speed_mps", .01, .3), ("min_speed_mps", 0, .3),
             ("waypoint_tolerance_m", .005, .05), ("waypoint_timeout_s", 1, 120),
             ("stall_timeout_s", .2, 5),
         ):
@@ -53,6 +64,8 @@ class Profile:
                 raise ValueError(f"{name} must be -1 or 1")
         if type(self.min_pwm) is not int or type(self.max_pwm) is not int or not 0 <= self.min_pwm <= self.max_pwm <= 70:
             raise ValueError("require 0 <= min_pwm <= max_pwm <= 70")
+        if self.min_speed_mps > self.cruise_speed_mps:
+            raise ValueError("min_speed_mps must not exceed cruise_speed_mps")
 
 
 @dataclass
@@ -102,21 +115,50 @@ class Waypoint:
         return math.hypot(self.x_m - pose.x_m, self.y_m - pose.y_m)
 
 
-def guide(profile: Profile, pose: Pose, goal: Waypoint) -> tuple[int, int]:
-    """Heading/position feedback; PWM feed-forward uses this robot's calibration."""
+def wheel_speeds(profile: Profile, pose: Pose, goal: Waypoint) -> tuple[float, float]:
+    """Heading/position feedback -> (left, right) wheel speeds in m/s, chassis-forward positive.
+
+    Both are exactly 0.0 once the goal is within tolerance."""
     distance = goal.error(pose)
     if distance <= profile.waypoint_tolerance_m:
-        return 0, 0
+        return 0.0, 0.0
     angle = wrap(math.atan2(goal.y_m - pose.y_m, goal.x_m - pose.x_m) - pose.heading_rad)
     forward = min(profile.cruise_speed_mps, .8 * distance) * max(0.0, math.cos(angle))
     if abs(angle) > .6:
         forward = 0.0
+    elif forward > 0:
+        forward = max(profile.min_speed_mps, forward)
     turn = max(-1.2, min(1.2, 2.5 * angle))
-    velocities = (forward - turn * profile.track_width_m / 2,
-                  forward + turn * profile.track_width_m / 2)
+    left, right = forward - turn * profile.track_width_m / 2, forward + turn * profile.track_width_m / 2
+    return (0.0 if abs(left) < .003 else left), (0.0 if abs(right) < .003 else right)
+
+
+def to_channels(profile: Profile, left, right):
+    """Chassis (left, right) -> motor driver channel order for this robot."""
+    return (right, left) if profile.swap_sides else (left, right)
+
+
+def to_chassis(profile: Profile, state: dict) -> dict:
+    """Firmware channel-order state -> chassis order (encoders and PWM)."""
+    if not profile.swap_sides:
+        return state
+    s = dict(state)
+    for a, b in (("encoder_left", "encoder_right"), ("pwm_left", "pwm_right")):
+        s[a], s[b] = state[b], state[a]
+    return s
+
+
+def counts_per_second(profile: Profile, left_mps: float, right_mps: float) -> tuple[int, int]:
+    """Wheel speeds in m/s -> encoder counts per second for DRIVE_SPEED (signs applied by the firmware)."""
+    return (round(left_mps / (math.pi * profile.wheel_diameter_left_m) * profile.counts_per_rev_left),
+            round(right_mps / (math.pi * profile.wheel_diameter_right_m) * profile.counts_per_rev_right))
+
+
+def guide(profile: Profile, pose: Pose, goal: Waypoint) -> tuple[int, int]:
+    """Raw-PWM guidance (profiles with speed_control off): wheel speeds scaled by this robot's calibration."""
     values = []
-    for speed, sign in zip(velocities, (profile.motor_sign_left, profile.motor_sign_right)):
-        if abs(speed) < .003:
+    for speed, sign in zip(wheel_speeds(profile, pose, goal), (profile.motor_sign_left, profile.motor_sign_right)):
+        if speed == 0.0:
             values.append(0)
         else:
             pwm = min(profile.max_pwm, max(profile.min_pwm, round(abs(speed) / profile.wheel_speed_at_full_pwm_mps * 100)))

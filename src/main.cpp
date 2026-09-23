@@ -58,7 +58,7 @@
 
 #define LED_PWM_HZ    20000
 #define LED_PWM_BITS  8
-#define LED_PWM_CHANNEL 2         // core 2.x LEDC API only; 0/1 reserved for future motor PWM
+#define LED_PWM_CHANNEL 4         // core 2.x LEDC API only; 0-3 are the four motor pins
 
 #define TOF_I2C_ADDR  0x29        // 7-bit (library DEFAULT_I2C_ADDR >> 1)
 
@@ -66,8 +66,12 @@
 // xIN2 low + PWM on xIN1 = forward, xIN2 high + inverted PWM = reverse).
 // RRV2 extension commands: MOT L|R <pct> <ms> (timed, auto-stop), MOT STOP, ENC.
 // Motor and encoder pins come from the board file (include/boards/*.h).
-#define MOT_CH_R    0   // LEDC channels 0/1 (LED define above reserves 2)
-#define MOT_CH_L    1
+// Both pins of each H-bridge are PWM-capable so forward and reverse can use the
+// same (slow-decay) drive mode and give the same torque at the same duty.
+#define MOT_CH_R_IN1 0   // PIN_R_PWM
+#define MOT_CH_R_IN2 1   // PIN_R_DIR
+#define MOT_CH_L_IN1 2   // PIN_L_PWM
+#define MOT_CH_L_IN2 3   // PIN_L_DIR
 #define MOT_PWM_HZ  20000
 #define MOT_PWM_BITS 10
 #define MOT_PWM_MAX ((1u << MOT_PWM_BITS) - 1)
@@ -172,27 +176,105 @@ static volatile int8_t motorPct[2] = {0, 0};
 static SemaphoreHandle_t motorMutex;
 static esp_timer_handle_t motorTimer;
 
-// Caller holds motorMutex. pct: -100..100, 0 = coast.
+// Caller holds motorMutex. pct: -100..100, 0 = coast. Slow decay both ways:
+// the driving pin is held high and the other pin carries the inverted PWM
+// (low = drive, high = brake), so |pct| means the same torque in both
+// directions. ledcWrite(MOT_PWM_MAX) is a true constant high on this core.
 static void setMotor(bool left, int pct) {
   if (!RRV2_HAS_MOTORS) return;
   if (pct < -100) pct = -100;
   if (pct > 100) pct = 100;
-  uint8_t ch = left ? MOT_CH_L : MOT_CH_R;
-  uint8_t dirPin = left ? PIN_L_DIR : PIN_R_DIR;
+  uint8_t in1 = left ? MOT_CH_L_IN1 : MOT_CH_R_IN1;
+  uint8_t in2 = left ? MOT_CH_L_IN2 : MOT_CH_R_IN2;
   uint32_t duty = (uint32_t)abs(pct) * MOT_PWM_MAX / 100;
-  if (pct >= 0) {
-    digitalWrite(dirPin, LOW);
-    ledcWrite(ch, duty);
-  } else {
-    digitalWrite(dirPin, HIGH);
-    ledcWrite(ch, MOT_PWM_MAX - duty);
-  }
+  if (pct == 0) { ledcWrite(in1, 0); ledcWrite(in2, 0); }                        // coast
+  else if (pct > 0) { ledcWrite(in1, MOT_PWM_MAX); ledcWrite(in2, MOT_PWM_MAX - duty); }   // forward / brake
+  else { ledcWrite(in2, MOT_PWM_MAX); ledcWrite(in1, MOT_PWM_MAX - duty); }                 // reverse / brake
   motorPct[left ? 1 : 0] = pct;
+}
+
+// ---------------- wheel-speed controller ----------------
+// Per-wheel PI velocity control at 100 Hz (the motor timer), in encoder counts
+// per second, chassis-forward positive. The host sends targets with a lease;
+// signs and gains come from the robot's profile via the CONFIG command.
+// pwm = kff*target + kp*error + ki*integral, clamped, with anti-windup. If the
+// wheel keeps moving against its command the signs are wrong: the wheel is
+// stopped and a fault is reported rather than running away.
+static FleetSpeedConfig spdCfg = {{1, 1}, {1, 1}, 0.02f, 0.01f, 0.05f, 0};
+static volatile bool speedMode[2] = {false, false};      // [0]=R, [1]=L
+static volatile int16_t targetCps[2] = {0, 0};
+static float measCps[2] = {0, 0}, integ[2] = {0, 0};
+static int32_t lastEncSpd[2] = {0, 0};
+static uint32_t opposedMs[2] = {0, 0};
+static volatile bool speedFault[2] = {false, false};
+static bool speedFaultLogged[2] = {false, false};
+
+static void speedStep() {   // called from the 10 ms timer only
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
+  for (int i = 0; i < 2; ++i) {
+    int32_t enc = readEnc(i == 1 ? encL : encR);
+    int32_t d = enc - lastEncSpd[i]; lastEncSpd[i] = enc;
+    int side = i;   // spdCfg arrays are [0] left, [1] right; motor arrays are [0] R, [1] L
+    int cfgIdx = (i == 1) ? 0 : 1;
+    float cps = spdCfg.encSign[cfgIdx] * d * 100.0f;
+    measCps[i] = 0.7f * measCps[i] + 0.3f * cps;
+    if (!speedMode[i]) { integ[i] = 0; opposedMs[i] = 0; continue; }
+    float target = targetCps[i];
+    if (fabsf(target) < 20) { integ[i] = 0; opposedMs[i] = 0; setMotor(i == 1, 0); continue; }
+    if (speedFault[i]) { setMotor(i == 1, 0); continue; }
+    float err = target - measCps[i];
+    float dir = target > 0 ? 1.0f : -1.0f;
+    float u = spdCfg.kff * target + spdCfg.kp * err + spdCfg.ki * integ[i];
+    // Conditional integration: no wind-up while the output is pinned at the
+    // floor or the ceiling and the error would only push it further past.
+    bool ceiling = u * dir > 100.0f && err * dir > 0;
+    bool floorHeld = spdCfg.minPwm && u * dir < spdCfg.minPwm && err * dir < 0;
+    if (!ceiling && !floorHeld) {
+      integ[i] += err * 0.01f;
+      float ilim = 60.0f / (spdCfg.ki > 0 ? spdCfg.ki : 1);
+      if (integ[i] > ilim) integ[i] = ilim; else if (integ[i] < -ilim) integ[i] = -ilim;
+      u = spdCfg.kff * target + spdCfg.kp * err + spdCfg.ki * integ[i];
+    }
+    float pwm = u;
+    // The floor follows the target's direction, and a wheel is never driven
+    // against its target: when the loop wants to brake, the wheel coasts.
+    if (pwm * dir < 0) pwm = 0;
+    else if (spdCfg.minPwm && pwm * dir < spdCfg.minPwm) pwm = dir * spdCfg.minPwm;
+    if (pwm > 100) pwm = 100; else if (pwm < -100) pwm = -100;
+    // sign fault: wheel clearly moving against the command for 300 ms
+    if (measCps[i] * target < 0 && fabsf(measCps[i]) > 0.2f * fabsf(target)) {
+      opposedMs[i] += 10;
+      if (opposedMs[i] >= 300) { speedFault[i] = true; setMotor(i == 1, 0); continue; }
+    } else opposedMs[i] = 0;
+    setMotor(i == 1, (int)lroundf(spdCfg.motorSign[cfgIdx] * pwm));
+    (void)side;
+  }
+  xSemaphoreGive(motorMutex);
+}
+
+static void driveSpeed(int16_t leftCps, int16_t rightCps, uint16_t ms) {
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
+  uint32_t deadline = millis() + ms;
+  motStopAt[0] = motStopAt[1] = deadline ? deadline : 1;
+  bool wasSpeed = speedMode[0] && speedMode[1];
+  targetCps[1] = leftCps; targetCps[0] = rightCps;
+  speedMode[0] = speedMode[1] = true;
+  if (!wasSpeed) { integ[0] = integ[1] = 0; speedFault[0] = speedFault[1] = false; }
+  xSemaphoreGive(motorMutex);
+}
+
+static void configureSpeed(const FleetSpeedConfig &c) {
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
+  spdCfg = c;
+  speedFault[0] = speedFault[1] = false; speedFaultLogged[0] = speedFaultLogged[1] = false;
+  integ[0] = integ[1] = 0;
+  xSemaphoreGive(motorMutex);
 }
 
 static void stopAllMotors() {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
   motStopAt[0] = motStopAt[1] = 0;
+  speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
   setMotor(false, 0); setMotor(true, 0);
   xSemaphoreGive(motorMutex);
 }
@@ -201,6 +283,7 @@ static void driveBoth(int left, int right, uint16_t ms) {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
   uint32_t deadline = millis() + ms;
   motStopAt[0] = motStopAt[1] = deadline ? deadline : 1;
+  speedMode[0] = speedMode[1] = false;
   setMotor(true, left); setMotor(false, right);
   xSemaphoreGive(motorMutex);
 }
@@ -830,6 +913,7 @@ static void motorService() {
   for (int i = 0; i < 2; i++) {
     if (motStopAt[i] && (int32_t)(now - motStopAt[i]) >= 0) {
       motStopAt[i] = 0;
+      speedMode[i] = false; targetCps[i] = 0;
       setMotor(i == 1, 0);
     }
   }
@@ -927,6 +1011,14 @@ static void handleCommand(char *line) {
 
   if (strcmp(line, "PING") == 0)        { ackOk("ACK PONG"); }
   else if (strcmp(line, "BANNER") == 0) { printBanner(); ackOk("ACK BANNER"); }
+  else if (strcmp(line, "SPD") == 0) {                 // SPD <leftCps> <rightCps> <ms>: wheel-speed drive with the current signs/gains
+    long l = 0, r = 0, ms = 0; char *a1 = args, *a2 = a1 ? strchr(a1, ' ') : nullptr, *a3 = nullptr;
+    if (a2) { *a2++ = 0; a3 = strchr(a2, ' '); if (a3) *a3++ = 0; }
+    if (!RRV2_HAS_MOTORS || fleetOwnsMotors() || fleetUpdating()) { ack("ERR motors unavailable or owned by WiFi fleet controller"); return; }
+    if (!a1 || !a2 || !a3 || !parseLong(a1, -20000, 20000, &l) || !parseLong(a2, -20000, 20000, &r) || !parseLong(a3, 50, MOT_MAX_MS, &ms)) { ack("ERR SPD takes <leftCps> <rightCps> <ms>"); return; }
+    driveSpeed((int16_t)l, (int16_t)r, (uint16_t)ms);
+    char b[96]; snprintf(b, sizeof(b), "ACK SPD %ld %ld %ld signs m=%d,%d e=%d,%d", l, r, ms, spdCfg.motorSign[0], spdCfg.motorSign[1], spdCfg.encSign[0], spdCfg.encSign[1]); ackOk(b);
+  }
   else if (strcmp(line, "IMURST") == 0) {           // IMURST LOW|HIGH|RUN: park the reset line for a meter, or resume
     const char *a = args ? args : "";
     if (!strcasecmp(a, "LOW")) imu::hold(0); else if (!strcasecmp(a, "HIGH")) imu::hold(1); else if (!strcasecmp(a, "RUN")) imu::hold(-1);
@@ -1014,6 +1106,57 @@ static int tofKills = 0;                    // bring-ups abandoned this boot
 #define TOF_UPLOAD_TIMEOUT_MS 20000         // one upload takes ~2-3 s; a stall abandoned earlier than this leaves the sensor mid-transfer and the retry stalls too
 #define TOF_MAX_KILLS 3
 
+// ---- Sensor power: range only while a host is collecting ----
+// "Collecting" = a fleet session is welcomed, or a USB host has the port open
+// with streaming on. Otherwise the ToF sensors are stopped and put in the
+// VL53L5CX low-power mode (firmware and configuration are retained, so waking
+// takes milliseconds and no re-upload) and the IMU drops to a keep-alive rate:
+// without a WAKE line it can only be reconfigured inside its own INT windows,
+// so it must keep reporting slowly to be brought back to full rate.
+#define IMU_IDLE_REPORT_MS 250
+static bool tofRangingA = false;                 // sensor A currently ranging
+static bool auxReady[tofm::N] = {};              // B/C configured at bring-up (ranging state is auxRanging[])
+static bool sensorsActive = true;                // bring-up leaves everything running; loop idles it if nobody collects
+static uint32_t sensorsIdleSinceMs = 0;
+
+static bool hostCollecting() { return fleetOwnsMotors() || ((bool)Serial && cfg.streaming); }
+
+static void setTofRanging(bool on) {
+  int ranging = 0, present = 0;
+  for (int i = 0; i < tofm::N; ++i) {
+    bool ready = i == 0 ? tofFleet.present[0] : auxReady[i];
+    if (!ready) continue;
+    ++present;
+    SparkFun_VL53L5CX &s = tofFleet.sensor[i];
+    bool ok = on ? (s.setPowerMode(SF_VL53L5CX_POWER_MODE::WAKEUP) && s.startRanging())
+                 : (s.stopRanging() && s.setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP));
+    if (i == 0) tofRangingA = on && ok; else auxRanging[i] = on && ok;
+    if (on && ok) ++ranging;
+    if (!ok) logf("tof: sensor %c %s FAILED", tofm::NAME[i], on ? "wake/start" : "stop/sleep");
+  }
+  if (on && present && !ranging) {
+    tofOk = false;   // nothing resumed: let the bring-up retry path rebuild the bus
+    logf("tof: no sensor resumed ranging; bring-up will retry");
+  }
+}
+
+static void serviceSensorPower() {
+  if (tofBusy || fleetUpdating()) return;
+  bool want = hostCollecting();
+  uint32_t now = millis();
+  if (want == sensorsActive) { sensorsIdleSinceMs = 0; return; }
+  if (!want) {   // idle only after the host has been gone for a second (reconnects are not idle)
+    if (!sensorsIdleSinceMs) { sensorsIdleSinceMs = now; return; }
+    if (now - sensorsIdleSinceMs < 1000) return;
+  }
+  sensorsIdleSinceMs = 0;
+  sensorsActive = want;
+  if (tofOk) setTofRanging(want);
+  if (imuOk) imu::setRate(want ? IMU_REPORT_MS : IMU_IDLE_REPORT_MS);
+  if (want) logf("sensors: active — ToF ranging, IMU every %d ms (host collecting)", IMU_REPORT_MS);
+  else logf("sensors: idle — ToF stopped and asleep, IMU every %d ms (no host collecting)", IMU_IDLE_REPORT_MS);
+}
+
 static void tofTaskFn(void *) {
   // Firmware uploads run at 400 kHz (long back-to-back writes are the transfers
   // most likely to trip the driver on a marginal bus); ranging runs at I2C_HZ.
@@ -1088,15 +1231,16 @@ static void serviceTofBringUp() {
         refreshConfigFromSensor();
         ok = tof.startRanging() && ok;
         if (!ok) allOk = false;
+        tofRangingA = ok;
         logf("init: sensor A at 0x%02X %s (I2C %lu Hz)", tofm::ADDR[0], ok ? "ranging (USB + fleet)" : "config/start FAILED", (unsigned long)i2cHz);
       } else {
         logf("init: sensor A absent; USB ranging stream idle, other positions stream over the fleet link");
       }
       for (int i = 1; i < tofm::N; ++i) {
-        auxRanging[i] = false;
+        auxReady[i] = auxRanging[i] = false;
         if (!tofFleet.present[i]) continue;
         bool ok = applySensorConfigTo(tofFleet.sensor[i]) && tofFleet.sensor[i].startRanging();
-        auxRanging[i] = ok;
+        auxReady[i] = auxRanging[i] = ok;
         if (!ok) allOk = false;
         logf("init: sensor %c at 0x%02X %s", tofm::NAME[i], tofm::ADDR[i], ok ? "ranging (fleet only)" : "config/start FAILED");
       }
@@ -1106,6 +1250,7 @@ static void serviceTofBringUp() {
       logf("init: retrying sensor config at %lu Hz", (unsigned long)i2cHz);
     }
     printBanner();
+    if (!sensorsActive) { setTofRanging(false); logf("init: no host collecting; ToF sensors stopped and asleep"); }
   } else {
     logf("init: VL53L5CX A NOT READY (SDA=%d SCL=%d) — ENABLE switch, wiring or power. Still answering commands.", I2C_SDA_PIN, I2C_SCL_PIN);
     printBanner();
@@ -1141,15 +1286,15 @@ void setup() {
   digitalWrite(PIN_R_DIR, LOW);
   pinMode(PIN_L_DIR, OUTPUT);
   digitalWrite(PIN_L_DIR, LOW);
-  ledcSetup(MOT_CH_R, MOT_PWM_HZ, MOT_PWM_BITS);
-  ledcAttachPin(PIN_R_PWM, MOT_CH_R);
-  ledcWrite(MOT_CH_R, 0);
-  ledcSetup(MOT_CH_L, MOT_PWM_HZ, MOT_PWM_BITS);
-  ledcAttachPin(PIN_L_PWM, MOT_CH_L);
-  ledcWrite(MOT_CH_L, 0);
+  const int motPins[4] = {PIN_R_PWM, PIN_R_DIR, PIN_L_PWM, PIN_L_DIR};
+  for (int ch = 0; ch < 4; ++ch) {
+    ledcSetup(ch, MOT_PWM_HZ, MOT_PWM_BITS);
+    ledcAttachPin(motPins[ch], ch);
+    ledcWrite(ch, 0);   // both pins low = coast
+  }
 #endif
   esp_timer_create_args_t timerArgs = {};
-  timerArgs.callback = [](void *) { motorService(); };
+  timerArgs.callback = [](void *) { motorService(); speedStep(); };
   timerArgs.name = "motor_lease";
   ESP_ERROR_CHECK(esp_timer_create(&timerArgs, &motorTimer));
   ESP_ERROR_CHECK(esp_timer_start_periodic(motorTimer, 10000));
@@ -1170,7 +1315,7 @@ void setup() {
 
   Serial.begin(SERIAL_BAUD);
   Serial.setTxTimeoutMs(10);
-  fleetBegin(driveBoth, stopAllMotors);
+  fleetBegin(driveBoth, stopAllMotors, driveSpeed, configureSpeed);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 3000) delay(10);  // native CDC: wait briefly for the host, never forever
 
@@ -1226,9 +1371,10 @@ static void logWifiChanges() {
   int s = WiFi.status();
   if (s == lastStatus) return;
   lastStatus = s;
-  if (s == WL_CONNECTED) logf("wifi: connected ssid=%s ip=%s rssi=%d host=rrv2-%s ota=%s",
+  if (s == WL_CONNECTED) logf("wifi: connected ssid=%s ip=%s rssi=%d host=rrv2-%s ota=%s modem_sleep=%d tx=%.1fdBm flush=%dms",
                               WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI(),
-                              fleetRobotId(), strlen(RRV2_OTA_PASSWORD) >= 12 ? "on" : "off");
+                              fleetRobotId(), strlen(RRV2_OTA_PASSWORD) >= 12 ? "on" : "off",
+                              RRV2_WIFI_MODEM_SLEEP, WiFi.getTxPower() / 4.0, RRV2_FLEET_FLUSH_MS);
   else logf("wifi: not connected (status %d)", s);
 }
 
@@ -1268,11 +1414,16 @@ void loop() {
   pollCommands();
   motorService();  // must run even when the sensor is offline or paused
   logWifiChanges();
+  for (int i = 0; i < 2; ++i) if (speedFault[i] && !speedFaultLogged[i]) {
+    speedFaultLogged[i] = true;
+    logf("motor: %s wheel moved AGAINST its speed command for 300 ms; stopped. Motor or encoder sign in the profile is wrong.", i == 1 ? "left" : "right");
+  }
 #if CAMERA_OV
   camera::service();
 #endif
   serviceTofBringUp();
   retryTofIfAbsent();
+  serviceSensorPower();
   pollImu();
   profReport();
   {
@@ -1283,7 +1434,7 @@ void loop() {
   }
   struct PassEnd { uint32_t start; ~PassEnd() { uint32_t d = micros() - start; if (d > profWorstUs) profWorstUs = d; } } passEnd{passStart};
 
-  if (!tofOk || !cfg.streaming) return;
+  if (!tofOk || !cfg.streaming || !sensorsActive) return;
 
   // Throttle only the I2C *polling*; emission is gated purely on data-ready,
   // so exactly one telemetry frame goes out per new sensor frame.
@@ -1299,7 +1450,7 @@ void loop() {
     if (tofFleet.sensor[i].getRangingData(&results)) emitAuxRangingFrame(i, results);
   }
 
-  if (!tofFleet.present[0] || !tof.isDataReady()) return;
+  if (!tofRangingA || !tof.isDataReady()) return;
 
   if (tof.getRangingData(&results)) {
     // Capture the LED state this frame was (predominantly) integrated under

@@ -15,7 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fleet_protocol as wire
-from fleet_navigation import Odometry, Pose, Profile, Waypoint, count_delta, guide
+from fleet_navigation import Odometry, Pose, Profile, Waypoint, count_delta, counts_per_second, guide, wheel_speeds
 from fleet_server import DEMO_TOKEN, FleetServer, load_profiles
 from fleet_sim import SimRobot, demo_profiles
 
@@ -78,7 +78,8 @@ def test_odometry_straight_arc_wrap_and_jump():
 
 
 @pytest.mark.parametrize("values", [dict(track_width_m=0), dict(wheel_diameter_left_m=float("nan")),
-                                  dict(encoder_sign_left=0), dict(calibrated="true"), dict(max_pwm=101)])
+                                  dict(encoder_sign_left=0), dict(calibrated="true"), dict(max_pwm=101),
+                                  dict(kff=1.0), dict(ki=-0.1), dict(speed_control="yes")])
 def test_bad_profiles(values):
     with pytest.raises(ValueError):
         Profile(**values)
@@ -89,6 +90,93 @@ def test_forward_is_relative_to_current_heading():
     pwm = guide(profile, Pose(.2, .1, math.pi / 2), Waypoint(.2, .6, 0))
     assert pwm[0] == pwm[1] > 0
     assert guide(profile, Pose(.2, .59), Waypoint(.2, .6, 0)) == (0, 0)
+    left, right = wheel_speeds(profile, Pose(.2, .1, math.pi / 2), Waypoint(.2, .6, 0))
+    assert left == right == pytest.approx(profile.cruise_speed_mps)
+    assert wheel_speeds(profile, Pose(.2, .59), Waypoint(.2, .6, 0)) == (0.0, 0.0)
+
+
+def test_speed_commands_pack_to_the_firmware_layout():
+    profile = Profile(calibrated=True, wheel_diameter_left_m=1 / math.pi, wheel_diameter_right_m=2 / math.pi,
+                      counts_per_rev_left=1000, counts_per_rev_right=1000)
+    assert counts_per_second(profile, .5, .5) == (500, 250)      # one wheel is twice as large
+    token = b"0123456789abcdef0123456789abcdef"
+    raw = wire.pack_speed(-1500, 1500, 300, token)
+    assert len(raw) == 39 and raw[0] == wire.DRIVE_SPEED and raw[7:] == token
+    assert wire.SPEED_DATA.unpack(raw)[1:4] == (-1500, 1500, 300)
+    assert wire.SPEED_DATA.unpack(wire.pack_speed(-99999, 99999, 300, token))[1:3] == (-wire.MAX_CPS, wire.MAX_CPS)
+    raw = wire.pack_config(token, -1, 1, 1, -1, .02, .01, .05, 40)
+    assert len(raw) == 50 and raw[0] == wire.CONFIG and raw[1:33] == token
+    assert wire.CONFIG_DATA.unpack(raw)[2:6] == (-1, 1, 1, -1) and raw[49] == 40
+
+
+def test_calibrated_robots_are_configured_and_driven_by_wheel_speed(tmp_path):
+    async def scenario():
+        server, robots, tasks = await setup_fleet(tmp_path)
+        try:
+            keys = list(server.sessions)
+            await until(lambda: all(s.speed_mode for s in server.sessions.values()))
+            assert all(r.config is not None for r in robots)
+            assert robots[1].config[:4] == (1, -1, -1, 1)   # demo profile 2 signs, sent as motor L/R, encoder L/R
+            await server.forward(keys)
+            await until(lambda: all(s.goal.status == "reached" for s in server.sessions.values()), 12)
+            ops = {command[2] for robot in robots for command in robot.commands}
+            assert wire.DRIVE_SPEED in ops and wire.DRIVE not in ops
+            assert all(s.odom.pose.x_m == pytest.approx(.5, abs=.02) for s in server.sessions.values())
+        finally:
+            await cleanup(server, tasks)
+        records = [json.loads(line) for line in server.recorder.path.read_text().splitlines()]
+        assert any(r["event"] == "tx" and r["op"] == wire.CONFIG for r in records)
+        assert any(r["event"] == "tx" and r["op"] == wire.DRIVE_SPEED and r["unit"] == "cps" and r["left"] > 0 for r in records)
+    asyncio.run(scenario())
+
+
+def test_swapped_sides_map_chassis_to_driver_channels(tmp_path):
+    async def scenario():
+        profiles = demo_profiles(1)
+        key = next(iter(profiles))
+        profiles[key] = replace(profiles[key], swap_sides=True, counts_per_rev_left=1000, counts_per_rev_right=2000,
+                                motor_sign_left=1, motor_sign_right=-1, encoder_sign_left=1, encoder_sign_right=-1)
+        server = FleetServer(DEMO_TOKEN, profiles, tmp_path)
+        await server.start("127.0.0.1", 0)
+        robot = SimRobot(1, profiles[key], DEMO_TOKEN, tof=False)
+        robot.counts = [10.0, 20.0]
+        tasks = [asyncio.create_task(robot.run("127.0.0.1", server.port))]
+        try:
+            await until(lambda: len(server.sessions) == 1 and server.sessions[key].ready and server.sessions[key].speed_mode)
+            s = server.sessions[key]
+            assert robot.config[:4] == (-1, 1, -1, 1)          # chassis signs (1,-1 / 1,-1) sent in channel order
+            await until(lambda: s.state)
+            assert (s.state["encoder_left"], s.state["encoder_right"]) == (20, 10)   # channel counts swapped back to chassis
+            await server.forward([key])
+            await until(lambda: any(c[2] == wire.DRIVE_SPEED for c in robot.commands))
+            op, left, right = next(c[2:5] for c in robot.commands if c[2] == wire.DRIVE_SPEED)
+            assert right > 0 and abs(left - 2 * right) <= 1   # chassis-right wheel (2000 counts/rev) rides on channel L
+            await server.stop()
+        finally:
+            await cleanup(server, tasks)
+    asyncio.run(scenario())
+
+
+def test_firmware_without_speed_loop_falls_back_to_raw_pwm(tmp_path):
+    async def scenario():
+        profiles = demo_profiles(1)
+        server = FleetServer(DEMO_TOKEN, profiles, tmp_path)
+        await server.start("127.0.0.1", 0)
+        robot = SimRobot(1, next(iter(profiles.values())), DEMO_TOKEN, tof=False)
+        robot.reject_config = True
+        tasks = [asyncio.create_task(robot.run("127.0.0.1", server.port))]
+        try:
+            await until(lambda: len(server.sessions) == 1 and all(s.ready and s.state for s in server.sessions.values()))
+            key = next(iter(server.sessions))
+            await until(lambda: any(command[2] == wire.CONFIG for command in robot.commands))
+            await until(lambda: not server.sessions[key].pending)
+            assert not server.sessions[key].speed_mode and server.sessions[key].connected
+            await server.forward([key])
+            await until(lambda: server.sessions[key].goal.status == "reached", 12)
+            assert wire.DRIVE in {c[2] for c in robot.commands} and wire.DRIVE_SPEED not in {c[2] for c in robot.commands}
+        finally:
+            await cleanup(server, tasks)
+    asyncio.run(scenario())
 
 
 def test_fragmented_and_malformed_packets():
