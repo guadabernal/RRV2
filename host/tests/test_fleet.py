@@ -15,7 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fleet_protocol as wire
-from fleet_navigation import Odometry, Pose, Profile, Waypoint, count_delta, counts_per_second, guide, wheel_speeds
+from fleet_navigation import Odometry, Pose, Profile, Waypoint, count_delta, counts_per_second, guide, wheel_speeds, yaw_from_quat
 from fleet_server import DEMO_TOKEN, FleetServer, load_profiles
 from fleet_sim import SimRobot, demo_profiles
 
@@ -79,7 +79,7 @@ def test_odometry_straight_arc_wrap_and_jump():
 
 @pytest.mark.parametrize("values", [dict(track_width_m=0), dict(wheel_diameter_left_m=float("nan")),
                                   dict(encoder_sign_left=0), dict(calibrated="true"), dict(max_pwm=101),
-                                  dict(kff=1.0), dict(ki=-0.1), dict(speed_control="yes")])
+                                  dict(kff=1.0), dict(ki=-0.1), dict(speed_control="yes"), dict(imu_yaw_sign=0)])
 def test_bad_profiles(values):
     with pytest.raises(ValueError):
         Profile(**values)
@@ -93,6 +93,30 @@ def test_forward_is_relative_to_current_heading():
     left, right = wheel_speeds(profile, Pose(.2, .1, math.pi / 2), Waypoint(.2, .6, 0))
     assert left == right == pytest.approx(profile.cruise_speed_mps)
     assert wheel_speeds(profile, Pose(.2, .59), Waypoint(.2, .6, 0)) == (0.0, 0.0)
+
+
+def test_imu_yaw_drives_heading_and_encoders_fill_gaps():
+    profile = Profile(calibrated=True, wheel_diameter_left_m=1 / math.pi, wheel_diameter_right_m=1 / math.pi,
+                      counts_per_rev_left=1000, counts_per_rev_right=1000, track_width_m=.2, wheel_speed_at_full_pwm_mps=1)
+    odom = Odometry(profile)
+    odom.update(0, 0, 0, yaw=0.0)
+    odom.update(100, 100, 100, yaw=0.3)            # encoders say straight, the gyro says the chassis turned 0.3
+    assert odom.pose.heading_rad == pytest.approx(.3) and odom.enc_heading_rad == pytest.approx(0)
+    assert odom.imu_steps == 1
+    odom.update(100, 200, 200)                     # IMU gap: encoder turn (0.5) is used
+    assert odom.pose.heading_rad == pytest.approx(.8) and odom.enc_heading_rad == pytest.approx(.5)
+    odom.update(100, 200, 300, yaw=0.9)            # IMU back: first sample only restarts the chain
+    assert odom.pose.heading_rad == pytest.approx(.8)
+    odom.update(100, 200, 400, yaw=1.0)
+    assert odom.pose.heading_rad == pytest.approx(.9) and odom.encoder_steps == 2
+    flipped = Odometry(replace(profile, imu_yaw_sign=-1))
+    flipped.update(0, 0, 0, yaw=0.0); flipped.update(0, 0, 100, yaw=0.2)
+    assert flipped.pose.heading_rad == pytest.approx(-.2)
+    off = Odometry(replace(profile, imu_heading=False))
+    off.update(0, 0, 0, yaw=0.0); off.update(100, 200, 100, yaw=5.0)
+    assert off.pose.heading_rad == pytest.approx(.5) and off.imu_steps == 0
+    # yaw from a quaternion: 90 degrees about z
+    assert yaw_from_quat(0, 0, math.sin(math.pi / 4), math.cos(math.pi / 4)) == pytest.approx(math.pi / 2)
 
 
 def test_speed_commands_pack_to_the_firmware_layout():

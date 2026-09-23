@@ -45,10 +45,12 @@ async def main():
             return 1
         await asyncio.sleep(.1)
     await asyncio.sleep(.3)   # a few state packets so odometry has a baseline
+    imu_on = bool(s.capabilities & 8)
     print(f"robot {key} fw={s.firmware} profile={s.profile.name!r} calibrated={s.profile.calibrated} "
-          f"speed_mode={s.speed_mode} swap_sides={s.profile.swap_sides}")
+          f"speed_mode={s.speed_mode} swap_sides={s.profile.swap_sides} imu={'online' if imu_on else 'OFFLINE'} "
+          f"imu_heading={'on' if s.profile.imu_heading and imu_on else 'off (encoders)'}")
     e0 = (s.state["encoder_left"], s.state["encoder_right"])
-    x0, y0, h0 = s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad
+    x0, y0, h0, he0 = s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad, s.odom.enc_heading_rad
     started = time.monotonic()
     await server.forward([key], a.distance)
     last = 0.0
@@ -58,14 +60,17 @@ async def main():
             last = time.monotonic()
             p = s.odom.pose
             print(f"  +{last - started:4.1f}s x={p.x_m - x0:+.3f} y={p.y_m - y0:+.3f} heading={math.degrees(p.heading_rad - h0):+5.1f}deg "
-                  f"error={s.goal.error(p):.3f} pwm={s.state['pwm_left']}/{s.state['pwm_right']} {s.last_command}")
+                  f"(encoders {math.degrees(s.odom.enc_heading_rad - he0):+5.1f}) error={s.goal.error(p):.3f} "
+                  f"pwm={s.state['pwm_left']}/{s.state['pwm_right']} {s.last_command}")
         if time.monotonic() - started > s.profile.waypoint_timeout_s + 5:
             break
     await asyncio.sleep(.3)
     p = s.odom.pose
     e1 = (s.state["encoder_left"], s.state["encoder_right"])
     print(f"result: {s.goal.status} {s.goal.reason!r} after {time.monotonic() - started:.1f}s | odometry x={p.x_m - x0:+.3f} y={p.y_m - y0:+.3f} m "
-          f"heading={math.degrees(p.heading_rad - h0):+.1f}deg | encoders dL={e1[0] - e0[0]:+d} dR={e1[1] - e0[1]:+d} | final pwm {s.state['pwm_left']}/{s.state['pwm_right']}")
+          f"heading={math.degrees(p.heading_rad - h0):+.1f}deg (encoders {math.degrees(s.odom.enc_heading_rad - he0):+.1f}) | "
+          f"heading steps imu {s.odom.imu_steps} / encoders {s.odom.encoder_steps} | encoders dL={e1[0] - e0[0]:+d} dR={e1[1] - e0[1]:+d} | "
+          f"final pwm {s.state['pwm_left']}/{s.state['pwm_right']}")
     for line in list(server.events)[-8:]:
         print("  event:", line)
     print("capture:", server.recorder.path)

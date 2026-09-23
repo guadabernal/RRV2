@@ -35,6 +35,8 @@ class Profile:
     kp: float = 0.01                # PWM percent per count/s of error
     ki: float = 0.05                # PWM percent per count of accumulated error
     min_speed_mps: float = 0.04     # slowest commanded wheel speed while approaching; below it the loop only jerks
+    imu_heading: bool = True        # heading from the IMU yaw when a fresh sample exists, encoders otherwise
+    imu_yaw_sign: int = 1           # +1 when the IMU's yaw increases for a left (counter-clockwise) turn; check with heading_watch.py
     cruise_speed_mps: float = 0.12
     waypoint_tolerance_m: float = 0.02
     waypoint_timeout_s: float = 20.0
@@ -42,7 +44,8 @@ class Profile:
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip() or type(self.calibrated) is not bool \
-                or type(self.speed_control) is not bool or type(self.swap_sides) is not bool:
+                or type(self.speed_control) is not bool or type(self.swap_sides) is not bool \
+                or type(self.imu_heading) is not bool:
             raise ValueError("profile name/calibrated/speed_control/swap_sides must be a string and booleans")
         for name, high in (("kff", 1), ("kp", 1), ("ki", 10)):
             value = getattr(self, name)
@@ -59,7 +62,7 @@ class Profile:
             value = getattr(self, name)
             if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
                 raise ValueError(f"invalid {name}: {value!r}")
-        for name in ("encoder_sign_left", "encoder_sign_right", "motor_sign_left", "motor_sign_right"):
+        for name in ("encoder_sign_left", "encoder_sign_right", "motor_sign_left", "motor_sign_right", "imu_yaw_sign"):
             if type(getattr(self, name)) is not int or getattr(self, name) not in (-1, 1):
                 raise ValueError(f"{name} must be -1 or 1")
         if type(self.min_pwm) is not int or type(self.max_pwm) is not int or not 0 <= self.min_pwm <= self.max_pwm <= 70:
@@ -75,15 +78,30 @@ class Pose:
     heading_rad: float = 0.0
 
 
+def yaw_from_quat(i: float, j: float, k: float, real: float) -> float:
+    """Heading about the sensor's z axis, radians, counter-clockwise positive when z points up."""
+    return math.atan2(2 * (real * k + i * j), 1 - 2 * (j * j + k * k))
+
+
 class Odometry:
+    """Distance always from the encoders; heading from the IMU yaw when the
+    profile allows it and a fresh sample is supplied, else from the encoder
+    difference. `enc_heading_rad` keeps the encoder-only estimate so the two
+    can be compared (slip, or a wrong `imu_yaw_sign`, shows up as a gap)."""
+
     def __init__(self, profile: Profile):
         self.profile = profile
         self.pose = Pose()
         self.previous = None
+        self.enc_heading_rad = 0.0
+        self.previous_yaw = None
+        self.imu_steps = 0
+        self.encoder_steps = 0
 
-    def update(self, left: int, right: int, uptime: int):
+    def update(self, left: int, right: int, uptime: int, yaw: float | None = None):
         if self.previous is None:
             self.previous = (left, right, uptime)
+            self.previous_yaw = yaw if self.profile.imu_heading else None
             return
         old_l, old_r, old_ms = self.previous
         dt = ((uptime - old_ms) & 0xFFFFFFFF) / 1000
@@ -95,6 +113,17 @@ class Odometry:
         if max(abs(dl), abs(dr)) > p.wheel_speed_at_full_pwm_mps * dt * 2 + .005:
             raise ValueError("encoder jump exceeds configured wheel speed")
         distance, turn = (dl + dr) / 2, (dr - dl) / p.track_width_m
+        self.enc_heading_rad = wrap(self.enc_heading_rad + turn)
+        if yaw is not None and p.imu_heading:
+            if self.previous_yaw is not None:
+                turn = p.imu_yaw_sign * wrap(yaw - self.previous_yaw)
+                self.imu_steps += 1
+            else:
+                self.encoder_steps += 1   # first sample after a gap: no delta yet
+            self.previous_yaw = yaw
+        else:
+            self.previous_yaw = None      # a gap restarts the yaw chain
+            self.encoder_steps += 1
         scale = math.sin(turn / 2) / (turn / 2) if abs(turn) > 1e-8 else 1.0
         self.pose.x_m += distance * scale * math.cos(self.pose.heading_rad + turn / 2)
         self.pose.y_m += distance * scale * math.sin(self.pose.heading_rad + turn / 2)

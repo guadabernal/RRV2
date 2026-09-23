@@ -129,6 +129,8 @@ the two placeholder keys with the real IDs, and enter the measured parameters:
 | Maximum PWM | Raw-PWM duty cap, at most 70 (only used when `speed_control` is off) |
 | Wheel speed at full PWM | Wheel linear speed scale, m/s; used for raw-PWM guidance and the encoder-jump check |
 | `speed_control` | `true` (default): the host sends wheel speeds in counts/s and the firmware PI loop holds them; `false`: raw PWM guidance |
+| `imu_heading` | `true` (default): odometry heading comes from the IMU yaw (game rotation vector, gyro + accelerometer) whenever a sample under 250 ms old exists, and from the encoder difference otherwise. Distance is always from the encoders |
+| `imu_yaw_sign` | `+1` when the IMU yaw increases for a left turn, `-1` otherwise. Check with `host/bench/heading_watch.py`: lift the robot, turn it a quarter turn left, and the IMU yaw column must read about +90. Robot 1 reads +90 with the sensor mounted upside down, because the yaw is taken about the vertical axis, not the sensor's own z |
 | `swap_sides` | `true` when the driver's left channel is wired to the chassis-right wheel and its encoder. Every other field is in chassis terms; the host swaps at the wire. A straight drive with equal counts cannot reveal this: check it by commanding one side faster and watching which way the robot turns |
 | `kff`, `kp`, `ki` | Firmware speed-loop gains in PWM percent per count/s (feed-forward, proportional) and per accumulated count (integral); defaults 0.02 / 0.01 / 0.05 |
 | Cruise speed | Start at a low measured speed; default 0.12 m/s |

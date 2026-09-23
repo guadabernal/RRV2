@@ -9,7 +9,7 @@ identified by chip ID; IPs come from the router's DHCP and can change, the
 
 | Robot | Chip ID | Board / env | ToF | IMU | Motors + encoders | Camera | Wi-Fi / OTA |
 |---|---|---|---|---|---|---|---|
-| 1 | `ccac39d9b4dc` | Plus / `rrv2` | 3 of 3 ranging; sleep/wake verified | **working** over SPI (offline after an OTA until a battery power cycle) | verified; speed loop holds both wheels within 3.5 % on a 1.5 s straight pulse | — | working, antenna on; on the current firmware (2026-09-23) |
+| 1 | `ccac39d9b4dc` | Plus / `rrv2` | 3 of 3 ranging; sleep/wake verified | **working** over SPI, game rotation vector at 100 Hz, yaw sign checked (+90 on a left quarter turn); offline after an OTA until a battery power cycle | verified; speed loop holds both wheels within 3.5 % on a 1.5 s straight pulse | — | working, antenna on; on the current firmware (2026-09-23) |
 | 2 | `68b639d9b4dc` | Plus / `rrv2` | 3 of 3 ranging | not talking: asserts INT, answers on no interface | not yet tested | — | working |
 | 3 | `f0b239d9b4dc` | Plus / `rrv2` | 3 of 3 ranging (sensor A's board was replaced; the old one is dead) | not talking: asserts INT, SPI returns garbage | not yet tested | — | working, antenna on |
 | 4 "CAM" | `70b48b0af6e8` | Sense / `rrv2_cam` | 2 of 2 ranging | none fitted | verified, drives straight | **live MJPEG** at `http://<robot>/` (Play/Pause, port 81 stream); new OV3660 module; not in the fleet protocol | working, antenna on |
@@ -120,6 +120,18 @@ Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
   waypoint controller's heading feedback removes. In the last 5 cm both
   wheels sit at the 20 % floor, so the heading can wander a few degrees
   there; the gyro heading planned next will show whether that is real.
+- **Gyro heading in the odometry** (2026-09-23): the host takes heading from
+  the IMU yaw (game rotation vector, no magnetometer) whenever a sample under
+  250 ms old exists and from the encoders otherwise; distance is always from
+  the encoders. On the 0.5 m run the gyro was used for 95 of 97 steps and
+  agreed with the encoder heading within a degree (+1.8 vs +2.7 at the end),
+  odometry 0.486 m forward, 0.001 m sideways. `host/bench/heading_watch.py`
+  checks the yaw sign by hand-turning the robot.
+- **A fresh fleet connection sometimes drops within its first second** and
+  reconnects two seconds later (seen twice on 2026-09-23, "connection closed:
+  369 bytes read on a total of 1239 expected"). The connect burst (drained IMU
+  ring, three ToF frames, held log lines) is the suspect; not yet fixed. Bench
+  scripts must follow the new session.
 - The first closed-loop run exposed a speed-loop bug (floor applied in the
   output's sign plus integral wind-up drove a wheel backwards at 40 % during
   the approach); fixed the same day with anti-windup, a floor that follows

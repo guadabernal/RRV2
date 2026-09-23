@@ -43,7 +43,7 @@ allowing firmware to reject delayed motion without synchronizing wall clocks.
 | 4 ACK | robot → host | `<IB`: acknowledged host command sequence and result |
 | 5 COMMAND | host → robot | Opcode-dependent length, opcode first. WELCOME/DRIVE/STOP: `<BbbH32s`, 37 bytes: opcode, signed PWM L/R, lease milliseconds, fleet token. DRIVE_SPEED: `<BhhH32s`, 39 bytes: opcode, wheel speed L/R in encoder counts per second (chassis-forward positive), lease, token. CONFIG: `<B32sbbbbfffB`, 50 bytes: opcode, token, motor sign L/R, encoder sign L/R (each ±1), kff, kp, ki (float32), minimum PWM |
 | 6 LOG | robot → host | UTF-8 diagnostic text |
-| 7 IMU | robot → host | `<I10fB`, 45 bytes: sequence, quaternion i j k real, gyro x y z (rad/s), accel x y z (m/s²), accuracy 0–3. BNO085 rotation vector at 100 Hz |
+| 7 IMU | robot → host | `<I10fB`, 45 bytes: sequence, quaternion i j k real, gyro x y z (rad/s), accel x y z (m/s²), accuracy 0–3. BNO085 game rotation vector at 100 Hz: gyro and accelerometer only, no magnetometer, so yaw is relative to power-up and unaffected by indoor steel; the host uses its yaw for odometry heading |
 
 Capability bits: `1` motors, `2` quadrature encoders, `4` VL53L5CX ToF, `8` BNO085 IMU.
 They describe installed/configured hardware. STATE flag `1` means the ToF is

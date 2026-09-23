@@ -100,7 +100,11 @@ void parseInputReports(const uint8_t *b, size_t n) {
       for (int k = 0; k < 3; ++k) local.gyro[k] = s16(b + i + 4 + 2 * k) / 512.0f;
       i += 10; ++st.reports; continue;
     }
-    if (id == 0x05 && i + 14 <= n) {                                   // rotation vector, Q14 + accuracy Q12
+    if ((id == 0x05 && i + 14 <= n) || (id == 0x08 && i + 12 <= n)) {
+      // 0x08 game rotation vector (enabled): gyro + accelerometer only, so the
+      // heading is relative to power-up and immune to indoor magnetic fields.
+      // 0x05 rotation vector (magnetometer-fused) is parsed the same way if
+      // it is ever enabled instead. Both Q14; 0x05 carries an extra accuracy word.
       for (int k = 0; k < 4; ++k) local.q[k] = s16(b + i + 4 + 2 * k) / 16384.0f;
       local.accuracy = b[i + 2] & 0x03;
       local.seq++; local.ms = millis(); newRv = true;
@@ -108,12 +112,7 @@ void parseInputReports(const uint8_t *b, size_t n) {
       ring[ringHead % RING] = local; ringHead++;
       if (ringHead - ringTail > RING) ringTail = ringHead - RING;   // overwrite oldest
       portEXIT_CRITICAL(&lock);
-      i += 14; ++st.reports; continue;
-    }
-    if (id == 0x08 && i + 12 <= n) {                                   // game rotation vector (not enabled; tolerated)
-      for (int k = 0; k < 4; ++k) local.q[k] = s16(b + i + 4 + 2 * k) / 16384.0f;
-      local.seq++; local.ms = millis(); newRv = true;
-      i += 12; ++st.reports; continue;
+      i += id == 0x05 ? 14 : 12; ++st.reports; continue;
     }
     break;   // unknown report: stop parsing this batch rather than desynchronise
   }
@@ -149,7 +148,7 @@ void task(void *) {
     if (phase == RUNNING && rateChange) {
       rateChange = false;
       uint32_t us = (uint32_t)reportInterval * 1000;
-      queueSetFeature(0x05, us); queueSetFeature(0x02, us); queueSetFeature(0x01, us);
+      queueSetFeature(0x08, us); queueSetFeature(0x02, us); queueSetFeature(0x01, us);   // game rotation vector: gyro + accel, no magnetometer
       say("report interval now %u ms", reportInterval);
     }
     if (digitalRead(IMU_INT_PIN) == HIGH) {
@@ -194,7 +193,7 @@ void task(void *) {
           // Once the rotation vector streams, windows come every reportInterval.
           uint32_t us = (uint32_t)reportInterval * 1000;
           say("reset complete on channel 1; enabling reports every %u ms", reportInterval);
-          queueSetFeature(0x05, us); queueSetFeature(0x02, us); queueSetFeature(0x01, us);
+          queueSetFeature(0x08, us); queueSetFeature(0x02, us); queueSetFeature(0x01, us);   // game rotation vector: gyro + accel, no magnetometer
           const uint8_t req[2] = {0xF9, 0x00}; queueTx(2, req, 2);
           phase = ENABLING; phaseAt = millis();
         }

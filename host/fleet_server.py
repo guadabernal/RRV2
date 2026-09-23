@@ -22,7 +22,7 @@ import time
 import uuid
 
 import fleet_protocol as wire
-from fleet_navigation import counts_per_second, to_channels, to_chassis, wheel_speeds, Odometry, Profile, Waypoint, guide
+from fleet_navigation import counts_per_second, to_channels, to_chassis, wheel_speeds, yaw_from_quat, Odometry, Profile, Waypoint, guide
 
 DEMO_TOKEN = "0" * 32
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,6 +90,7 @@ class Session:
     state: dict = field(default_factory=dict)
     tof: dict | None = None
     imu: dict | None = None
+    imu_yaw: float | None = None
     last_imu_at: float = 0
     imu_count: int = 0
     goal: Waypoint | None = None
@@ -249,7 +250,8 @@ class FleetServer:
                 if s.state.get(name) != data[name]:
                     s.last_change[i] = now
             if s.profile.calibrated and s.capabilities & wire.ENCODERS:
-                s.odom.update(data["encoder_left"], data["encoder_right"], packet.uptime_ms)
+                fresh = s.imu_yaw is not None and now - s.last_imu_at < .25
+                s.odom.update(data["encoder_left"], data["encoder_right"], packet.uptime_ms, s.imu_yaw if fresh else None)
             s.state = data
             s.uptime_ms = packet.uptime_ms  # command freshness is anchored to actual state samples
             s.last_state_at = now
@@ -275,6 +277,7 @@ class FleetServer:
                 raise wire.WireError("unadvertised IMU stream")
             data = wire.unpack_imu(packet.payload)
             s.imu = data
+            s.imu_yaw = yaw_from_quat(*data["quat"])
             s.last_imu_at = now
             s.imu_count += 1
         elif packet.kind == wire.ACK:
@@ -415,6 +418,8 @@ class FleetServer:
                                tofs=dict(s.tofs), tof_ages_s={k: now - v for k, v in s.tof_at.items()},
                                imu=s.imu, imu_age_s=now - s.last_imu_at if s.last_imu_at else None, imu_count=s.imu_count,
                                pose=asdict(s.odom.pose) if s.profile.calibrated else None,
+                               heading_enc_rad=s.odom.enc_heading_rad, heading_imu_steps=s.odom.imu_steps,
+                               heading_encoder_steps=s.odom.encoder_steps,
                                goal=asdict(s.goal) if s.goal else None,
                                goal_error_m=s.goal.error(s.odom.pose) if s.goal else None,
                                profile=asdict(s.profile), trajectory=list(s.trajectory),
