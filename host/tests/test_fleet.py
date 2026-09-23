@@ -18,6 +18,9 @@ import fleet_protocol as wire
 from fleet_navigation import Odometry, Pose, Profile, Waypoint, count_delta, counts_per_second, guide, wheel_speeds, yaw_from_quat
 from fleet_server import DEMO_TOKEN, FleetServer, load_profiles
 from fleet_sim import SimRobot, demo_profiles
+from fleet_explore import ExploreConfig, Explorer, sector_ranges_mm, zone_range_mm
+from fleet_map import LiveMap, MapConfig, replay
+from fleet_web import WebServer
 
 
 async def until(predicate, timeout=3):
@@ -117,6 +120,215 @@ def test_imu_yaw_drives_heading_and_encoders_fill_gaps():
     assert off.pose.heading_rad == pytest.approx(.5) and off.imu_steps == 0
     # yaw from a quaternion: 90 degrees about z
     assert yaw_from_quat(0, 0, math.sin(math.pi / 4), math.cos(math.pi / 4)) == pytest.approx(math.pi / 2)
+
+
+def test_explorer_backs_up_then_arcs_away_from_the_closer_wall():
+    cfg = ExploreConfig(seed=3)
+    ex = Explorer(cfg, .06, 0.0)
+    fresh = (0.0, 0.0, 0.0)
+    far = dict(front=None, front_left=None, front_right=None, left=None, right=None)
+    v, w = ex.step(far, fresh, 0.0, (0.0, 0.0), 0.1)                        # open space: cruise, straight
+    assert v == pytest.approx(cfg.cruise_mps) and w == pytest.approx(0)
+    v, w = ex.step(dict(far, left=120), fresh, 0.0, (0.05, 0.0), 0.2)       # wall alongside on the left: steer right
+    assert v > 0 and w < 0
+    v, w = ex.step(dict(far, left=120, front=60), fresh, 0.0, (0.1, 0.0), 0.3)   # blocked ahead, left wall: back up
+    assert ex.state == "backing" and ex.block_side == "left" and v < 0 and w == 0
+    v, w = ex.step(dict(far, left=120, front=60), fresh, 0.0, (0.1 - cfg.backup_m, 0.0), 0.9)   # arc to the right
+    assert ex.state == "turning" and ex.turn_dir == -1 and v > 0 and w < 0
+    assert v - abs(w) * .03 > 0                                              # gentle arc, not a pivot
+    heading = 0.0
+    for i in range(40):                                                       # turn through the target into open space
+        heading -= math.radians(4)
+        v, w = ex.step(far, fresh, heading, (0.0, 0.0), 1.0 + i * .1)
+        if ex.state == "forward":
+            break
+    assert ex.state == "forward" and ex.turns == 1 and ex.backups == 1
+    assert -heading >= ex.turn_target - 1e-6
+    # An arc that runs into something on the turning side is abandoned for the other way.
+    ex.step(dict(far, front=60, right=120), fresh, heading, (0.0, 0.0), 6.0)
+    ex.step(dict(far, front=60, right=120), fresh, heading, (0.0 - cfg.backup_m, 0.0), 6.5)
+    assert ex.state == "turning" and ex.turn_dir == 1
+    ex.step(dict(far, left=40), fresh, heading, (0.0, 0.0), 6.6)
+    assert ex.state == "backing" and ex.block_side == "left"
+    v, w = ex.step(far, (0.0, 0.9, 0.0), heading, (0.0, 0.0), 7.0)          # stale centre sensor: stop
+    assert ex.state == "stopped" and (v, w) == (0.0, 0.0)
+    frame = dict(dist=[[i] for i in range(64)], status=[[5]] * 64)
+    assert zone_range_mm(frame, 2) == 35 and zone_range_mm(frame, 4) in (34, 35)
+    # Sectors follow the mounting: rows horizontal, high index = left, bottom two positions are floor.
+    left, middle, right = sector_ranges_mm(frame, cfg)
+    assert (left, middle, right) == (49, 25, 2)      # second-smallest of rows 6-7 / 3-5 / 0-2, cols 0-5, zone 0 (range 0) invalid
+    plain = ExploreConfig(rows_horizontal=False, left_is_high_index=False, floor_zones=0)
+    assert sector_ranges_mm(frame, plain) == (2, 4, 7)
+    frame["status"][27] = frame["status"][28] = frame["status"][35] = frame["status"][36] = [255]
+    assert zone_range_mm(frame, 2) is None
+    with pytest.raises(ValueError):
+        ExploreConfig(sensor_left=1)
+
+
+def test_simulated_robot_explores_a_box_without_touching_the_walls(tmp_path):
+    async def scenario():
+        profiles = demo_profiles(1)
+        key = next(iter(profiles))
+        profiles[key] = replace(profiles[key], track_width_m=.06, cruise_speed_mps=.1)
+        server = FleetServer(DEMO_TOKEN, profiles, tmp_path)
+        await server.start("127.0.0.1", 0)
+        robot = SimRobot(1, profiles[key], DEMO_TOKEN, tof=True, arena=(1.0, 0.8))
+        tasks = [asyncio.create_task(robot.run("127.0.0.1", server.port))]
+        try:
+            await until(lambda: len(server.sessions) == 1 and server.sessions[key].speed_mode and server.sessions[key].state)
+            assert not robot.sensors_on and not server.sessions[key].tofs      # idle until Start
+            await server.explore([key], ExploreConfig(seed=5))
+            s = server.sessions[key]
+            assert s.status == "exploring" and s.sensors_on and robot.sensors_on and len(s.tofs) == 3
+            await until(lambda: s.explorer is not None and s.explorer.turns >= 2, 40)
+            assert not robot.bumped, f"touched a wall (closest {robot.min_wall_m:.3f} m)"
+            assert robot.min_wall_m > .03
+            assert wire.DRIVE_SPEED in {c[2] for c in robot.commands}
+            with pytest.raises(ValueError, match="already exploring"):
+                await server.forward([key])
+            await server.stop([key])
+            await until(lambda: s.explorer is None and robot.pwm == [0, 0])
+            assert s.status == "stopped"
+            await until(lambda: not robot.sensors_on)                           # idle again after Stop
+        finally:
+            await cleanup(server, tasks)
+        records = [json.loads(line) for line in server.recorder.path.read_text().splitlines()]
+        assert any(r["event"] == "explore" for r in records) and any(r["event"] == "explore_end" for r in records)
+        assert sum(1 for r in records if r["event"] == "rx" and r["kind"] == wire.TOF) > 100
+    asyncio.run(scenario())
+
+
+def _box_frame(sensor, x, y, heading, half=0.5, radius=0.05, n=8):
+    """Synthetic 8x8 frame of a sensor on a sphere inside a square room of half-size `half`."""
+    import fleet_map
+    mount = math.radians(fleet_map.SENSOR_MOUNT_DEG[sensor])
+    ox, oy = x + radius * math.cos(heading + mount), y + radius * math.sin(heading + mount)
+    step = math.radians(45 / n)
+    dist, status = [], []
+    for z in range(n * n):
+        row, col = divmod(z, n)
+        az = (row - (n - 1) / 2) * step
+        elev = ((n - 1) / 2 - col) * step
+        a = heading + mount + az
+        c, s = math.cos(a), math.sin(a)
+        t = float("inf")
+        if abs(c) > 1e-9:
+            t = min(t, ((half if c > 0 else -half) - ox) / c)
+        if abs(s) > 1e-9:
+            t = min(t, ((half if s > 0 else -half) - oy) / s)
+        dist.append([int(t / math.cos(elev) * 1000)]); status.append([5])   # 3-D range to a vertical wall
+    return dict(sensor=sensor, esp_millis=0, dist=dist, status=status)
+
+
+def test_live_map_scan_matching_corrects_an_odometry_offset():
+    cfg = MapConfig(cell_m=.02, size_m=3.0, sensor_height_m=0, floor_zones=0)
+    live = LiveMap(cfg)
+    ms = 0
+    # Build the map while driving a slow arc through the room with truthful odometry.
+    for i in range(60):
+        h = i * .02
+        x, y = -.2 + i * .004, .1 * math.sin(h)
+        live.add_pose(ms, x, y, h)
+        for sensor in (0, 1, 2):
+            f = _box_frame(sensor, x, y, h); f["esp_millis"] = ms
+            live.add_frame(f, ms)
+        ms += 100
+    assert live.rays > 500
+    # Now the odometry drifts: it reports a pose offset from the truth while the
+    # frames still come from the true pose. With the map frozen (localisation
+    # only) the matcher must learn the offset to within a cell on the axes the
+    # walls constrain (here y and heading; x is only seen obliquely).
+    dx, dy, dth = .03, -.02, math.radians(3)
+
+    def drift(live, ms, steps):
+        for i in range(steps):
+            h = 1.2 + i * .01
+            x, y = .04 + i * .003, .1 * math.sin(h)
+            live.add_pose(ms, x - dx, y - dy, h - dth)
+            for sensor in (0, 1, 2):
+                f = _box_frame(sensor, x, y, h); f["esp_millis"] = ms
+                live.add_frame(f, ms)
+            ms += 100
+        return ms
+    live.cfg.freeze = True
+    ms = drift(live, ms, 60)
+    cx, cy, cth = live.corr
+    assert live.matches >= 3
+    assert abs(cy - dy) < .04 and abs(cth - dth) <= math.radians(2)   # heading at least halved, y within two cells
+    assert abs(cx - dx) < abs(dx)                      # not made worse on the weakly observed axis
+    # Building the map while correcting (the live case) is coarser, since points
+    # added at a not-yet-corrected pose pull later matches: it may settle a
+    # couple of cells off, but must stay bounded and keep the heading.
+    live.cfg.freeze = False
+    ms = drift(live, ms, 60)
+    cx, cy, cth = live.corr
+    assert abs(cy - dy) < .05 and abs(cth - dth) < math.radians(2) and abs(cx - dx) < .05
+    png = live.render_png()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    snap = live.snapshot()
+    assert snap["matches"] == live.matches and snap["rays"] == live.rays
+
+
+def test_web_page_map_and_controls(tmp_path):
+    async def scenario():
+        profiles = demo_profiles(1)
+        key = next(iter(profiles))
+        profiles[key] = replace(profiles[key], track_width_m=.06, camera_url="http://127.0.0.1:81/stream")
+        server = FleetServer(DEMO_TOKEN, profiles, tmp_path)
+        await server.start("127.0.0.1", 0)
+        web = WebServer(server, "127.0.0.1", 0)
+        await web.start()
+        robot = SimRobot(1, profiles[key], DEMO_TOKEN, tof=True, arena=(1.0, 0.8))
+        tasks = [asyncio.create_task(robot.run("127.0.0.1", server.port))]
+
+        async def http(method, path):
+            reader, writer = await asyncio.open_connection("127.0.0.1", web.port)
+            writer.write(f"{method} {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+            await writer.drain()
+            raw = await reader.read()
+            writer.close()
+            head, body = raw.split(b"\r\n\r\n", 1)
+            return int(head.split(b" ")[1]), body
+        try:
+            await until(lambda: len(server.sessions) == 1 and server.sessions[key].speed_mode and server.sessions[key].state)
+            status, body = await http("GET", "/")
+            assert status == 200 and b"RRV2 fleet" in body
+            status, body = await http("GET", "/robots")
+            assert status == 200 and json.loads(body)[0]["robot_id"] == key
+            status, body = await http("GET", f"/status/{key}")
+            assert json.loads(body)["sensors_on"] is False
+            status, body = await http("POST", f"/explore/{key}")
+            assert status == 200 and server.sessions[key].explorer is not None
+            await until(lambda: server.sessions[key].map is not None and server.sessions[key].map.rays > 0)
+            status, body = await http("GET", f"/map/{key}.png")
+            assert status == 200 and body[:8] == b"\x89PNG\r\n\x1a\n"
+            status, body = await http("GET", f"/status/{key}")
+            s = json.loads(body)
+            assert s["camera_url"] == "http://127.0.0.1:81/stream" and s["map"]["rays"] > 0 and s["sensors_on"] is True
+            status, body = await http("POST", "/stop")
+            assert status == 200
+            await until(lambda: server.sessions[key].explorer is None)
+            status, body = await http("GET", "/robots")
+            assert json.loads(body)[0]["calibrated"] is True
+            rays_before = server.sessions[key].map.rays
+            status, body = await http("POST", f"/reset/{key}")
+            assert status == 200 and rays_before > 0 and server.sessions[key].map.rays == 0
+            assert server.sessions[key].odom.pose.x_m == 0 and server.sessions[key].odom.previous is None
+            await asyncio.sleep(.4)
+            assert server.sessions[key].map.rays == 0                          # sensors idle after Stop: nothing arrives
+            await server.sensors([key], True)                                  # --sensors style: run them without moving
+            await until(lambda: server.sessions[key].map.rays > 0)
+            await server.sensors([key], False)
+            await until(lambda: not robot.sensors_on)
+            status, _ = await http("GET", "/map/nobody.png")
+            assert status == 404
+        finally:
+            await web.close()
+            await cleanup(server, tasks)
+        records = [json.loads(line) for line in server.recorder.path.read_text().splitlines()]
+        live = replay(records, MapConfig(cell_m=.02, size_m=3.0, sensor_height_m=0, floor_zones=0))
+        assert live.rays > 0 and live.frames > 0
+    asyncio.run(scenario())
 
 
 def test_speed_commands_pack_to_the_firmware_layout():

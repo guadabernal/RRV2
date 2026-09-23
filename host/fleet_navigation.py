@@ -37,12 +37,15 @@ class Profile:
     min_speed_mps: float = 0.04     # slowest commanded wheel speed while approaching; below it the loop only jerks
     imu_heading: bool = True        # heading from the IMU yaw when a fresh sample exists, encoders otherwise
     imu_yaw_sign: int = 1           # +1 when the IMU's yaw increases for a left (counter-clockwise) turn; check with heading_watch.py
+    camera_url: str = ""            # the robot's own MJPEG stream for the web page, e.g. http://192.168.8.201:81/stream
     cruise_speed_mps: float = 0.12
     waypoint_tolerance_m: float = 0.02
     waypoint_timeout_s: float = 20.0
     stall_timeout_s: float = 1.5
 
     def __post_init__(self):
+        if not isinstance(self.camera_url, str) or (self.camera_url and not self.camera_url.startswith("http")):
+            raise ValueError("camera_url must be an http(s) URL or empty")
         if not isinstance(self.name, str) or not self.name.strip() or type(self.calibrated) is not bool \
                 or type(self.speed_control) is not bool or type(self.swap_sides) is not bool \
                 or type(self.imu_heading) is not bool:

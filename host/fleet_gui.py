@@ -60,6 +60,9 @@ class Dashboard:
         self.forward_button = ttk.Button(toolbar, text="Selected robots → 0.5 m forward", command=self.forward)
         self.forward_button.pack(side="left")
         self.forward_button.configure(state="disabled")
+        self.explore_button = ttk.Button(toolbar, text="Selected robots → Explore", command=self.explore)
+        self.explore_button.pack(side="left", padx=(8, 0))
+        self.explore_button.configure(state="disabled")
         tk.Button(toolbar, text="STOP ALL  ·  Esc", command=lambda: self.submit("stop"),
                   bg="#e05c65", fg="white", activebackground="#b83d49", relief="flat",
                   padx=18, pady=9, font=("Helvetica", 11, "bold")).pack(side="left", padx=12)
@@ -150,10 +153,18 @@ class Dashboard:
         def done(result):
             try:
                 result.result()
-                self.messages.put("Stop requested." if method == "stop" else "Waypoint sent to the selected robots.")
+                self.messages.put({"stop": "Stop requested.", "explore": "Exploration started on the selected robots."}
+                                  .get(method, "Waypoint sent to the selected robots."))
             except Exception as exc:
                 self.messages.put(str(exc))
         future.add_done_callback(done)
+
+    def explore(self):
+        keys = [key for key, value in self.selected.items() if value.get()]
+        if not keys:
+            self.notice.configure(text="Select at least one robot.")
+            return
+        self.submit("explore", keys)
 
     def forward(self):
         keys = [key for key, value in self.selected.items() if value.get()]
@@ -291,6 +302,7 @@ class Dashboard:
         self.summary.configure(text=f"{snapshot.get('address', 'Starting…')}     {online} / {self.args.max_robots} robots connected     {snapshot.get('records', 0):,} records captured")
         self.capture.configure(text="Capture: " + snapshot.get("capture", "Starting…"))
         self.forward_button.configure(state="normal" if self.server and self.worker.is_alive() and not self.closing else "disabled")
+        self.explore_button.configure(state="normal" if self.server and self.worker.is_alive() and not self.closing else "disabled")
         children = self.table.get_children()
         if children:
             self.table.delete(*children)

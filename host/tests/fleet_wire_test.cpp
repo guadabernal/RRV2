@@ -74,6 +74,15 @@ int main() {
   fleet::CommandGuard fresh; fresh.id = guard.id; fresh.session = guard.session;
   speed(1, 0x30, sizeof(c)); fleet::putf(c + 45, 0.05f);
   assert(fresh.check(h, c, sizeof(c), 0x40, token, true) == fleet::UNAUTHORIZED);   // CONFIG needs WELCOME first
+  // SENSORS (37 bytes): byte 1 = run/idle; needs WELCOME, no lease, no motors.
+  uint8_t sn[37] = {}; memcpy(sn + 5, token, 32); sn[0] = fleet::SENSORS; sn[1] = 1;
+  speed(20, 0x30, sizeof(sn));
+  assert(guard.check(h, sn, sizeof(sn), 0x40, token, false) == fleet::OK);
+  speed(21, 0x30, sizeof(sn)); sn[1] = 2;
+  assert(guard.check(h, sn, sizeof(sn), 0x40, token, true) == fleet::INVALID);
+  fleet::CommandGuard cold; cold.id = guard.id; cold.session = guard.session;
+  speed(1, 0x30, sizeof(sn)); sn[1] = 0;
+  assert(cold.check(h, sn, sizeof(sn), 0x40, token, true) == fleet::UNAUTHORIZED);
   // Print one golden packet for a byte-for-byte Python/C++ layout check.
   command(123, 456);
   for (uint8_t c : h) printf("%02x", c);

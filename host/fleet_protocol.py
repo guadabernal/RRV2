@@ -13,7 +13,7 @@ ACK_DATA = struct.Struct("<IB")
 COMMAND_DATA = struct.Struct("<BbbH32s")
 HELLO, STATE, TOF, ACK, COMMAND, LOG, IMU = range(1, 8)
 IMU_DATA = struct.Struct("<I10fB")
-WELCOME, DRIVE, STOP, DRIVE_SPEED, CONFIG = range(5)
+WELCOME, DRIVE, STOP, DRIVE_SPEED, CONFIG, SENSORS = range(6)   # SENSORS: COMMAND_DATA layout, left = 1 run / 0 idle
 SPEED_DATA = struct.Struct("<BhhH32s")           # opcode, left/right counts per second, lease ms, token
 CONFIG_DATA = struct.Struct("<B32sbbbbfffB")      # opcode, token, motor signs L/R, encoder signs L/R, kff, kp, ki, min pwm
 MAX_CPS = 20000

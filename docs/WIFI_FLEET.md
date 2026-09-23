@@ -132,6 +132,7 @@ the two placeholder keys with the real IDs, and enter the measured parameters:
 | `imu_heading` | `true` (default): odometry heading comes from the IMU yaw (game rotation vector, gyro + accelerometer) whenever a sample under 250 ms old exists, and from the encoder difference otherwise. Distance is always from the encoders |
 | `imu_yaw_sign` | `+1` when the IMU yaw increases for a left turn, `-1` otherwise. Check with `host/bench/heading_watch.py`: lift the robot, turn it a quarter turn left, and the IMU yaw column must read about +90. Robot 1 reads +90 with the sensor mounted upside down, because the yaw is taken about the vertical axis, not the sensor's own z |
 | `swap_sides` | `true` when the driver's left channel is wired to the chassis-right wheel and its encoder. Every other field is in chassis terms; the host swaps at the wire. A straight drive with equal counts cannot reveal this: check it by commanding one side faster and watching which way the robot turns |
+| `camera_url` | The robot's own MJPEG stream for the web page, e.g. `http://192.168.8.201:81/stream`; empty for robots without a camera |
 | `kff`, `kp`, `ki` | Firmware speed-loop gains in PWM percent per count/s (feed-forward, proportional) and per accumulated count (integral); defaults 0.02 / 0.01 / 0.05 |
 | Cruise speed | Start at a low measured speed; default 0.12 m/s |
 | `min_speed_mps` | Slowest wheel speed the guidance commands while approaching a waypoint (default 0.04 m/s); below the speed a wheel can hold, the loop only jerks between floor and coast |
@@ -184,7 +185,66 @@ jumps also stop/fault the affected robot. See the exact bounds in
 [FLEET_PROTOCOL.md](FLEET_PROTOCOL.md). These are software protections; keep
 physical access to power during the bench test.
 
-## 5. Update one robot over Wi-Fi
+## 5. Explore a maze
+
+A calibrated robot with the three front ToF sensors can wander a maze on its
+own while everything it sees is streamed and recorded. Select it in the GUI
+and click **Selected robots → Explore**, or run it headless:
+
+```bash
+RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/bench/explore.py --robot ccac39d9b4dc --seconds 120
+```
+
+The behaviour (`host/fleet_explore.py`) is deliberately simple. Each sensor
+contributes one range, the median of the valid zones in the middle of its
+grid, so the floor and the grid edges do not count as walls. The robot drives
+forward, eases off below the clear distance and steers away from the closer
+wall. When the centre range is inside the stop distance (or a side range
+inside the side stop distance) it backs up a few centimetres, then makes a
+gentle arc through a random 50 to 110 degrees away from the closer side,
+one wheel at a quarter of the other's speed, never a pivot, so the wheels
+do not slip. If it is still boxed in after 200 degrees it backs up and tries
+the other way. Turn angles come from the fused (gyro) heading.
+
+Sensor indices default to A 25 degrees left, B straight ahead, C 25 degrees
+right, as verified on robot 1; distances and speeds are `ExploreConfig`
+fields (the bench script exposes the common ones). As mounted, the 8x8 grids
+are rotated: zone `row*8+col` has `row` running horizontally, index
+increasing to the left, and `col` running vertically with the floor in the
+last position. The usual protections apply: STOP or Escape ends
+it, a stale sensor, a stalled wheel, missing ACKs or a lost connection stop
+the robot, and the firmware lease stops it if the host dies. The capture
+records the configuration, every ToF frame, every command and the pose.
+
+## 6. Live map and web page
+
+The server builds an occupancy map for every calibrated robot as the frames
+arrive (`host/fleet_map.py`): each ToF zone is a ray from the odometry pose
+interpolated at the frame's capture time, floor returns are dropped, hits and
+free space accumulate on a 2 cm grid, and every 100 ms the newest frames are
+scan-matched against the map to correct odometry drift, which also closes
+loops when the robot returns to a mapped area within the search window. Any
+tool that runs the server can show it:
+
+```bash
+RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/fleet_server.py --headless --bind 192.168.8.2 --config configs/fleet.local.json --web 8080
+RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/bench/explore.py --robot ccac39d9b4dc --seconds 300 --web 8080
+```
+
+Open `http://192.168.8.2:8080/` on any machine on the bench LAN. A connected robot sits idle,
+sensors asleep, until it is told to move. Each robot
+has a row with **Start** (explore, which wakes its sensors), **Stop** (which
+idles them again) and **Reset map** (a new empty
+map with the odometry origin at the robot's current position and heading);
+**STOP ALL** in the header stops every robot. Click a row to view that
+robot: the live map with the corrected path (red) and the robot (green), its
+camera stream beside it when its profile has a `camera_url` (robot 4:
+`http://192.168.8.201:81/stream`), and a status block. The page is plain HTTP without authentication. The
+explore script also writes the map PNG under `data/maps/` every few seconds
+and at the end; `host/postprocess/maze_map.py` rebuilds a map from any
+capture with the same code and different settings.
+
+## 7. Update one robot over Wi-Fi
 
 Stop its waypoint in the GUI. Note the **ID and IP** on that robot's card, or
 use the `rrv2-<ID>.local` name. Use the OTA env that matches the robot's
@@ -228,4 +288,4 @@ Hardware Wi-Fi, OTA flashing, encoder calibration, motor response, and measured
 0.5 m travel still require the physical bench procedure above. The simulator
 validates software integration, not tire traction or real sensor wiring.
 See [the software validation record](VALIDATION_WIFI_2026-09-15.md) for the
-tested builds, 49-test result, rehearsal measurements, and GUI QA limitations.
+tested builds, test results at that time, rehearsal measurements, and GUI QA limitations.

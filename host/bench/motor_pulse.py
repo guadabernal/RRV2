@@ -46,7 +46,8 @@ async def session(reader, writer):
     rid, sid = hello.robot_id, hello.session_id
     if rid != TARGET:
         raise SkipRobot(f"{rid:012x}")
-    print(f"robot {rid:012x} fw={fw.rstrip(b'\\0').decode()} motors={bool(caps & 1)} encoders={bool(caps & 2)}")
+    fw_text = fw.rstrip(b"\0").decode()
+    print(f"robot {rid:012x} fw={fw_text} motors={bool(caps & 1)} encoders={bool(caps & 2)}")
     seq = 0
     last = {"uptime": hello.uptime_ms, "data": None}
     acks = {}

@@ -64,17 +64,21 @@ is online.
 1. Robot sends HELLO. Host checks the shared token, available fleet capacity,
    and duplicate active IDs. A second connection cannot replace an active ID.
 2. Host sends WELCOME (`opcode 0`) with matching ID/session/token. Firmware
-   stops motors, acknowledges it, wakes the sensors (ToF ranging starts, the
-   IMU returns to 100 Hz) and starts streaming. One second after the session
-   ends the ToF sensors are stopped and put in their low-power mode and the
-   IMU drops to 4 Hz; a robot with no host connected does not range.
+   stops motors, acknowledges it and starts streaming state. The sensors stay
+   idle (ToF asleep, IMU at 4 Hz) until the host sends SENSORS on; one second
+   after the last SENSORS off or the end of the session they idle again.
 3. Host accepts movement only after WELCOME ACK and fresh state, and only for
    a calibrated robot advertising both motors and encoders.
 4. CONFIG (`opcode 4`) loads the robot's profile into the firmware: which
    command sign drives each wheel forward, which encoder sign counts forward,
    the PI gains, and the PWM floor. The host sends it right after the WELCOME
    ACK for every calibrated profile with `speed_control` on.
-5. DRIVE_SPEED (`opcode 3`) sets a target speed for each wheel in encoder
+5. SENSORS (`opcode 5`, DRIVE layout with byte 1 = 1 run / 0 idle) asks the
+   robot to run its ToF sensors and full-rate IMU. A connected host alone
+   leaves the robot idle (sensors asleep, IMU at 4 Hz); the host sends
+   SENSORS on when a waypoint or exploration starts and off when it ends,
+   or keeps them on with `--sensors`. It needs WELCOME and no lease.
+6. DRIVE_SPEED (`opcode 3`) sets a target speed for each wheel in encoder
    counts per second; the firmware's 100 Hz per-wheel PI loop chooses the
    PWM. DRIVE (`opcode 1`) sets both raw PWMs together (bench use, and the
    fallback when the firmware rejects CONFIG). STOP (`opcode 2`) coasts both

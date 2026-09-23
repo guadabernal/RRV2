@@ -22,6 +22,8 @@ import time
 import uuid
 
 import fleet_protocol as wire
+from fleet_explore import ExploreConfig, Explorer, sector_ranges_mm
+from fleet_map import LiveMap, MapConfig
 from fleet_navigation import counts_per_second, to_channels, to_chassis, wheel_speeds, yaw_from_quat, Odometry, Profile, Waypoint, guide
 
 DEMO_TOKEN = "0" * 32
@@ -45,7 +47,7 @@ def load_profiles(path: Path | None) -> dict[str, Profile]:
     return profiles
 
 
-OP_NAMES = ("WELCOME", "DRIVE", "STOP", "DRIVE_SPEED", "CONFIG")
+OP_NAMES = ("WELCOME", "DRIVE", "STOP", "DRIVE_SPEED", "CONFIG", "SENSORS")
 
 
 class Recorder:
@@ -94,9 +96,13 @@ class Session:
     last_imu_at: float = 0
     imu_count: int = 0
     goal: Waypoint | None = None
+    explorer: Explorer | None = None
+    map: LiveMap | None = None
     status: str = "handshake"
     last_command: str = ""
     speed_mode: bool = False     # firmware accepted this profile's CONFIG; guide with DRIVE_SPEED
+    sensors_on: bool = False     # the robot has been asked to run its sensors (idle otherwise)
+    sensors_control: bool = True # firmware understands SENSORS (older builds stream whenever connected)
     last_change: list = field(default_factory=lambda: [time.monotonic()] * 2)
     trajectory: deque = field(default_factory=lambda: deque(maxlen=300))
     samples: deque = field(default_factory=lambda: deque(maxlen=40))
@@ -106,6 +112,8 @@ class Session:
 
     def __post_init__(self):
         self.odom = Odometry(self.profile)
+        if self.profile.calibrated:
+            self.map = LiveMap(MapConfig())
 
     @property
     def key(self):
@@ -252,6 +260,8 @@ class FleetServer:
             if s.profile.calibrated and s.capabilities & wire.ENCODERS:
                 fresh = s.imu_yaw is not None and now - s.last_imu_at < .25
                 s.odom.update(data["encoder_left"], data["encoder_right"], packet.uptime_ms, s.imu_yaw if fresh else None)
+                if s.map:
+                    s.map.add_pose(packet.uptime_ms, s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad)
             s.state = data
             s.uptime_ms = packet.uptime_ms  # command freshness is anchored to actual state samples
             s.last_state_at = now
@@ -263,11 +273,14 @@ class FleetServer:
                     s.goal.reason = "" if s.goal.status == "reached" else "coasted outside waypoint tolerance"
                     s.status = s.goal.status
                     self.event(s, f"waypoint {s.goal.status}; error {s.goal.error(s.odom.pose):.3f} m")
+                    await self.set_sensors(s, False)
         elif packet.kind == wire.TOF:
             if not s.ready or not s.capabilities & wire.TOF_SENSOR:
                 raise wire.WireError("unadvertised ToF stream")
             data = wire.unpack_tof(packet.payload)
             s.tofs[data["sensor"]] = data
+            if s.map and s.odom.previous is not None:
+                s.map.add_frame(data, packet.uptime_ms)
             s.tof_at[data["sensor"]] = now
             if data["sensor"] == 0:
                 s.tof = data
@@ -291,7 +304,10 @@ class FleetServer:
             op, _, purpose = pending
             s.last_command = f"{OP_NAMES[op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
             if result:
-                if op == wire.CONFIG:
+                if op == wire.SENSORS:
+                    s.sensors_control = False
+                    self.event(s, f"firmware without sensor control (code {result}); its sensors run while connected")
+                elif op == wire.CONFIG:
                     s.speed_mode = False
                     self.event(s, f"firmware rejected the speed profile (code {result}); guiding with raw PWM")
                 elif op in (wire.DRIVE, wire.DRIVE_SPEED):
@@ -325,8 +341,54 @@ class FleetServer:
             raise ValueError(f"{s.key}: motors and encoders are required for waypoint control")
         if s.goal and s.goal.status in ("moving", "stopping"):
             raise ValueError(f"{s.key}: already executing a waypoint")
+        if s.explorer:
+            raise ValueError(f"{s.key}: already exploring")
         if s.pending:
             raise ValueError(f"{s.key}: waiting for command acknowledgment")
+
+    def _explore_inputs(self, s: Session, cfg: ExploreConfig, now: float):
+        idx = (cfg.sensor_left, cfg.sensor_center, cfg.sensor_right)
+        left = sector_ranges_mm(s.tofs.get(cfg.sensor_left), cfg)
+        centre = sector_ranges_mm(s.tofs.get(cfg.sensor_center), cfg)
+        right = sector_ranges_mm(s.tofs.get(cfg.sensor_right), cfg)
+        ranges = dict(front=centre[1], front_left=left[1], front_right=right[1], left=left[0], right=right[2])
+        ages = tuple(now - s.tof_at[i] if i in s.tof_at else float("inf") for i in idx)
+        return ranges, ages
+
+    async def explore(self, keys: list[str], config: ExploreConfig | None = None):
+        """Random maze exploration on the three front ToF sensors; STOP ends it."""
+        cfg = config or ExploreConfig()
+        if not keys or len(keys) != len(set(keys)):
+            raise ValueError("select unique robots")
+        for key in keys:
+            s = self.sessions[key]
+            self._can_move(s)
+            if not s.capabilities & wire.TOF_SENSOR:
+                raise ValueError(f"{s.key}: exploration needs the ToF sensors")
+            if not s.speed_mode:
+                raise ValueError(f"{s.key}: exploration needs the firmware wheel-speed loop (profile speed_control)")
+        for key in keys:
+            await self.set_sensors(self.sessions[key], True)
+        deadline = time.monotonic() + 4.0
+        while True:   # the sensors wake from sleep in a few hundred ms; wait for a fresh frame from each
+            now = time.monotonic()
+            stale = [k for k in keys if any(age > cfg.stale_s for age in self._explore_inputs(self.sessions[k], cfg, now)[1])]
+            if not stale:
+                break
+            if now > deadline:
+                for k in keys:
+                    await self.set_sensors(self.sessions[k], False)
+                raise ValueError(f"{stale[0]}: no fresh frame from every sensor the explorer uses")
+            await asyncio.sleep(.1)
+        now = time.monotonic()
+        for key in keys:
+            s = self.sessions[key]
+            s.goal = None
+            s.explorer = Explorer(cfg, s.profile.track_width_m, now)
+            s.last_change = [now] * 2
+            s.status = "exploring"
+            self.event(s, "exploring: random forward / back-up / gentle turn on the front ToF sensors")
+            self.recorder.write(s.key, "explore", session_id=s.session_id, config=asdict(cfg))
 
     async def waypoint(self, key: str, x_m: float, y_m: float):
         s = self.sessions[key]
@@ -334,6 +396,7 @@ class FleetServer:
         pose = s.odom.pose
         if not all(math.isfinite(v) for v in (x_m, y_m)) or not .03 <= math.hypot(x_m - pose.x_m, y_m - pose.y_m) <= 2:
             raise ValueError("waypoint must be finite and 0.03–2 m from the current local pose")
+        await self.set_sensors(s, True)
         s.goal = Waypoint(x_m, y_m, time.monotonic())
         s.goal.initial_distance_m = s.goal.error(pose)
         s.last_change = [time.monotonic()] * 2
@@ -352,13 +415,39 @@ class FleetServer:
             await self.waypoint(key, pose.x_m + distance * math.cos(pose.heading_rad),
                                 pose.y_m + distance * math.sin(pose.heading_rad))
 
+    async def set_sensors(self, s: Session, on: bool):
+        """Ask the robot to run (True) or idle (False) its ToF sensors and full-rate IMU."""
+        if not s.connected or not s.ready or s.sensors_on == on or not s.sensors_control:
+            return
+        s.sensors_on = on
+        await self._send(s, wire.SENSORS, 1 if on else 0, purpose="sensors on" if on else "sensors off")
+
+    async def sensors(self, keys: list[str] | None, on: bool):
+        for s in [s for k, s in self.sessions.items() if s.connected and (keys is None or k in keys)]:
+            await self.set_sensors(s, on)
+
+    async def reset_map(self, key: str):
+        """Start mapping from zero: new map, odometry origin at the robot's current position and heading."""
+        s = self.sessions[key]
+        s.odom = Odometry(s.profile)
+        s.trajectory.clear()
+        s.map = LiveMap(MapConfig()) if s.profile.calibrated else None
+        self.event(s, "map and odometry origin reset")
+        self.recorder.write(s.key, "reset", session_id=s.session_id)
+
     async def halt(self, s: Session, reason="operator stop", status="stopped"):
         if s.goal:
             s.goal.status, s.goal.reason = status, reason
+        if s.explorer:
+            ex = s.explorer
+            s.explorer = None
+            reason = f"{reason} (explored {time.monotonic() - ex.started:.0f} s: {ex.turns} turns, {ex.backups} back-ups)"
+            self.recorder.write(s.key, "explore_end", session_id=s.session_id, reason=reason, turns=ex.turns, backups=ex.backups)
         s.status = status
         self.event(s, reason)
         if s.connected:
             await self._send(s, wire.STOP, purpose=status)
+            await self.set_sensors(s, False)
 
     async def stop(self, keys: list[str] | None = None):
         selected = [s for k, s in self.sessions.items() if s.connected and (keys is None or k in keys)]
@@ -376,6 +465,9 @@ class FleetServer:
                     await self.halt(s, "command acknowledgment timeout", "fault")
                     s.writer.close()
                     return
+                if s.explorer:
+                    await self._explore_step(s, now)
+                    continue
                 goal = s.goal
                 if not goal or goal.status not in ("moving", "stopping"):
                     continue
@@ -404,6 +496,26 @@ class FleetServer:
             self.event(s, f"controller stopped: {str(exc) or type(exc).__name__}")
             s.writer.close()
 
+    async def _explore_step(self, s: Session, now: float):
+        ex = s.explorer
+        if now - s.last_state_at > .35:
+            await self.halt(s, "telemetry timeout", "fault")
+        elif any(abs(s.state.get(name, 0)) >= max(1, s.profile.min_pwm) and
+                 now - s.last_change[i] > s.profile.stall_timeout_s
+                 for i, name in enumerate(("pwm_left", "pwm_right"))):
+            await self.halt(s, "wheel stalled or encoder not reporting", "fault")
+        elif now - s.last_drive_at >= .1 and not s.pending:
+            ranges, ages = self._explore_inputs(s, ex.cfg, now)
+            pose = s.odom.pose
+            v, w = ex.step(ranges, ages, pose.heading_rad, (pose.x_m, pose.y_m), now)
+            if ex.state == "stopped":
+                await self.halt(s, f"exploration stopped: {ex.reason}", "fault")
+                return
+            half = s.profile.track_width_m / 2
+            left, right = counts_per_second(s.profile, v - w * half, v + w * half)
+            await self._send(s, wire.DRIVE_SPEED, left, right, purpose=ex.state)
+            s.last_drive_at = now
+
     def snapshot(self) -> dict:
         now = time.monotonic()
         robots = []
@@ -423,6 +535,9 @@ class FleetServer:
                                goal=asdict(s.goal) if s.goal else None,
                                goal_error_m=s.goal.error(s.odom.pose) if s.goal else None,
                                profile=asdict(s.profile), trajectory=list(s.trajectory),
+                               explore=dict(state=s.explorer.state, turns=s.explorer.turns, backups=s.explorer.backups,
+                                            ranges_mm=dict(s.explorer.ranges)) if s.explorer else None,
+                               map=s.map.snapshot() if s.map else None, sensors_on=s.sensors_on,
                                last_command=s.last_command, speed_mode=s.speed_mode, state_hz=rate, packets=s.packets,
                                sequence_gaps=s.sequence_gaps))
         return dict(address=self.address, capture=str(self.recorder.path),
@@ -454,6 +569,13 @@ async def run(args, publish=None, ready=None, shutdown=None):
         if ready:
             ready(server)
         print(f"Fleet listening on {server.address}; capture: {server.recorder.path}", flush=True)
+        web = None
+        if getattr(args, "web", None):
+            from fleet_web import WebServer
+            web = WebServer(server, args.bind or "0.0.0.0", args.web)
+            await web.start()
+            print(f"Live map page at {web.address}", flush=True)
+        keep_sensors = getattr(args, "sensors", False)
         if args.demo:
             for key, profile in profiles.items():
                 simulator = SimRobot(int(key, 16), profile, DEMO_TOKEN, tof=key == next(iter(profiles)))
@@ -464,6 +586,8 @@ async def run(args, publish=None, ready=None, shutdown=None):
             await asyncio.sleep(.1)
             if publish:
                 publish(server.snapshot())
+            if keep_sensors:
+                await server.sensors(None, True)
             if args.test_forward:
                 connected = [s for s in server.sessions.values() if s.ready and s.state]
                 if not test_started and len(connected) == args.robots:
@@ -478,6 +602,8 @@ async def run(args, publish=None, ready=None, shutdown=None):
                     result = 1
                     break
     finally:
+        if web:
+            await web.close()
         await server.close()
         for task in tasks:
             task.cancel()
@@ -497,6 +623,8 @@ def main():
     parser.add_argument("--config", type=Path)
     parser.add_argument("--token", default=os.getenv("RRV2_FLEET_TOKEN", ""), help="prefer the RRV2_FLEET_TOKEN environment variable")
     parser.add_argument("--capture-dir", type=Path, default=ROOT / "data")
+    parser.add_argument("--web", type=int, help="serve the live map page (map, camera, Explore/Stop) on this HTTP port")
+    parser.add_argument("--sensors", action="store_true", help="keep every robot's sensors running while connected (default: idle until Start/forward)")
     args = parser.parse_args()
     if args.test_forward and not (args.demo and args.headless):
         parser.error("--test-forward requires --demo --headless")

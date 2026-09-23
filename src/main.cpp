@@ -1107,8 +1107,9 @@ static int tofKills = 0;                    // bring-ups abandoned this boot
 #define TOF_MAX_KILLS 3
 
 // ---- Sensor power: range only while a host is collecting ----
-// "Collecting" = a fleet session is welcomed, or a USB host has the port open
-// with streaming on. Otherwise the ToF sensors are stopped and put in the
+// "Collecting" = a welcomed fleet host has sent SENSORS on (a connected host
+// alone leaves the robot idle), or a USB host has the port open with
+// streaming on. Otherwise the ToF sensors are stopped and put in the
 // VL53L5CX low-power mode (firmware and configuration are retained, so waking
 // takes milliseconds and no re-upload) and the IMU drops to a keep-alive rate:
 // without a WAKE line it can only be reconfigured inside its own INT windows,
@@ -1119,7 +1120,7 @@ static bool auxReady[tofm::N] = {};              // B/C configured at bring-up (
 static bool sensorsActive = true;                // bring-up leaves everything running; loop idles it if nobody collects
 static uint32_t sensorsIdleSinceMs = 0;
 
-static bool hostCollecting() { return fleetOwnsMotors() || ((bool)Serial && cfg.streaming); }
+static bool hostCollecting() { return fleetSensorsWanted() || ((bool)Serial && cfg.streaming); }
 
 static void setTofRanging(bool on) {
   int ranging = 0, present = 0;

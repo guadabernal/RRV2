@@ -26,8 +26,17 @@ def demo_profiles(count=2):
 
 
 class SimRobot:
+    SENSOR_BEARINGS = {0: math.radians(-25), 1: 0.0, 2: math.radians(25)}   # A left, B straight, C right (as on robot 1)
+
     def __init__(self, robot_id: int, profile: Profile, token: str, tof=True,
-                 wheel_gain=(1.0, 1.0)):
+                 wheel_gain=(1.0, 1.0), arena=None, radius=0.05):
+        # arena = (width, height) in metres: a box centred on the start pose; the
+        # ToF sensors then range the walls and `bumped` records a wall contact.
+        self.arena = arena
+        self.radius = radius
+        self.pose = [0.0, 0.0, 0.0]
+        self.bumped = False
+        self.min_wall_m = float("inf")
         self.robot_id = robot_id
         self.profile = profile
         self.token = token.encode("ascii")
@@ -46,6 +55,7 @@ class SimRobot:
         self.stalled = [False, False]
         self.commands = []
         self.config = None          # last accepted CONFIG (signs, gains) or None
+        self.sensors_on = False     # SENSORS command state; ToF frames only when on
         self.reject_config = False  # pretend to be firmware without the speed loop
         self.writer = None
 
@@ -136,6 +146,13 @@ class SimRobot:
                     code = 3
                 else:
                     self.config = tuple(config)
+            elif op == wire.SENSORS:
+                if left > 1:
+                    code = 1
+                elif not self.welcomed:
+                    code = 3
+                else:
+                    self.sensors_on = bool(left)
             elif op != wire.STOP:
                 code = 1
         p = self.profile
@@ -146,7 +163,7 @@ class SimRobot:
             self.pwm[:] = [self._speed_to_pwm(left, p.wheel_diameter_left_m, p.counts_per_rev_left, p.motor_sign_left),
                            self._speed_to_pwm(right, p.wheel_diameter_right_m, p.counts_per_rev_right, p.motor_sign_right)]
             self.deadline = time.monotonic() + lease / 1000
-        elif op != wire.CONFIG or code:
+        elif op not in (wire.CONFIG, wire.SENSORS) or code:
             self.pwm[:] = [0, 0]
         self.commands.append((packet.robot_id, packet.session_id, op, left, right, code))
         self.commands[:] = self.commands[-500:]
@@ -162,6 +179,7 @@ class SimRobot:
             # Integrate only the part of the interval covered by the motor lease.
             dt = max(0, min(now, self.deadline) - last)
             p = self.profile
+            travel = [0.0, 0.0]
             for i, diameter, cpr, motor_sign, encoder_sign in (
                 (0, p.wheel_diameter_left_m, p.counts_per_rev_left, p.motor_sign_left, p.encoder_sign_left),
                 (1, p.wheel_diameter_right_m, p.counts_per_rev_right, p.motor_sign_right, p.encoder_sign_right),
@@ -169,6 +187,8 @@ class SimRobot:
                 speed = self.pwm[i] * motor_sign / 100 * p.wheel_speed_at_full_pwm_mps * self.wheel_gain[i]
                 if not self.stalled[i]:
                     self.counts[i] += speed * dt / (math.pi * diameter) * cpr * encoder_sign
+                    travel[i] = speed * dt
+            self._move(*travel)
             if now >= self.deadline:
                 self.pwm[:] = [0, 0]
             last = now
@@ -176,11 +196,39 @@ class SimRobot:
                 counts = [(round(value) + 2**31) % 2**32 - 2**31 for value in self.counts]
                 await self.send(wire.STATE, wire.STATE_DATA.pack(*counts, *self.pwm, -42,
                                                                  3 if self.has_tof else 0, 180000, self.tof_seq))
-            if self.welcomed and self.has_tof and now - last_tof >= .1:
+            if self.welcomed and self.has_tof and self.sensors_on and now - last_tof >= .1:
                 last_tof = now
                 self.tof_seq += 1
                 for sensor in range(wire.MAX_SENSORS):
                     await self.send(wire.TOF, bytes([sensor]) + self._tof(sensor))
+
+    def _move(self, dl: float, dr: float):
+        """Integrate the chassis pose from per-wheel travel (used only with an arena)."""
+        if self.arena is None:
+            return
+        p = self.profile
+        distance, turn = (dl + dr) / 2, (dr - dl) / p.track_width_m
+        self.pose[0] += distance * math.cos(self.pose[2] + turn / 2)
+        self.pose[1] += distance * math.sin(self.pose[2] + turn / 2)
+        self.pose[2] = math.atan2(math.sin(self.pose[2] + turn), math.cos(self.pose[2] + turn))
+        gap = min(self.arena[0] / 2 - abs(self.pose[0]), self.arena[1] / 2 - abs(self.pose[1])) - self.radius
+        self.min_wall_m = min(self.min_wall_m, gap)
+        if gap <= 0:
+            self.bumped = True
+
+    def wall_range_mm(self, sensor: int) -> int | None:
+        """Range from the sphere's surface to the arena wall along a sensor's bearing."""
+        if self.arena is None:
+            return None
+        angle = self.pose[2] + self.SENSOR_BEARINGS[sensor]
+        c, s = math.cos(angle), math.sin(angle)
+        t = float("inf")
+        if abs(c) > 1e-9:
+            t = min(t, ((self.arena[0] / 2 if c > 0 else -self.arena[0] / 2) - self.pose[0]) / c)
+        if abs(s) > 1e-9:
+            t = min(t, ((self.arena[1] / 2 if s > 0 else -self.arena[1] / 2) - self.pose[1]) / s)
+        mm = (t - self.radius) * 1000
+        return int(max(0, mm)) if mm < 4000 else None
 
     def _tof(self, sensor=0):
         import numpy as np
@@ -188,6 +236,11 @@ class SimRobot:
         z, t = 64, 1
         distance = np.array([900 + 300 * sensor + int(120 * math.sin(i / 7 + self.tof_seq / 30 + sensor)) for i in range(z)],
                             dtype=np.int16).reshape(z, t)
+        status_value = 5
+        if self.arena is not None:
+            wall = self.wall_range_mm(sensor)
+            distance = np.full((z, t), wall if wall is not None else 0, dtype=np.int16)
+            status_value = 5 if wall is not None else 255
         frame = protocol.RangingFrame(
             protocol_version=1, seq=self.tof_seq, esp_millis=self.uptime(), silicon_temp=-128,
             resolution=z, targets_per_zone=t, led_state=0, led_duty=0, led_transition=0,
@@ -195,5 +248,5 @@ class SimRobot:
             amb=np.full(z, 25, dtype=np.uint32), spads=np.full(z, 8000, dtype=np.uint32),
             ntgt=np.ones(z, dtype=np.uint8), sig=np.full((z, t), 2500, dtype=np.uint32),
             sigma=np.full((z, t), 5, dtype=np.uint16), dist=distance,
-            status=np.full((z, t), 5, dtype=np.uint8), refl=np.full((z, t), 30, dtype=np.uint8))
+            status=np.full((z, t), status_value, dtype=np.uint8), refl=np.full((z, t), 30, dtype=np.uint8))
         return protocol.pack_ranging(frame)

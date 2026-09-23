@@ -60,11 +60,19 @@ RRV2/
 │   ├── fleet.example.json        per-robot profile template → fleet.local.json (ignored)
 │   └── trials/*.yaml             trial plans for the rig tools
 ├── host/
-│   ├── fleet_server.py, fleet_gui.py, fleet_navigation.py, fleet_protocol.py, fleet_sim.py
-│   ├── bench/                    serial_log.py, motor_pulse.py, enc_watch.py
+│   ├── fleet_server.py           fleet server: sessions, recorder, waypoint controller, exploration, live maps
+│   ├── fleet_gui.py              Tk dashboard
+│   ├── fleet_web.py              HTTP page: live map, camera, per-robot Start / Stop / Reset, STOP ALL
+│   ├── fleet_navigation.py       robot profiles, odometry (encoders + gyro heading), guidance
+│   ├── fleet_explore.py          random maze exploration on the three front ToF sensors
+│   ├── fleet_map.py              live occupancy map with scan matching
+│   ├── fleet_protocol.py         packet layouts shared with the firmware
+│   ├── fleet_sim.py              simulated robots (optional box arena)
+│   ├── bench/                    serial_log, motor_pulse, forward_test, heading_watch, explore, tof_grid, enc_watch
+│   ├── postprocess/              maze_map.py: occupancy map from a capture (README inside)
 │   ├── link.py, protocol.py, runner.py, quick_test.py, collect_*.py, plot_*.py, analyze.py, orient.py
 │   └── tests/                    offline suite, synthetic device, fleet integration tests
-└── data/                         captures and figures (ignored)
+└── data/                         captures, maps and figures (ignored)
 ```
 
 ## Firmware
@@ -143,9 +151,10 @@ position A; the other positions copy A's settings at boot.
 **IMU.** The BNO085 is driven over SPI by a small SHTP transport that follows
 the no-WAKE rules: every transaction happens inside an INT window, host writes
 ride the next window, and the sensor is serviced from its own task so INT is
-answered within a millisecond. Rotation vector, calibrated gyro, and
-accelerometer at 100 Hz go to the fleet as IMU packets; `IMU` over USB prints
-the latest sample.
+answered within a millisecond. The game rotation vector (gyro and
+accelerometer, no magnetometer, so the heading is relative to power-up and
+immune to indoor steel), calibrated gyro, and accelerometer at 100 Hz go to
+the fleet as IMU packets; `IMU` over USB prints the latest sample.
 
 **Camera.** On the CAM board the firmware runs a small HTTP server
 (`camera_stream.cpp`): `http://<robot>/` is a viewer page with Play and Pause,
@@ -156,14 +165,16 @@ page, or 30 s without a request puts the sensor into software standby and
 stops its clock: it runs hot at full rate. Frames are not part of the fleet
 protocol. `camtest` is the USB-only test sketch for the same sensor.
 
-**Sensors range only while a host is collecting.** A welcomed fleet session,
-or a USB host holding the port with streaming on, keeps the ToF sensors
-ranging and the IMU at 100 Hz. One second after the last host goes away the
-ToF sensors are stopped and put in the VL53L5CX low-power mode (firmware and
-configuration retained, so a wake takes milliseconds) and the IMU drops to a
-4 Hz keep-alive rate, which it needs because without a WAKE line it can only
-be reconfigured inside its own report windows. The bring-up at boot still
-starts every sensor once, so the boot log shows their health, then idles them.
+**Sensors run only on request.** A fleet host that has sent SENSORS on (the
+server does so for a waypoint or an exploration, or for every robot with
+`--sensors`), or a USB host holding the port with streaming on, keeps the ToF
+sensors ranging and the IMU at 100 Hz. A merely connected host leaves them
+idle. One second after the last request ends the ToF sensors are stopped and
+put in the VL53L5CX low-power mode (firmware and configuration retained, so a
+wake takes milliseconds) and the IMU drops to a 4 Hz keep-alive rate, which it
+needs because without a WAKE line it can only be reconfigured inside its own
+report windows. The bring-up at boot still starts every sensor once, so the
+boot log shows their health, then idles them.
 
 ### USB commands
 
@@ -193,10 +204,10 @@ Robots connect to the host's TCP port 7447 and speak the fleet protocol in
 [docs/FLEET_PROTOCOL.md](docs/FLEET_PROTOCOL.md): HELLO with capabilities and
 the shared token, STATE at 20 Hz (encoders, PWM, RSSI, heap), TOF frames per
 sensor with a sensor index, IMU samples at 100 Hz, LOG lines, and host
-CONFIG (profile signs and gains), DRIVE_SPEED (wheel speeds in counts/s),
-raw DRIVE and STOP commands guarded by session, sequence, lease, and age
-checks. Setup,
-calibration, and OTA are in [docs/WIFI_FLEET.md](docs/WIFI_FLEET.md).
+CONFIG (profile signs and gains), SENSORS (run or idle), DRIVE_SPEED (wheel
+speeds in counts/s), raw DRIVE and STOP commands guarded by session,
+sequence, lease, and age checks. Setup, calibration, exploration, the live
+map page and OTA are in [docs/WIFI_FLEET.md](docs/WIFI_FLEET.md).
 
 ## Host
 
@@ -208,14 +219,30 @@ RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/fleet_server.py --config c
 ```
 
 - **`fleet_server.py`, `fleet_gui.py`, `fleet_navigation.py`**: server,
-  recorder, waypoint controller, and the live GUI (per-robot cards, a sensor
-  selector for the ToF heatmap, IMU and all streamed values). Captures go to
+  recorder, waypoint controller and the Tk dashboard (per-robot cards, a
+  sensor selector for the ToF heatmap, IMU and all streamed values, Forward
+  and Explore buttons). Profiles hold each robot's geometry, signs, gains,
+  side swap, gyro-heading switch and camera URL. Captures go to
   `data/fleet_*.jsonl` with every packet and command.
-- **`host/bench/`**: `serial_log.py` (read a robot's USB port, optionally send
-  a command), `motor_pulse.py` (welcome one robot by ID and pulse each wheel
-  with raw PWM or, with `--speed`, through the firmware speed loop, reporting
-  applied PWM and encoder deltas), `enc_watch.py` (log encoder
-  counts while wheels are turned by hand).
+- **`fleet_explore.py`**: random maze exploration on the three front ToF
+  sensors: forward, ease off and steer away from the closer wall, back up
+  when blocked, gentle arc through a random angle away from the closer side.
+- **`fleet_map.py`**, **`fleet_web.py`**: a live occupancy map per calibrated
+  robot (ToF rays from the odometry pose interpolated at each frame's time,
+  scan matching for drift correction) and the HTTP page that shows it next to
+  the robot's camera stream with per-robot Start / Stop / Reset map and STOP
+  ALL (`--web PORT` on the server or the explore script).
+- **`postprocess/`**: `maze_map.py` replays a capture through the same mapper
+  and renders it; README inside.
+- **`bench/`**: `serial_log.py` (a robot's USB boot log, optionally sending a
+  command), `motor_pulse.py` (pulse each wheel by chip ID with raw PWM or,
+  with `--speed`, through the speed loop; `--swap` for crossed sides),
+  `forward_test.py` (closed-loop 0.5 m through the waypoint controller),
+  `heading_watch.py` (IMU yaw against the encoder heading while the robot is
+  turned by hand), `explore.py` (headless exploration with a live status
+  line, optional `--web`), `tof_grid.py` (one sensor's 8×8 grid live, for
+  mounting orientation), `enc_watch.py` (encoder counts while wheels are
+  turned by hand).
 - **Rig tools** (`host/.venv`, `requirements.txt`): `quick_test.py`,
   `runner.py`, `collect_round.py`, `collect_video_round.py`, `orient.py`, the
   `plot_*.py` viewers, `analyze.py`, `quick_report.py`.
@@ -226,11 +253,14 @@ RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/fleet_server.py --config c
 cd host && .venv/bin/python -m pytest -q tests
 ```
 
-The suite covers the USB protocol and every command against the synthetic
+The 62 tests cover the USB protocol and every command against the synthetic
 device, the dihedral transforms and trial runner, and the fleet: Python/C++
-packet compatibility (the C++ command guard is compiled and run), bad and
-fragmented packets, duplicate IDs, token checks, per-robot fault isolation,
-lease expiry, reconnects, calibration gating, and full captures with three
+packet compatibility (the C++ command guard is compiled and run, including
+the speed, config and sensor commands), bad and fragmented packets, duplicate
+IDs, token checks, per-robot fault isolation, lease expiry, reconnects,
+calibration gating, side-swapped profiles, gyro heading with encoder
+fallback, exploration in a simulated box without wall contact, the live map
+and scan matcher, the web page's endpoints, and full captures with three
 simulated sensors per robot.
 
 ## Differences from the marker_study rig
@@ -338,7 +368,8 @@ tape, blinding for LED), `quick_summary.txt`, and the `quick_*.png` figures.
 - `FLEET_PROTOCOL.md` — the Wi-Fi fleet protocol: envelope, packet kinds,
   handshake, command guard, capture format.
 - `WIFI_FLEET.md` — router requirements, first USB install, robot profiles and
-  calibration, the physical 0.5 m test, OTA updates.
+  calibration, the physical 0.5 m test, maze exploration, the live map page,
+  OTA updates.
 - `VALIDATION_2026-07-28.md`, `VALIDATION_WIFI_2026-09-15.md` — validation
   records of the rig package and of the fleet software.
 - `marker_study_reference.md` — the original rig README: command reference,

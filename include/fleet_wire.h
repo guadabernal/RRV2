@@ -13,7 +13,7 @@ constexpr size_t MAX_PAYLOAD = 4096;
 constexpr uint16_t MAX_LEASE_MS = 350;
 constexpr uint32_t MAX_COMMAND_AGE_MS = 500;
 enum Type : uint8_t { HELLO = 1, STATE = 2, TOF = 3, ACK = 4, COMMAND = 5, LOG = 6, IMU = 7 };
-enum Op : uint8_t { WELCOME = 0, DRIVE = 1, STOP = 2, DRIVE_SPEED = 3, CONFIG = 4 };
+enum Op : uint8_t { WELCOME = 0, DRIVE = 1, STOP = 2, DRIVE_SPEED = 3, CONFIG = 4, SENSORS = 5 };   // SENSORS: 37-byte layout, byte 1 = 1 run the sensors, 0 idle
 // Command payload sizes by opcode. WELCOME/DRIVE/STOP: <B b b H 32s> = 37.
 // DRIVE_SPEED: <B h h H 32s> = 39 (left/right counts per second). CONFIG:
 // <B 32s b b b b f f f B> = 50 (token, motor signs, encoder signs, kff, kp, ki, min pwm).
@@ -72,12 +72,13 @@ struct CommandGuard {
                const char *token, bool motorsEnabled) {
     if (n < 1 || get(h + 6, 8) != id || get(h + 14, 4) != session || strlen(token) != 32) return UNAUTHORIZED;
     uint8_t op = p[0];
-    if (op > CONFIG || n != commandSize(op) || memcmp(p + tokenOffset(op), token, 32)) return UNAUTHORIZED;
+    if (op > SENSORS || n != commandSize(op) || memcmp(p + tokenOffset(op), token, 32)) return UNAUTHORIZED;
     uint32_t seq = uint32_t(get(h + 18, 4));
     if (!newer(seq, lastSeq)) return EXPIRED;
     lastSeq = seq;
     if (op == STOP) return OK;  // Stop remains available before welcome and after a delay.
     if (op == WELCOME) { welcomed = true; return OK; }
+    if (op == SENSORS) return p[1] > 1 ? INVALID : welcomed ? OK : UNAUTHORIZED;   // no lease, no motors involved
     if (op == CONFIG) {
       SpeedConfig c;
       if (!decodeConfig(p, c)) return INVALID;

@@ -17,6 +17,7 @@ int sock = -1;
 bool connecting = false, enabled = false, otaStarted = false, updating = false;
 uint32_t retryAt = 0, connectionAt = 0, txSeq = 0, lastStateAt = 0, queuedAt = 0, lastFlushAt = 0, extraCaps = 0;
 bool flushNow = false;   // an ACK is waiting; do not hold it for the flush cadence
+bool sensorsWanted = false;   // host asked for the sensors (SENSORS command); cleared with the session
 fleet::CommandGuard guard;
 char idText[17], hostname[24];
 uint8_t tx[8192], rx[fleet::HEADER_SIZE + fleet::MAX_COMMAND];
@@ -31,7 +32,7 @@ void disconnect() {
   flushNow = false;
   if (stopMotors && (sock >= 0 || guard.welcomed)) stopMotors();
   if (sock >= 0) close(sock);
-  sock = -1; connecting = false; guard.welcomed = false;
+  sock = -1; connecting = false; guard.welcomed = false; sensorsWanted = false;
   txSize = txSent = rxSize = 0; rxWant = 0;
   retryAt = millis() + 2000;
 }
@@ -106,6 +107,8 @@ void receive() {
         fleet::SpeedConfig c; fleet::decodeConfig(p, c);
         FleetSpeedConfig fc = {{c.motorSign[0], c.motorSign[1]}, {c.encSign[0], c.encSign[1]}, c.kff, c.kp, c.ki, c.minPwm};
         if (configureCb) configureCb(fc);
+      } else if (p[0] == fleet::SENSORS) {
+        sensorsWanted = p[1] != 0;
       } else stopMotors();
     } else {
       stopMotors();
@@ -227,6 +230,7 @@ void fleetSendImu(uint32_t seq, const float q[4], const float gyro[3], const flo
 }
 void fleetSetCapability(uint32_t bit, bool on) { if (on) extraCaps |= bit; else extraCaps &= ~bit; }
 bool fleetOwnsMotors() { return guard.welcomed; }
+bool fleetSensorsWanted() { return guard.welcomed && sensorsWanted; }
 bool fleetUpdating() { return updating; }
 void fleetStopSession() { disconnect(); }
 const char *fleetRobotId() { return idText; }
