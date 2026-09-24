@@ -7,7 +7,10 @@
 
 namespace imu {
 namespace {
-constexpr uint32_t SPI_HZ = 1000000;        // bring-up speed; raise to 3 MHz once stable
+#ifndef IMU_SPI_HZ
+#define IMU_SPI_HZ 1000000                    // bring-up speed; raise to 3 MHz once stable, lower for a marginal line
+#endif
+constexpr uint32_t SPI_HZ = IMU_SPI_HZ;
 constexpr size_t RX_MAX = 1024;             // the advertisement alone is ~300-400 bytes
 constexpr uint32_t INT_TIMEOUT_MS = 1000;   // after reset
 constexpr uint32_t STALL_MS = 2000;         // no INT while running -> reset

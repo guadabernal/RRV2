@@ -231,15 +231,16 @@ RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/fleet_server.py --headless
 RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/bench/explore.py --robot ccac39d9b4dc --seconds 300 --web 8080
 ```
 
-Open `http://192.168.8.2:8080/` on any machine on the bench LAN. A connected robot sits idle,
-sensors asleep, until it is told to move. Each robot
-has a row with **Start** (explore, which wakes its sensors), **Stop** (which
-idles them again) and **Reset map** (a new empty
-map with the odometry origin at the robot's current position and heading);
-**STOP ALL** in the header stops every robot. Click a row to view that
-robot: the live map with the corrected path (red) and the robot (green), its
-camera stream beside it when its profile has a `camera_url` (robot 4:
-`http://192.168.8.201:81/stream`), and a status block. The page is plain HTTP without authentication. The
+Open `http://192.168.8.2:8080/` on any machine on the bench LAN. A connected
+robot sits idle, sensors asleep, until it is told to move. Every robot with a
+profile has a card (name, chip ID, connected in green or not connected in
+red) with **Start** (explore, which wakes its sensors) and **Stop** (which
+idles them again); **STOP ALL** and **RESET MAP** (a new empty map for every
+robot, origin at its current pose) are in the header. The top row shows the
+live maps of robots 1 to 3, the bottom row the camera stream of the robot
+whose profile has a `camera_url` (robot 4: `http://192.168.8.201:81/stream`)
+and the merged map, which for now is robot 1's map. A status line per
+connected robot is at the bottom. The page is plain HTTP without authentication. The
 explore script also writes the map PNG under `data/maps/` every few seconds
 and at the end; `host/postprocess/maze_map.py` rebuilds a map from any
 capture with the same code and different settings.

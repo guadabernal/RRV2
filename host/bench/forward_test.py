@@ -26,11 +26,16 @@ ap.add_argument("--config", type=Path, default=ROOT / "configs" / "fleet.local.j
 ap.add_argument("--capture-dir", type=Path, default=ROOT / "data")
 ap.add_argument("--wait", type=float, default=40, help="seconds to wait for the robot")
 ap.add_argument("--token", default=os.getenv("RRV2_FLEET_TOKEN", ""))
+ap.add_argument("--no-imu", action="store_true", help="steer on the encoder heading only for this run")
 a = ap.parse_args()
 
 
 async def main():
-    server = FleetServer(a.token, load_profiles(a.config), a.capture_dir)
+    profiles = load_profiles(a.config)
+    if a.no_imu:
+        from dataclasses import replace
+        profiles = {k: replace(v, imu_heading=False) for k, v in profiles.items()}
+    server = FleetServer(a.token, profiles, a.capture_dir)
     await server.start(a.bind, a.port)
     key = a.robot.lower()
     t0 = time.monotonic()
@@ -52,7 +57,18 @@ async def main():
     e0 = (s.state["encoder_left"], s.state["encoder_right"])
     x0, y0, h0, he0 = s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad, s.odom.enc_heading_rad
     started = time.monotonic()
-    await server.forward([key], a.distance)
+    while True:   # a fresh session can drop and reconnect in its first second: follow it and retry briefly
+        s = server.sessions.get(key) or s
+        try:
+            await server.forward([key], a.distance)
+            break
+        except ValueError as exc:
+            if time.monotonic() - started > 6 or "telemetry" not in str(exc):
+                raise
+            await asyncio.sleep(.2)
+    started = time.monotonic()
+    e0 = (s.state["encoder_left"], s.state["encoder_right"])
+    x0, y0, h0, he0 = s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad, s.odom.enc_heading_rad
     last = 0.0
     while s.goal and s.goal.status in ("moving", "stopping"):
         await asyncio.sleep(.05)

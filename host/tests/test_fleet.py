@@ -311,7 +311,7 @@ def test_web_page_map_and_controls(tmp_path):
             status, body = await http("GET", "/robots")
             assert json.loads(body)[0]["calibrated"] is True
             rays_before = server.sessions[key].map.rays
-            status, body = await http("POST", f"/reset/{key}")
+            status, body = await http("POST", "/reset")
             assert status == 200 and rays_before > 0 and server.sessions[key].map.rays == 0
             assert server.sessions[key].odom.pose.x_m == 0 and server.sessions[key].odom.previous is None
             await asyncio.sleep(.4)
@@ -387,6 +387,7 @@ def test_swapped_sides_map_chassis_to_driver_channels(tmp_path):
             await until(lambda: any(c[2] == wire.DRIVE_SPEED for c in robot.commands))
             op, left, right = next(c[2:5] for c in robot.commands if c[2] == wire.DRIVE_SPEED)
             assert right > 0 and abs(left - 2 * right) <= 1   # chassis-right wheel (2000 counts/rev) rides on channel L
+            assert robot.sensors_on                            # SENSORS is not a drive command: its flag must not be swapped
             await server.stop()
         finally:
             await cleanup(server, tasks)

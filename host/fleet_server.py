@@ -93,6 +93,7 @@ class Session:
     tof: dict | None = None
     imu: dict | None = None
     imu_yaw: float | None = None
+    imu_gap_s: float = 1.0       # smoothed interval between IMU packets; the heading is fused only at full rate
     last_imu_at: float = 0
     imu_count: int = 0
     goal: Waypoint | None = None
@@ -154,7 +155,8 @@ class FleetServer:
             raise ConnectionError("command acknowledgment backlog")
         s.tx_seq = (s.tx_seq + 1) & 0xFFFFFFFF
         p = s.profile
-        ch_left, ch_right = to_channels(p, left, right)   # chassis sides -> driver channels
+        # Chassis sides -> driver channels, for the drive commands only (SENSORS carries a flag in byte 1).
+        ch_left, ch_right = to_channels(p, left, right) if op in (wire.DRIVE, wire.DRIVE_SPEED) else (left, right)
         if op == wire.DRIVE_SPEED:
             payload = wire.pack_speed(ch_left, ch_right, 300, self.token)
         elif op == wire.CONFIG:
@@ -258,7 +260,8 @@ class FleetServer:
                 if s.state.get(name) != data[name]:
                     s.last_change[i] = now
             if s.profile.calibrated and s.capabilities & wire.ENCODERS:
-                fresh = s.imu_yaw is not None and now - s.last_imu_at < .25
+                # Fuse the gyro heading only from a full-rate stream: the 4 Hz idle keep-alive lags too much to steer on.
+                fresh = s.imu_yaw is not None and now - s.last_imu_at < .25 and s.imu_gap_s < .05
                 s.odom.update(data["encoder_left"], data["encoder_right"], packet.uptime_ms, s.imu_yaw if fresh else None)
                 if s.map:
                     s.map.add_pose(packet.uptime_ms, s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad)
@@ -291,6 +294,8 @@ class FleetServer:
             data = wire.unpack_imu(packet.payload)
             s.imu = data
             s.imu_yaw = yaw_from_quat(*data["quat"])
+            if s.last_imu_at:
+                s.imu_gap_s = .8 * s.imu_gap_s + .2 * min(1.0, now - s.last_imu_at)
             s.last_imu_at = now
             s.imu_count += 1
         elif packet.kind == wire.ACK:
@@ -425,6 +430,12 @@ class FleetServer:
     async def sensors(self, keys: list[str] | None, on: bool):
         for s in [s for k, s in self.sessions.items() if s.connected and (keys is None or k in keys)]:
             await self.set_sensors(s, on)
+
+    async def reset_maps(self):
+        """Fleet-wide restart of the mapping: every connected robot gets a new map and origin."""
+        for key, s in list(self.sessions.items()):
+            if s.connected:
+                await self.reset_map(key)
 
     async def reset_map(self, key: str):
         """Start mapping from zero: new map, odometry origin at the robot's current position and heading."""
@@ -564,12 +575,12 @@ async def run(args, publish=None, ready=None, shutdown=None):
     server = FleetServer(DEMO_TOKEN if args.demo else args.token, profiles, args.capture_dir, args.max_robots)
     tasks = []
     result = 0
+    web = None
     try:
         await server.start(args.bind or ("127.0.0.1" if args.demo else "0.0.0.0"), args.port)
         if ready:
             ready(server)
         print(f"Fleet listening on {server.address}; capture: {server.recorder.path}", flush=True)
-        web = None
         if getattr(args, "web", None):
             from fleet_web import WebServer
             web = WebServer(server, args.bind or "0.0.0.0", args.web)
