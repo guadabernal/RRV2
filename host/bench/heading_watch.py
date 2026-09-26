@@ -42,9 +42,11 @@ async def main():
             print("robot not ready"); await server.close(); return 1
         await asyncio.sleep(.1)
     await asyncio.sleep(.5)
+    await server.sensors([key], True)          # wake the sensors: the IMU is at its keep-alive rate while idle
+    await asyncio.sleep(1.0)
     print(f"robot {key} fw={s.firmware} imu={'online' if s.capabilities & 8 else 'OFFLINE'} "
           f"imu_heading={s.profile.imu_heading} imu_yaw_sign={s.profile.imu_yaw_sign}")
-    print("   t   imu yaw   fused heading   encoder heading   encoders L/R   imu pkts")
+    print("   t   imu yaw   fused heading   encoder heading   encoders L/R   imu pkts   (imu roll / pitch)")
     yaw0 = None
     started = time.monotonic()
     while time.monotonic() - started < a.seconds:
@@ -58,9 +60,16 @@ async def main():
         if yaw is not None and yaw0 is None:
             yaw0 = yaw
         rel = math.degrees((yaw - yaw0 + math.pi) % (2 * math.pi) - math.pi) if yaw is not None else float("nan")
+        rp = ""
+        if s.imu:
+            i, j, k, w = s.imu["quat"]
+            roll = math.degrees(math.atan2(2 * (w * i + j * k), 1 - 2 * (i * i + j * j)))
+            pitch = math.degrees(math.asin(max(-1, min(1, 2 * (w * j - k * i)))))
+            rp = f"   ({roll:+6.1f} / {pitch:+6.1f})"
         print(f"{time.monotonic() - started:5.1f}  {rel:+7.1f}   {math.degrees(s.odom.pose.heading_rad):+7.1f}         "
-              f"{math.degrees(s.odom.enc_heading_rad):+7.1f}         {s.state['encoder_left']:+7d}/{s.state['encoder_right']:+7d}   {s.imu_count}")
+              f"{math.degrees(s.odom.enc_heading_rad):+7.1f}         {s.state['encoder_left']:+7d}/{s.state['encoder_right']:+7d}   {s.imu_count}{rp}")
     print(f"heading steps: imu {s.odom.imu_steps} / encoders {s.odom.encoder_steps}")
+    await server.sensors([key], False)
     await server.close()
     return 0
 

@@ -14,7 +14,7 @@ the rig's capture and analysis tools run here as they are.
 | Robot | Module | Board file | Build envs | Sensors |
 |---|---|---|---|---|
 | 1 | XIAO ESP32S3 Plus, 16 MB | `include/boards/plus.h` | `rrv2`, `rrv2_ota` | 3 × VL53L5CX behind an LPn decoder, BNO085 over SPI |
-| 2, 3 | copies of robot 1 | `include/boards/plus.h` | `rrv2`, `rrv2_ota` | as robot 1 |
+| 2, 3 | compact chassis, same Plus carrier | `include/boards/plus.h` | `rrv2_wt901`, `rrv2_wt901_ota` | 3 × VL53L5CX behind an LPn decoder, WitMotion WT901 over I2C line 2 |
 | 4 "CAM" | XIAO ESP32S3 Sense, 8 MB + 8 MB PSRAM | `include/boards/cam.h` | `rrv2_cam`, `rrv2_cam_ota` | 2 × VL53L5CX on one bus, OV3660 camera |
 
 Current state of each robot, verified features, and open items are in
@@ -38,6 +38,7 @@ RRV2/
 │   ├── fleet_network.cpp         Wi-Fi fleet client: TCP stream, command guard, ArduinoOTA
 │   ├── tof_multi.cpp             multi-sensor VL53L5CX bring-up (three bus topologies)
 │   ├── imu_bno085.cpp            BNO085 SHTP-over-SPI transport in its own task
+│   ├── imu_wt901.cpp             WT901 over I2C (line 2), same imu:: API; built with -DRRV2_IMU_WT901
 │   ├── camera_stream.cpp         CAM board: HTTP viewer, JPEG capture, MJPEG stream, sensor standby
 │   ├── bringup.cpp               bare-metal console: motor ramp, encoder direction, I2C scan
 │   ├── conntest.cpp              connection test: USB, both I2C lines, BNO085 over SPI/I2C/UART
@@ -50,6 +51,9 @@ RRV2/
 │   ├── fleet_config.h            network defaults and RRV2_HAS_* hardware flags
 │   ├── fleet_wire.h              fleet packet format and command guard (shared with the host tests)
 │   ├── fleet_network.h, tof_multi.h, imu_bno085.h, camera_stream.h
+├── arduino/                      stand-alone Arduino IDE sketches for bench checks
+│   ├── bno085_serial/            BNO085 over SPI: prints each handshake stage and the readings
+│   └── encoder_serial/           both encoders: counts, deltas and raw pin levels; l / r pulse a motor
 ├── PROTOCOL.md                   USB wire protocol (v1 + §6 motor commands)
 ├── docs/
 │   ├── FLEET_PROTOCOL.md         Wi-Fi fleet protocol
@@ -83,6 +87,7 @@ RRV2/
 |---|---|---|
 | `rrv2` | Plus | robot firmware for robots 1–3, USB upload |
 | `rrv2_ota` | Plus | same image over Wi-Fi (`espota`, password from `RRV2_OTA_PASSWORD`) |
+| `rrv2_wt901`, `rrv2_wt901_ota` | Plus | the same firmware with a WT901 on I2C line 2 instead of the BNO085 (robots 2 and 3) |
 | `rrv2_cam` | Sense | robot firmware for robot 4, USB upload |
 | `rrv2_cam_ota` | Sense | same over Wi-Fi |
 | `bringup` | either | bare-metal console at 115200: motor ramp, encoder direction, I2C scan |
@@ -148,7 +153,11 @@ I2C lines, selected by the board file:
 The bus runs at 1 MHz with a 400 kHz fallback. Config commands over USB act on
 position A; the other positions copy A's settings at boot.
 
-**IMU.** The BNO085 is driven over SPI by a small SHTP transport that follows
+**IMU.** Two options behind one `imu::` API, chosen by the build env. On
+robots 2 and 3 a WitMotion WT901 sits on I2C line 2 (GPIO41/42, internal
+pull-ups, 100 kHz), polled from the main loop every 20 ms in 6-axis mode; its
+Euler angles are turned into the same quaternion packet. On robots 1 and 4
+the BNO085 is driven over SPI by a small SHTP transport that follows
 the no-WAKE rules: every transaction happens inside an INT window, host writes
 ride the next window, and the sensor is serviced from its own task so INT is
 answered within a millisecond. The game rotation vector (gyro and

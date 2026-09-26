@@ -127,7 +127,12 @@ static bool     tofOk = false;
 // BNO085 IMU (board file says whether it exists and on which pins). Handled by
 // src/imu_bno085.cpp in its own task; the loop forwards samples to the fleet
 // and answers the USB IMU command from the latest copy.
+#ifdef RRV2_IMU_WT901
+#define WT901_I2C_HZ 100000  // no external pull-ups on I2C line 2: the ESP32's internal ones at 100 kHz
+#define IMU_REPORT_MS 20     // WT901 polled at 50 Hz (each poll is a 24-byte burst, about 2.5 ms at 100 kHz)
+#else
 #define IMU_REPORT_MS 10
+#endif
 static bool     imuOk = false;
 static imu::Sample imuLast;
 static uint32_t i2cHz = I2C_HZ;
@@ -1260,10 +1265,21 @@ static void serviceTofBringUp() {
 
 static void bringUpImu() {
   imuOk = imu::begin(IMU_REPORT_MS);
+#ifdef RRV2_IMU_WT901
+  pinMode(I2C2_SDA_PIN, INPUT_PULLUP); pinMode(I2C2_SCL_PIN, INPUT_PULLUP);
+  Wire1.begin(I2C2_SDA_PIN, I2C2_SCL_PIN, WT901_I2C_HZ);   // the driver keeps the internal pull-ups on
+  Wire1.setTimeOut(20);
+  if (imuOk) logf("init: WT901 on I2C line 2 (SDA=%d SCL=%d, %lu Hz, internal pull-ups), polled every %d ms; status lines follow as imu:",
+                  I2C2_SDA_PIN, I2C2_SCL_PIN, (unsigned long)WT901_I2C_HZ, IMU_REPORT_MS);
+#else
   if (imuOk) logf("init: BNO085 task started (SPI, reports every %d ms); status lines follow as imu:", IMU_REPORT_MS);
+#endif
 }
 
 static void pollImu() {
+#ifdef RRV2_IMU_WT901
+  if (imuOk && !fleetUpdating()) imu::poll(Wire1, WT901_I2C_HZ);   // own bus (I2C line 2), nothing to share with the ToF
+#endif
   while (const char *m = imu::takeLog()) logf("imu: %s", m);
   static bool wasOnline = false;
   bool on = imu::online();

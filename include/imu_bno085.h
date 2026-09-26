@@ -3,8 +3,11 @@
 // SHTP transport per the bring-up spec: every transaction happens inside an INT
 // window, one CS assertion per packet, host writes ride the next window
 // full-duplex. Runs in its own FreeRTOS task so INT is serviced within ~1 ms.
+// With -DRRV2_IMU_WT901 the same API is served by src/imu_wt901.cpp (WitMotion
+// WT901 on I2C line 2, polled from the main loop via imu::poll).
 #include <stdint.h>
 #include <stddef.h>
+class TwoWire;
 
 namespace imu {
 struct Sample {
@@ -28,5 +31,7 @@ Stats stats();
 const char *takeLog();           // next queued status line (call from the main loop), or nullptr
 // Diagnostics: park the RST line at 0 or 1 with the task paused (-1 resumes), and read INT.
 void hold(int level);
+// WT901 build only: one I2C poll from the main loop on the given bus at busHz. No-op for the BNO085.
+void poll(TwoWire &bus, uint32_t restoreHz);
 int  intLevel();
 }  // namespace imu

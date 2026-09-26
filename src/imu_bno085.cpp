@@ -1,6 +1,6 @@
 #include "imu_bno085.h"
 #include "board_config.h"
-#if IMU_BNO085
+#if IMU_BNO085 && !defined(RRV2_IMU_WT901)
 #include <Arduino.h>
 #include <SPI.h>
 #include <string.h>
@@ -231,6 +231,7 @@ bool begin(uint16_t reportMs) {
   return true;
 }
 bool online() { return isOnline; }
+void poll(TwoWire &, uint32_t) {}
 void setRate(uint16_t ms) { if (ms && ms != reportInterval) { reportInterval = ms; rateChange = true; } }
 void hold(int level) { if (txQueue) holdReset = level; }
 int  intLevel() { return digitalRead(IMU_INT_PIN); }
@@ -253,10 +254,11 @@ const char *takeLog() {
 }
 }  // namespace imu
 
-#else
+#elif !defined(RRV2_IMU_WT901)
 namespace imu {
 bool begin(uint16_t) { return false; }
 bool online() { return false; }
+void poll(TwoWire &, uint32_t) {}
 void setRate(uint16_t) {}
 void hold(int) {}
 int  intLevel() { return 1; }
