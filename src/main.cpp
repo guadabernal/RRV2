@@ -129,7 +129,7 @@ static bool     tofOk = false;
 // and answers the USB IMU command from the latest copy.
 #ifdef RRV2_IMU_WT901
 #define WT901_I2C_HZ 100000  // no external pull-ups on I2C line 2: the ESP32's internal ones at 100 kHz
-#define IMU_REPORT_MS 20     // WT901 polled at 50 Hz (each poll is a 24-byte burst, about 2.5 ms at 100 kHz)
+#define IMU_REPORT_MS 10     // WT901 polled at 100 Hz (each poll is a 24-byte burst, about 2.5 ms at 100 kHz); heading lag matters on the narrow track
 #else
 #define IMU_REPORT_MS 10
 #endif
