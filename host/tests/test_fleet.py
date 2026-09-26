@@ -275,6 +275,36 @@ def test_simulated_robot_stops_at_the_edge_of_the_ground(tmp_path):
     asyncio.run(scenario())
 
 
+def test_exploration_and_map_survive_a_quick_reconnect(tmp_path):
+    async def scenario():
+        profiles = demo_profiles(1)
+        key = next(iter(profiles))
+        profiles[key] = replace(profiles[key], track_width_m=.06, cruise_speed_mps=.1)
+        server = FleetServer(DEMO_TOKEN, profiles, tmp_path)
+        await server.start("127.0.0.1", 0)
+        robot = SimRobot(1, profiles[key], DEMO_TOKEN, tof=True, arena=(1.0, 0.8))
+        tasks = [asyncio.create_task(robot.run("127.0.0.1", server.port))]
+        try:
+            await until(lambda: len(server.sessions) == 1 and server.sessions[key].speed_mode and server.sessions[key].state)
+            await server.explore([key], ExploreConfig(seed=5, cliff_detect=False))
+            first = server.sessions[key]
+            await until(lambda: first.map.rays > 0 and first.explorer.turns >= 1, 25)
+            rays, x = first.map.rays, first.odom.pose.x_m
+            robot.writer.close()                                   # the Wi-Fi hiccup
+            await until(lambda: server.sessions[key] is not first and server.sessions[key].ready)
+            second = server.sessions[key]
+            assert second.map is first.map and second.odom is first.odom      # carried over
+            await until(lambda: second.explorer is not None, 6)             # exploration resumed by itself
+            await until(lambda: second.map.rays > rays, 10)
+            assert abs(second.odom.pose.x_m - x) < .2
+            assert any("resumed" in e for e in server.events)
+            await server.stop([key])
+            await until(lambda: second.explorer is None)
+        finally:
+            await cleanup(server, tasks)
+    asyncio.run(scenario())
+
+
 def test_simulated_robot_explores_a_box_without_touching_the_walls(tmp_path):
     async def scenario():
         profiles = demo_profiles(1)

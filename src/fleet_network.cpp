@@ -37,10 +37,17 @@ void disconnect() {
   retryAt = millis() + 2000;
 }
 
+uint32_t droppedFrames = 0;   // sensor packets skipped because the link was momentarily full
+
 bool queue(fleet::Type type, const uint8_t *data, size_t size) {
   if (sock < 0 || connecting) return false;
-  if (size > fleet::MAX_PAYLOAD || txSize + fleet::HEADER_SIZE + size > sizeof(tx)) {
-    disconnect();  // Slow readers cannot hold stale motion or an unbounded sensor backlog.
+  if (size > fleet::MAX_PAYLOAD) { disconnect(); return false; }
+  if (txSize + fleet::HEADER_SIZE + size > sizeof(tx)) {
+    // The radio has stalled for a moment. Sensor frames and log lines are
+    // perishable: skip them and keep the link. Only the control packets
+    // (HELLO, STATE, ACK) are worth breaking the session over.
+    if (type == fleet::TOF || type == fleet::IMU || type == fleet::LOG) { ++droppedFrames; return false; }
+    disconnect();
     return false;
   }
   if (txSize == 0) queuedAt = millis();
@@ -207,7 +214,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     if (n > 0) txSent += n;
     else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) { disconnect(); return; }
     if (txSent == txSize) txSent = txSize = 0;
-    else if (now - queuedAt > 250) disconnect();
+    else if (now - queuedAt > 1500) disconnect();   // a real stall, not a Wi-Fi hiccup: the host's own timeouts have long fired
   }
 }
 
@@ -230,6 +237,7 @@ void fleetSendImu(uint32_t seq, const float q[4], const float gyro[3], const flo
 }
 void fleetSetCapability(uint32_t bit, bool on) { if (on) extraCaps |= bit; else extraCaps &= ~bit; }
 bool fleetOwnsMotors() { return guard.welcomed; }
+uint32_t fleetDroppedFrames() { return droppedFrames; }
 bool fleetSensorsWanted() { return guard.welcomed && sensorsWanted; }
 bool fleetUpdating() { return updating; }
 void fleetStopSession() { disconnect(); }

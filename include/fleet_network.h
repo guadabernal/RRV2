@@ -34,6 +34,7 @@ void fleetSetCapability(uint32_t bit, bool on);
 #endif
 
 bool fleetOwnsMotors();
+uint32_t fleetDroppedFrames();   // sensor packets skipped while the radio was stalled (link kept)
 bool fleetSensorsWanted();   // a welcomed host has asked for the sensors to run (SENSORS command)
 bool fleetUpdating();
 void fleetStopSession();

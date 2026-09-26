@@ -99,6 +99,7 @@ class Session:
     imu_count: int = 0
     goal: Waypoint | None = None
     explorer: Explorer | None = None
+    resume_explore: ExploreConfig | None = None   # exploration to restart once this reconnected session is ready
     map: LiveMap | None = None
     status: str = "handshake"
     last_command: str = ""
@@ -200,16 +201,26 @@ class FleetServer:
                 oldest = next((k for k, value in self.sessions.items() if not value.connected), None)
                 if oldest:
                     del self.sessions[oldest]
+            old = self.sessions.get(key)
             s = Session(first.robot_id, first.session_id, writer,
                         self.profiles.get(key, Profile(name=f"Robot {key[-6:]}")), capabilities,
                         firmware.rstrip(b"\0").decode("utf-8", errors="replace"),
                         writer.get_extra_info("peername")[0], first.seq, first.uptime_ms)
+            # A robot back within a minute without rebooting (its uptime kept counting) has
+            # not moved much: the lease stopped its motors. Its odometry, map and exploration
+            # carry over, so a Wi-Fi hiccup does not end a run or wipe a map.
+            carried = old is not None and not old.connected and old.last_state_at and \
+                time.monotonic() - old.last_state_at < 60 and first.uptime_ms >= old.uptime_ms
+            if carried:
+                s.odom, s.map, s.trajectory = old.odom, old.map, old.trajectory
+                s.resume_explore = old.explorer.cfg if old.explorer else None
             self.sessions[key] = s
             writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.recorder.write(key, "hello", session_id=s.session_id, seq=first.seq,
                                 uptime_ms=first.uptime_ms, capabilities=capabilities,
                                 firmware=s.firmware, peer=s.peer, profile=asdict(s.profile))
-            self.event(s, "connected; local odometry origin reset")
+            self.event(s, "reconnected; odometry and map carried over" + (", exploration resuming" if s.resume_explore else "")
+                       if carried else "connected; local odometry origin reset")
             await self._send(s, wire.WELCOME)
             s.controller = asyncio.create_task(self._controller(s))
             while not self.closing:
@@ -242,7 +253,7 @@ class FleetServer:
                 s.status = "offline"
                 if s.goal and s.goal.status in ("moving", "stopping"):
                     s.goal.status, s.goal.reason = "fault", "connection lost"
-                self.event(s, "offline; waypoint will not resume on reconnect")
+                self.event(s, "offline; a waypoint will not resume, an exploration resumes if the robot is back within a minute")
             writer.close()
             try:
                 await asyncio.wait_for(writer.wait_closed(), .3)
@@ -335,6 +346,9 @@ class FleetServer:
             elif op == wire.CONFIG:
                 s.speed_mode = True
                 self.event(s, "wheel-speed control configured from the profile")
+                if s.resume_explore is not None:
+                    cfg, s.resume_explore = s.resume_explore, None
+                    asyncio.create_task(self._resume_explore(s, cfg))
         elif packet.kind == wire.LOG:
             data = dict(text=packet.payload.decode("utf-8", errors="replace"))
             self.events.append(f"{s.key}: {data['text']}")
@@ -517,6 +531,17 @@ class FleetServer:
         except (OSError, ValueError, asyncio.TimeoutError) as exc:
             self.event(s, f"controller stopped: {str(exc) or type(exc).__name__}")
             s.writer.close()
+
+    async def _resume_explore(self, s: Session, cfg: ExploreConfig):
+        try:
+            for _ in range(30):                       # fresh state first (the explorer's preflight needs it)
+                if s.state and time.monotonic() - s.last_state_at < .35:
+                    break
+                await asyncio.sleep(.1)
+            await self.explore([s.key], cfg)
+            self.event(s, "exploration resumed after the reconnect")
+        except (ValueError, OSError, asyncio.TimeoutError) as exc:
+            self.event(s, f"exploration not resumed: {exc}")
 
     async def _explore_step(self, s: Session, now: float):
         ex = s.explorer
