@@ -1,6 +1,6 @@
 """Small HTTP server for the fleet: a live map page next to the camera stream.
 
-GET  /                  the page: robot cards (Start / Stop), STOP ALL and RESET MAP, maps of robots 1-3, camera + merged map
+GET  /                  the page: robot cards (Start / Stop), STOP ALL and RESET MAP, live maps of robots 1-3
 GET  /robots            JSON list of robots
 GET  /status/<id>       JSON status of one robot (pose, explorer state, ranges, map stats)
 GET  /map/<id>.png      the robot's live occupancy map with its corrected path
@@ -38,7 +38,6 @@ PAGE = """<!doctype html>
  .robot .row button{font-size:13px;padding:4px 10px} .robot .ex{font-size:12px;color:#aab;margin-left:auto}
  main{padding:12px 16px}
  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
- .grid.bottom{grid-template-columns:2fr 1fr}
  .panel{background:#1b1b1b;padding:8px;border-radius:8px;min-height:120px}
  .panel h2{margin:0 0 6px 0;font-size:14px;font-weight:600;color:#aaa;display:flex;justify-content:space-between}
  .panel h2 span{font-weight:400;font-size:12px;color:#8a8}
@@ -50,16 +49,12 @@ PAGE = """<!doctype html>
 <div id="robots"></div>
 <main>
  <div class="grid" id="maps"></div>
- <div class="grid bottom">
-  <div class="panel" id="campanel"><h2>Camera <span id="camname"></span></h2><img id="cam" alt="camera" hidden><div class="empty" id="camempty">no camera stream</div></div>
-  <div class="panel"><h2>Merged map <span>(robot 1's map for now)</span></h2><img id="merged" alt="merged map" hidden><div class="empty" id="mergedempty">waiting for robot 1</div></div>
- </div>
 </main>
 <div id="status"></div>
 <script>
 const SLOTS = [["1", "Robot 1"], ["2", "Robot 2"], ["3", "Robot 3"]];   // top row: maps of robots 1-3 by profile name
 const $ = id => document.getElementById(id);
-let list = [], selected = null, camUrl = "";
+let list = [], selected = null;
 function num(r){ const m = /\\d+/.exec(r.name); return m ? m[0] : null; }
 async function post(path){ const r = await fetch(path, {method:'POST'}); $('note').textContent = await r.text(); setTimeout(() => $('note').textContent = '', 4000); }
 $('stopall').onclick = () => post('/stop');
@@ -90,14 +85,8 @@ $('robots').onclick = e => {
 setInterval(() => {
   const t = Date.now();
   for (const [n] of SLOTS) { const r = list.find(x => num(x) === n); if (r && r.connected && r.calibrated) $('map' + n).src = '/map/' + r.robot_id + '.png?t=' + t; }
-  const one = list.find(x => num(x) === '1');
-  if (one && one.connected && one.calibrated) { $('merged').hidden = false; $('mergedempty').hidden = true; $('merged').src = '/map/' + one.robot_id + '.png?t=' + t; }
-  else { $('merged').hidden = true; $('mergedempty').hidden = false; }
 }, 500);
 setInterval(async () => {
-  const cam = list.find(x => x.connected && x.camera_url) || list.find(x => x.camera_url);
-  const url = cam && cam.connected ? cam.camera_url : "";
-  if (url !== camUrl) { camUrl = url; $('cam').hidden = !url; $('camempty').hidden = !!url; $('cam').src = url || ''; $('camname').textContent = cam ? cam.name : ''; }
   const lines = [];
   for (const r of list) {
     if (!r.connected) continue;

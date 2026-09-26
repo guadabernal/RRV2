@@ -255,11 +255,8 @@ robot sits idle, sensors asleep, until it is told to move. Every robot with a
 profile has a card (name, chip ID, connected in green or not connected in
 red) with **Start** (explore, which wakes its sensors) and **Stop** (which
 idles them again); **STOP ALL** and **RESET MAP** (a new empty map for every
-robot, origin at its current pose) are in the header. The top row shows the
-live maps of robots 1 to 3, the bottom row the camera stream of the robot
-whose profile has a `camera_url` (robot 4: `http://192.168.8.201:81/stream`)
-and the merged map, which for now is robot 1's map. A status line per
-connected robot is at the bottom. The page is plain HTTP without authentication. The
+robot, origin at its current pose) are in the header. Below the cards are
+the live maps of robots 1 to 3, then a status line per connected robot. The page is plain HTTP without authentication. The
 explore script also writes the map PNG under `data/maps/` every few seconds
 and at the end; `host/postprocess/maze_map.py` rebuilds a map from any
 capture with the same code and different settings.
