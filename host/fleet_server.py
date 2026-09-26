@@ -101,6 +101,7 @@ class Session:
     explorer: Explorer | None = None
     resume_explore: ExploreConfig | None = None   # exploration to restart once this reconnected session is ready
     resume_sensors: bool = False   # the previous session had the sensors running: ask again once welcomed
+    explore_faulted: ExploreConfig | None = None   # an exploration ended by a link fault: resume it if the robot is right back
     map: LiveMap | None = None
     status: str = "handshake"
     last_command: str = ""
@@ -215,7 +216,7 @@ class FleetServer:
             if carried:
                 s.odom, s.map, s.trajectory = old.odom, old.map, old.trajectory
                 s.odom.previous = s.odom.previous_yaw = None   # re-anchor on the first packet: the gap is longer than one step
-                s.resume_explore = old.explorer.cfg if old.explorer else None
+                s.resume_explore = old.explorer.cfg if old.explorer else old.explore_faulted
                 s.resume_sensors = old.sensors_on
             self.sessions[key] = s
             writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -484,11 +485,14 @@ class FleetServer:
         self.recorder.write(s.key, "reset", session_id=s.session_id)
 
     async def halt(self, s: Session, reason="operator stop", status="stopped"):
+        if status != "fault":
+            s.explore_faulted = None
         if s.goal:
             s.goal.status, s.goal.reason = status, reason
         if s.explorer:
             ex = s.explorer
             s.explorer = None
+            s.explore_faulted = ex.cfg if status == "fault" else None
             reason = f"{reason} (explored {time.monotonic() - ex.started:.0f} s: {ex.turns} turns, {ex.backups} back-ups, {ex.cliffs} cliffs)"
             self.recorder.write(s.key, "explore_end", session_id=s.session_id, reason=reason, turns=ex.turns, backups=ex.backups)
         s.status = status
@@ -509,7 +513,9 @@ class FleetServer:
             while s.connected and not self.closing:
                 await asyncio.sleep(.05)
                 now = time.monotonic()
-                if any(now - sent > .4 for _, sent, _ in s.pending.values()):
+                # A late ACK pauses the drive commands (nothing new is sent while one is pending, and the
+                # firmware lease stops the wheels within 300 ms); only a long silence is a fault.
+                if any(now - sent > 1.5 for _, sent, _ in s.pending.values()):
                     await self.halt(s, "command acknowledgment timeout", "fault")
                     s.writer.close()
                     return
