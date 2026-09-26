@@ -255,7 +255,13 @@ robot sits idle, sensors asleep, until it is told to move. Every robot with a
 profile has a card (name, chip ID, connected in green or not connected in
 red) with **Start** (explore, which wakes its sensors) and **Stop** (which
 idles them again); **STOP ALL** and **RESET MAP** (a new empty map for every
-robot, origin at its current pose) are in the header. Below the cards are
+robot, origin at its current pose) are in the header. **Manual** on a
+card takes keyboard control of that robot: hold W, S, A or D to drive
+forward, back, left or right at 0.10 m/s and 1 rad/s, release to stop, Esc
+or the button to end it. The page renews the command every 100 ms and the
+server stops the robot 0.4 s after the last one, so a closed tab or a lost
+laptop stops it; any exploration or waypoint on that robot ends when manual
+control starts. Uncalibrated robots are driven with raw PWM. Below the cards are
 the live maps of robots 1 to 3, then a status line per connected robot. The page is plain HTTP without authentication. The
 explore script also writes the map PNG under `data/maps/` every few seconds
 and at the end; `host/postprocess/maze_map.py` rebuilds a map from any

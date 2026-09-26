@@ -100,6 +100,7 @@ class Session:
     goal: Waypoint | None = None
     explorer: Explorer | None = None
     resume_explore: ExploreConfig | None = None   # exploration to restart once this reconnected session is ready
+    manual: dict | None = None   # WASD drive: forward m/s, turn rad/s, keep-alive deadline; expires by itself
     map: LiveMap | None = None
     status: str = "handshake"
     last_command: str = ""
@@ -470,7 +471,59 @@ class FleetServer:
         self.event(s, "map and odometry origin reset")
         self.recorder.write(s.key, "reset", session_id=s.session_id)
 
+    async def manual(self, key: str, forward: float, turn: float):
+        """Manual (WASD) drive: hold `forward` m/s and `turn` rad/s (left positive) for 0.4 s,
+        renewed by the next call; zero speeds stop. Any waypoint or exploration is ended
+        first. Uncalibrated robots are driven with raw PWM from the profile's signs."""
+        s = self.sessions[key]
+        if not s.connected or not s.ready:
+            raise ValueError(f"{s.key}: not connected")
+        if not s.capabilities & wire.MOTORS:
+            raise ValueError(f"{s.key}: no motors")
+        if not all(math.isfinite(v) for v in (forward, turn)) or abs(forward) > .3 or abs(turn) > 3:
+            raise ValueError("manual speeds out of range")
+        if s.goal and s.goal.status in ("moving", "stopping") or s.explorer:
+            await self.halt(s, "manual control taken", "stopped")
+        if forward == 0 and turn == 0:
+            if s.manual:
+                s.manual = None
+                await self._send(s, wire.STOP, purpose="manual stop")
+            return
+        first = s.manual is None
+        s.manual = dict(forward=forward, turn=turn, until=time.monotonic() + .4)
+        if first:
+            s.status = "manual"
+            self.event(s, "manual (WASD) control")
+            await self.set_sensors(s, True)
+
+    async def _manual_step(self, s: Session, now: float):
+        m = s.manual
+        if now > m["until"] or now - s.last_state_at > .35:
+            s.manual = None
+            s.status = "idle" if s.profile.calibrated else "needs calibration"
+            await self._send(s, wire.STOP, purpose="manual expired")
+            await self.set_sensors(s, False)
+            return
+        if now - s.last_drive_at < .1 or s.pending:
+            return
+        p, half = s.profile, s.profile.track_width_m / 2
+        vl, vr = m["forward"] - m["turn"] * half, m["forward"] + m["turn"] * half
+        if s.speed_mode:
+            left, right = counts_per_second(p, vl, vr)
+            await self._send(s, wire.DRIVE_SPEED, left, right, purpose="manual")
+        else:
+            # Raw PWM for a robot without a loaded speed profile: scale by the profile's speed
+            # constant, keep the wheels above the stiction floor, apply the motor signs here.
+            def pwm(v):
+                if v == 0:
+                    return 0
+                duty = min(p.max_pwm, max(p.min_pwm + 20, round(abs(v) / p.wheel_speed_at_full_pwm_mps * 100)))
+                return duty if v > 0 else -duty
+            await self._send(s, wire.DRIVE, p.motor_sign_left * pwm(vl), p.motor_sign_right * pwm(vr), purpose="manual")
+        s.last_drive_at = now
+
     async def halt(self, s: Session, reason="operator stop", status="stopped"):
+        s.manual = None
         if s.goal:
             s.goal.status, s.goal.reason = status, reason
         if s.explorer:
@@ -500,6 +553,9 @@ class FleetServer:
                     await self.halt(s, "command acknowledgment timeout", "fault")
                     s.writer.close()
                     return
+                if s.manual:
+                    await self._manual_step(s, now)
+                    continue
                 if s.explorer:
                     await self._explore_step(s, now)
                     continue
@@ -588,7 +644,7 @@ class FleetServer:
                                explore=dict(state=s.explorer.state, turns=s.explorer.turns, backups=s.explorer.backups,
                                             cliffs=s.explorer.cliffs, ranges_mm=dict(s.explorer.ranges),
                                             cliff=s.explorer.cliff.snapshot() if s.explorer.cliff else None) if s.explorer else None,
-                               map=s.map.snapshot() if s.map else None, sensors_on=s.sensors_on,
+                               map=s.map.snapshot() if s.map else None, sensors_on=s.sensors_on, manual=s.manual is not None,
                                last_command=s.last_command, speed_mode=s.speed_mode, state_hz=rate, packets=s.packets,
                                sequence_gaps=s.sequence_gaps))
         return dict(address=self.address, capture=str(self.recorder.path),

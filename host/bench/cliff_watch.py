@@ -44,7 +44,7 @@ def describe(frame, cfg, det, role):
         now = sorted(d for _, d in cells if d is not None)
         base = sorted(det.baseline[role].get(z) for z, _ in cells if det.baseline[role].get(z) is not None)
         lost = sum(1 for z, d in cells if det.baseline[role].get(z) is not None and (d is None or d > det.baseline[role][z] + cfg.cliff_margin_mm))
-        med = lambda v: f"{v[len(v) // 2]:3d}" if v else "---"
+        med = lambda v: f"{v[len(v) // 2]:3.0f}" if v else "---"
         flag = "!" if det.flags[role][sector] else " "
         parts.append(f"{name}{flag}{med(now)}/{med(base)}({lost})")
     return " ".join(parts)
