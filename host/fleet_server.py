@@ -94,6 +94,7 @@ class Session:
     imu: dict | None = None
     imu_yaw: float | None = None
     imu_gap_s: float = 1.0       # smoothed interval between IMU packets; the heading is fused only at full rate
+    yaw_rate: float = 0.0        # chassis turn rate from consecutive IMU yaws, rad/s, left positive (0 without a fresh IMU)
     last_imu_at: float = 0
     imu_count: int = 0
     goal: Waypoint | None = None
@@ -294,9 +295,14 @@ class FleetServer:
                 raise wire.WireError("unadvertised IMU stream")
             data = wire.unpack_imu(packet.payload)
             s.imu = data
+            prev_yaw, prev_at = s.imu_yaw, s.last_imu_at
             s.imu_yaw = yaw_from_quat(*data["quat"])
             if s.last_imu_at:
                 s.imu_gap_s = .8 * s.imu_gap_s + .2 * min(1.0, now - s.last_imu_at)
+                dt = now - prev_at
+                if prev_yaw is not None and .005 < dt < .3:
+                    rate = s.profile.imu_yaw_sign * math.atan2(math.sin(s.imu_yaw - prev_yaw), math.cos(s.imu_yaw - prev_yaw)) / dt
+                    s.yaw_rate = .6 * s.yaw_rate + .4 * rate
             s.last_imu_at = now
             s.imu_count += 1
         elif packet.kind == wire.ACK:
@@ -494,7 +500,8 @@ class FleetServer:
                     await self.halt(s, "moving away from waypoint; check motor/encoder signs", "fault")
                 elif goal.status == "moving":
                     if s.speed_mode:
-                        left, right = counts_per_second(s.profile, *wheel_speeds(s.profile, s.odom.pose, goal))
+                        rate = s.yaw_rate if (s.imu_yaw is not None and now - s.last_imu_at < .25) else 0.0
+                        left, right = counts_per_second(s.profile, *wheel_speeds(s.profile, s.odom.pose, goal, rate))
                     else:
                         left, right = guide(s.profile, s.odom.pose, goal)
                     if not left and not right:

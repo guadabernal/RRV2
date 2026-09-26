@@ -37,6 +37,7 @@ class Profile:
     min_speed_mps: float = 0.04     # slowest commanded wheel speed while approaching; below it the loop only jerks
     imu_heading: bool = True        # heading from the IMU yaw when a fresh sample exists, encoders otherwise
     imu_yaw_sign: int = 1           # +1 when the IMU's yaw increases for a left (counter-clockwise) turn; check with heading_watch.py
+    heading_damping_s: float = 0.25 # turn command = 2.5*heading error - this * measured yaw rate (needs the IMU); 0 = none
     camera_url: str = ""            # the robot's own MJPEG stream for the web page, e.g. http://192.168.8.201:81/stream
     cruise_speed_mps: float = 0.12
     waypoint_tolerance_m: float = 0.02
@@ -59,6 +60,7 @@ class Profile:
             ("track_width_m", .01, 2), ("counts_per_rev_left", 1, 1000000),
             ("counts_per_rev_right", 1, 1000000),
             ("wheel_speed_at_full_pwm_mps", .01, 3), ("cruise_speed_mps", .01, .3), ("min_speed_mps", 0, .3),
+            ("heading_damping_s", 0, 2),
             ("waypoint_tolerance_m", .005, .05), ("waypoint_timeout_s", 1, 120),
             ("stall_timeout_s", .2, 5),
         ):
@@ -147,10 +149,13 @@ class Waypoint:
         return math.hypot(self.x_m - pose.x_m, self.y_m - pose.y_m)
 
 
-def wheel_speeds(profile: Profile, pose: Pose, goal: Waypoint) -> tuple[float, float]:
+def wheel_speeds(profile: Profile, pose: Pose, goal: Waypoint, yaw_rate: float = 0.0) -> tuple[float, float]:
     """Heading/position feedback -> (left, right) wheel speeds in m/s, chassis-forward positive.
 
-    Both are exactly 0.0 once the goal is within tolerance."""
+    yaw_rate is the measured chassis turn rate (rad/s, left positive) when an IMU
+    provides one; it damps the heading loop, which matters on a narrow track where
+    a small wheel-speed difference turns the chassis quickly. Both speeds are
+    exactly 0.0 once the goal is within tolerance."""
     distance = goal.error(pose)
     if distance <= profile.waypoint_tolerance_m:
         return 0.0, 0.0
@@ -160,7 +165,7 @@ def wheel_speeds(profile: Profile, pose: Pose, goal: Waypoint) -> tuple[float, f
         forward = 0.0
     elif forward > 0:
         forward = max(profile.min_speed_mps, forward)
-    turn = max(-1.2, min(1.2, 2.5 * angle))
+    turn = max(-1.2, min(1.2, 2.5 * angle - profile.heading_damping_s * yaw_rate))
     left, right = forward - turn * profile.track_width_m / 2, forward + turn * profile.track_width_m / 2
     return (0.0 if abs(left) < .003 else left), (0.0 if abs(right) < .003 else right)
 
