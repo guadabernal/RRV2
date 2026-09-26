@@ -235,7 +235,8 @@ RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/fleet_server.py --config c
   `data/fleet_*.jsonl` with every packet and command.
 - **`fleet_explore.py`**: random maze exploration on the three front ToF
   sensors: forward, ease off and steer away from the closer wall, back up
-  when blocked, gentle arc through a random angle away from the closer side.
+  when blocked, gentle arc through a random angle away from the closer side;
+  edge-of-ground detection on the nearest floor row of the same sensors.
 - **`fleet_map.py`**, **`fleet_web.py`**: a live occupancy map per calibrated
   robot (ToF rays from the odometry pose interpolated at each frame's time,
   scan matching for drift correction) and the HTTP page that shows it next to
@@ -249,7 +250,8 @@ RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/fleet_server.py --config c
   `forward_test.py` (closed-loop 0.5 m through the waypoint controller),
   `heading_watch.py` (IMU yaw against the encoder heading while the robot is
   turned by hand), `explore.py` (headless exploration with a live status
-  line, optional `--web`), `tof_grid.py` (one sensor's 8×8 grid live, for
+  line, optional `--web`), `cliff_watch.py` (the edge-of-ground detector
+  live, without driving), `tof_grid.py` (one sensor's 8×8 grid live, for
   mounting orientation), `enc_watch.py` (encoder counts while wheels are
   turned by hand).
 - **Rig tools** (`host/.venv`, `requirements.txt`): `quick_test.py`,

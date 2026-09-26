@@ -134,6 +134,19 @@ The BNO085 remains the IMU of robots 1 and 4's builds. The stand-alone
 Arduino sketches in `arduino/` (BNO085 reader, encoder reader, pin pattern)
 were written during this debugging and stay as bench tools.
 
+## Edge-of-ground detection (2026-09-26, built and simulated, not yet run on a robot)
+
+`fleet_explore.py` now watches the nearest floor row of each front sensor
+(the floor about 12 cm ahead) and treats a lost floor like a wall: back up,
+turn away, with the back-up limited to ground just driven over and a hold
+when the floor vanishes under every sensor. On by default in the explorer,
+`--no-cliff` switches it off; `host/bench/cliff_watch.py` shows it live.
+Replayed on the two robot 1 maze captures: no false alarm while driving (the
+second run's last 30 s, when the robot was handled and lifted, flags as no
+floor, which is the intended behaviour). Passes the simulated table edge.
+Robot 4 is the intended first live test; its ToF sensors were offline
+(sensor_online 0) when the check was made.
+
 ## Calibration
 
 Robot 1 (`configs/fleet.local.json`): 62 mm wheels, 6 cm track as measured
@@ -158,7 +171,8 @@ measured floor run for counts per metre per wheel (`docs/WIFI_FLEET.md` §3).
 - Robot 3: mount the WT901 flat (label up or down) and check its yaw sign;
   the right motor connector on the base (no encoder counts with two motor
   units; robot 2's identical symptom was two cold joints); then its profile.
-- Robot 4: straight-line calibration so it can explore and map.
+- Robot 4: ToF sensors back online, the live edge-detection test on a table
+  with a spotter, then its directions and geometry so it can explore and map.
 - Robot 1: refit its ToF sensors (off during the board swaps) and rerun the
   closed-loop and maze tests on the current build.
 - IMU sample batching (100 packets/s cost the other streams a few percent).

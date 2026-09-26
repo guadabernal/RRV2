@@ -206,6 +206,24 @@ one wheel at a quarter of the other's speed, never a pivot, so the wheels
 do not slip. If it is still boxed in after 200 degrees it backs up and tries
 the other way. Turn angles come from the fused (gyro) heading.
 
+**Edge of the ground.** The same sensors watch for the floor ending (a table
+edge): the nearest floor-looking row of each grid reads the floor about 12 cm
+ahead, and its range is learned while the robot stands still for a second at
+Start. A sector whose floor zones then read more than 10 cm farther than
+learned, or no target, for two frames running is treated like a wall inside
+the stop distance: back up, turn away from that side. Two safeguards come
+with it: on ground with edges the robot never reverses farther than it has
+just driven forward (nothing faces backwards), and if the floor vanishes
+under every sensor at once (lifted) it holds still. Sectors with an obstacle
+inside the clear distance give no verdict, because next to a wall the floor
+row reads the wall's base. Replayed over the two recorded maze runs the
+detector raised no false alarm while the robot was driving. Only the
+nearest floor row is used: the farther rows swing by tens of centimetres as
+the sphere pitches. Drops shallower than about 4 cm are below the margin.
+`--no-cliff` on the explore script switches it off; `cliff_watch.py` shows
+the detector live without driving. A robot with two sensors gives the
+missing one as `-1` in `--sensors`.
+
 Sensor indices default to A 25 degrees left, B straight ahead, C 25 degrees
 right, as verified on robot 1; distances and speeds are `ExploreConfig`
 fields (the bench script exposes the common ones). As mounted, the 8x8 grids

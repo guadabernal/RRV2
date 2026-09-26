@@ -28,12 +28,18 @@ def demo_profiles(count=2):
 class SimRobot:
     SENSOR_BEARINGS = {0: math.radians(-25), 1: 0.0, 2: math.radians(25)}   # A left, B straight, C right (as on robot 1)
 
+    FLOOR_M = (0.27, 0.18, 0.12)      # the bottom three positions of each grid see the floor this far ahead (robot 1 mounting)
+
     def __init__(self, robot_id: int, profile: Profile, token: str, tof=True,
-                 wheel_gain=(1.0, 1.0), arena=None, radius=0.05):
+                 wheel_gain=(1.0, 1.0), arena=None, radius=0.05, cliff_x=None):
         # arena = (width, height) in metres: a box centred on the start pose; the
         # ToF sensors then range the walls and `bumped` records a wall contact.
+        # cliff_x: with an arena, the floor ends at this x (an edge); floor zones
+        # looking beyond it report no target, and `fell` records a wheel past it.
         self.arena = arena
         self.radius = radius
+        self.cliff_x = cliff_x
+        self.fell = False
         self.pose = [0.0, 0.0, 0.0]
         self.bumped = False
         self.min_wall_m = float("inf")
@@ -215,6 +221,8 @@ class SimRobot:
         self.min_wall_m = min(self.min_wall_m, gap)
         if gap <= 0:
             self.bumped = True
+        if self.cliff_x is not None and self.pose[0] + self.radius * 0.6 > self.cliff_x:
+            self.fell = True
 
     def wall_range_mm(self, sensor: int) -> int | None:
         """Range from the sphere's surface to the arena wall along a sensor's bearing."""
@@ -237,10 +245,23 @@ class SimRobot:
         distance = np.array([900 + 300 * sensor + int(120 * math.sin(i / 7 + self.tof_seq / 30 + sensor)) for i in range(z)],
                             dtype=np.int16).reshape(z, t)
         status_value = 5
+        status = np.full((z, t), 5, dtype=np.uint8)
         if self.arena is not None:
             wall = self.wall_range_mm(sensor)
             distance = np.full((z, t), wall if wall is not None else 0, dtype=np.int16)
             status_value = 5 if wall is not None else 255
+            status[:] = status_value
+            # Floor rows: zone row*8+col with col 5..7 looking at the floor (robot 1 mounting).
+            angle = self.pose[2] + self.SENSOR_BEARINGS[sensor]
+            for zi in range(z):
+                col = zi % 8
+                if col >= 5:
+                    ahead = self.FLOOR_M[col - 5]
+                    gx = self.pose[0] + (self.radius + ahead) * math.cos(angle)
+                    if self.cliff_x is not None and gx > self.cliff_x:
+                        distance[zi] = 0; status[zi] = 255            # nothing under that zone: the floor has ended
+                    else:
+                        distance[zi] = int(ahead * 1000); status[zi] = 5
         frame = protocol.RangingFrame(
             protocol_version=1, seq=self.tof_seq, esp_millis=self.uptime(), silicon_temp=-128,
             resolution=z, targets_per_zone=t, led_state=0, led_duty=0, led_transition=0,
@@ -248,5 +269,5 @@ class SimRobot:
             amb=np.full(z, 25, dtype=np.uint32), spads=np.full(z, 8000, dtype=np.uint32),
             ntgt=np.ones(z, dtype=np.uint8), sig=np.full((z, t), 2500, dtype=np.uint32),
             sigma=np.full((z, t), 5, dtype=np.uint16), dist=distance,
-            status=np.full((z, t), status_value, dtype=np.uint8), refl=np.full((z, t), 30, dtype=np.uint8))
+            status=status if self.arena is not None else np.full((z, t), status_value, dtype=np.uint8), refl=np.full((z, t), 30, dtype=np.uint8))
         return protocol.pack_ranging(frame)

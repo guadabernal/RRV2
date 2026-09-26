@@ -352,13 +352,16 @@ class FleetServer:
             raise ValueError(f"{s.key}: waiting for command acknowledgment")
 
     def _explore_inputs(self, s: Session, cfg: ExploreConfig, now: float):
-        idx = (cfg.sensor_left, cfg.sensor_center, cfg.sensor_right)
-        left = sector_ranges_mm(s.tofs.get(cfg.sensor_left), cfg)
-        centre = sector_ranges_mm(s.tofs.get(cfg.sensor_center), cfg)
-        right = sector_ranges_mm(s.tofs.get(cfg.sensor_right), cfg)
+        idx = [i for i in (cfg.sensor_left, cfg.sensor_center, cfg.sensor_right) if i >= 0]   # -1 = the robot has no such sensor
+        frames = dict(left=s.tofs.get(cfg.sensor_left) if cfg.sensor_left >= 0 else None,
+                      center=s.tofs.get(cfg.sensor_center),
+                      right=s.tofs.get(cfg.sensor_right) if cfg.sensor_right >= 0 else None)
+        left = sector_ranges_mm(frames["left"], cfg)
+        centre = sector_ranges_mm(frames["center"], cfg)
+        right = sector_ranges_mm(frames["right"], cfg)
         ranges = dict(front=centre[1], front_left=left[1], front_right=right[1], left=left[0], right=right[2])
         ages = tuple(now - s.tof_at[i] if i in s.tof_at else float("inf") for i in idx)
-        return ranges, ages
+        return ranges, ages, frames
 
     async def explore(self, keys: list[str], config: ExploreConfig | None = None):
         """Random maze exploration on the three front ToF sensors; STOP ends it."""
@@ -452,7 +455,7 @@ class FleetServer:
         if s.explorer:
             ex = s.explorer
             s.explorer = None
-            reason = f"{reason} (explored {time.monotonic() - ex.started:.0f} s: {ex.turns} turns, {ex.backups} back-ups)"
+            reason = f"{reason} (explored {time.monotonic() - ex.started:.0f} s: {ex.turns} turns, {ex.backups} back-ups, {ex.cliffs} cliffs)"
             self.recorder.write(s.key, "explore_end", session_id=s.session_id, reason=reason, turns=ex.turns, backups=ex.backups)
         s.status = status
         self.event(s, reason)
@@ -516,9 +519,12 @@ class FleetServer:
                  for i, name in enumerate(("pwm_left", "pwm_right"))):
             await self.halt(s, "wheel stalled or encoder not reporting", "fault")
         elif now - s.last_drive_at >= .1 and not s.pending:
-            ranges, ages = self._explore_inputs(s, ex.cfg, now)
+            ranges, ages, frames = self._explore_inputs(s, ex.cfg, now)
             pose = s.odom.pose
-            v, w = ex.step(ranges, ages, pose.heading_rad, (pose.x_m, pose.y_m), now)
+            v, w = ex.step(ranges, ages, pose.heading_rad, (pose.x_m, pose.y_m), now, frames)
+            if ex.cliff:
+                while ex.cliff.log:
+                    self.event(s, ex.cliff.log.pop(0))
             if ex.state == "stopped":
                 await self.halt(s, f"exploration stopped: {ex.reason}", "fault")
                 return
@@ -547,7 +553,8 @@ class FleetServer:
                                goal_error_m=s.goal.error(s.odom.pose) if s.goal else None,
                                profile=asdict(s.profile), trajectory=list(s.trajectory),
                                explore=dict(state=s.explorer.state, turns=s.explorer.turns, backups=s.explorer.backups,
-                                            ranges_mm=dict(s.explorer.ranges)) if s.explorer else None,
+                                            cliffs=s.explorer.cliffs, ranges_mm=dict(s.explorer.ranges),
+                                            cliff=s.explorer.cliff.snapshot() if s.explorer.cliff else None) if s.explorer else None,
                                map=s.map.snapshot() if s.map else None, sensors_on=s.sensors_on,
                                last_command=s.last_command, speed_mode=s.speed_mode, state_hz=rate, packets=s.packets,
                                sequence_gaps=s.sequence_gaps))

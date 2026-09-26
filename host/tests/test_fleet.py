@@ -18,7 +18,7 @@ import fleet_protocol as wire
 from fleet_navigation import Odometry, Pose, Profile, Waypoint, count_delta, counts_per_second, guide, wheel_speeds, yaw_from_quat
 from fleet_server import DEMO_TOKEN, FleetServer, load_profiles
 from fleet_sim import SimRobot, demo_profiles
-from fleet_explore import ExploreConfig, Explorer, sector_ranges_mm, zone_range_mm
+from fleet_explore import CliffDetector, ExploreConfig, Explorer, floor_zones_mm, sector_ranges_mm, zone_range_mm
 from fleet_map import LiveMap, MapConfig, replay
 from fleet_web import WebServer
 
@@ -163,6 +163,116 @@ def test_explorer_backs_up_then_arcs_away_from_the_closer_wall():
     assert zone_range_mm(frame, 2) is None
     with pytest.raises(ValueError):
         ExploreConfig(sensor_left=1)
+
+
+def _floor_frame(seq, floor=(270, 180, 120), missing=()):
+    """8x8 frame in robot 1's mounting: wall at 900 mm everywhere, the bottom three
+    positions (col 5..7) see the floor; `missing` = (row, col) zones with no target."""
+    dist, status = [], []
+    for z in range(64):
+        row, col = divmod(z, 8)
+        if col >= 5:
+            d = floor[col - 5]
+        else:
+            d = 900
+        if (row, col) in missing:
+            dist.append([0]); status.append([255])
+        else:
+            dist.append([d]); status.append([5])
+    return dict(seq=seq, dist=dist, status=status)
+
+
+def test_cliff_detector_learns_the_floor_and_flags_a_missing_edge():
+    cfg = ExploreConfig(cliff_learn_s=.3)
+    det = CliffDetector(cfg)
+    fz = floor_zones_mm(_floor_frame(0), cfg)
+    assert sorted(fz) == [0, 1, 2] and sum(len(v) for v in fz.values()) == 24 and min(len(v) for v in fz.values()) >= 6   # 8 columns x 3 floor positions split in thirds
+    frames = lambda seq, **kw: dict(left=_floor_frame(seq), center=_floor_frame(seq, **kw), right=_floor_frame(seq))
+    t = 0.0
+    for seq in range(6):                                  # learning phase: stand still, all sensors see the floor
+        v = det.update(frames(seq), t); t += .1
+    assert det.learned and det.active and all(det.usable.values()) and not v["any"] and v["floor_ok"]
+    # The middle third of the centre sensor (rows 3..4 in robot 1's mounting, high index = left) loses its floor.
+    gone = {(r, c) for r in (3, 4) for c in (5, 6, 7)}
+    v = det.update(frames(10, missing=gone), t); t += .1
+    assert not v["any"]                                   # one frame is not enough
+    v = det.update(frames(11, missing=gone), t); t += .1
+    assert v["front"] and v["any"] and not v["left"] and not v["right"] and det.events == 1
+    v = det.update(frames(12), t)                        # floor back: flag clears
+    assert not v["any"]
+    # A zone that reads much farther than learned counts the same as no target.
+    far = dict(left=_floor_frame(20), center=_floor_frame(20, floor=(400, 300, 250)), right=_floor_frame(20))
+    det.update(far, t); v = det.update(dict(far, center=dict(far["center"], seq=21)), t + .1)
+    assert v["front"] and v["left"] and v["right"]       # every third of the centre view lost the floor
+    # Sensors that never see the floor while learning take no part; none at all = inactive.
+    blind = CliffDetector(ExploreConfig(cliff_learn_s=.3))
+    nofloor = {(r, c) for r in range(8) for c in (5, 6, 7)}
+    for seq in range(6):
+        v = blind.update(dict(left=_floor_frame(seq, missing=nofloor), center=_floor_frame(seq, missing=nofloor), right=None), seq * .1)
+    assert blind.learned and not blind.active and "INACTIVE" in blind.log[-1]
+    with pytest.raises(ValueError):
+        ExploreConfig(sensor_left=-1, sensor_center=-1)
+    assert ExploreConfig(sensor_left=-1, sensor_right=-1).sensor_center == 1   # a one-sensor robot is allowed
+
+
+def test_explorer_backs_off_a_cliff_only_as_far_as_it_came():
+    cfg = ExploreConfig(seed=1, cliff_learn_s=.45)
+    ex = Explorer(cfg, .06, 0.0)
+    far = dict(front=None, front_left=None, front_right=None, left=None, right=None)
+    fresh = (0.0, 0.0, 0.0)
+    ok = lambda seq: dict(left=_floor_frame(seq), center=_floor_frame(seq), right=_floor_frame(seq))
+    t = 0.0
+    for seq in range(5):                                  # learning: the explorer holds still
+        v, w = ex.step(far, fresh, 0.0, (0.0, 0.0), t, ok(seq)); t += .1
+        assert (v, w) == (0.0, 0.0)
+    v, w = ex.step(far, fresh, 0.0, (0.0, 0.0), t, ok(5)); t += .1
+    assert v > 0 and ex.state == "forward"                # learned, driving
+    # Drive 4 cm forward, then the floor ahead disappears.
+    ex.step(far, fresh, 0.0, (0.04, 0.0), t, ok(6)); t += .1
+    gone = {(r, c) for r in range(8) for c in (5, 6, 7)}
+    ex.step(far, fresh, 0.0, (0.04, 0.0), t, dict(ok(7), center=_floor_frame(7, missing=gone))); t += .1
+    v, w = ex.step(far, fresh, 0.0, (0.04, 0.0), t, dict(ok(8), center=_floor_frame(8, missing=gone))); t += .1
+    assert ex.state == "backing" and ex.cliffs == 1 and v < 0
+    assert ex.backup_target_m == pytest.approx(.04, abs=1e-6)   # only the ground it has just driven over
+    v, w = ex.step(far, fresh, 0.0, (0.0, 0.0), t, ok(9)); t += .1  # backed to the start point
+    assert ex.state == "turning" and ex.turns == 1
+    # A cliff seen with no ground behind (right after a turn) means a pivot, not an arc.
+    ex2 = Explorer(ExploreConfig(seed=1, cliff_learn_s=.45), .06, 0.0)
+    for seq in range(6):
+        ex2.step(far, fresh, 0.0, (0.0, 0.0), seq * .1, ok(seq))
+    for seq in (6, 7):
+        v, w = ex2.step(far, fresh, 0.0, (0.0, 0.0), 1.0 + seq * .1, dict(ok(seq), center=_floor_frame(seq, missing=gone)))
+    assert ex2.state == "turning" and ex2.pivot and abs(v) < 1e-9 and w != 0
+    # With cliff detection off the explorer never holds for learning and never sees a cliff.
+    ex3 = Explorer(ExploreConfig(seed=1, cliff_detect=False), .06, 0.0)
+    v, w = ex3.step(far, fresh, 0.0, (0.0, 0.0), 0.1, dict(ok(0), center=_floor_frame(0, missing=gone)))
+    assert v > 0 and ex3.cliff is None
+
+
+def test_simulated_robot_stops_at_the_edge_of_the_ground(tmp_path):
+    async def scenario():
+        profiles = demo_profiles(1)
+        key = next(iter(profiles))
+        profiles[key] = replace(profiles[key], track_width_m=.06, cruise_speed_mps=.1)
+        server = FleetServer(DEMO_TOKEN, profiles, tmp_path)
+        await server.start("127.0.0.1", 0)
+        # A 2 m x 0.8 m table whose floor ends 0.5 m ahead of the start; walls far away.
+        robot = SimRobot(1, profiles[key], DEMO_TOKEN, tof=True, arena=(2.0, 0.8), cliff_x=0.5)
+        tasks = [asyncio.create_task(robot.run("127.0.0.1", server.port))]
+        try:
+            await until(lambda: len(server.sessions) == 1 and server.sessions[key].speed_mode and server.sessions[key].state)
+            await server.explore([key], ExploreConfig(seed=2, cliff_learn_s=.5))
+            s = server.sessions[key]
+            await until(lambda: s.explorer is not None and s.explorer.cliffs >= 1, 25)
+            assert not robot.fell, f"went over the edge (x={robot.pose[0]:.3f})"
+            await until(lambda: s.explorer is not None and s.explorer.turns >= 1, 10)
+            assert not robot.fell and robot.pose[0] < 0.5
+            assert s.explorer.cliff.active and s.explorer.cliff.events >= 1
+            await server.stop([key])
+            await until(lambda: s.explorer is None and robot.pwm == [0, 0])
+        finally:
+            await cleanup(server, tasks)
+    asyncio.run(scenario())
 
 
 def test_simulated_robot_explores_a_box_without_touching_the_walls(tmp_path):

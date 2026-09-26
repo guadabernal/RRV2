@@ -27,7 +27,9 @@ ap.add_argument("--stop-mm", type=int, default=70, help="front range that trigge
 ap.add_argument("--side-stop-mm", type=int, default=50)
 ap.add_argument("--clear-mm", type=int, default=200)
 ap.add_argument("--backup-m", type=float, default=0.10)
-ap.add_argument("--sensors", default="1,0,2", help="sensor indices centre,left,right (0=A 1=B 2=C); robot 1 is B centre, A left, C right")
+ap.add_argument("--sensors", default="1,0,2", help="sensor indices centre,left,right (0=A 1=B 2=C, -1 = no such sensor); robot 1 is B centre, A left, C right")
+ap.add_argument("--no-cliff", action="store_true", help="switch off edge-of-ground detection (on by default)")
+ap.add_argument("--cliff-margin-mm", type=int, default=100)
 ap.add_argument("--seed", type=int)
 ap.add_argument("--bind", default="192.168.8.2")
 ap.add_argument("--port", type=int, default=7447)
@@ -43,7 +45,8 @@ a = ap.parse_args()
 async def main():
     centre, left, right = (int(x) for x in a.sensors.split(","))
     cfg = ExploreConfig(sensor_center=centre, sensor_left=left, sensor_right=right, cruise_mps=a.cruise,
-                        stop_mm=a.stop_mm, side_stop_mm=a.side_stop_mm, clear_mm=a.clear_mm, backup_m=a.backup_m, seed=a.seed)
+                        stop_mm=a.stop_mm, side_stop_mm=a.side_stop_mm, clear_mm=a.clear_mm, backup_m=a.backup_m, seed=a.seed,
+                        cliff_detect=not a.no_cliff, cliff_margin_mm=a.cliff_margin_mm)
     server = FleetServer(a.token, load_profiles(a.config), a.capture_dir)
     await server.start(a.bind, a.port)
     web = None
@@ -63,7 +66,7 @@ async def main():
     print("waiting for the robot and fresh frames from its three sensors...")
     while True:
         s = server.sessions.get(key)
-        if s and s.ready and s.state and s.speed_mode and len(s.tofs) == 3:
+        if s and s.ready and s.state and s.speed_mode and all(i in s.tofs for i in (centre, left, right) if i >= 0):
             break
         if time.monotonic() - t0 > a.wait:
             print("robot not ready:", [(k, v.status, sorted(v.tofs)) for k, v in server.sessions.items()])
@@ -95,7 +98,9 @@ async def main():
                 ex = s.explorer
                 r = {k: " ---" if v is None else f"{v:4d}" for k, v in ex.ranges.items()}
                 p = s.odom.pose
-                print(f"  +{last_print - started:5.1f}s {ex.state:8s} mm L{r['left']} FL{r['front_left']} F{r['front']} FR{r['front_right']} R{r['right']}  x={p.x_m:+.2f} y={p.y_m:+.2f} "
+                c = ex.cliff.verdict() if ex.cliff else None
+                cl = ("  cliff " + ("L" if c["left"] else "-") + ("F" if c["front"] else "-") + ("R" if c["right"] else "-") + ("" if c["floor_ok"] else " NOFLOOR")) if c and c["active"] else ("  cliff:learning" if c and c["learning"] else "")
+                print(f"  +{last_print - started:5.1f}s {ex.state:8s} mm L{r['left']} FL{r['front_left']} F{r['front']} FR{r['front_right']} R{r['right']}{cl}  x={p.x_m:+.2f} y={p.y_m:+.2f} "
                       f"heading={math.degrees(p.heading_rad):+6.1f}  turns={ex.turns} backups={ex.backups}  {s.last_command}")
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("interrupted")
