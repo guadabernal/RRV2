@@ -38,7 +38,6 @@ PAGE = """<!doctype html>
  .robot .row{margin-top:6px;display:flex;gap:6px;align-items:center}
  .robot .row button{font-size:13px;padding:4px 10px} .robot .ex{font-size:12px;color:#aab;margin-left:auto}
  .robot .row button.on{background:#2a6;color:#fff;border:0;border-radius:4px}
- #manualbar{padding:6px 16px;background:#173;color:#dfd;font-size:14px} #manualbar[hidden]{display:none}
  main{padding:12px 16px}
  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
  .panel{background:#1b1b1b;padding:8px;border-radius:8px;min-height:120px}
@@ -49,7 +48,6 @@ PAGE = """<!doctype html>
  #status{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;padding:6px 16px 12px 16px;color:#999}
 </style></head><body>
 <header><b>RRV2 fleet</b> <button id="stopall">STOP ALL</button> <button id="resetall">RESET MAP</button> <span id="note"></span></header>
-<div id="manualbar" hidden>Manual control: <b id="manualname"></b> — hold <b>W</b> forward, <b>S</b> back, <b>A</b> left, <b>D</b> right; release to stop; <b>Esc</b> or the button ends it</div>
 <div id="robots"></div>
 <main>
  <div class="grid" id="maps"></div>
@@ -73,14 +71,14 @@ async function manualSend(force){
   try { const r = await fetch(`/manual/${manual}?f=${f}&t=${t}`, {method: 'POST'}); if (!r.ok) $('note').textContent = await r.text(); } catch (e) {}
 }
 function manualStart(id){
-  manual = id; $('manualbar').hidden = false; $('manualname').textContent = (list.find(r => r.robot_id === id) || {name: id}).name;
+  manual = id;
   fetch('/stop/' + id, {method: 'POST'});             // ends any exploration or waypoint first
   robots();
 }
 function manualEnd(){
   if (!manual) return;
   for (const k in keys) keys[k] = false;
-  const id = manual; manual = null; $('manualbar').hidden = true;
+  const id = manual; manual = null;
   fetch(`/manual/${id}?f=0&t=0`, {method: 'POST'});
   robots();
 }

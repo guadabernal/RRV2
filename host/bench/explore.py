@@ -27,7 +27,7 @@ ap.add_argument("--stop-mm", type=int, default=70, help="front range that trigge
 ap.add_argument("--side-stop-mm", type=int, default=50)
 ap.add_argument("--clear-mm", type=int, default=200)
 ap.add_argument("--backup-m", type=float, default=0.10)
-ap.add_argument("--sensors", default="1,0,2", help="sensor indices centre,left,right (0=A 1=B 2=C, -1 = no such sensor); robot 1 is B centre, A left, C right")
+ap.add_argument("--sensors", help="sensor indices centre,left,right (0=A 1=B 2=C, -1 = none); default: the profile's tof_center/left/right")
 ap.add_argument("--no-cliff", action="store_true", help="switch off edge-of-ground detection (on by default)")
 ap.add_argument("--cliff-margin-mm", type=int, default=100)
 ap.add_argument("--seed", type=int)
@@ -43,11 +43,18 @@ a = ap.parse_args()
 
 
 async def main():
-    centre, left, right = (int(x) for x in a.sensors.split(","))
+    profiles = load_profiles(a.config)
+    prof = profiles.get(a.robot.lower())
+    if a.sensors:
+        centre, left, right = (int(x) for x in a.sensors.split(","))
+    elif prof is not None:
+        centre, left, right = prof.tof_center, prof.tof_left, prof.tof_right
+    else:
+        centre, left, right = 1, 0, 2
     cfg = ExploreConfig(sensor_center=centre, sensor_left=left, sensor_right=right, cruise_mps=a.cruise,
                         stop_mm=a.stop_mm, side_stop_mm=a.side_stop_mm, clear_mm=a.clear_mm, backup_m=a.backup_m, seed=a.seed,
                         cliff_detect=not a.no_cliff, cliff_margin_mm=a.cliff_margin_mm)
-    server = FleetServer(a.token, load_profiles(a.config), a.capture_dir)
+    server = FleetServer(a.token, profiles, a.capture_dir)
     await server.start(a.bind, a.port)
     web = None
     if a.web:

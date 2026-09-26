@@ -23,7 +23,7 @@ from fleet_server import ROOT, FleetServer, load_profiles  # noqa: E402
 ap = argparse.ArgumentParser()
 ap.add_argument("--robot", required=True)
 ap.add_argument("--seconds", type=float, default=60)
-ap.add_argument("--sensors", default="1,0,2", help="sensor indices centre,left,right (0=A 1=B 2=C, -1 = none)")
+ap.add_argument("--sensors", help="sensor indices centre,left,right (0=A 1=B 2=C, -1 = none); default: the profile's tof_center/left/right")
 ap.add_argument("--margin-mm", type=int, default=100)
 ap.add_argument("--rows", type=int, default=1, help="bottom floor positions used (1 = nearest only)")
 ap.add_argument("--bind", default="192.168.8.2")
@@ -51,9 +51,16 @@ def describe(frame, cfg, det, role):
 
 
 async def main():
-    centre, left, right = (int(x) for x in a.sensors.split(","))
+    profiles = load_profiles(a.config)
+    prof = profiles.get(a.robot.lower())
+    if a.sensors:
+        centre, left, right = (int(x) for x in a.sensors.split(","))
+    elif prof is not None:
+        centre, left, right = prof.tof_center, prof.tof_left, prof.tof_right
+    else:
+        centre, left, right = 1, 0, 2
     cfg = ExploreConfig(sensor_center=centre, sensor_left=left, sensor_right=right, cliff_margin_mm=a.margin_mm, cliff_rows=a.rows)
-    server = FleetServer(a.token, load_profiles(a.config), a.capture_dir)
+    server = FleetServer(a.token, profiles, a.capture_dir)
     await server.start(a.bind, a.port)
     key = a.robot.lower()
     t0 = time.monotonic()

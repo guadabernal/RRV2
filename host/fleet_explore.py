@@ -65,8 +65,10 @@ class ExploreConfig:
 
     def __post_init__(self):
         present = [i for i in (self.sensor_center, self.sensor_left, self.sensor_right) if i >= 0]
-        if self.sensor_center < 0 or len(set(present)) != len(present) or not all(i <= 2 for i in present):
-            raise ValueError("sensor_center is required and the sensor indices must be distinct values in 0..2 (-1 = no such sensor)")
+        if len(set(present)) != len(present) or not all(i <= 2 for i in present):
+            raise ValueError("the sensor indices must be distinct values in 0..2 (-1 = no such sensor)")
+        if self.sensor_center < 0 and (self.sensor_left < 0 or self.sensor_right < 0):
+            raise ValueError("without a centre sensor both the left and the right sensor are needed")
         if type(self.rows_horizontal) is not bool or type(self.left_is_high_index) is not bool or \
                 type(self.cliff_detect) is not bool or type(self.safe_backup) is not bool:
             raise ValueError("rows_horizontal/left_is_high_index/cliff_detect/safe_backup must be booleans")
@@ -138,6 +140,13 @@ def sector_ranges_mm(frame: dict | None, cfg: ExploreConfig) -> tuple[int | None
         values.sort()
         out.append(values[min(1, len(values) - 1)] if values else None)
     return tuple(out)
+
+
+def config_for(profile, **overrides) -> "ExploreConfig":
+    """An ExploreConfig with the sensor layout taken from a robot profile."""
+    fields = dict(sensor_left=profile.tof_left, sensor_center=profile.tof_center, sensor_right=profile.tof_right)
+    fields.update(overrides)
+    return ExploreConfig(**fields)
 
 
 def floor_zones_mm(frame: dict | None, cfg: ExploreConfig, rows: int | None = None) -> dict:

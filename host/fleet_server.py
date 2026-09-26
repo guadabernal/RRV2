@@ -22,7 +22,7 @@ import time
 import uuid
 
 import fleet_protocol as wire
-from fleet_explore import ExploreConfig, Explorer, sector_ranges_mm
+from fleet_explore import ExploreConfig, Explorer, config_for, sector_ranges_mm
 from fleet_map import LiveMap, MapConfig
 from fleet_navigation import counts_per_second, to_channels, to_chassis, wheel_speeds, yaw_from_quat, Odometry, Profile, Waypoint, guide
 
@@ -100,6 +100,7 @@ class Session:
     goal: Waypoint | None = None
     explorer: Explorer | None = None
     resume_explore: ExploreConfig | None = None   # exploration to restart once this reconnected session is ready
+    resume_sensors: bool = False   # the previous session had the sensors running: ask again once welcomed
     manual: dict | None = None   # WASD drive: forward m/s, turn rad/s, keep-alive deadline; expires by itself
     map: LiveMap | None = None
     status: str = "handshake"
@@ -215,6 +216,7 @@ class FleetServer:
             if carried:
                 s.odom, s.map, s.trajectory = old.odom, old.map, old.trajectory
                 s.resume_explore = old.explorer.cfg if old.explorer else None
+                s.resume_sensors = old.sensors_on
             self.sessions[key] = s
             writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.recorder.write(key, "hello", session_id=s.session_id, seq=first.seq,
@@ -341,6 +343,9 @@ class FleetServer:
             elif op == wire.WELCOME:
                 s.ready = True
                 s.status = "idle" if s.profile.calibrated else "needs calibration"
+                if s.resume_sensors:
+                    s.resume_sensors = False
+                    await self.set_sensors(s, True)
                 if s.profile.calibrated and s.profile.speed_control and \
                         s.capabilities & (wire.MOTORS | wire.ENCODERS) == (wire.MOTORS | wire.ENCODERS):
                     await self._send(s, wire.CONFIG, purpose="profile")
@@ -381,17 +386,24 @@ class FleetServer:
         left = sector_ranges_mm(frames["left"], cfg)
         centre = sector_ranges_mm(frames["center"], cfg)
         right = sector_ranges_mm(frames["right"], cfg)
-        ranges = dict(front=centre[1], front_left=left[1], front_right=right[1], left=left[0], right=right[2])
+        if cfg.sensor_center >= 0:
+            ranges = dict(front=centre[1], front_left=left[1], front_right=right[1], left=left[0], right=right[2])
+        else:
+            # Two angled sensors only: straight ahead is covered by their inner thirds.
+            inner = [v for v in (left[2], right[0]) if v is not None]
+            ranges = dict(front=min(inner) if inner else None, front_left=left[1], front_right=right[1], left=left[0], right=right[2])
         ages = tuple(now - s.tof_at[i] if i in s.tof_at else float("inf") for i in idx)
         return ranges, ages, frames
 
     async def explore(self, keys: list[str], config: ExploreConfig | None = None):
-        """Random maze exploration on the three front ToF sensors; STOP ends it."""
-        cfg = config or ExploreConfig()
+        """Random maze exploration on the front ToF sensors (layout from the profile); STOP ends it."""
+        cfg = config
         if not keys or len(keys) != len(set(keys)):
             raise ValueError("select unique robots")
         for key in keys:
             s = self.sessions[key]
+            if cfg is None:
+                cfg = config_for(s.profile)
             self._can_move(s)
             if not s.capabilities & wire.TOF_SENSOR:
                 raise ValueError(f"{s.key}: exploration needs the ToF sensors")

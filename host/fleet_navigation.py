@@ -40,6 +40,9 @@ class Profile:
     heading_gain: float = 2.5       # turn command, rad/s per rad of heading error
     heading_damping_s: float = 0.25 # minus this * measured yaw rate (needs the IMU); 0 = none
     camera_url: str = ""            # the robot's own MJPEG stream for the web page, e.g. http://192.168.8.201:81/stream
+    tof_left: int = 0               # ToF sensor index (0 = A, 1 = B, 2 = C) that looks left of centre; -1 = none
+    tof_center: int = 1             # the one that looks straight ahead; -1 = none (two angled sensors only)
+    tof_right: int = 2              # the one that looks right of centre; -1 = none
     cruise_speed_mps: float = 0.12
     waypoint_tolerance_m: float = 0.02
     waypoint_timeout_s: float = 20.0
@@ -68,6 +71,9 @@ class Profile:
             value = getattr(self, name)
             if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
                 raise ValueError(f"invalid {name}: {value!r}")
+        for name in ("tof_left", "tof_center", "tof_right"):
+            if type(getattr(self, name)) is not int or not -1 <= getattr(self, name) <= 2:
+                raise ValueError(f"{name} must be a sensor index 0..2 or -1")
         for name in ("encoder_sign_left", "encoder_sign_right", "motor_sign_left", "motor_sign_right", "imu_yaw_sign"):
             if type(getattr(self, name)) is not int or getattr(self, name) not in (-1, 1):
                 raise ValueError(f"{name} must be -1 or 1")
