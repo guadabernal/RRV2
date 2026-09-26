@@ -10,7 +10,7 @@ identified by chip ID; IPs come from the router's DHCP and can change, the
 
 | Robot | Chip ID | Chassis / board / env | Firmware | ToF | IMU | Motors + encoders | Camera | Profile |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `ccac39d9b4dc` | sphere / Plus / `rrv2` | 2026-09-24 00:15 (current for its build) | 3 of 3 | BNO085 over SPI at 100 Hz; yaw sign checked; **offline after any OTA until a battery power cycle** | verified; speed loop, closed-loop 0.5 m runs, maze runs | — | calibrated |
+| 1 | `ccac39d9b4dc` | sphere / Plus / `rrv2_wt901` | 2026-09-26 09:03 (current) | 3 of 3 | **WT901 on I2C line 2 since 2026-09-26** (~30 Hz over Wi-Fi); its BNO085 board stopped raising INT after the board swaps, with two modules. WT901 yaw sign not yet checked; module must sit flat | verified; speed loop, closed-loop 0.5 m runs, maze runs | — | calibrated (yaw sign to re-check) |
 | 2 | `68b639d9b4dc` | compact / Plus / `rrv2_wt901` | 2026-09-24 23:01 (current) | 3 of 3 | **WT901 over I2C line 2 (GPIO41/42) at ~40 Hz**, verified on battery over Wi-Fi 2026-09-25 | verified after two cold-joint repairs: both sides drive and count both ways; positive = forward, sides not crossed | — | signs set; yaw sign, geometry and counts pending |
 | 3 | `f0b239d9b4dc` | compact / Plus / `rrv2_wt901` | 2026-09-24 23:01 (current) | 3 of 3 | WT901 answers on I2C line 2, but the module is mounted on its side (pitched 88°), so no usable heading until it is mounted flat | left side drives and counts; **right side drives but never counts** (two motor units tried: the base's right connector) | — | placeholder |
 | 4 "CAM" | `70b48b0af6e8` | sphere / Sense / `rrv2_cam` | 2026-09-23 16:19 (current) | 2 of 2 | none fitted | verified, drives straight on raw PWM | live MJPEG on port 81; `camera_url` in its profile | signs and gains only |
@@ -130,7 +130,10 @@ Verified on robot 2 on battery over Wi-Fi: about 40 samples/s, no bad
 reads, gyro quiet at rest. The BNO085 boards and the swap matrix are kept
 in the git history (commit 551ad68's STATUS) should they be revisited.
 
-The BNO085 remains the IMU of robots 1 and 4's builds. The stand-alone
+Robot 1 moved to the WT901 build on 2026-09-26 after its BNO085 board stopped
+raising INT with either module (a fault on that sensor board's IMU path,
+after the swaps). Only robot 4's build still names the BNO085, and it has
+no IMU fitted. The stand-alone
 Arduino sketches in `arduino/` (BNO085 reader, encoder reader, pin pattern)
 were written during this debugging and stay as bench tools.
 
