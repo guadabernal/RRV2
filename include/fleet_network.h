@@ -24,7 +24,7 @@ void fleetSendImu(uint32_t seq, const float q[4], const float gyro[3], const flo
 void fleetSetCapability(uint32_t bit, bool on);
 // Radio power settings; override either in include/robot_local.h.
 #ifndef RRV2_WIFI_MODEM_SLEEP
-#define RRV2_WIFI_MODEM_SLEEP 1   // 1: sleep between beacons when idle (default). 0 keeps the radio awake (+50 mA or more).
+#define RRV2_WIFI_MODEM_SLEEP 0   // 0: radio always awake (default since 2026-09-26: with sleep on, robots dropped off the router for seconds at a time). 1 saves ~50 mA.
 #endif
 #ifndef RRV2_WIFI_TX_DBM
 #define RRV2_WIFI_TX_DBM 11       // transmit power in dBm, 2..19 (19.5 is the chip maximum); the bench is a few metres from the router

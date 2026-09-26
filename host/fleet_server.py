@@ -215,6 +215,7 @@ class FleetServer:
                 time.monotonic() - old.last_state_at < 60 and first.uptime_ms >= old.uptime_ms
             if carried:
                 s.odom, s.map, s.trajectory = old.odom, old.map, old.trajectory
+                s.odom.previous = s.odom.previous_yaw = None   # re-anchor on the first packet: the gap is longer than one step
                 s.resume_explore = old.explorer.cfg if old.explorer else None
                 s.resume_sensors = old.sensors_on
             self.sessions[key] = s
