@@ -249,7 +249,8 @@ RRV2_FLEET_TOKEN=... host/.venv-fleet/bin/python host/fleet_server.py --config c
   with `--speed`, through the speed loop; `--swap` for crossed sides),
   `forward_test.py` (closed-loop 0.5 m through the waypoint controller),
   `heading_watch.py` (IMU yaw against the encoder heading while the robot is
-  turned by hand), `explore.py` (headless exploration with a live status
+  turned by hand), `yaw_sign.py` (finds and stores the IMU yaw sign from a
+  there-and-back wheel arc), `explore.py` (headless exploration with a live status
   line, optional `--web`), `cliff_watch.py` (the edge-of-ground detector
   live, without driving), `tof_grid.py` (one sensor's 8×8 grid live, for
   mounting orientation), `enc_watch.py` (encoder counts while wheels are

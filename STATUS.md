@@ -10,7 +10,7 @@ identified by chip ID; IPs come from the router's DHCP and can change, the
 
 | Robot | Chip ID | Chassis / board / env | Firmware | ToF | IMU | Motors + encoders | Camera | Profile |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `ccac39d9b4dc` | sphere / Plus / `rrv2_wt901` | 2026-09-26 09:03 (current) | 3 of 3 | **WT901 on I2C line 2 since 2026-09-26** (~30 Hz over Wi-Fi); its BNO085 board stopped raising INT after the board swaps, with two modules. WT901 yaw sign not yet checked; module must sit flat | verified; speed loop, closed-loop 0.5 m runs, maze runs | — | calibrated (yaw sign to re-check) |
+| 1 | `ccac39d9b4dc` | sphere / Plus / `rrv2_wt901` | 2026-09-26 09:03 (current) | 3 of 3 | **WT901 on I2C line 2 since 2026-09-26** (~30 Hz over Wi-Fi), mounted flat, yaw sign +1 found from a wheel arc (`yaw_sign.py`, encoder and IMU agreed within 1 %); its BNO085 board stopped raising INT after the board swaps | verified; speed loop, closed-loop 0.5 m runs (again on the WT901: 48.8 cm / 0.2 cm), maze runs | — | calibrated |
 | 2 | `68b639d9b4dc` | compact / Plus / `rrv2_wt901` | 2026-09-24 23:01 (current) | 3 of 3 | **WT901 over I2C line 2 (GPIO41/42) at ~40 Hz**, verified on battery over Wi-Fi 2026-09-25 | verified after two cold-joint repairs: both sides drive and count both ways; positive = forward, sides not crossed | — | signs set; yaw sign, geometry and counts pending |
 | 3 | `f0b239d9b4dc` | compact / Plus / `rrv2_wt901` | 2026-09-24 23:01 (current) | 3 of 3 | WT901 answers on I2C line 2, but the module is mounted on its side (pitched 88°), so no usable heading until it is mounted flat | left side drives and counts; **right side drives but never counts** (two motor units tried: the base's right connector) | — | placeholder |
 | 4 "CAM" | `70b48b0af6e8` | sphere / Sense / `rrv2_cam` | 2026-09-23 16:19 (current) | 2 of 2 | none fitted | verified, drives straight on raw PWM | live MJPEG on port 81; `camera_url` in its profile | signs and gains only |
@@ -176,8 +176,7 @@ measured floor run for counts per metre per wheel (`docs/WIFI_FLEET.md` §3).
   units; robot 2's identical symptom was two cold joints); then its profile.
 - Robot 4: ToF sensors back online, the live edge-detection test on a table
   with a spotter, then its directions and geometry so it can explore and map.
-- Robot 1: refit its ToF sensors (off during the board swaps) and rerun the
-  closed-loop and maze tests on the current build.
+- Robot 1: a maze run on the WT901 build.
 - IMU sample batching (100 packets/s cost the other streams a few percent).
 - Move the ToF reads into the ToF task so the state cadence holds 20 Hz.
 - The first-connection drop.

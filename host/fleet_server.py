@@ -260,8 +260,9 @@ class FleetServer:
                 if s.state.get(name) != data[name]:
                     s.last_change[i] = now
             if s.profile.calibrated and s.capabilities & wire.ENCODERS:
-                # Fuse the gyro heading only from a full-rate stream: the 4 Hz idle keep-alive lags too much to steer on.
-                fresh = s.imu_yaw is not None and now - s.last_imu_at < .25 and s.imu_gap_s < .05
+                # Fuse the gyro heading only from a running stream (BNO085 100 Hz, WT901 ~30 Hz over Wi-Fi):
+                # the 4 Hz idle keep-alive lags too much to steer on.
+                fresh = s.imu_yaw is not None and now - s.last_imu_at < .25 and s.imu_gap_s < .12
                 s.odom.update(data["encoder_left"], data["encoder_right"], packet.uptime_ms, s.imu_yaw if fresh else None)
                 if s.map:
                     s.map.add_pose(packet.uptime_ms, s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad)
