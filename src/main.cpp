@@ -1420,8 +1420,8 @@ static void profReport() {
   uint32_t now = millis();
   if (now - profAt < 10000) return;
   float s = (now - profAt) / 1000.0f;
-  logf("loop: %.1f passes/s, worst %lu ms, tof reads %lu ms/s, net %lu ms/s", profPasses / s, (unsigned long)(profWorstUs / 1000),
-       (unsigned long)(profTofUs / 1000 / s), (unsigned long)(profNetUs / 1000 / s));
+  logf("loop: %.1f passes/s, worst %lu ms, tof reads %lu ms/s, net %lu ms/s, heap %lu", profPasses / s, (unsigned long)(profWorstUs / 1000),
+       (unsigned long)(profTofUs / 1000 / s), (unsigned long)(profNetUs / 1000 / s), (unsigned long)ESP.getFreeHeap());
   profPasses = 0; profWorstUs = 0; profTofUs = 0; profNetUs = 0; profAt = now;
 }
 
