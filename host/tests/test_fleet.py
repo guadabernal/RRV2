@@ -305,45 +305,6 @@ def test_exploration_and_map_survive_a_quick_reconnect(tmp_path):
     asyncio.run(scenario())
 
 
-def test_manual_drive_moves_and_expires_without_keepalive(tmp_path):
-    async def scenario():
-        profiles = demo_profiles(2)
-        keys = list(profiles)
-        profiles[keys[1]] = replace(profiles[keys[1]], calibrated=False)      # raw-PWM path
-        server = FleetServer(DEMO_TOKEN, profiles, tmp_path)
-        await server.start("127.0.0.1", 0)
-        robots = [SimRobot(int(k, 16), p, DEMO_TOKEN, tof=False) for k, p in profiles.items()]
-        tasks = [asyncio.create_task(r.run("127.0.0.1", server.port)) for r in robots]
-        web = WebServer(server, "127.0.0.1", 0)
-        await web.start()
-
-        async def http(method, path):
-            reader, writer = await asyncio.open_connection("127.0.0.1", web.port)
-            writer.write(f"{method} {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
-            await writer.drain()
-            raw = await reader.read()
-            writer.close()
-            return int(raw.split(b" ")[1])
-        try:
-            await until(lambda: len(server.sessions) == 2 and all(s.ready and s.state for s in server.sessions.values()))
-            for key, robot in zip(keys, robots):
-                for _ in range(6):                                            # hold W for 0.6 s via the page's endpoint
-                    assert await http("POST", f"/manual/{key}?f=0.1&t=0") == 200
-                    await asyncio.sleep(.1)
-                assert server.sessions[key].manual is not None and server.sessions[key].status == "manual"
-                prof = profiles[key]
-                assert robot.pwm[0] * prof.motor_sign_left > 0 and robot.pwm[1] * prof.motor_sign_right > 0   # both wheels forward
-                await until(lambda: robot.pwm == [0, 0], 1.5)                  # no keep-alive: stops on its own
-                assert server.sessions[key].manual is None
-            ops = {c[2] for c in robots[1].commands if c[2] in (wire.DRIVE, wire.DRIVE_SPEED)}
-            assert ops == {wire.DRIVE}                                        # uncalibrated robot got raw PWM
-            assert await http("POST", f"/manual/{keys[0]}?f=9&t=0") == 409     # out of range refused
-        finally:
-            await web.close()
-            await cleanup(server, tasks)
-    asyncio.run(scenario())
-
-
 def test_simulated_robot_explores_a_box_without_touching_the_walls(tmp_path):
     async def scenario():
         profiles = demo_profiles(1)

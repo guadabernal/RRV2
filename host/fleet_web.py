@@ -6,7 +6,6 @@ GET  /status/<id>       JSON status of one robot (pose, explorer state, ranges, 
 GET  /map/<id>.png      the robot's live occupancy map with its corrected path
 POST /explore/<id>      start exploration          POST /stop/<id>   stop one robot
 POST /reset/<id>        new map, odometry origin at the robot's current pose
-POST /manual/<id>?f=&t= manual (WASD) drive keep-alive: forward m/s and turn rad/s for 0.4 s; 0,0 stops
 POST /reset             the same for every connected robot
 POST /stop              stop every robot
 
@@ -37,7 +36,6 @@ PAGE = """<!doctype html>
  .robot .link{margin-left:10px;font-size:13px} .on{color:#5c5} .off{color:#e55}
  .robot .row{margin-top:6px;display:flex;gap:6px;align-items:center}
  .robot .row button{font-size:13px;padding:4px 10px} .robot .ex{font-size:12px;color:#aab;margin-left:auto}
- .robot .row button.on{background:#2a6;color:#fff;border:0;border-radius:4px}
  main{padding:12px 16px}
  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
  .panel{background:#1b1b1b;padding:8px;border-radius:8px;min-height:120px}
@@ -56,48 +54,10 @@ PAGE = """<!doctype html>
 <script>
 const SLOTS = [["1", "Robot 1"], ["2", "Robot 2"], ["3", "Robot 3"]];   // top row: maps of robots 1-3 by profile name
 const $ = id => document.getElementById(id);
-let list = [], selected = null, manual = null;
-const keys = {};                                      // WASD keys currently held
-const MANUAL_F = 0.10, MANUAL_T = 1.0;                // m/s and rad/s
-function manualSpeeds(){
-  const f = (keys.w ? MANUAL_F : 0) + (keys.s ? -MANUAL_F : 0);
-  const t = (keys.a ? MANUAL_T : 0) + (keys.d ? -MANUAL_T : 0);
-  return [f, t];
-}
-async function manualSend(force){
-  if (!manual) return;
-  const [f, t] = manualSpeeds();
-  if (f === 0 && t === 0 && !force) return;
-  try { const r = await fetch(`/manual/${manual}?f=${f}&t=${t}`, {method: 'POST'}); if (!r.ok) $('note').textContent = await r.text(); } catch (e) {}
-}
-function manualStart(id){
-  manual = id;
-  fetch('/stop/' + id, {method: 'POST'});             // ends any exploration or waypoint first
-  robots();
-}
-function manualEnd(){
-  if (!manual) return;
-  for (const k in keys) keys[k] = false;
-  const id = manual; manual = null;
-  fetch(`/manual/${id}?f=0&t=0`, {method: 'POST'});
-  robots();
-}
-document.addEventListener('keydown', e => {
-  if (!manual || e.repeat) return;
-  const k = e.key.toLowerCase();
-  if (k === 'escape') { manualEnd(); return; }
-  if ('wasd'.includes(k)) { keys[k] = true; e.preventDefault(); manualSend(true); }
-});
-document.addEventListener('keyup', e => {
-  if (!manual) return;
-  const k = e.key.toLowerCase();
-  if ('wasd'.includes(k)) { keys[k] = false; e.preventDefault(); const [f, t] = manualSpeeds(); if (f === 0 && t === 0) fetch(`/manual/${manual}?f=0&t=0`, {method: 'POST'}); else manualSend(true); }
-});
-window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (manual) fetch(`/manual/${manual}?f=0&t=0`, {method: 'POST'}); });
-setInterval(() => manualSend(false), 100);           // keep-alive while a key is held; the server stops 0.4 s after the last one
+let list = [], selected = null;
 function num(r){ const m = /\\d+/.exec(r.name); return m ? m[0] : null; }
 async function post(path){ const r = await fetch(path, {method:'POST'}); $('note').textContent = await r.text(); setTimeout(() => $('note').textContent = '', 4000); }
-$('stopall').onclick = () => { manualEnd(); post('/stop'); };
+$('stopall').onclick = () => post('/stop');
 $('resetall').onclick = () => post('/reset');
 $('maps').innerHTML = SLOTS.map(([n, name]) => `<div class="panel"><h2>${name} <span id="mapinfo${n}"></span></h2><img id="map${n}" alt="map" hidden><div class="empty" id="mapempty${n}">not connected</div></div>`).join('');
 async function robots(){
@@ -109,7 +69,6 @@ async function robots(){
      <span class="link ${r.connected ? 'on' : 'off'}">${r.connected ? 'connected' : 'not connected'}</span>
      <div class="row"><button data-act="explore" ${r.connected && r.calibrated ? '' : 'disabled'}>Start</button>
        <button data-act="stop" ${r.connected ? '' : 'disabled'}>Stop</button>
-       <button data-act="manual" class="${manual === r.robot_id ? 'on' : ''}" ${r.connected ? '' : 'disabled'}>${manual === r.robot_id ? 'Manual: WASD live' : 'Manual'}</button>
        <span class="ex">${r.explore ? r.explore.state + ' · ' + r.explore.turns + ' turns' : (r.connected ? r.status : '')}</span></div></div>`).join('');
   for (const [n] of SLOTS) {
     const r = list.find(x => num(x) === n);
@@ -120,8 +79,6 @@ async function robots(){
 }
 $('robots').onclick = e => {
   const card = e.target.closest('.robot'); if (!card) return;
-  if (e.target.dataset.act === 'manual') { if (manual === card.dataset.id) manualEnd(); else { manualEnd(); manualStart(card.dataset.id); } return; }
-  if (e.target.dataset.act === 'stop' && manual === card.dataset.id) manualEnd();
   if (e.target.dataset.act) post('/' + e.target.dataset.act + '/' + card.dataset.id);
   selected = card.dataset.id; robots();
 };
@@ -237,14 +194,6 @@ class WebServer:
             s = self._robot(path[len("/reset/"):])
             await self.fleet.reset_map(s.key)
             return 200, "text/plain", f"map reset: {s.key}".encode()
-        if method == "POST" and path.startswith("/manual/"):
-            # /manual/<id>?f=<m/s>&t=<rad/s>, sent every 100 ms while a key is down; f=0&t=0 stops.
-            s = self._robot(path[len("/manual/"):])
-            try:
-                await self.fleet.manual(s.key, float(query.get("f", "0")), float(query.get("t", "0")))
-                return 200, "text/plain", b"ok"
-            except ValueError as exc:
-                return 409, "text/plain", str(exc).encode()
         if method == "POST" and path == "/reset":
             await self.fleet.reset_maps()
             return 200, "text/plain", b"maps reset"
