@@ -62,7 +62,11 @@
 #define IMU_BNO085 0
 
 // OV3660 camera on the Sense expansion (Seeed CAMERA_MODEL_XIAO_ESP32S3 map).
+#ifdef RRV2_NO_CAMERA
+#define CAMERA_OV 0      // camera driver left out entirely (env rrv2_cam_nocam)
+#else
 #define CAMERA_OV 1
+#endif
 #define CAM_XCLK_PIN  10
 #define CAM_SIOD_PIN  40
 #define CAM_SIOC_PIN  39

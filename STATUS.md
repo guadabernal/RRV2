@@ -13,7 +13,7 @@ identified by chip ID; IPs come from the router's DHCP and can change, the
 | 1 | `ccac39d9b4dc` | sphere / Plus / `rrv2_wt901` | 2026-09-26 09:03 (current) | 3 of 3 | **WT901 on I2C line 2 since 2026-09-26** (~30 Hz over Wi-Fi), mounted flat, yaw sign +1 found from a wheel arc (`yaw_sign.py`, encoder and IMU agreed within 1 %); its BNO085 board stopped raising INT after the board swaps | verified; speed loop, closed-loop 0.5 m runs (again on the WT901: 48.8 cm / 0.2 cm), maze runs | — | calibrated |
 | 2 | `68b639d9b4dc` | compact / Plus / `rrv2_wt901` | 2026-09-24 23:01 (current) | 3 of 3 | **WT901 over I2C line 2 (GPIO41/42) at ~40 Hz**, verified on battery over Wi-Fi 2026-09-25 | verified after two cold-joint repairs: both sides drive and count both ways; positive = forward, sides not crossed | — | signs set; yaw sign, geometry and counts pending |
 | 3 | `f0b239d9b4dc` | compact / Plus / `rrv2_wt901` | 2026-09-24 23:01 (current) | 3 of 3 | WT901 answers on I2C line 2, but the module is mounted on its side (pitched 88°), so no usable heading until it is mounted flat | left side drives and counts; **right side drives but never counts** (two motor units tried: the base's right connector) | — | placeholder |
-| 4 "CAM" | `70b48b0af6e8` | sphere / Sense / `rrv2_cam` | 2026-09-23 16:19 (current) | 2 of 2 | none fitted | verified, drives straight on raw PWM | live MJPEG on port 81; `camera_url` in its profile | signs and gains only |
+| 4 "CAM" | `70b48b0af6e8` | sphere / Sense / **`rrv2_cam_nocam`** | 2026-09-26 (current) | 2 of 2 at 10 Hz on the camera-free build | none fitted | verified both ways | **camera driver left out**: with it compiled in, the board's Wi-Fi dropped packets in bursts and the robot fell off the fleet within a minute, camera used or not (2026-09-26); the OV3660 was also delivering no frames. `rrv2_cam` keeps the camera for when it is wanted | signs and geometry pending |
 
 Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
 `192.168.8.104`, robot 3 `192.168.8.194`, robot 4 `192.168.8.201`.
@@ -136,6 +136,18 @@ after the swaps). Only robot 4's build still names the BNO085, and it has
 no IMU fitted. The stand-alone
 Arduino sketches in `arduino/` (BNO085 reader, encoder reader, pin pattern)
 were written during this debugging and stay as bench tools.
+
+## Robot 4 without its camera (2026-09-26)
+
+Robot 4 ran the camera build all week; on 2026-09-26 it began dropping off
+Wi-Fi in bursts and then off the fleet entirely, while its main loop and heap
+stayed healthy over a 200 s serial watch with the camera untouched. The same
+board on the camera-free build (`rrv2_cam_nocam`, `-DRRV2_NO_CAMERA`) answered
+36 of 36 pings and stayed connected. Its ToF A, absent all morning, also came
+back on that build. The camera driver is therefore suspected of disturbing the
+radio or the sensor bus on this board; the camera module itself was already
+failing to deliver frames. Robot 4 stays on the camera-free build until the
+camera is wanted again.
 
 ## Edge-of-ground detection (2026-09-26, built and simulated, not yet run on a robot)
 

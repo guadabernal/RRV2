@@ -90,6 +90,7 @@ RRV2/
 | `rrv2_wt901`, `rrv2_wt901_ota` | Plus | the same firmware with a WT901 on I2C line 2 instead of the BNO085 (robots 2 and 3) |
 | `rrv2_cam` | Sense | robot firmware for robot 4, USB upload |
 | `rrv2_cam_ota` | Sense | same over Wi-Fi |
+| `rrv2_cam_nocam`, `rrv2_cam_nocam_ota` | Sense | the same board with the camera driver left out (robot 4's current build) |
 | `bringup` | either | bare-metal console at 115200: motor ramp, encoder direction, I2C scan |
 | `conntest` | either | connection test at 115200: `SCAN`, `SPI`, `UARTRVC` |
 | `tofinit` | either | ToF bench sketch at 115200 (commands below) |
