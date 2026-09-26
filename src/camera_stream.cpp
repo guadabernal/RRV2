@@ -13,6 +13,10 @@ const char *name = "none";
 httpd_handle_t server = nullptr, streamServer = nullptr;   // the stream handler never returns, so it gets its own server on port 81
 SemaphoreHandle_t camLock = nullptr;
 constexpr uint32_t IDLE_OFF_MS = 30000;     // power the sensor down after this long without a request
+constexpr uint32_t INIT_RETRY_MS = 30000;   // after a failed sensor start, refuse further attempts this long
+constexpr int      INIT_MAX_FAILS = 3;      // ...and give up until reboot after this many failures
+constexpr uint32_t MIN_HEAP_FOR_CAMERA = 80000;   // never start the camera with less free heap than this
+uint32_t initFailedAt = 0; int initFails = 0;
 constexpr uint32_t STREAM_FRAME_MS = 100;   // cap the stream at 10 fps: heat and Wi-Fi load
 constexpr int XCLK_HZ = 10000000;           // 10 MHz sensor clock runs far cooler than 20
 
@@ -31,7 +35,12 @@ bool initSensor() {
   c.fb_count = psramFound() ? 2 : 1;
   c.fb_location = psramFound() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
   c.grab_mode = CAMERA_GRAB_LATEST;
-  if (esp_camera_init(&c) != ESP_OK) return false;
+  if (esp_camera_init(&c) != ESP_OK) {
+    esp_camera_deinit();          // release whatever the failed start allocated
+    initFailedAt = millis(); ++initFails;
+    return false;
+  }
+  initFails = 0;
   sensor_t *s = esp_camera_sensor_get();
   if (s) {
     name = s->id.PID == 0x3660 ? "OV3660" : s->id.PID == 0x2642 ? "OV2640" : "unknown";
@@ -43,11 +52,20 @@ bool initSensor() {
 
 bool ensureOn() {
   xSemaphoreTake(camLock, portMAX_DELAY);
-  bool ok = isOnline || initSensor();
+  bool ok = isOnline;
+  if (!ok) {
+    // A sensor that will not start must not be poked again and again: each failed
+    // start costs heap and time, and a robot that spends its heap on a dead camera
+    // loses its fleet link. Retry after a pause, give up after a few failures.
+    bool allowed = initFails < INIT_MAX_FAILS && (initFailedAt == 0 || millis() - initFailedAt >= INIT_RETRY_MS) &&
+                   ESP.getFreeHeap() >= MIN_HEAP_FOR_CAMERA;
+    ok = allowed && initSensor();
+  }
   lastRequestMs = millis();
   xSemaphoreGive(camLock);
   return ok;
 }
+
 
 // Sensor to sleep: the Sense board has no PWDN pin, so use the sensor's own
 // software standby (OV3660/OV5640 family: SYSTEM_CTRL0 0x3008 bit 6; OV2640:
@@ -188,6 +206,14 @@ bool online() { return isOnline; }
 bool detected() { return strcmp(name, "none") != 0; }
 uint32_t framesServed() { return served; }
 const char *sensorName() { return name; }
+const char *health() {
+  static char b[64];
+  if (isOnline) snprintf(b, sizeof(b), "on");
+  else if (initFails >= INIT_MAX_FAILS) snprintf(b, sizeof(b), "FAILED %d starts, off until reboot", initFails);
+  else if (initFails) snprintf(b, sizeof(b), "off, %d failed start(s)", initFails);
+  else snprintf(b, sizeof(b), "off");
+  return b;
+}
 }  // namespace camera
 
 #else
@@ -199,5 +225,6 @@ bool online() { return false; }
 bool detected() { return false; }
 uint32_t framesServed() { return 0; }
 const char *sensorName() { return "none"; }
+const char *health() { return "none"; }
 }
 #endif

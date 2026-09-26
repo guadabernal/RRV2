@@ -15,4 +15,5 @@ bool online();                // sensor currently powered
 bool detected();              // sensor was found at boot
 uint32_t framesServed();
 const char *sensorName();
+const char *health();   // "on", "off", or why the sensor will not start
 }

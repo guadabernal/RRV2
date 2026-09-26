@@ -591,7 +591,7 @@ static void printBanner() {
   logf("robot_id=%s", fleetRobotId());
   logf("board=%s tof_count=%d", RRV2_BOARD_NAME, tofm::N);
 #if CAMERA_OV
-  logf("camera=%s state=%s frames_served=%lu", camera::detected() ? camera::sensorName() : "none", camera::online() ? "on" : "idle-off", (unsigned long)camera::framesServed());
+  logf("camera=%s state=%s frames_served=%lu", camera::detected() ? camera::sensorName() : "none", camera::health(), (unsigned long)camera::framesServed());
 #endif
   {
     // No battery telemetry pins on this carrier: the reset cause is the only
