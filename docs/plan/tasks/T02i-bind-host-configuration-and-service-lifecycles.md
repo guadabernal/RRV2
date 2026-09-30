@@ -8,6 +8,8 @@ Owns (may edit):
 - `host/rrv2/runtime/**`
 - `host/rrv2/config/runtime.py`
 - `host/rrv2/config/snapshot.py`
+- `host/rrv2/protocol/types.py`
+- `contracts/interfaces/types.md`
 - `host/rrv2/estimation/state.py`
 - `host/rrv2/mapping/state.py`
 - `host/rrv2/control/handles.py`
@@ -41,7 +43,7 @@ Must not edit:
 - docs/plan/INTEGRATION.md
 - scripts/agent/**
 - .codex/**
-- contracts/**
+- contracts/** except contracts/interfaces/types.md, limited to the approved Python namespace mapping; existing semantic contracts remain unchanged.
 - include/robot_local.h
 - configs/fleet.local.json
 - Other task cards/decision inboxes and all paths outside Owns. Request contract amendments from the integrator; do not silently redesign T21a.
@@ -54,6 +56,7 @@ Baseline findings (current extraction snapshot `de7fd71`; historical baseline re
 - At de7fd71, host/rrv2/transport/server.py:112 calls synchronous hooks.closed after listener/stop/socket/task cleanup; Recorder.close is synchronous. T15a needs an awaitable shutdown seam without changing network files.
 
 Acceptance criteria:
+- REQ-T02i-1: implement shared immutable Revision, Ok/Error/Code and ReadOnlyJSON/bounded deep-freeze primitives in host/rrv2/protocol/types.py; document that exact namespace in types.md. Test strict field bounds, cycle/nonfinite/oversize rejection, deep detachment and identical shared type identity across consumers; no runtime/GUI dependency or schema-resolution behavior.
 - Implement the config snapshot_for(profile) seam with None default and immutable snapshot types only; do not implement T03b resolution/migration. Pass the same snapshot to estimator, mapper and control before initialization and through an explicit stopped activation hook; preserve legacy Session constructor/dataclass/default-call behavior.
 - Add inert owner-local navigation/camera/API service factories and frozen narrow RuntimePorts per gate-adapters.md. Wire start/event/close at documented runtime points; factories receive no FleetServer, Session, sockets or mutable domain objects.
 - Bound subscriber count and event sizes; return detached redacted inputs; contain/correctly surface failed callbacks and clean up partially started services. Do not create new default subscribers, threads, queues, network endpoints or policies.

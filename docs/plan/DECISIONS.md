@@ -139,3 +139,5 @@ Source: `3e0de5375c58a2b607f51f1409b4e0efc03c2dc0`, proposals T02h-D1–D3.
 
 - D062: Put camera startup policy in camera::boot while returning the original sensor-detection result and retaining app logging. T19a can change recovery inside its own module; failed HTTP startup retains its legacy semantics for now.
 - D063: Add inert estimation/navigation lifecycle calls after existing setup/acquisition and include their directories in inherited production discovery. Native real-source and caller-fake tests verify compatibility; no new algorithms, tasks or physical validation are implied.
+
+- D064 (REQ-T02i-1, request2542d56831f9e0fc26469c799b8f34a62c8c78fa): Grant serial T02i the exact host/rrv2/protocol/types.py file for common immutable Revision/Result/JSON primitives, plus a namespace-only update to contracts/interfaces/types.md. These language-neutral contracts currently have no Python implementation; one shared namespace prevents incompatible domain copies. This is inert scaffolding, with no negotiation or configuration loading activation. Post-gate ownership remains contracts.
