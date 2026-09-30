@@ -1,6 +1,6 @@
 # T01a – Baseline inventory and source index
 
-Status: in-progress | Lane: foundation | Branch: task/T01a
+Status: review | Lane: foundation | Branch: task/T01a
 Depends on: none
 Original task: 1
 
@@ -60,12 +60,18 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T01a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
-- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+- No unresolved implementation requests or environmental blockers.
+- Coordination-check caveat resolved by integrator main commit `f0cf96116fcf76f652412591f359dfcdcaa100db`: task-local ROADMAP/card divergence is expected; coordination tests now normalize disposable setup fixtures. Integrator reports all 23 tests and synchronized plan validation passing. T01a changed no coordination files.
+- Pending human evidence (not a software-card blocker): deployed image/source hashes and immutable calibration revisions for all four robots; whether recorded robot 3 encoder failure, robot 2/3 IMU mounting issues and CAM camera failure have since changed. Collect through the integrator's QUESTIONS.md; no hardware action was taken.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Physical outcomes remain unvalidated; tooling and procedures only.
-- Branch state: Created `task/T01a` from main `511b40b77e89d777a174409349e4de9fdebedd7f` at `/Users/gbernal/dev/RRV2-T01a`. Start commit contains coordination only; no implementation yet.
+- Done: redacted recorded-only inventory of four robots, strict offline completeness checker and six regression tests, operator evidence procedure, source-to-future-destination index, reconciled README/status/setup/protocol prose, preserved historical validation and new software baseline. Source, firmware behavior, dependency declarations and private configuration are unchanged.
+- Branch: `task/T01a` in `/Users/gbernal/dev/RRV2-T01a`; base main `511b40b77e89d777a174409349e4de9fdebedd7f`; coordination start `219bb5c`; last implementation commit `81b82acfb413b6ae2054a04eb7b5b57e760d448c`. The following handoff commit changes only this card. No rebase performed by author; integrator main is `f0cf96116fcf76f652412591f359dfcdcaa100db` at handoff.
+- Tests: created isolated CPython 3.12.13 `host/.venv` with both declared requirements files. Exact `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **66 passed, 16 warnings in 82.15 s**. Tk reports 9.0; GUI not launched. Socket simulations worked.
+- Builds: `include/robot_local.h` confirmed absent. Used exact AGENTS dummy settings; `pio run -e` each of `rrv2`, `rrv2_wt901`, `rrv2_cam`, `rrv2_cam_nocam`, `rrv2_ota`, `rrv2_wt901_ota`, `rrv2_cam_ota`, `rrv2_cam_nocam_ota`, `bringup`, `conntest`, `tofinit`, `camtest`: **12/12 success, exit 0**. No upload targets. Commands, durations, versions and linker memory evidence: `docs/validation/baseline/2026-09-30.md`.
+- Inventory checks: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s docs/inventory -p 'test_*.py'`: **6 passed**. Normal checker exit 0 with eight explicit unknowns; `--require-known` intentionally exit 1, zero structural errors/eight unknowns. Unknown revisions are not inferred from dates or calibrated flags.
+- Coordination: task-local validator failed with expected `ROADMAP/card metadata mismatch: T01a`; local coordination suite had 3 failures/1 error across 23 tests due to task-state fixture assumptions. Integrator resolution above is recorded separately; author does not claim these task-local checks passed. `scripts/agent/check-ownership.sh T01a` and `git diff --check` passed, with final handoff commit ownership rerun required below.
+- State: all intended changes committed; no intended dirty/untracked files. Ignored `host/.venv` and `.pio` contain local test/build products. Per-build temporary logs are `/tmp/rrv2-t01a-<env>.log` and are not deliverables. Private secrets were neither opened nor copied.
+- Gotchas: physical outcomes remain unvalidated. Extraction must preserve the existing exploration resumption, 1500 ms ACK/queue bounds, 350 ms state freshness, motor leases, camera initialization gating and sensor scheduling. All SOURCE-MAP destinations are explicitly planned, not implemented by T01a.
+- Next: author is quiescent after submission. Integrator reviews, rebases onto main, reruns the exact host suite/all twelve builds/ownership and synchronized coordination checks, then merges and sets done. No successor task has been started.
