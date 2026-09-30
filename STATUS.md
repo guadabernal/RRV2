@@ -1,5 +1,12 @@
 # Fleet status — 2026-09-30
 
+This is a historical deployment record from source baseline `c40581c`. T01a
+reconciled software documentation only; none of the hardware observations
+below were remeasured. “Verified” refers to the recorded sessions, not this
+software baseline. Exact deployed build hashes and calibration revisions are
+unknown for all four robots; see the [inventory](docs/inventory/README.md) and
+[software check record](docs/validation/baseline/2026-09-30.md).
+
 Four robots. All share one firmware source tree, one private network header
 (`include/robot_local.h`, git-ignored), one per-robot profile file
 (`configs/fleet.local.json`, git-ignored) and one fleet server. Robots are
@@ -12,14 +19,14 @@ has been pushed anywhere.
 | Robot | Chip ID | Chassis / board / env | Firmware | ToF | IMU | Motors + encoders | Profile |
 |---|---|---|---|---|---|---|---|
 | 1 | `ccac39d9b4dc` | sphere / Plus / `rrv2_wt901` | 2026-09-26 12:04; **radio-sleep-off build not yet on it** (OTA failed twice, needs USB) | 3 of 3 | WT901 on I2C line 2 (GPIO41/42), flat, yaw sign +1 (`yaw_sign.py`, encoders and IMU agreed within 1 %). Its BNO085 board stopped raising INT on 2026-09-26 with two modules and is retired | verified; speed loop, closed-loop 0.5 m runs (48.8 / 0.2 cm on the WT901), maze runs | calibrated |
-| 2 | `68b639d9b4dc` | compact / Plus / `rrv2_wt901` | 2026-09-26 (current, radio sleep off) | 3 of 3 | WT901 on I2C line 2, ~55 Hz, yaw sign +1. **Module tilts 38° at times** (flat for the yaw-sign run, tilted an hour later and again 2026-09-29): seat it firmly before trusting the heading | verified after two cold-joint repairs; positive = forward, sides not crossed | calibrated: 62 mm wheels, 38 mm track, 3109 / 3326 counts per turn; three 0.5 m runs reached with a ±10° heading wobble (see Calibration) |
+| 2 | `68b639d9b4dc` | compact / Plus / `rrv2_wt901` | 2026-09-26 (recorded, radio sleep off) | 3 of 3 | WT901 on I2C line 2, ~55 Hz, yaw sign +1. **Module tilts 38° at times** (flat for the yaw-sign run, tilted an hour later and again 2026-09-29): seat it firmly before trusting the heading | verified after two cold-joint repairs; positive = forward, sides not crossed | calibrated: 62 mm wheels, 38 mm track, 3109 / 3326 counts per turn; three 0.5 m runs reached with a ±10° heading wobble (see Calibration) |
 | 3 | `f0b239d9b4dc` | compact / Plus / `rrv2_wt901` | 2026-09-24 23:01 (no radio-sleep-off build yet) | 3 of 3 | WT901 answers on I2C line 2 but the module is mounted on its side (pitched 88°): no usable heading until it is flat | left side drives and counts; **right side drives but never counts** (two motor units tried: the base's right connector) | placeholder |
-| 4 "CAM" | `70b48b0af6e8` | sphere / Sense / **`rrv2_cam_nocam`** | 2026-09-26 (current, radio sleep off) | 2 of 2: **A points 35° right, B 35° left, no centre sensor** (profile `tof_left` 1, `tof_center` −1, `tof_right` 0) | none fitted | verified both ways; **directions not yet identified** (which wheel each channel turns, and forward/backward) | geometry set (62 mm wheels, 60 mm track); signs and counts pending; not `calibrated` |
+| 4 "CAM" | `70b48b0af6e8` | sphere / Sense / **`rrv2_cam_nocam`** | 2026-09-26 (recorded, radio sleep off) | 2 of 2: **A points 35° right, B 35° left, no centre sensor** (profile `tof_left` 1, `tof_center` −1, `tof_right` 0) | none fitted | verified both ways; **directions not yet identified** (which wheel each channel turns, and forward/backward) | geometry set (62 mm wheels, 60 mm track); signs and counts pending; not `calibrated` |
 
 Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
 `192.168.8.104`, robot 3 `192.168.8.194`, robot 4 `192.168.8.201`.
 
-## Verified
+## Historically recorded verification
 
 - **Boot, Wi-Fi, OTA** on every robot: sensors self-assign addresses, the
   robot joins Wi-Fi, connects to the fleet server, streams state and takes
@@ -54,7 +61,8 @@ Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
   and the manual (WASD) control were added and removed again on 2026-09-26.
 - **Host suite**: 66 offline tests (compiled C++ command guard, simulator in
   a box arena with a table edge, scan matcher, reconnect carry-over, web
-  page).
+  page). T01a reran all 66 successfully and built all twelve firmware
+  environments; no hardware validation was performed.
 
 ## Critical details
 
@@ -62,7 +70,7 @@ Last known addresses on the bench router: robot 1 `192.168.8.164`, robot 2
   OTA password, router admin password). Losing it means reflashing every robot
   over USB with a new copy. The fleet server needs the same token in
   `RRV2_FLEET_TOKEN`; OTA needs the password in `RRV2_OTA_PASSWORD`.
-- **The bench link, not the robots, caused the 2026-09-26 session drops.**
+- **The 2026-09-26 record attributes session drops to the bench link.**
   Every robot dropped in the same second as another one several times that
   afternoon, on different firmware builds, and the Mac's USB-C Ethernet
   adapter lost its address three times that day. A robot "moving for a second
@@ -169,7 +177,7 @@ slide), so the hand test on a real edge is still to be done.
 - IMU sample batching; ToF reads into the ToF task (20 Hz state cadence);
   camera frames into the fleet protocol; a pose graph for long runs.
 
-## How to check a robot
+## Historical operator procedure (not executed by T01a)
 
 ```bash
 # the standing page server: cards, Start / Stop, live maps

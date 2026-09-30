@@ -1,5 +1,11 @@
 # Wi-Fi fleet software validation — 2026-09-15
 
+This historical record retains the results from 2026-09-15. The later
+[2026-09-30 baseline](validation/baseline/2026-09-30.md) has **66 passing tests**
+and **twelve successful firmware builds**, with no new physical validation.
+Reconnect exploration behavior changed after this historical rehearsal; see
+[FLEET_PROTOCOL.md](FLEET_PROTOCOL.md) for the reconciled software behavior.
+
 ## Results
 
 - `host/.venv/bin/python -m pytest -q --disable-warnings host/tests`:

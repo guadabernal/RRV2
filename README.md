@@ -2,7 +2,7 @@
 
 Firmware and host tooling for a small fleet of ESP32-S3 robots built on the
 Seeed XIAO ESP32S3 and a custom carrier: VL53L5CX time-of-flight sensors, a
-BNO085 IMU, a DRV8410 dual H-bridge with quadrature encoders, and on one robot
+WT901 or BNO085 IMU, a DRV8410 dual H-bridge with quadrature encoders, and on one robot
 an OV3660 camera. Each robot streams its sensors over Wi-Fi to a Python fleet
 server with a live GUI, takes drive commands from it, and accepts over-the-air
 firmware updates. The USB serial protocol of the original `marker_study` rig
@@ -13,12 +13,15 @@ the rig's capture and analysis tools run here as they are.
 
 | Robot | Module | Board file | Build envs | Sensors |
 |---|---|---|---|---|
-| 1 | XIAO ESP32S3 Plus, 16 MB, sphere chassis | `include/boards/plus.h` | `rrv2_wt901`, `rrv2_wt901_ota` | 3 × VL53L5CX behind an LPn decoder, WitMotion WT901 over I2C line 2 (its BNO085 board is retired; `rrv2` keeps that driver) |
+| 1 | XIAO ESP32S3 Plus, 16 MB, sphere chassis | `include/boards/plus.h` | `rrv2_wt901`, `rrv2_wt901_ota` | 3 × VL53L5CX behind an LPn decoder, WitMotion WT901 over I2C line 2 (recorded deployed IMU) |
 | 2, 3 | compact chassis, same Plus carrier | `include/boards/plus.h` | `rrv2_wt901`, `rrv2_wt901_ota` | 3 × VL53L5CX behind an LPn decoder, WitMotion WT901 over I2C line 2 |
 | 4 "CAM" | XIAO ESP32S3 Sense, 8 MB + 8 MB PSRAM | `include/boards/cam.h` | `rrv2_cam_nocam`, `rrv2_cam_nocam_ota` (camera-free); `rrv2_cam` with the OV3660 driver | 2 × VL53L5CX on one bus, angled 35° left and right; OV3660 camera (driver left out at present) |
 
-Current state of each robot, verified features, and open items are in
-[STATUS.md](STATUS.md).
+Recorded state of each robot, historical observations, and open items are in
+[STATUS.md](STATUS.md). The [redacted inventory](docs/inventory/README.md)
+keeps unknown deployment revisions explicit. The
+[2026-09-30 software baseline](docs/validation/baseline/2026-09-30.md) records
+66 passing host tests and all twelve firmware builds; no hardware was tested.
 
 Robots are told apart by their factory chip ID, which is the `robot_id` in the
 USB banner, the `rrv2-<id>.local` hostname, and the key in the fleet server's
@@ -85,9 +88,9 @@ RRV2/
 
 | Env | Board | Purpose |
 |---|---|---|
-| `rrv2` | Plus | robot firmware for robots 1–3, USB upload |
+| `rrv2` | Plus | BNO085 variant retained for compatibility, USB upload |
 | `rrv2_ota` | Plus | same image over Wi-Fi (`espota`, password from `RRV2_OTA_PASSWORD`) |
-| `rrv2_wt901`, `rrv2_wt901_ota` | Plus | the same firmware with a WT901 on I2C line 2 instead of the BNO085 (robots 2 and 3) |
+| `rrv2_wt901`, `rrv2_wt901_ota` | Plus | the same firmware with a WT901 on I2C line 2 instead of the BNO085 (recorded robots 1–3) |
 | `rrv2_cam` | Sense | robot firmware for robot 4, USB upload |
 | `rrv2_cam_ota` | Sense | same over Wi-Fi |
 | `rrv2_cam_nocam`, `rrv2_cam_nocam_ota` | Sense | the same board with the camera driver left out (robot 4's current build) |
@@ -109,7 +112,7 @@ pio run -e rrv2_cam_ota -t upload --upload-port 192.168.8.201    # robot 4
    that enforces motor leases and runs the per-wheel speed loop (a PI
    controller on encoder counts/s, symmetric slow-decay drive) even if the
    main loop stalls.
-2. Starts Wi-Fi and the fleet client (`fleet_network.cpp`): modem sleep on,
+2. Starts Wi-Fi and the fleet client (`fleet_network.cpp`): modem sleep off,
    11 dBm transmit power, outgoing packets batched into one TCP segment per
    25 ms (all three overridable in the local header). The OTA listener comes
    up as soon as the network does.
@@ -156,9 +159,9 @@ position A; the other positions copy A's settings at boot.
 
 **IMU.** Two options behind one `imu::` API, chosen by the build env. On
 robots 1, 2 and 3 a WitMotion WT901 sits on I2C line 2 (GPIO41/42, internal
-pull-ups, 100 kHz), polled from the main loop every 20 ms in 6-axis mode; its
-Euler angles are turned into the same quaternion packet. On robots 1 and 4
-the BNO085 is driven over SPI by a small SHTP transport that follows
+pull-ups, 100 kHz), polled from the main loop with a 10 ms requested interval in 6-axis mode; its
+Euler angles are turned into the same quaternion packet. The retained BNO085 build variant
+drives its IMU over SPI by a small SHTP transport that follows
 the no-WAKE rules: every transaction happens inside an INT window, host writes
 ride the next window, and the sensor is serviced from its own task so INT is
 answered within a millisecond. The game rotation vector (gyro and
@@ -166,8 +169,10 @@ accelerometer, no magnetometer, so the heading is relative to power-up and
 immune to indoor steel), calibrated gyro, and accelerometer at 100 Hz go to
 the fleet as IMU packets; `IMU` over USB prints the latest sample.
 
-**Camera.** On the CAM board the firmware runs a small HTTP server
-(`camera_stream.cpp`): `http://<robot>/` is a viewer page with Play and Pause,
+**Camera.** When built with `rrv2_cam` and camera initialization succeeds,
+the CAM firmware runs a small HTTP server
+(`camera_stream.cpp`); the recorded robot 4 deployment excludes this driver.
+`http://<robot>/` is a viewer page with Play and Pause,
 `/capture` returns one JPEG, and the MJPEG stream is on port 81 at `/stream`
 (its own server, so the controls stay responsive). The page loads paused. The
 sensor runs at 10 MHz, the stream is capped at 10 fps, and Pause, closing the
