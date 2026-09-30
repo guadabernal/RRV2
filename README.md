@@ -13,7 +13,7 @@ the rig's capture and analysis tools run here as they are.
 
 | Robot | Module | Board file | Build envs | Sensors |
 |---|---|---|---|---|
-| 1 | XIAO ESP32S3 Plus, 16 MB, sphere chassis | `include/boards/plus.h` | `rrv2_wt901`, `rrv2_wt901_ota` | 3 × VL53L5CX behind an LPn decoder, WitMotion WT901 over I2C line 2 (its BNO085 board is retired; `rrv2` keeps that driver) |
+| 1 | XIAO ESP32S3 Plus, 16 MB, sphere chassis | `include/boards/plus.h` | `rrv2_wt901`, `rrv2_wt901_ota` | 3 × VL53L5CX behind an LPn decoder, WitMotion WT901 over I2C line 2 (recorded deployed IMU) |
 | 2, 3 | compact chassis, same Plus carrier | `include/boards/plus.h` | `rrv2_wt901`, `rrv2_wt901_ota` | 3 × VL53L5CX behind an LPn decoder, WitMotion WT901 over I2C line 2 |
 | 4 "CAM" | XIAO ESP32S3 Sense, 8 MB + 8 MB PSRAM | `include/boards/cam.h` | `rrv2_cam_nocam`, `rrv2_cam_nocam_ota` (camera-free); `rrv2_cam` with the OV3660 driver | 2 × VL53L5CX on one bus, angled 35° left and right; OV3660 camera (driver left out at present) |
 
