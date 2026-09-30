@@ -1,10 +1,10 @@
-# Source map — initial T01a index
+# Source map — Phase 0 extraction index
 
-Source baseline: **`c40581c`**. T01a changes documentation/tooling only. All
-future destinations below are **planned, not implemented** at this baseline;
-no imports, callable hooks or wire contracts at these destinations are promised
-yet. Resolve old line references with `git show c40581c:<path>`. Existing
-legacy files remain authoritative until their extraction card lands.
+Source baseline: **`c40581c`**. T01a established the initial index. T02a
+implements the motor/encoder/lease destination described below; other future
+destinations remain **planned, not implemented** until their extraction card
+lands. Resolve old line references with `git show c40581c:<path>`. Existing
+legacy files remain authoritative for the remaining responsibilities.
 
 The owning extraction card updates its rows with concrete files/symbols and
 compatibility entry points. T02g verifies the final paths and interfaces against
@@ -12,7 +12,7 @@ compatibility entry points. T02g verifies the final paths and interfaces against
 
 | Baseline source / responsibility | Future destination | Establishing card |
 |---|---|---|
-| `src/main.cpp:153` encoders, `:188` setMotor, `:217` speedStep, `:260` driveSpeed, `:279` stopAllMotors, `:913` motorService and setup timer | `src/control/**`, `include/control/**` | T02a |
+| `src/main.cpp:153` encoders, `:188` setMotor, `:217` speedStep, `:260` driveSpeed, `:279` stopAllMotors, `:913` motorService and setup timer | **Implemented:** `src/control/motors.cpp`, public `include/control/motors.h` (`control` namespace); main retains USB parsing and fleet callback wiring | T02a |
 | `src/main.cpp:434` ranging payload, `:505` sensor configuration, `:1095` queued bring-up log, `:1128` collection demand, `:1149` power service, `:1166` bring-up worker, `:1266` IMU, loop acquisition | `src/sensors/**`, `include/sensors/**` | T02b |
 | `src/tof_multi.cpp`, `include/tof_multi.h`, `src/imu_bno085.cpp`, `src/imu_wt901.cpp`, `include/imu_bno085.h` driver APIs | `src/sensors/**`, `include/sensors/**` with legacy header compatibility | T02b |
 | `src/fleet_network.cpp`, `include/fleet_network.h` Wi-Fi/TCP/OTA | `src/network/**`, `include/network/**` | T02c |
@@ -65,3 +65,41 @@ index does not bless shared mutable state as a final interface. Adapter
 creation must preserve legacy invocation timing until a later behavior card
 activates the new policy. The camera's initialization failure behavior and
 host exploration resumption are known baseline behavior, not extraction fixes.
+
+## T02a concrete control boundary
+
+`src/control/motors.cpp` owns the original encoder ISR/state, PWM writes, PI
+state, motor mutex, lease state and independent 10 ms timer. It is compiled as
+one separate translation unit by `+<control/>` in the production source filter;
+all eight production/OTA variants inherit it. Diagnostic filters are unchanged.
+
+| Baseline symbol/call site | Current symbol / caller |
+|---|---|
+| `Encoder`, `encR`, `encL`, `encUpdate`, `isrEncL`, `isrEncR`, `readEnc` | Private in `src/control/motors.cpp`; callers use `control::encoderCount(bool left)` |
+| `motorPct`, `setMotor`, `speedStep`, PI arrays | Private in `src/control/motors.cpp`; telemetry uses `control::motorPercent(bool left)` |
+| `driveBoth`, `driveSpeed`, `configureSpeed`, `stopAllMotors` | Same-signature `control::` functions; `setup()` passes them to unchanged `fleetBegin` |
+| Single-wheel `cmdMot` critical section | `control::driveSingle(bool left, int pct, uint32_t ms)`; parsing, guards, ACK and STOP session cancellation stay in main |
+| `motorService` | `control::motorService()` from both main loop and timer; timer calls lease service before private `speedStep()` |
+| Setup mutex creation, motor hardware, timer, encoders | `control::createMotorMutex()` then existing main LED setup then `control::beginMotors()` |
+| SPD ACK profile-sign reads, `MOT_MAX_MS` | `control::speedConfig()` read-only reference, `control::kMotorMaxMs` |
+| Loop fault reporting | `control::takeSpeedFault(bool left)` consumes the original once-per-latch report; main retains exact log and right-before-left order |
+
+Public bool side arguments are `true = left`, while private motor arrays remain
+`[right, left]` and `FleetSpeedConfig` arrays remain `[left, right]`. The config
+struct remains in its existing `fleet_network.h` contract pending T21a. Reads
+and fault-report latching retain the baseline's unlocked behavior; this is not
+a new atomic snapshot API. USB command strings and wire payloads are unchanged.
+
+Preserved baseline quirks for later behavior cards: single-wheel MOT leaves
+speed mode active, so the next speed tick may overwrite its PWM; CONFIG clears
+fault/integral/report latches but not opposed-motion duration; renewing an
+already active speed command does not clear its fault. Lease deadline zero is
+still represented as one. No scheduling, hardware policy or fault reset fixes
+are part of this extraction.
+
+Native characterization lives in `host/tests/foundation/test_motor_extraction.py`
+and `motor_harness.cpp`. The harness links the production module against fake
+GPIO/PWM, interrupt, clock, mutex and timer APIs. It checks startup/callback
+order, channel/sign mapping, encoder transitions, exact PWM writes, stop/lease
+boundaries including wraparound, speed faults and controller/mode transitions.
+These are simulator checks, with no physical motion or safety qualification.
