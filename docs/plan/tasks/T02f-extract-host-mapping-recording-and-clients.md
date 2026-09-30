@@ -1,6 +1,6 @@
 # T02f – Extract host mapping recording and clients
 
-Status: review | Lane: foundation | Branch: task/T02f
+Status: done | Lane: foundation | Branch: task/T02f
 Depends on: T02e
 Original task: 2
 
@@ -134,3 +134,11 @@ pio run -e camtest
 Additional extraction audit: AST comparison against base-main source confirmed
 all five map definitions, both simulator definitions, and Recorder are identical
 apart from module location/imports. This is software preservation evidence only.
+
+## Integrator acceptance
+
+- Accepted source commit: `6abbdcbf11b85e149fe82a1ba022ca22a5316b6c`; tested against main `c3c6a184d6a2e1743ba87d495ce005179e626e2a`; merge `1c1a2c243d08102af83b2d47cec8f2919302f0ad`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02f.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+- Independent acceptance review: eight map/simulator/recorder definitions are AST-identical to prior main; run/main match after import-path normalization; web PAGE bytes unchanged. Reviewed mapping partial-update/reset/carryover order, immutable client adapter, legacy imports/root defaults and 16 new service cases. Post-rebase suite: 188 passed, 16 warnings; all twelve builds and ownership passed. No failed-submission correction cycle required.

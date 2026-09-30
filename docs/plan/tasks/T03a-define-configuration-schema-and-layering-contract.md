@@ -1,6 +1,6 @@
 # T03a – Define configuration schema and layering contract
 
-Status: todo | Lane: foundation | Branch: task/T03a
+Status: ready | Lane: foundation | Branch: task/T03a
 Depends on: T02f
 Original task: 3
 

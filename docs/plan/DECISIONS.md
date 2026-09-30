@@ -103,3 +103,11 @@ Source: `86d879ea412656b723ed2a6815981dd72f8b0a8a`, T02e-D1–D4.
 - D047: Separate configuration, estimation, guidance and mission control with identity-preserving legacy imports and domain-owned state behind the Session compatibility facade; this makes policy ownership explicit without changing algorithms.
 - D048: Give mission code named effects and narrowly read inputs; a read-only live PoseReader preserves the original pose object's behavior across awaited sensor delivery and origin replacement. Detached snapshots remain appropriate for other inputs.
 - D049: Control owns reconnect intent, start/disconnect, ACK and STATE mission policies; mapping and recording remain explicit staged composition callbacks for T02f. Extraction preserves existing reset, sensor shutdown and automatic-resume behavior.
+
+## T02f accepted decisions — 2026-09-30
+
+Source: `6abbdcbf11b85e149fe82a1ba022ca22a5316b6c`, T02f-D1–D4.
+
+- D050: Place mapping, synchronous JSONL recording, simulation, clients and launcher in their owner packages, retaining legacy imports and repository-relative defaults. This preserves operation and capture formats while giving future tasks distinct implementations.
+- D051: MappingState owns map/trajectory/ToF fields; runtime sequences its narrow pose/frame/reset/carryover methods with estimator and control effects. This preserves partial-failure ordering without exposing the broad Session to mapping.
+- D052: Embedded web/Tk clients use a frozen in-process ClientAPI with detached snapshots and read-only map methods; persistent API, authentication and asynchronous rendering remain later behavior cards. Mocked Tk and real loopback tests verify software lifecycle only.
