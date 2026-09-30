@@ -11,6 +11,7 @@ Owns (may edit):
 - `configs/robots/examples/**`
 - `configs/experiments/examples/**`
 - `host/rrv2/config/schema.py`
+- `host/requirements-fleet.txt`
 - `host/tests/contracts/test_config_schema.py`
 - `host/tests/fixtures/config/**`
 - `docs/plan/SOURCE-MAP.md`
@@ -51,6 +52,7 @@ Acceptance criteria:
 - Define precedence hardware -> robot -> experiment and explicit array/override semantics with no arbitrary pin overrides.
 - Include fleet capacity, transport deadlines, stream rates, camera budgets, footprint, and per-sensor calibration; distinguish transport liveness from motion safety limits.
 - Add redacted examples and specify atomic stopped-only activation; existing loading behavior stays unchanged.
+- Pin jsonschema==4.26.0 in host/requirements-fleet.txt for offline Draft 2020-12 validation and schema meta-validation only; no unrelated dependency changes (REQ-T03a-1).
 - Run the full tests and firmware build matrix from AGENTS.md; record commands, results, and any environmental blockers. A blocked check is not a pass.
 - `scripts/agent/check-ownership.sh T03a` succeeds; handoff and task-scoped decision notes are committed.
 
