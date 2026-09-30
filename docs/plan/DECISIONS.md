@@ -88,3 +88,10 @@ Source: `974db09aed7ed2e55d096341ed8326a80d313c19`, T02c-D1–D4.
 
 - D043: Retain legacy network/camera/codec header shims over unchanged implementations in owned directories; keep USB framing/command/LED compatibility together and application startup/loop ordering in app/runtime. This enables separate future lane changes while preserving existing byte and callback behavior.
 - D044: Preserve camera initialization success gating during extraction; independent begin/server-start hooks are available for a later explicit lifecycle policy change. Native adapter checks exercise real production adapters against fake services and host COBS expectations.
+
+## T02d accepted decisions — 2026-09-30
+
+Source: `b35f97f88c7956fe5bbff28fa125875f9d1f8ca0`, T02d-D1–D3.
+
+- D045: Separate link-owned registry/session fields and TCP lifecycle from application domains using explicit inline TransportHooks; retain authentication, admission, timeout and teardown ordering during extraction.
+- D046: Keep a staged legacy Session adapter with preserved positional/keyword constructor and writable FleetServer aliases; T02e/T02f separate remaining domain state before the Phase 0 gate.

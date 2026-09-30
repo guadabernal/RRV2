@@ -1,6 +1,6 @@
 # T02e – Extract host control navigation and configuration models
 
-Status: todo | Lane: foundation | Branch: task/T02e
+Status: ready | Lane: foundation | Branch: task/T02e
 Depends on: T02d
 Original task: 2
 

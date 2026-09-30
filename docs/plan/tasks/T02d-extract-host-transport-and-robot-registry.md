@@ -1,6 +1,6 @@
 # T02d – Extract host transport and robot registry
 
-Status: review | Lane: foundation | Branch: task/T02d
+Status: done | Lane: foundation | Branch: task/T02d
 Depends on: T02c
 Original task: 2
 
@@ -93,3 +93,11 @@ Validation from the worktree root:
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **23 tests, OK**, 7.949 s.
 - `scripts/agent/check-ownership.sh T02d`: **PASS**, all 10 changed paths within main's Owns; repeated after final handoff commit.
 - `git diff --check`: **PASS**. No unresolved requests or blocked checks. Author acceptance is review only; integration and done remain the integrator's responsibility.
+
+## Integrator acceptance
+
+- Accepted source commit: `b35f97f88c7956fe5bbff28fa125875f9d1f8ca0`; tested against main `d2d5382a7ab589d3dd1d68cdbc4f7d69d618af96`; merge `52099056dc9ab76afce7181e1c74b0ab8f32e95a`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02d.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+- Independent acceptance review: verified admission and reconnect mutation order, unchanged packet-handler statements, command sequence/drain ordering, and controller-cancel/STOP/offline/close sequence against the prior implementation. Reviewed 13 new loopback/fake-adapter cases. Post-rebase full suite: 150 passed, 16 warnings; no review correction required.
