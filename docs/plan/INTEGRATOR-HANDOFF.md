@@ -12,7 +12,7 @@ Re-read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card 
 
 ## Active sequence
 
-T02i is accepted and awaiting routine worktree removal/lane release after this coordination commit. No active worker. Next assign fresh task_worker for T02j from current main, then T02g. No failed submitted review for T02i; REQ-T02i-1 resolved at ad78a9e62f96ec48a441cac939da630799056c20. These are serial foundation. No parallel lane until T02g done. Afterward first ready contracts T03b/network T06a/camera T19a; runtime allows3 child workers plus integrator, within requested maximum4 workers. Use distinct dependency-ready lanes and one merge at a time.
+T02i is accepted, worktree removed, lane released. Active assignment T02j at /Users/gbernal/dev/RRV2-T02j, branch task/T02j, base2ad1487b8d93726b9ffabcfbbad1f53bebec4a91. Fresh task_worker_t02j will implement this card, then T02g follows. No T02j review submission yet. No failed submitted review for T02i; REQ-T02i-1 resolved at ad78a9e62f96ec48a441cac939da630799056c20. These are serial foundation. No parallel lane until T02g done. Afterward first ready contracts T03b/network T06a/camera T19a; runtime allows3 child workers plus integrator, within requested maximum4 workers. Use distinct dependency-ready lanes and one merge at a time.
 
 Review submitted card/decisions/diff, obtain explicit author quiescence, publish ROADMAP review, rebase onto main, independently run exact host/all12build/ownership gate. Main must not advance between testing and merge. Return a failing submission once; second failure blocks with evidence, continue other runnable lanes. Collect human questions in QUESTIONS.md. Only integrator updates main card after quiescence/merge.
 
