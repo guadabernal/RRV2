@@ -1,0 +1,77 @@
+# Integrator procedure
+
+## Roles and bootstrap
+
+Exactly one integrator manages main, scheduling, shared planning files, and merges. Coding agents never merge main. The integrator may be an explicitly assigned agent or a human; task assignment is not integrator authorization.
+
+First review and land `plan/setup` on main. No implementation worktree should be created from plan/setup. `new-task.sh` deliberately reads the card and dependencies from **current local main** and fails while this plan is absent there. There is no implicit fetch/pull and no remote is assumed. This setup delivery itself does not merge to main.
+
+Read AGENTS.md and ROADMAP. Run the plan validator and coordination-script tests before accepting this structure. T01a is the only initially ready card. All subsequent task readiness is derived from dependencies being done on main, not from elapsed time or the existence of another task branch.
+
+## Starting and resuming a task
+
+From the repository root:
+
+```bash
+scripts/agent/new-task.sh T01a
+```
+
+This creates `../RRV2-T01a` on `task/T01a` at the exact current main SHA, updates its card to in-progress, and commits that coordination-only start change. It reserves the lane under the common Git directory's `rrv2-agent-lanes/` and uses a short-lived `rrv2-agent-start.lock` directory to serialize concurrent launch attempts. The helper also checks active task worktrees and unmerged task branches, so bypassing the launcher does not grant a second lease.
+
+The task branch owns only its card and assigned implementation paths. The integrator immediately publishes in-progress status in **ROADMAP only**, in an integrator coordination commit. Do not edit the main copy of an actively authored card or copy Handoff Notes prematurely: that would create two concurrent writers of the same path. Until merge, main's card remains todo/ready and the active branch owns its current status/handoff. The validator permits this specific ledger-ahead-of-card state. Dependency completion still requires a done card on main, never just a ROADMAP claim.
+
+For a paused task, resume the existing worktree/branch and read its committed handoff; do not run new-task again. A blocked or review task continues to occupy its lane. Inspect stale leases/locks rather than auto-deleting them. Never clear a lease while its task worktree or unmerged work exists.
+
+## Shared contract requests
+
+Only the contracts lane edits the shared schemas, protocol codecs, legacy shared fixtures, dependencies, or application composition after Phase 0. Other lanes commit a request in their own card and mark it blocked. The integrator mirrors blocked status in ROADMAP only. A card amendment requires the author to stop editing explicitly; resume only after the amendment is on main and the task branch has rebased.
+
+The integrator resolves a request by adding a narrow contracts follow-up card (or amending an unstarted one) with explicit Owns, dependencies, acceptance, and task-local decision inbox; update the graph, mapping/status tables, and overlap checks serially. If the next letter for an original task is exhausted, revise the ID format/checker as a separate coordination change rather than reusing an ID. No implementation branch widens its own metadata.
+
+Land compatibility scaffolding/contracts before dependent implementation. Do not approve a contract patch that requires simultaneously merging a still-failing dependent branch. Use versioned capabilities and explicit legacy/new test modes. Rebase the blocked task after the contract change, record its resolution SHA, and resume. T14d additionally requires T14c's approved solver/dependency decision; dependency completion does not clear an unresolved request automatically.
+
+Composition paths (`src/main.cpp`, `src/app/**`, `host/rrv2/runtime/**`) are shared-contract owner paths. Feature lanes add behavior through Phase 0 interfaces. They must request a composition change if the hook is insufficient. Parent package files are not implicitly owned with child directories.
+
+## Merge exactly one branch at a time
+
+1. Inspect the branch's card, decisions, acceptance evidence, diff, and unresolved requests. Mirror `review` status in ROADMAP only when the submitted checks pass. Explicitly quiesce the task author for the integration window; only the integrator may then rebase/update the branch. Do not merge a branch with uncommitted work or unresolved requests.
+2. In that task's worktree, `git rebase main`. Resolve only within owned paths. A conflict outside ownership goes back to the appropriate owner/integrator. Do not combine concurrent feature branches before review.
+3. Run the **exact full pytest command and all twelve PlatformIO builds in AGENTS.md** after the rebase. Socket permissions and dependency downloads must be available. Never waive a test on the basis of the earlier 66-pass baseline. For human-in-loop cards, verify tooling/simulated tests and keep physical measurements pending.
+4. Run `scripts/agent/check-ownership.sh <TaskID>` from the task worktree. It checks committed changes since merge-base(main, HEAD), staged/unstaged changes, untracked files, rename source/destination, and immutable assignment metadata against main. Commit final handoff/test evidence, rerun the check, and require `git status --porcelain` to be empty.
+5. In the integrator's main worktree, confirm main is unchanged since validation (compare its SHA to the rebased task's parent main SHA). If main advanced, return to step 2. Then `git merge --no-ff task/<TaskID>` with an integration message containing the task ID and validation reference. Never auto-merge multiple branches.
+6. With the task author still quiescent, in a coordination-only main commit set the merged task card and ROADMAP to `done`, record merge/validation provenance, append accepted entries to canonical DECISIONS.md, and resolve requests. Mark newly eligible unstarted cards ready. Never amend another active card as part of this step. Human outcomes remain pending separately. Run `python3 scripts/agent/validate-plan.py`; update the overlap table if cards/ownership changed.
+7. Remove the clean task worktree with `git worktree remove ../RRV2-<TaskID>`. Use no force flag. While the merged branch still exists, run `python3 scripts/agent/coordination.py release <TaskID>` from main. It verifies done status, absence of the worktree, and merged ancestry before removing the lane lease. Then optionally `git branch -d task/<TaskID>`.
+
+Retain review/check output in the task Handoff Notes or its owned documentation, not unowned generated files. Lane ownership remains exclusive until this cleanup finishes. Integration scheduling can interleave eligible cards from different lanes; dependency order always wins.
+
+## Status semantics
+
+| Status | Meaning |
+|---|---|
+| todo | Planned; dependencies may be incomplete. |
+| ready | Dependencies done on main, requests resolved, not started. |
+| in-progress | Assigned worktree exists; lane occupied. |
+| review | Committed submission passes author checks; integrator has not merged. |
+| blocked | Named request/environmental prerequisite prevents progress; lane still occupied. |
+| done | Integrator merged and recorded the task's acceptance evidence on main. |
+
+The launcher accepts todo as well as ready if actual dependency statuses are done, but the integrator should keep ready statuses current. Never mark a parent task complete to bypass an unmet dependency. Cross-lane changes requested after initial implementation get their own cards.
+
+## Ownership grammar and validation
+
+Cards are the source of truth. Owns permits exact relative paths and recursive directory prefixes ending `/**` only; this deliberately avoids ambiguous overlapping glob semantics. `directory/**` includes descendants, not a file named `directory`. Deletions and both sides of renames require ownership. Tests have lane-local directories; shared fixtures have a single owner. Task cards and decision inboxes belong only to their task.
+
+The validator checks all original tasks 1–21 are covered, card metadata and acceptance sections, dependency acyclicity, a serial chain within every lane, the Phase 0 gate, Mermaid edge equality, ROADMAP statuses/mapping, and path intersections for every concurrently eligible cross-lane card pair. It prints a lane-pair overlap table. No two concurrently runnable cards may intersect. All cards in a lane remain serial even if their precise file sets do not overlap.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'
+```
+
+Script tests create disposable Git repositories/worktrees in the temporary directory; they never start application services or modify this repository's branches. Do not run new-task against the real repository as a setup smoke test: doing so would begin an implementation assignment.
+
+## Scope and failure handling
+
+No broad framework upgrade, live hardware operation, network reconfiguration, or deployment is implicit. Defects found outside a card become requests. Extraction failures are fixed within extraction before downstream work starts. If a task is larger than its session budget, hand off a proposed split and let the integrator amend the plan before more implementation.
+
+Planned uncertainty: pose-graph solver/dependency selection (T14c), ESP32 resource budgets, physical stopping distances, radio configuration results, and camera heat/power behavior. These have explicit cards or human procedures. None authorizes overlapping ownership or skipping acceptance.

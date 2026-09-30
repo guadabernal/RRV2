@@ -1,0 +1,59 @@
+# Phase 0 interface handoff checklist
+
+This is planning input to T03a, T21a, and T02g, not an implemented API/schema. It supplies the cross-lane obligations that must be settled before parallel work. The integrator owns this checklist; the foundation/contract cards own the eventual contracts. No lane may invent an incompatible private substitute for a missing shared interface.
+
+## Contracts to freeze before T02g
+
+| Contract document (future path) | Required decisions | Consumers |
+|---|---|---|
+| `contracts/interfaces/config.md` | Versioned hardware/robot/experiment/resolved models; merge/array semantics; units; calibration scope; immutable hashes; stopped-only activation; persistence ACK and rollback. Include fleet capacity, network policy, stream rates, footprint, sensor transforms, camera limits, and capability constraints. | All lanes |
+| `contracts/interfaces/transport.md` | Authenticated logical robot identity versus boot/session identity; negotiated v1/v2 behavior; immutable received messages; independent per-robot writers; consumer subscription and drop policies; replacement fencing. | Network, control, validation |
+| `contracts/interfaces/diagnostics.md` | Typed reason/category/SDK code, boot/session correlation, monotonic/wall time, last-good RSSI, queue/heap/camera/worker metrics, local event ring replay, redaction. | All lanes |
+| `contracts/interfaces/control.md` | Modes, owner token/epoch/lease, STOP priority, safety veto, config arming, local versus remote renewal, mission pause/resume, independent acquisition demand, control-mediated reset. | Control, network, navigation, clients |
+| `contracts/interfaces/sensors.md` | Single bus owner, immutable sample snapshots, acquisition/configuration timing, sensor health, power-demand inputs, bounded buffers, safe config/recovery commands. | Control, estimation, network |
+| `contracts/interfaces/estimation.md` | Acquisition/serialization/arrival time domains, boot-aware wrap handling, odometry gap/uncertainty, transform convention, bounded rolling grid snapshots, buffered observation identities/loss. | Mapping, control, navigation |
+| `contracts/interfaces/mapping.md` | World/map/odom/base/sensor frame IDs, immutable submap identity and provenance, transform revisions, registration confidence, revision-consistent occupancy and display tiles, readiness/query interface. | Mapping, navigation, clients |
+| `contracts/interfaces/storage.md` | Bounded writer submissions and loss reports; SQLite metadata/chunk indexing; atomic checkpoint/transform revisions; replay/reset/config epochs; worker-failure reporting. | Mapping, network, validation |
+| `contracts/interfaces/navigation.md` | Goal/critical-zone identity, localization/route readiness, bounded path segment validity, desired velocity through arbiter, reservation grants/expiry, robot-intent and dynamic occupancy snapshots. | Navigation, control, mapping |
+| `contracts/interfaces/camera.md` | Lifecycle and health, start control service independent of sensor detection, borrowed/copied buffer ownership, bounded JPEG metadata, capture request deadlines, registry address updates, fanout subscriptions. | Camera, network, clients |
+| `contracts/interfaces/clients.md` | Persistent service API, discovery and telemetry subscriptions, motion/config grants, loopback/authentication policy, client disconnect/focus-loss effects, numeric-map versus image access. | Control, camera, mapping, validation |
+
+Protocol definitions in `contracts/protocol/**`, `include/protocol/**`, and `host/rrv2/protocol/**` must identify which of these concepts are wire messages and which are only in-process interfaces. Keep generated artifacts and golden vectors owned by contracts. A specification must not accidentally turn an in-process event bus into an unbounded queue.
+
+## Composition and package handoff
+
+T02g leaves compatible, importable entry points at stable module paths and documents their factories/callbacks in SOURCE-MAP.md. Feature lanes may replace implementation behind those interfaces without touching global composition. Establish parent package files and build source discovery before the gate. Domain modules must not import GUI implementations or reach into another lane's private state.
+
+The extraction adapters initially call existing behavior. A camera-service callback can be separated from sensor initialization without changing when the legacy caller invokes it; T19a later activates independent startup through the frozen interface. Similar staged adapters are needed for sensor demand, map reset, background mapping/recording, and protocol negotiation. If behavior-preserving extraction cannot supply a required hook, record a concrete request and resolve it serially before the gate.
+
+Ownership placement after extraction:
+
+| Former responsibility | Destination/owner |
+|---|---|
+| `Profile` / configuration validation | `host/rrv2/config/**` / contracts |
+| `Session` transport identity, sockets, link metrics | `host/rrv2/registry/**`, `transport/**` / network |
+| Goal/explorer/authority/sensor-demand state | `host/rrv2/control/**`, `src/control/**` / control |
+| Sensor drivers, I2C ownership and sample acquisition | `src/sensors/**`, `include/sensors/**` / control |
+| Odometry/time/frame and robot-local map state | `host/rrv2/estimation/**`, `src/estimation/**` / mapping |
+| LiveMap, submaps, fusion and rendering | `host/rrv2/mapping/**` / mapping |
+| Recorder, durable chunks and checkpoints | `host/rrv2/storage/**` / mapping |
+| Waypoint/path planning and coordinator | `host/rrv2/navigation/**`, `src/navigation/**` / navigation |
+| Tk/web/teleop service clients | named client subdirectories / control |
+| Camera-only host worker/viewer | `host/rrv2/camera/**`, `clients/camera/**` / camera |
+| Simulator and end-to-end fault injection | `host/rrv2/simulation/**`, `host/tests/system/**` / validation |
+| Legacy launch/import shims and global wiring | contracts follow-up when not already explicitly granted |
+
+Do not retain a mutable Session object that lets every domain mutate every other domain's data. Use explicit handles/snapshots while preserving baseline behavior during extraction.
+
+## Required edge cases and decisions
+
+- A valid IMU packet means the link is active; it does not make encoder state or obstacle sensing fresh.
+- Transport may wait 5–10 seconds while remote motion authority still expires around 300 ms. These are distinct settings and tests.
+- A replacement connection must authenticate before displacing an old session; old cleanup cannot alter current registry state. Shared fleet credentials alone are not strong per-device identity, so the contract must document the trust model and any provisioning needed to strengthen it.
+- A map reset is routed through control and estimation; it cannot silently move the frame under an active goal.
+- Mapping and control consume the same sensor transforms and calibration revision. No fallback to robot 1's mounting angles for robot 4.
+- A stopped robot may continue acquisition/recording; demand is not inferred solely from a connected host or a motion flag.
+- Dropping queued telemetry is permitted only before the record is partially transmitted. Acquisition IDs expose loss separately from transport sequence.
+- Firmware flash/PSRAM variants get explicit memory budgets; absence of PSRAM must not silently permit large grids or camera copies.
+- Fleet capacity remains a configured/admission-controlled limit. T09b makes the registry limit configurable for later 8/16-robot simulation, while preserving the legacy default of four. T18c makes client layout dynamic; scale claims wait for T21f.
+- Pose-graph backend selection remains T14c. New third-party dependencies or interface changes need an approved contracts follow-up before T14d.

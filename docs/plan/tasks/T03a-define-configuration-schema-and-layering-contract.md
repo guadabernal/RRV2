@@ -1,0 +1,74 @@
+# T03a – Define configuration schema and layering contract
+
+Status: todo | Lane: foundation | Branch: task/T03a
+Depends on: T02f
+Original task: 3
+
+Owns (may edit):
+- `contracts/config/**`
+- `contracts/interfaces/config.md`
+- `configs/hardware/**`
+- `configs/robots/examples/**`
+- `configs/experiments/examples/**`
+- `host/rrv2/config/schema.py`
+- `host/tests/contracts/test_config_schema.py`
+- `host/tests/fixtures/config/**`
+- `docs/plan/SOURCE-MAP.md`
+- `docs/plan/tasks/T03a-define-configuration-schema-and-layering-contract.md`
+- `docs/plan/decisions/T03a/DECISIONS.md`
+
+Reads (context only):
+- `host/fleet_navigation.py:17`
+- `configs/fleet.example.json`
+- `include/boards/plus.h`
+- `include/boards/cam.h`
+- `host/fleet_map.py:35`
+- `docs/plan/DECISIONS.md`
+- `docs/plan/SOURCE-MAP.md` once T01a lands; historical symbols move during Phase 0.
+- `docs/plan/DECISIONS.md`
+- `docs/plan/INTEGRATION.md`
+- `docs/plan/BOUNDARIES.md` (Phase 0 interface checklist).
+
+Must not edit:
+- AGENTS.md
+- docs/plan/ROADMAP.md
+- docs/plan/DECISIONS.md
+- docs/plan/INTEGRATION.md
+- scripts/agent/**
+- other task cards and decision files
+- include/robot_local.h
+- configs/fleet.local.json
+- Anything not explicitly listed in Owns, including parents' `__init__.py` files outside the owned subtree.
+
+Goal: Define versioned JSON schemas for hardware defaults, robot calibration, experiment overrides, and resolved configuration. Specify units, sensor transforms, calibration revisions, validation limits, secrets separation, and hash canonicalization; do not activate runtime loading.
+
+Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` after extraction):
+- Current profiles are flat JSON and validate geometry/signs, but MapConfig and SENSOR_MOUNT_DEG are independent defaults. Robot 4 has A at 35 degrees right and B at 35 degrees left, unlike the mapper defaults.
+- Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
+
+Acceptance criteria:
+- Add positive/negative schema tests for missing fields, unknown keys, non-finite values, transforms, signs, and incompatible versions.
+- Define precedence hardware -> robot -> experiment and explicit array/override semantics with no arbitrary pin overrides.
+- Include fleet capacity, transport deadlines, stream rates, camera budgets, footprint, and per-sensor calibration; distinguish transport liveness from motion safety limits.
+- Add redacted examples and specify atomic stopped-only activation; existing loading behavior stays unchanged.
+- Run the full tests and firmware build matrix from AGENTS.md; record commands, results, and any environmental blockers. A blocked check is not a pass.
+- `scripts/agent/check-ownership.sh T03a` succeeds; handoff and task-scoped decision notes are committed.
+
+Tags: protocol-change contract-only
+
+Session boundary:
+- Read only the listed context and the relevant extracted module, then its direct contracts/tests. Target one mechanism and roughly 1,200 relevant source lines read / 600 production lines changed, excluding mechanical moves and fixtures; these are split triggers, not quotas.
+- If the coherent change exceeds that budget, stop with a proposed split in Blocked / Requests. The integrator creates/amends cards serially; do not implement a neighboring task.
+- Dependencies must be `done` on main, not merely implemented on another worktree. One active card per lane; Phase 0 admits only one active card total.
+
+## Blocked / Requests
+
+- None at setup. Format new requests as `REQ-T03a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+
+## Handoff Notes
+
+- Done: Planning card created; no implementation started.
+- Next: Verify dependencies on main, then implement only this card's goal and tests.
+- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
+- Branch state: `task/T03a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.

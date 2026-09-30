@@ -1,0 +1,43 @@
+# RRV2 restructuring decisions
+
+Append-only canonical log. The integrator is its sole writer. Parallel task authors append proposals to `docs/plan/decisions/<TaskID>/DECISIONS.md`; integration copies accepted entries here with task and commit provenance. Supersede decisions with new entries rather than rewriting history. Seed date: 2026-09-30; these are planning decisions, not claims of implemented behavior.
+
+| ID | Decision | Rationale |
+|---|---|---|
+| D001 | Use versioned JSON plus explicit schemas for configuration. | Extends current fleet JSON with validation and reproducible machine-readable contracts. |
+| D002 | Resolve hardware defaults → robot calibration → experiment overrides; record resolved values and hash. | Experiment changes must be traceable and consistent across firmware, mapping, and control. |
+| D003 | Compile pin maps, driver availability, flash and PSRAM layout; load calibrated geometry and operating policy at runtime. | Physical platform constraints and frequent experimental settings have different lifecycles. |
+| D004 | Activate motion-affecting configuration atomically while stopped, with ACK hash and known-good persistent fallback. | Partial updates must not arm a robot with inconsistent calibration. |
+| D005 | Retain TCP initially; investigate separate telemetry transport/UDP only after measuring head-of-line blocking. | Current failures can be addressed without immediately adding fragmentation, ordering, and authentication machinery. |
+| D006 | Separate radio/IP/TCP/session liveness from fresh motion authority. | Multi-second transport tolerance must not extend stale drive commands. |
+| D007 | Keep short motion leases and local watchdog/safety authority. | Link recovery must not permit delayed commands to restart unsafe motion. |
+| D008 | Separate boot identity, connection session, command authority epoch, and observation identity. | Reconnect, reboot, takeover, and replay have different continuity semantics. |
+| D009 | Use bounded message-aware queues, reserved control capacity, latest-value coalescing, and explicit loss counters. | Congestion should lose obsolete data rather than grow memory or command latency. |
+| D010 | Centralize initial fleet service; make dashboard, teleop, and bench tools clients. | One transport owner preserves streaming and mapping while clients come and go. |
+| D011 | Local reactive exploration and collision/cliff checks run on the robot; larger mapping/planning initially run on the host. | Independent motion requires local fresh sensing; ESP32 global compute/storage budgets remain unmeasured. |
+| D012 | Motion ownership and sensor acquisition demand are independent. | Stopping or taking manual control must not implicitly stop mapping and recording. |
+| D013 | Adopt REP-105 semantics: world → per-robot map → per-robot odom → base → sensors. | Continuous local odometry must remain distinct from discontinuous map corrections. |
+| D014 | Use calibrated per-sensor extrinsics and timestamp domains with explicit uncertainty. | Hardcoded geometry and receipt-time assumptions distort heterogeneous maps. |
+| D015 | Start map merging with known initial transforms; automatic registration must reject ambiguous alignments. | Sparse ToF observations cannot guarantee unique alignment in repetitive mazes. |
+| D016 | Preserve submap provenance and rebuild affected fused tiles after pose-graph corrections. | Historical occupancy cannot be corrected by moving only the current robot pose. |
+| D017 | Use SQLite metadata/indexes, compressed binary observation chunks, atomic checkpoints, and JSONL compatibility. | Provides efficient durable maps and reproducible replay without synchronous per-message JSON flushing. |
+| D018 | Expose numeric map queries to control and cached revisioned render products to viewers. | Navigation requires occupancy data and should not depend on image rendering. |
+| D019 | Implement a centralized coordinator behind a replaceable interface; distributed coordination is a future deployment. | Reservation/partition semantics can be validated before introducing decentralized authority. |
+| D020 | Keep disconnected robots as conservative dynamic occupancy; expire shared-space authority explicitly. | A lost connection is not evidence that a physical robot has vacated a corridor. |
+| D021 | Standalone teleop controls one robot through an exclusive lease and stops on focus/client loss. | Manual control must coexist with all other data services. |
+| D022 | Start camera recovery with independent JPEG requests at 1–2 fps and one host fanout worker. | Complete-frame retry and latest-frame caching simplify recovery and limit robot load. |
+| D023 | Camera capture lifecycle and buffer ownership are independent of fleet connectivity; measure capture workload and heat separately from delivery rate. | Slow HTTP delivery does not necessarily stop continuous sensor capture. |
+| D024 | Phase 0 extraction is behavior-preserving and fully serial; shared contracts/composition have one owner afterward. | Parallel changes to current monoliths would otherwise collide or silently redefine interfaces. |
+| D025 | One active/review card per lane; all dependencies must be done on main before branch creation. | Independent worktrees alone do not prevent overlapping logical work or premature integration. |
+| D026 | Canonical ROADMAP/DECISIONS/coordination scripts are integrator-owned; task-local handoffs and decision inboxes are disjoint. | Append-only edits to one shared file can still conflict across agents. |
+| D027 | Preserve legacy USB and negotiated v1 compatibility during migration. | Existing rig tools and golden tests remain a useful behavior baseline. |
+| D028 | Physical validation cards authorize tooling/procedures only, with human outcomes pending. | Passing tests or builds cannot validate hardware, radio conditions, or thermal behavior. |
+| D029 | Pose-graph solver choice is deferred to T14c and approved dependency requests. | The original plan specified capability, not an evidence-backed solver or framework migration. |
+
+## External design references
+
+- [REP-105 frame conventions](https://github.com/ros-infrastructure/rep/blob/master/rep-0105.rst)
+- [ESP-IDF 4.4.7 ESP32-S3 Wi-Fi guide](https://docs.espressif.com/projects/esp-idf/en/v4.4.7/esp32s3/api-guides/wifi.html)
+- [Espressif camera driver and buffer-mode documentation](https://github.com/espressif/esp32-camera)
+
+The reviewed installed framework is Arduino ESP32 2.0.17 / ESP-IDF 4.4.7. Use installed/pinned APIs, not assumptions from newer framework examples.
