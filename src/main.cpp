@@ -26,10 +26,10 @@
 #include <Wire.h>
 #include <SparkFun_VL53L5CX_Library.h>
 #include <esp_arduino_version.h>
-#include <esp_timer.h>
 #include "fleet_config.h"
 #include "board_config.h"   // per-robot pin map (include/boards/*.h)
 #include "fleet_network.h"
+#include "control/motors.h"
 #include "tof_multi.h"
 #include <WiFi.h>
 #include "imu_bno085.h"
@@ -61,21 +61,6 @@
 #define LED_PWM_CHANNEL 4         // core 2.x LEDC API only; 0-3 are the four motor pins
 
 #define TOF_I2C_ADDR  0x29        // 7-bit (library DEFAULT_I2C_ADDR >> 1)
-
-// Motors: DRV8410 dual H-bridge on the carrier (IN/IN interface per bridge;
-// xIN2 low + PWM on xIN1 = forward, xIN2 high + inverted PWM = reverse).
-// RRV2 extension commands: MOT L|R <pct> <ms> (timed, auto-stop), MOT STOP, ENC.
-// Motor and encoder pins come from the board file (include/boards/*.h).
-// Both pins of each H-bridge are PWM-capable so forward and reverse can use the
-// same (slow-decay) drive mode and give the same torque at the same duty.
-#define MOT_CH_R_IN1 0   // PIN_R_PWM
-#define MOT_CH_R_IN2 1   // PIN_R_DIR
-#define MOT_CH_L_IN1 2   // PIN_L_PWM
-#define MOT_CH_L_IN2 3   // PIN_L_DIR
-#define MOT_PWM_HZ  20000
-#define MOT_PWM_BITS 10
-#define MOT_PWM_MAX ((1u << MOT_PWM_BITS) - 1)
-#define MOT_MAX_MS  10000
 
 #define FRAME_RANGING 0x01
 #define FRAME_LOG     0x02
@@ -149,149 +134,6 @@ static bool     ledDriveOn = false;
 static uint8_t  ledAppliedDuty = 0;
 static bool     ledTransitionPending = false;
 static bool     ledPwmOk = false;      // always false on RRV2 (no LED hardware)
-
-// ---------------- motors + encoders ----------------
-struct Encoder {
-  uint8_t pinA, pinB;
-  volatile int32_t count;
-  volatile uint8_t prev;
-};
-static Encoder encR = {PIN_R_ENC_A, PIN_R_ENC_B, 0, 0};
-static Encoder encL = {PIN_L_ENC_A, PIN_L_ENC_B, 0, 0};
-static const int8_t QDEC[16] = {0, -1, 1, 0, 1, 0, 0, -1,
-                                -1, 0, 0, 1, 0, 1, -1, 0};
-
-static void IRAM_ATTR encUpdate(Encoder *e) {
-  uint8_t st = (uint8_t)((digitalRead(e->pinA) << 1) | digitalRead(e->pinB));
-  e->count += QDEC[(e->prev << 2) | st];
-  e->prev = st;
-}
-static void IRAM_ATTR isrEncL() { encUpdate(&encL); }
-static void IRAM_ATTR isrEncR() { encUpdate(&encR); }
-
-static int32_t readEnc(Encoder &e) {
-  noInterrupts();
-  int32_t c = e.count;
-  interrupts();
-  return c;
-}
-
-static uint32_t motStopAt[2] = {0, 0};  // [0]=R, [1]=L; 0 = no deadline armed
-static volatile int8_t motorPct[2] = {0, 0};
-static SemaphoreHandle_t motorMutex;
-static esp_timer_handle_t motorTimer;
-
-// Caller holds motorMutex. pct: -100..100, 0 = coast. Slow decay both ways:
-// the driving pin is held high and the other pin carries the inverted PWM
-// (low = drive, high = brake), so |pct| means the same torque in both
-// directions. ledcWrite(MOT_PWM_MAX) is a true constant high on this core.
-static void setMotor(bool left, int pct) {
-  if (!RRV2_HAS_MOTORS) return;
-  if (pct < -100) pct = -100;
-  if (pct > 100) pct = 100;
-  uint8_t in1 = left ? MOT_CH_L_IN1 : MOT_CH_R_IN1;
-  uint8_t in2 = left ? MOT_CH_L_IN2 : MOT_CH_R_IN2;
-  uint32_t duty = (uint32_t)abs(pct) * MOT_PWM_MAX / 100;
-  if (pct == 0) { ledcWrite(in1, 0); ledcWrite(in2, 0); }                        // coast
-  else if (pct > 0) { ledcWrite(in1, MOT_PWM_MAX); ledcWrite(in2, MOT_PWM_MAX - duty); }   // forward / brake
-  else { ledcWrite(in2, MOT_PWM_MAX); ledcWrite(in1, MOT_PWM_MAX - duty); }                 // reverse / brake
-  motorPct[left ? 1 : 0] = pct;
-}
-
-// ---------------- wheel-speed controller ----------------
-// Per-wheel PI velocity control at 100 Hz (the motor timer), in encoder counts
-// per second, chassis-forward positive. The host sends targets with a lease;
-// signs and gains come from the robot's profile via the CONFIG command.
-// pwm = kff*target + kp*error + ki*integral, clamped, with anti-windup. If the
-// wheel keeps moving against its command the signs are wrong: the wheel is
-// stopped and a fault is reported rather than running away.
-static FleetSpeedConfig spdCfg = {{1, 1}, {1, 1}, 0.02f, 0.01f, 0.05f, 0};
-static volatile bool speedMode[2] = {false, false};      // [0]=R, [1]=L
-static volatile int16_t targetCps[2] = {0, 0};
-static float measCps[2] = {0, 0}, integ[2] = {0, 0};
-static int32_t lastEncSpd[2] = {0, 0};
-static uint32_t opposedMs[2] = {0, 0};
-static volatile bool speedFault[2] = {false, false};
-static bool speedFaultLogged[2] = {false, false};
-
-static void speedStep() {   // called from the 10 ms timer only
-  xSemaphoreTake(motorMutex, portMAX_DELAY);
-  for (int i = 0; i < 2; ++i) {
-    int32_t enc = readEnc(i == 1 ? encL : encR);
-    int32_t d = enc - lastEncSpd[i]; lastEncSpd[i] = enc;
-    int side = i;   // spdCfg arrays are [0] left, [1] right; motor arrays are [0] R, [1] L
-    int cfgIdx = (i == 1) ? 0 : 1;
-    float cps = spdCfg.encSign[cfgIdx] * d * 100.0f;
-    measCps[i] = 0.7f * measCps[i] + 0.3f * cps;
-    if (!speedMode[i]) { integ[i] = 0; opposedMs[i] = 0; continue; }
-    float target = targetCps[i];
-    if (fabsf(target) < 20) { integ[i] = 0; opposedMs[i] = 0; setMotor(i == 1, 0); continue; }
-    if (speedFault[i]) { setMotor(i == 1, 0); continue; }
-    float err = target - measCps[i];
-    float dir = target > 0 ? 1.0f : -1.0f;
-    float u = spdCfg.kff * target + spdCfg.kp * err + spdCfg.ki * integ[i];
-    // Conditional integration: no wind-up while the output is pinned at the
-    // floor or the ceiling and the error would only push it further past.
-    bool ceiling = u * dir > 100.0f && err * dir > 0;
-    bool floorHeld = spdCfg.minPwm && u * dir < spdCfg.minPwm && err * dir < 0;
-    if (!ceiling && !floorHeld) {
-      integ[i] += err * 0.01f;
-      float ilim = 60.0f / (spdCfg.ki > 0 ? spdCfg.ki : 1);
-      if (integ[i] > ilim) integ[i] = ilim; else if (integ[i] < -ilim) integ[i] = -ilim;
-      u = spdCfg.kff * target + spdCfg.kp * err + spdCfg.ki * integ[i];
-    }
-    float pwm = u;
-    // The floor follows the target's direction, and a wheel is never driven
-    // against its target: when the loop wants to brake, the wheel coasts.
-    if (pwm * dir < 0) pwm = 0;
-    else if (spdCfg.minPwm && pwm * dir < spdCfg.minPwm) pwm = dir * spdCfg.minPwm;
-    if (pwm > 100) pwm = 100; else if (pwm < -100) pwm = -100;
-    // sign fault: wheel clearly moving against the command for 300 ms
-    if (measCps[i] * target < 0 && fabsf(measCps[i]) > 0.2f * fabsf(target)) {
-      opposedMs[i] += 10;
-      if (opposedMs[i] >= 300) { speedFault[i] = true; setMotor(i == 1, 0); continue; }
-    } else opposedMs[i] = 0;
-    setMotor(i == 1, (int)lroundf(spdCfg.motorSign[cfgIdx] * pwm));
-    (void)side;
-  }
-  xSemaphoreGive(motorMutex);
-}
-
-static void driveSpeed(int16_t leftCps, int16_t rightCps, uint16_t ms) {
-  xSemaphoreTake(motorMutex, portMAX_DELAY);
-  uint32_t deadline = millis() + ms;
-  motStopAt[0] = motStopAt[1] = deadline ? deadline : 1;
-  bool wasSpeed = speedMode[0] && speedMode[1];
-  targetCps[1] = leftCps; targetCps[0] = rightCps;
-  speedMode[0] = speedMode[1] = true;
-  if (!wasSpeed) { integ[0] = integ[1] = 0; speedFault[0] = speedFault[1] = false; }
-  xSemaphoreGive(motorMutex);
-}
-
-static void configureSpeed(const FleetSpeedConfig &c) {
-  xSemaphoreTake(motorMutex, portMAX_DELAY);
-  spdCfg = c;
-  speedFault[0] = speedFault[1] = false; speedFaultLogged[0] = speedFaultLogged[1] = false;
-  integ[0] = integ[1] = 0;
-  xSemaphoreGive(motorMutex);
-}
-
-static void stopAllMotors() {
-  xSemaphoreTake(motorMutex, portMAX_DELAY);
-  motStopAt[0] = motStopAt[1] = 0;
-  speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
-  setMotor(false, 0); setMotor(true, 0);
-  xSemaphoreGive(motorMutex);
-}
-
-static void driveBoth(int left, int right, uint16_t ms) {
-  xSemaphoreTake(motorMutex, portMAX_DELAY);
-  uint32_t deadline = millis() + ms;
-  motStopAt[0] = motStopAt[1] = deadline ? deadline : 1;
-  speedMode[0] = speedMode[1] = false;
-  setMotor(true, left); setMotor(false, right);
-  xSemaphoreGive(motorMutex);
-}
 
 // ---------------- COBS + frame TX ----------------
 // COBS — direct port of the Wikipedia reference encoder, byte-identical to
@@ -908,23 +750,6 @@ static void cmdRes(const char *args) {
   }
 }
 
-// Timed-run watchdog: MOT commands arm a deadline; expiry coasts the motor.
-// Runs every loop() pass regardless of sensor state.
-static void motorService() {
-  // Independent 10 ms esp_timer task also calls this: a stalled main loop,
-  // serial reader, or sensor transaction cannot keep extending a motor lease.
-  xSemaphoreTake(motorMutex, portMAX_DELAY);
-  uint32_t now = millis();
-  for (int i = 0; i < 2; i++) {
-    if (motStopAt[i] && (int32_t)(now - motStopAt[i]) >= 0) {
-      motStopAt[i] = 0;
-      speedMode[i] = false; targetCps[i] = 0;
-      setMotor(i == 1, 0);
-    }
-  }
-  xSemaphoreGive(motorMutex);
-}
-
 static void cmdMot(char *args) {
   char msg[96];
   if (!args || !*args) { ack("ERR MOT takes L|R <pct -100..100> <ms 50-10000> | STOP"); return; }
@@ -934,7 +759,7 @@ static void cmdMot(char *args) {
   upstr(sub);
 
   if (strcmp(sub, "STOP") == 0) {
-    stopAllMotors();
+    control::stopAllMotors();
     fleetStopSession();  // Cancel host ownership too; an old waypoint cannot re-drive.
     ackOk("ACK MOT STOP");
     return;
@@ -957,17 +782,17 @@ static void cmdMot(char *args) {
     long pctL, pctR, ms;
     bool ok3 = ntok == 3 && parseLong(tok[0], -100, 100, &pctL) &&
                parseLong(tok[1], -100, 100, &pctR) &&
-               parseLong(tok[2], 50, MOT_MAX_MS, &ms);
+               parseLong(tok[2], 50, control::kMotorMaxMs, &ms);
     bool ok2 = ntok == 2 && parseLong(tok[0], -100, 100, &pctL) &&
-               parseLong(tok[1], 50, MOT_MAX_MS, &ms);
+               parseLong(tok[1], 50, control::kMotorMaxMs, &ms);
     if (ok2) pctR = pctL;
     if (!ok3 && !ok2) {
       ack("ERR MOT B takes <pctL> <pctR> <ms> or <pct> <ms>");
       return;
     }
-    driveBoth((int)pctL, (int)pctR, (uint16_t)ms);
+    control::driveBoth((int)pctL, (int)pctR, (uint16_t)ms);
     snprintf(msg, sizeof(msg), "ACK MOT B %ld %ld %ld enc L=%ld R=%ld",
-             pctL, pctR, ms, (long)readEnc(encL), (long)readEnc(encR));
+             pctL, pctR, ms, (long)control::encoderCount(true), (long)control::encoderCount(false));
     ackOk(msg);
     return;
   }
@@ -978,24 +803,20 @@ static void cmdMot(char *args) {
   else { ack("ERR MOT takes L|R|B <pct -100..100> <ms 50-10000> | STOP"); return; }
   long pct, ms;
   if (ntok != 2 || !parseLong(tok[0], -100, 100, &pct) ||
-      !parseLong(tok[1], 50, MOT_MAX_MS, &ms)) {
+      !parseLong(tok[1], 50, control::kMotorMaxMs, &ms)) {
     ack("ERR MOT takes L|R <pct -100..100> <ms 50-10000>");
     return;
   }
-  xSemaphoreTake(motorMutex, portMAX_DELAY);
-  uint32_t deadline = millis() + (uint32_t)ms;
-  motStopAt[left ? 1 : 0] = deadline ? deadline : 1;
-  setMotor(left, (int)pct);
-  xSemaphoreGive(motorMutex);
+  control::driveSingle(left, (int)pct, (uint32_t)ms);
   snprintf(msg, sizeof(msg), "ACK MOT %s %ld %ld enc L=%ld R=%ld",
-           left ? "L" : "R", pct, ms, (long)readEnc(encL), (long)readEnc(encR));
+           left ? "L" : "R", pct, ms, (long)control::encoderCount(true), (long)control::encoderCount(false));
   ackOk(msg);
 }
 
 static void cmdEnc() {
   char msg[64];
   snprintf(msg, sizeof(msg), "ACK ENC L=%ld R=%ld",
-           (long)readEnc(encL), (long)readEnc(encR));
+           (long)control::encoderCount(true), (long)control::encoderCount(false));
   ackOk(msg);
 }
 
@@ -1020,9 +841,9 @@ static void handleCommand(char *line) {
     long l = 0, r = 0, ms = 0; char *a1 = args, *a2 = a1 ? strchr(a1, ' ') : nullptr, *a3 = nullptr;
     if (a2) { *a2++ = 0; a3 = strchr(a2, ' '); if (a3) *a3++ = 0; }
     if (!RRV2_HAS_MOTORS || fleetOwnsMotors() || fleetUpdating()) { ack("ERR motors unavailable or owned by WiFi fleet controller"); return; }
-    if (!a1 || !a2 || !a3 || !parseLong(a1, -20000, 20000, &l) || !parseLong(a2, -20000, 20000, &r) || !parseLong(a3, 50, MOT_MAX_MS, &ms)) { ack("ERR SPD takes <leftCps> <rightCps> <ms>"); return; }
-    driveSpeed((int16_t)l, (int16_t)r, (uint16_t)ms);
-    char b[96]; snprintf(b, sizeof(b), "ACK SPD %ld %ld %ld signs m=%d,%d e=%d,%d", l, r, ms, spdCfg.motorSign[0], spdCfg.motorSign[1], spdCfg.encSign[0], spdCfg.encSign[1]); ackOk(b);
+    if (!a1 || !a2 || !a3 || !parseLong(a1, -20000, 20000, &l) || !parseLong(a2, -20000, 20000, &r) || !parseLong(a3, 50, control::kMotorMaxMs, &ms)) { ack("ERR SPD takes <leftCps> <rightCps> <ms>"); return; }
+    control::driveSpeed((int16_t)l, (int16_t)r, (uint16_t)ms);
+    char b[96]; snprintf(b, sizeof(b), "ACK SPD %ld %ld %ld signs m=%d,%d e=%d,%d", l, r, ms, control::speedConfig().motorSign[0], control::speedConfig().motorSign[1], control::speedConfig().encSign[0], control::speedConfig().encSign[1]); ackOk(b);
   }
   else if (strcmp(line, "IMURST") == 0) {           // IMURST LOW|HIGH|RUN: park the reset line for a meter, or resume
     const char *a = args ? args : "";
@@ -1293,46 +1114,13 @@ static void pollImu() {
 }
 
 void setup() {
-  motorMutex = xSemaphoreCreateMutex();
-  configASSERT(motorMutex);
+  control::createMotorMutex();
   ledPwmOk = ledInitHw();  // RRV2: always false (no LED hardware)
-
-  // Motors first: DRV8410 inputs low (coast) before anything else can glitch them.
-#if RRV2_HAS_MOTORS
-  pinMode(PIN_R_DIR, OUTPUT);
-  digitalWrite(PIN_R_DIR, LOW);
-  pinMode(PIN_L_DIR, OUTPUT);
-  digitalWrite(PIN_L_DIR, LOW);
-  const int motPins[4] = {PIN_R_PWM, PIN_R_DIR, PIN_L_PWM, PIN_L_DIR};
-  for (int ch = 0; ch < 4; ++ch) {
-    ledcSetup(ch, MOT_PWM_HZ, MOT_PWM_BITS);
-    ledcAttachPin(motPins[ch], ch);
-    ledcWrite(ch, 0);   // both pins low = coast
-  }
-#endif
-  esp_timer_create_args_t timerArgs = {};
-  timerArgs.callback = [](void *) { motorService(); speedStep(); };
-  timerArgs.name = "motor_lease";
-  ESP_ERROR_CHECK(esp_timer_create(&timerArgs, &motorTimer));
-  ESP_ERROR_CHECK(esp_timer_start_periodic(motorTimer, 10000));
-  // Encoder lines pass 50k/100k dividers on the carrier: read with NO
-  // internal pulls — a pull-up shifts the divider's low level above threshold.
-#if RRV2_HAS_ENCODERS
-  pinMode(PIN_R_ENC_A, INPUT);
-  pinMode(PIN_R_ENC_B, INPUT);
-  pinMode(PIN_L_ENC_A, INPUT);
-  pinMode(PIN_L_ENC_B, INPUT);
-  encR.prev = (digitalRead(PIN_R_ENC_A) << 1) | digitalRead(PIN_R_ENC_B);
-  encL.prev = (digitalRead(PIN_L_ENC_A) << 1) | digitalRead(PIN_L_ENC_B);
-  attachInterrupt(digitalPinToInterrupt(PIN_R_ENC_A), isrEncR, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_R_ENC_B), isrEncR, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_L_ENC_A), isrEncL, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_L_ENC_B), isrEncL, CHANGE);
-#endif
+  control::beginMotors();
 
   Serial.begin(SERIAL_BAUD);
   Serial.setTxTimeoutMs(10);
-  fleetBegin(driveBoth, stopAllMotors, driveSpeed, configureSpeed);
+  fleetBegin(control::driveBoth, control::stopAllMotors, control::driveSpeed, control::configureSpeed);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 3000) delay(10);  // native CDC: wait briefly for the host, never forever
 
@@ -1429,10 +1217,9 @@ void loop() {
   uint32_t passStart = micros();
   ++profPasses;
   pollCommands();
-  motorService();  // must run even when the sensor is offline or paused
+  control::motorService();  // must run even when the sensor is offline or paused
   logWifiChanges();
-  for (int i = 0; i < 2; ++i) if (speedFault[i] && !speedFaultLogged[i]) {
-    speedFaultLogged[i] = true;
+  for (int i = 0; i < 2; ++i) if (control::takeSpeedFault(i == 1)) {
     logf("motor: %s wheel moved AGAINST its speed command for 300 ms; stopped. Motor or encoder sign in the profile is wrong.", i == 1 ? "left" : "right");
   }
 #if CAMERA_OV
@@ -1445,7 +1232,7 @@ void loop() {
   profReport();
   {
     uint32_t t0 = micros();
-    fleetPoll(readEnc(encL), readEnc(encR), motorPct[1], motorPct[0],
+    fleetPoll(control::encoderCount(true), control::encoderCount(false), control::motorPercent(true), control::motorPercent(false),
               tofOk, cfg.streaming, seqNum);
     profNetUs += micros() - t0;
   }

@@ -1,6 +1,6 @@
 # T02a – Extract firmware motor and encoder control
 
-Status: ready | Lane: foundation | Branch: task/T02a
+Status: review | Lane: foundation | Branch: task/T02a
 Depends on: T01a
 Original task: 2
 
@@ -59,12 +59,22 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T02a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- REQ-T02a-1 | integrator (Phase 0 build composition) | `platformio.ini`, `[env:rrv2].build_src_filter` | Add `+<control/>` to the existing production source filter so `src/control/*.cpp` builds once in all eight inherited production/OTA environments. Current explicit filter excludes the extraction destination; including implementation from main would defeat the module boundary. Bench filters remain unchanged. Acceptance: all twelve build environments pass with the extracted module separately compiled in production; dependency impact: T02a and successors wait for resolution on main. Resolution: `f0ffffb` on main grants the narrow build-filter edit to T02a.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T02a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Done: Extracted motor PWM, encoder ISRs/reads, 100 Hz PI controller, motor leases/mutex/timer and fleet callbacks into `src/control/motors.cpp` with `include/control/motors.h`. Main retains USB parsing/ACKs, fleet callback wiring, fault log text and original startup/loop ordering. Added the authorized `+<control/>` production filter; bench filters unchanged. Updated SOURCE-MAP and task decisions. Eight native scenarios characterize setup, PWM/side order, encoder transitions, leases/wraparound, speed signs, fault reporting, mode transitions and PI limits. The same harness passed all eight scenarios against temporary adapters around the original `c40581c` motor functions (not committed duplicate production code).
+- Next: Integrator review, rebase and repeat required gates, then merge if accepted. Worker is quiescent after this review handoff; do not start T02b until this card is done on main and separately assigned.
+- Gotchas: Preserve single-wheel MOT retaining speed mode; CONFIG retains opposed-motion duration; active speed refresh retains faults; diagnostic reads remain unlocked; timer expires leases before speed updates; zero deadline maps to one. No physical robot operation or safety qualification. REQ-T02a-1 resolved by main `f0ffffb2bdc8153956431a1d4042b44b2af3c189`; no outstanding requests or environmental blockers. Plan validator is intentionally reserved for the integrator synchronized main tree.
+- Branch state: Initial main base `db4cba54cf3244a20a14537eed95b7e342ac87ad`; rebased onto prerequisite-resolution main `f0ffffb2bdc8153956431a1d4042b44b2af3c189`. Branch `task/T02a`, worktree `/Users/gbernal/dev/RRV2-T02a`; last implementation commit `81154b07273773f1680f1e8a698b32e6ec446cf4`. The following review-evidence commit contains this card. All intended changes committed; no dirty/untracked intended files. Ignored `host/.venv` and `.pio` are local validation outputs only.
+
+Validation (2026-09-30, worktree root):
+
+- Confirmed `include/robot_local.h` absent before builds; used only AGENTS.md dummy Wi-Fi/token/OTA build credentials. Never uploaded hardware.
+- `uv venv --python 3.12 host/.venv` and `uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`: passed; isolated CPython 3.12.13 environment.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/foundation`: **8 passed** in 0.57 s. C++11 compiler flags `-Wall -Wextra -Werror`; real production module compiled separately with fake Arduino/timer/board headers.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **74 passed, 16 warnings** in 81.50 s, including loopback simulator tests; no skipped gates.
+- `pio run -e rrv2`, `pio run -e rrv2_wt901`, `pio run -e rrv2_cam`, `pio run -e rrv2_cam_nocam`, `pio run -e rrv2_ota`, `pio run -e rrv2_wt901_ota`, `pio run -e rrv2_cam_ota`, `pio run -e rrv2_cam_nocam_ota`, `pio run -e bringup`, `pio run -e conntest`, `pio run -e tofinit`, `pio run -e camtest`: **all 12 passed**. Production logs show separate `src/control/motors.cpp.o` compilation. Temporary logs `/tmp/T02a-build-<env>.log` are supplemental local output, not required task artifacts.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **23 passed** in 12.380 s.
+- `scripts/agent/check-ownership.sh T02a`: **PASS**, all 9 changed paths within main's amended Owns list; repeated after final handoff commit. `git diff --check`: passed. Final `git status --porcelain`: empty.
