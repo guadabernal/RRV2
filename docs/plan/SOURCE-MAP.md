@@ -1,7 +1,7 @@
 # Source map — Phase 0 extraction index
 
 Source baseline: **`c40581c`**. T01a established the initial index. T02a, T02b and T02c implement the firmware destinations; T02d implements
-host transport/registry. Other future
+host transport/registry; T02e implements host config/control/navigation/estimation. Other future
 destinations remain **planned, not implemented** until their extraction card
 lands. Resolve old line references with `git show c40581c:<path>`. Existing
 legacy files remain authoritative for the remaining responsibilities.
@@ -20,10 +20,10 @@ compatibility entry points. T02g verifies the final paths and interfaces against
 | `src/main.cpp:302` USB framing, `:587` banner, `:1002` command dispatch; `include/fleet_wire.h` fleet codec/guard | **Implemented:** `src/protocol/usb.cpp`, `include/protocol/usb.h`, `include/protocol/fleet_wire.h`; legacy fleet codec header forwards | T02c; future contracts T21a |
 | `src/main.cpp:1295` setup and `:1428` loop wiring | **Implemented:** thin `src/main.cpp` delegates to `src/app/runtime.cpp` / `runtime.h` (`app::setup`, `app::loop`) | T02c; boundary gate T02g |
 | `host/fleet_server.py:72` Session, `:128` FleetServer connection/registry responsibilities | **Implemented:** `host/rrv2/registry/sessions.py` (`TransportSession`, `RobotRegistry`), `host/rrv2/transport/server.py` (`ConnectionServer`, `TransportHooks`); `host/fleet_server.py` retains `Session`/`FleetServer` application adapters | T02d |
-| `host/fleet_server.py:33` load_profiles; `host/fleet_navigation.py:17` Profile | `host/rrv2/config/**` | T02e |
-| `host/fleet_navigation.py:87` Pose, `:98` Odometry, heading/time helpers | `host/rrv2/estimation/**` | T02e |
-| `host/fleet_navigation.py:147` Waypoint, `:159` wheel_speeds, `:201` guide | `host/rrv2/navigation/**` | T02e |
-| `host/fleet_server.py` goal/explorer/controller/sensor-demand methods; `host/fleet_explore.py:32` ExploreConfig, `:177` CliffDetector, `:298` Explorer; channel conversion helpers | `host/rrv2/control/**` with explicit config/estimation/navigation handles | T02e |
+| `host/fleet_server.py:33` load_profiles; `host/fleet_navigation.py:17` Profile | **Implemented:** `host/rrv2/config/profiles.py` (`Profile`, `load_profiles`) and `exploration.py` (`ExploreConfig`, `config_for`); legacy imports re-export identities | T02e |
+| `host/fleet_navigation.py:87` Pose, `:98` Odometry, heading/time helpers | **Implemented:** `host/rrv2/estimation/odometry.py` (`Pose`, `Odometry`, time/heading helpers, `PoseReader`) and `state.py` (`EstimationState`) | T02e |
+| `host/fleet_navigation.py:147` Waypoint, `:159` wheel_speeds, `:201` guide | **Implemented:** `host/rrv2/navigation/guidance.py` (`Waypoint`, `wheel_speeds`, `guide`); legacy `fleet_navigation.py` re-exports | T02e |
+| `host/fleet_server.py` goal/explorer/controller/sensor-demand methods; `host/fleet_explore.py:32` ExploreConfig, `:177` CliffDetector, `:298` Explorer; channel conversion helpers | **Implemented:** `host/rrv2/control/{mission,state,handles,commands,channels,exploration}.py`; `ExploreConfig` lives in config; legacy `fleet_explore.py` re-exports | T02e |
 | `host/fleet_map.py:35` MapConfig, `:97` LiveMap, `:361` replay; server map mutation | `host/rrv2/mapping/**` | T02f |
 | `host/fleet_server.py:53` Recorder | `host/rrv2/storage/**` | T02f |
 | `host/fleet_gui.py:21` Dashboard, `:341` launch | `host/rrv2/clients/dashboard/**` | T02f |
@@ -281,3 +281,83 @@ imports, real loopback authentication/duplicates/teardown, independent callback
 dispatch, identity/session/replay rejection, exact read/write/close deadlines and
 teardown order, carryover boundaries, command wrap/backlog and stalled writes.
 These are software/fake-device checks; no hardware was operated.
+
+
+## T02e concrete host config, control, navigation and estimation boundary
+
+The algorithms/models moved without body changes: `Profile`/`load_profiles` and
+`ExploreConfig`/`config_for` live in `rrv2.config`; `Pose`, `Odometry`, `wrap`,
+`count_delta`, `yaw_from_quat` in `rrv2.estimation.odometry`; `Waypoint`,
+`wheel_speeds`, `guide` in `rrv2.navigation.guidance`; chassis/channel conversion
+in `rrv2.control.channels`; sensor range reductions, `CliffDetector` and
+`Explorer` in `rrv2.control.exploration`. The `fleet_navigation` and
+`fleet_explore` compatibility modules re-export the same class/function objects.
+`fleet_server.load_profiles` is likewise the config implementation.
+
+### State ownership and compatibility facade
+
+`Session` remains the legacy dataclass constructor/introspection/pattern-matching
+surface. Its field descriptors route storage to separate domain owners, without
+running a second set of field defaults or reading the monotonic clock twice.
+The transport-owned fields remain in `TransportSession`; T02d compatibility tests
+cover the unchanged complete positional/keyword signature. The facade is global
+composition/legacy-client compatibility code, never a domain service argument.
+
+| Owner | Fields / effects |
+|---|---|
+| `ControlState` | `goal`, `explorer`, `resume_explore`, `resume_sensors`, `explore_faulted`, `last_drive_at`, `status`, `last_command`, `speed_mode`, `sensors_on`, `sensors_control`, `last_change`, `controller` |
+| `EstimationState` | `odom`, `last_state_at`, `state`, `samples`, `imu`, `imu_yaw`, `imu_gap_s`, `yaw_rate`, `last_imu_at`, `imu_count`; `update_odometry`, `record_arrival`, `receive_imu` preserve original computation/error ordering |
+| Mapping staging in composition (T02f) | `map`, `trajectory`, `last_tof_at`, `tofs`, `tof_at`, `tof`; map pose/frame ingestion, carryover and allocation remain in `fleet_server` |
+| Registry/transport | Identity, pending commands, readiness/connected state and STATE-only command uptime anchor remain their existing owner; only explicit composition callbacks change link flags |
+
+`MissionControl` accepts a registry-read callback producing `ControlHandle`s and
+a closing-state callback. A handle exposes only its own mutable `ControlState`,
+explicitly enumerated read-only input properties, and named effects. It does not
+expose Session, socket/writer, odometry or map objects. Input properties read the
+requested field at the original read point, including after awaits: scalar values,
+a detached profile copy, read-only copied state/pending/ToF-age dictionaries and
+deep-copied ToF frames (nested lists retain the legacy decoder shape). Reading a
+link/encoder field does not copy any ToF frames. Snapshot contents never grant
+permission to mutate their owning service.
+
+Pose is the deliberate live-read exception: `PoseReader` exposes read-only
+coordinates of one captured `Pose`. The old waypoint path captures the pose
+before awaiting SENSORS delivery and measures its initial error afterwards. A
+STATE update during that await must remain visible; replacing/resetting odometry
+must not redirect the previously captured pose. The view preserves both cases
+without permitting navigation/control to mutate estimator coordinates.
+
+### Mission and composition hooks
+
+| Legacy responsibility | Current interface / ordering |
+|---|---|
+| Command payload/channel configuration | `control.commands.command_payload`; `_send` still owns begin-command → encode → pending/record → transport write order and excludes the token from records |
+| WELCOME/controller task creation | `MissionControl.started(handle, controller_factory)`; factory still invokes the legacy `_controller` adapter after WELCOME completes |
+| Reconnect intent carryover | `prepare_reconnect(handle, previous_control)` after existing map/odometry carryover and anchor reset; <60 s/nondecreasing-uptime decision remains staged composition for T02f |
+| Disconnect cleanup | `disconnect(handle)`: cancel/gather controller → attempt STOP → explicit link-disconnected callback → control status/goal fault → event; transport closes writer afterwards |
+| STATE control/estimation | `observe_encoders` before odometry update; map pose callback before state/uptime/arrival/trajectory updates; `state_received` then handles reached/coasted goal and sensor-off |
+| ACK domain behavior | Composition validates/decodes/pops pending, then `acknowledged` handles CONFIG/sensor fallback, welcome readiness, and automatic explore resume |
+| Mission commands | `explore`, `waypoint`, `forward`, `halt`, `stop`, `sensors`, `set_sensors`, `_controller`, `_resume_explore`, `_explore_step` live in `MissionControl`; existing FleetServer methods delegate |
+| Mapping reset | `MissionControl.reset_map/reset_maps` invoke the explicit `ControlHandle.reset` callback; composition resets odometry then clears trajectory then allocates a calibrated map; event/record follow |
+| External effects | Handle callbacks `send`, `event`, `record`, `reset`, `close`, `mark_ready`, `mark_disconnected`; record/write callbacks retain existing synchronous/await boundaries |
+
+No new control policy is activated. Group exploration still reuses the first
+selected profile's config; reset is allowed while a goal/explorer is active;
+halt sends STOP then disables sensors; faulted exploration can automatically
+resume after reconnect/CONFIG ACK. Controller polling remains 50 ms, drive
+renewal 100 ms, state freshness 350 ms, ACK timeout 1.5 s and command lease
+300 ms. Odometry invalid-interval/jump errors, IMU freshness/fusion/smoothing,
+waypoint timeouts and synchronous recording remain unchanged.
+
+T02f must move map/capture/client/composition responsibilities and give mapping
+its own state/handles, preserving the reset and lifecycle wiring above. T21a/T02g
+freeze service contracts before parallel lanes. These extraction adapters are
+not permission for future modules to take the broad legacy Session facade.
+
+`host/tests/foundation/test_host_control_extraction.py` pins legacy identities,
+import isolation, profile validation, owned state/alias behavior, read-only and
+detached inputs, live pose across awaited sensor drain (including origin reset),
+first-config group reuse, stop/reset/sensor policy, post-await link rechecks,
+automatic explore resume, command bytes/channel mapping, controller timing and
+odometry errors. Existing fleet/transport tests remain unchanged. Tests and builds
+are software-only evidence; no physical robot was operated.

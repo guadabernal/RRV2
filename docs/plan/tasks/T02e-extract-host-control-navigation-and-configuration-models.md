@@ -1,6 +1,6 @@
 # T02e – Extract host control navigation and configuration models
 
-Status: ready | Lane: foundation | Branch: task/T02e
+Status: review | Lane: foundation | Branch: task/T02e
 Depends on: T02d
 Original task: 2
 
@@ -66,7 +66,9 @@ Session boundary:
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T02e` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Done: Extracted profile/config, odometry/telemetry, waypoint guidance, reactive exploration and mission policy into their owned modules. Legacy imports retain identity; Session retains its constructor/field surface over explicit ControlState and EstimationState owners. MissionControl receives narrow ControlHandles, detached/read-only inputs and named effects; a read-only live PoseReader preserves pre-await pose identity. Lifecycle, ACK and STATE control policy have explicit hooks. SOURCE-MAP and T02e-D1–D4 document placement and staged T02f composition.
+- Next: Integrator review, rebase onto main, rerun acceptance/ownership/full host suite/all twelve builds, merge and mark done. Author is QUIESCENT after this committed submission; do not start T02f or edit during integration.
+- Gotchas: Group explore still uses the first config; reset while moving remains permitted; halt disables sensors; CONFIG ACK automatically resumes exploration. Mapping/recording composition remains for T02f, and PoseReader must preserve old-object behavior when odometry is replaced during an await. No secrets read/copied and no hardware operated. No outstanding requests.
+- Branch state: `task/T02e` at `/Users/gbernal/dev/RRV2-T02e`, base main `4fb9ce0f22384225f74d1db6c5904f8b64cdca60`. Last implementation commit `d8c191064fd8b939f92847f359e87801fb29a076`; this subsequent handoff commit records final passing checks and review status. All intended changes are owned and committed; `git status --porcelain` was empty before this handoff-only edit and is required empty after its commit. Only ignored `host/.venv` / PlatformIO outputs and external `/tmp/rrv2-T02e-build-*.log` build logs are generated. No intended dirty/untracked files remain.
+- Final validation: isolated Python 3.12 venv created with `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv`, dependencies installed with `uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`. Existing fleet/transport target: 51 passed; new foundation target: 22 passed. Exact full `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: 172 passed, 16 warnings in 78.17 s on the final implementation (earlier run 172 passed in 90.14 s). AST comparison: 21 mechanically extracted models/algorithms unchanged. `scripts/agent/check-ownership.sh T02e`: PASS; `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: 23 passed. `git diff --check`: clean. Plan validator belongs to the integrator synchronized tree.
+- Firmware validation: confirmed `include/robot_local.h` absent. With `RRV2_OTA_PASSWORD=rrv2-build-check-only` and `PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'`, each `pio run -e <env>` returned 0: `rrv2`, `rrv2_wt901`, `rrv2_cam`, `rrv2_cam_nocam`, `rrv2_ota`, `rrv2_wt901_ota`, `rrv2_cam_ota`, `rrv2_cam_nocam_ota`, `bringup`, `conntest`, `tofinit`, `camtest`. Build only; no uploads. No environmental blockers.
