@@ -4,9 +4,9 @@ This is the implementation plan for the 21-task restructuring analysis, preserve
 
 Read AGENTS.md, this roadmap, and your assigned card at the start of every session. The integrator owns scheduling and this file; task branches own their card and task-local decision inbox only. Use [BOUNDARIES.md](BOUNDARIES.md) for the Phase 0 interface checklist. See [INTEGRATION.md](INTEGRATION.md) for startup, requests, and merge checks and [DECISIONS.md](DECISIONS.md) for accepted architecture decisions.
 
-## Phase 0: serial foundation, one agent at a time
+## Phase 0: serial foundation, one designated agent
 
-No network, camera, control, mapping, navigation, contracts, or validation lane runs until the complete chain below lands on main. The initial task is ready; no task branch has been created. Extraction cards preserve all behavior, including known bugs and current timeouts. Behavior fixes are subsequent cards.
+Original tasks 1–3 (baseline, splitting main.cpp and fleet_server.py, configuration schema) are assigned to the same foundation agent, one card and worktree at a time. That agent also completes the protocol contract and boundary gate; the integrator merges each submission before the agent starts its successor. No network, camera, control, mapping, navigation, contracts, or validation lane runs until the complete chain below lands on main. The initial task is ready; no task branch has been created. Extraction cards preserve all behavior, including known bugs and current timeouts. Behavior fixes are subsequent cards.
 
 `T01a → T02a → T02b → T02c → T02d → T02e → T02f → T03a → T21a → T02g`
 
@@ -27,7 +27,7 @@ The code paths under the target directories do not exist yet. Phase 0 creates/mo
 
 ## Parallel lanes after the gate
 
-All seven lanes below may have one eligible card active concurrently. Same-lane cards form a serial chain, and a successor starts only after its predecessor is done on main and its worktree lease is released. Cross-lane dependencies in the graph can temporarily hold a lane. Review/blocked work still occupies the lane.
+All seven lanes below have disjoint ownership and may overlap when dependencies permit, but `.codex/config.toml` caps spawned workers at **four**. Schedule at most four eligible lanes at once, with one worker per lane; workers cannot delegate. Same-lane cards form a serial chain, and a successor starts only after its predecessor is done on main and its worktree lease is released. Cross-lane dependencies in the graph can temporarily hold a lane. Review/blocked work still occupies the lane.
 
 | Lane | Cards | Main owned areas | Can overlap with |
 |---|---:|---|---|
@@ -52,7 +52,7 @@ Typical release waves (eligibility follows the exact graph, not the headings):
 
 After T02g, the **contracts lane** is the only code owner of protocol definitions on both sides (`include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`), `contracts/**`, `host/rrv2/config/**`, common `host/tests/fixtures/**`, `host/tests/test_fleet.py`, and native wire fixtures. It also owns packaging/build declarations and app composition. Actual task permission is always the narrower Owns list; the lane reservation is not blanket permission to edit every shared file.
 
-The **integrator** alone owns AGENTS.md, ROADMAP.md, canonical DECISIONS.md, INTEGRATION.md, and `scripts/agent/**`. All task-local decision files and handoff cards are distinct. They are exempt from lane directory summaries because each belongs to exactly one task, not because they are shared.
+The **integrator** alone owns AGENTS.md, ROADMAP.md, canonical DECISIONS.md, INTEGRATION.md, `scripts/agent/**`, and `.codex/**`. All task-local decision files and handoff cards are distinct. They are exempt from lane directory summaries because each belongs to exactly one task, not because they are shared.
 
 All unassigned paths are read-only. In particular, board headers/private credentials, unrelated legacy USB analysis tools, old compatibility entry points not granted in a card, and other lanes' parent packages are not free-for-all paths. Future board/shim changes require an explicit contracts follow-up card. New cards must update the graph/status/coverage table and pass overlap validation before assignment.
 

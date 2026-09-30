@@ -8,6 +8,8 @@ First review and land `plan/setup` on main. No implementation worktree should be
 
 Read AGENTS.md and ROADMAP. Run the plan validator and coordination-script tests before accepting this structure. T01a is the only initially ready card. All subsequent task readiness is derived from dependencies being done on main, not from elapsed time or the existence of another task branch.
 
+Designate one foundation worker for the entire Phase 0 chain: original tasks 1–3, T21a, and T02g. Assign one card per session/worktree and integrate it before assigning the next. After the gate, dispatch at most four spawned workers in distinct eligible lanes. `.codex/config.toml` sets `max_threads = 4` and `max_depth = 1`; `.codex/agents/task_worker.toml` selects `gpt-6-astra`, high reasoning, and workspace-write, and explicitly prohibits child delegation. These files configure future implementation; setup itself does not launch workers. Custom agent TOML files under `.codex/agents/` follow the [official Codex subagent configuration](https://learn.chatgpt.com/docs/agent-configuration/subagents).
+
 ## Starting and resuming a task
 
 From the repository root:
@@ -21,6 +23,18 @@ This creates `../RRV2-T01a` on `task/T01a` at the exact current main SHA, update
 The task branch owns only its card and assigned implementation paths. The integrator immediately publishes in-progress status in **ROADMAP only**, in an integrator coordination commit. Do not edit the main copy of an actively authored card or copy Handoff Notes prematurely: that would create two concurrent writers of the same path. Until merge, main's card remains todo/ready and the active branch owns its current status/handoff. The validator permits this specific ledger-ahead-of-card state. Dependency completion still requires a done card on main, never just a ROADMAP claim.
 
 For a paused task, resume the existing worktree/branch and read its committed handoff; do not run new-task again. A blocked or review task continues to occupy its lane. Inspect stale leases/locks rather than auto-deleting them. Never clear a lease while its task worktree or unmerged work exists.
+
+### Direct startup by task_worker
+
+The configured worker can create its own worktree before editing, as requested:
+
+```bash
+git worktree add ../RRV2-<TASK_ID> -b task/<TASK_ID> main
+```
+
+Substitute the assigned ID. Before dispatch, the sole integrator verifies dependencies and card metadata on main, inspects ROADMAP, active worktrees, unmerged task branches and lane leases, and grants one exclusive lane assignment. The integrator serializes this startup: do not dispatch another startup or invoke the helper until the first worker has reported its created worktree and committed in-progress card, or has explicitly relinquished the assignment. Publish ROADMAP status only after that report. This direct path has no helper-created lease; the worktree/unmerged branch and integrator assignment hold the lane, and subsequent helper launches detect that branch. Resume an existing helper-created worktree instead of creating another. Never mix uncoordinated direct and helper starts.
+
+Sibling worktrees and the shared Git directory may be outside a workspace-write session's permitted roots. Use the environment's approval mechanism for creation and start/resume the worker with its assigned worktree as the workspace; obtain access to the shared Git metadata if required. A worker must report permission blockers, never fall back to editing the primary checkout. No permissions, actual worktrees, or implementation assignments are granted by merely adding this configuration.
 
 ## Shared contract requests
 

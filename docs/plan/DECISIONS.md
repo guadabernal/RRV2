@@ -41,3 +41,11 @@ Append-only canonical log. The integrator is its sole writer. Parallel task auth
 - [Espressif camera driver and buffer-mode documentation](https://github.com/espressif/esp32-camera)
 
 The reviewed installed framework is Arduino ESP32 2.0.17 / ESP-IDF 4.4.7. Use installed/pinned APIs, not assumptions from newer framework examples.
+
+## Agent configuration additions — 2026-09-30
+
+| ID | Decision | Rationale |
+|---|---|---|
+| D030 | Assign the complete serial foundation to one designated agent, including original tasks 1–3, protocol contract, and boundary gate. | Preserves extraction context while each card remains separately reviewed and merged. |
+| D031 | Configure four spawned workers maximum and depth one; task_worker uses gpt-6-astra with high reasoning and workspace-write, with no delegation. | Implements the requested bounded parallelism without letting worker count bypass lane exclusivity. |
+| D032 | Permit worker-created worktrees from explicit main only under integrator-serialized assignment, or resume helper-created worktrees. | Supports the requested worker startup while preventing duplicate assignments and accidental branching from another task. |

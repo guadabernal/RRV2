@@ -27,3 +27,13 @@ The 23 helper tests cover bootstrap before plan integration, starting from main 
 The previously observed application baseline is 66 host tests passing after allowing loopback sockets; a sandbox-only run had 17 bind-permission failures. That evidence is retained in AGENTS.md. Application tests and firmware builds were not rerun for documentation/coordination-only setup; future implementation and integration cards must run the full gate specified there.
 
 Remaining design decisions are explicitly scoped: T14c selects a pose-graph backend before T14d; physical memory/timing/RF/thermal results remain human qualification inputs. There are no known unresolved concurrent ownership conflicts. Larger research work has been divided into bounded cards; agents must request a split if actual source surface exceeds the documented session budget.
+
+## Codex worker setup follow-up — 2026-09-30
+
+Added `.codex/config.toml` and `.codex/agents/task_worker.toml`; clarified that the same designated foundation agent handles the entire serial chain, capped scheduling at four spawned workers, and documented integrator-serialized direct worktree creation. No task branch or worker was started.
+
+- Reran the plan validator: 61 cards, all 21 original tasks covered, valid dependencies and zero cross-lane ownership conflicts.
+- Reran all 23 coordination tests and shell syntax checks: passed.
+- Parsed both configuration files using Python 3.12 `tomllib`; asserted the exact requested concurrency, model, reasoning, sandbox settings and required worker instructions: passed.
+- Installed Codex CLI 0.154.0 accepted `agents.max_threads=4` and `agents.max_depth=1` overrides in a read-only `features list` smoke check. No runtime scheduling or model invocation was exercised; TOML validity and CLI parsing do not prove runtime depth enforcement. Worker instructions independently prohibit delegation.
+- Application tests and firmware builds remain unexecuted for this configuration/documentation-only follow-up. The earlier application baseline and mandatory implementation gates above are unchanged.
