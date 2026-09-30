@@ -81,3 +81,10 @@ Source: `c34cc99d276628f32abf7e44252f62d265251226`, proposals T02b-D1–D4.
 - D041: Existing mutable configuration/primary-sensor handles are synchronous USB compatibility adapters only; future snapshot and concurrency contracts must not treat them as thread-safe. Fake-device tests verify envelopes, topology, acquisition and recovery without claiming hardware validation.
 
 - D042 (integrator boundary audit after T02b): Assign shared foundation characterization tests to the contracts lane after T02g, initially T21d. Later intentional policy changes may require explicit legacy/new test modes; a single owner prevents concurrent edits or silent regression-test removal.
+
+## T02c accepted decisions — 2026-09-30
+
+Source: `974db09aed7ed2e55d096341ed8326a80d313c19`, T02c-D1–D4.
+
+- D043: Retain legacy network/camera/codec header shims over unchanged implementations in owned directories; keep USB framing/command/LED compatibility together and application startup/loop ordering in app/runtime. This enables separate future lane changes while preserving existing byte and callback behavior.
+- D044: Preserve camera initialization success gating during extraction; independent begin/server-start hooks are available for a later explicit lifecycle policy change. Native adapter checks exercise real production adapters against fake services and host COBS expectations.

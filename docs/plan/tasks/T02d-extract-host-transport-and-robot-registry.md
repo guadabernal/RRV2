@@ -1,6 +1,6 @@
 # T02d – Extract host transport and robot registry
 
-Status: todo | Lane: foundation | Branch: task/T02d
+Status: ready | Lane: foundation | Branch: task/T02d
 Depends on: T02c
 Original task: 2
 

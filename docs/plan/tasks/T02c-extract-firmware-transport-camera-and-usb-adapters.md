@@ -1,6 +1,6 @@
 # T02c – Extract firmware transport camera and USB adapters
 
-Status: review | Lane: foundation | Branch: task/T02c
+Status: done | Lane: foundation | Branch: task/T02c
 Depends on: T02b
 Original task: 2
 
@@ -108,3 +108,12 @@ Author validation (2026-09-30):
 Local logs (not repository artifacts): `/tmp/rrv2-t02c-pytest.log`,
 `/tmp/rrv2-t02c-adapters.log`, `/tmp/rrv2-t02c-coordination.log`,
 `/tmp/rrv2-t02c-build-<environment>.log`.
+
+## Integrator acceptance
+
+- Accepted source commit: `974db09aed7ed2e55d096341ed8326a80d313c19`; tested against main `4136a72e467b77ccf9914d06ecbdffe608a50ef0`; merge `4dde29a44275b8bf6cd14fb573f979460a241aaa`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02c.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Integrator independently reran **137 host tests** and all twelve builds. Network/camera implementations and moved public headers/codec were byte-identical; fifteen USB/frame/command bodies matched the prior main implementation.
