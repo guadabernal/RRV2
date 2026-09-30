@@ -12,6 +12,14 @@
         "reference": {"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"}
       }
     },
+    "identity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["robot_key", "name"],
+      "properties": {
+        "robot_key": {"type":"string","pattern":"^[0-9a-f]{12,16}$"},
+        "name": {"type":"string","minLength":1,"maxLength":64,"pattern":"\\S"}
+      }
+    },
     "source": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "revision"],
@@ -30,10 +38,14 @@
     },
     "compiled": {
       "type": "object", "additionalProperties": false,
-      "required": ["variant", "manifest_revision", "flash_bytes", "psram_bytes", "internal_budget_bytes", "psram_budget_bytes", "sensors"],
+      "required": ["variant", "manifest_revision", "pin_map_revision", "flash_layout_revision", "imu_driver", "camera_driver", "flash_bytes", "psram_bytes", "internal_budget_bytes", "psram_budget_bytes", "sensors"],
       "properties": {
         "variant": {"enum":["rrv2","rrv2_wt901","rrv2_cam","rrv2_cam_nocam"]},
         "manifest_revision": {"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"},
+        "pin_map_revision": {"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"},
+        "flash_layout_revision": {"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"},
+        "imu_driver": {"enum":["none","bno085","wt901"]},
+        "camera_driver": {"enum":["none","ov3660"]},
         "flash_bytes": {"type":"integer","minimum":1,"maximum":67108864},
         "psram_bytes": {"type":"integer","minimum":0,"maximum":33554432},
         "internal_budget_bytes": {"type":"integer","minimum":1,"maximum":524288},
@@ -109,13 +121,23 @@
         "height_m": {"type":"number","minimum":0.005,"maximum":2}
       }
     },
+    "sensor_roles": {
+      "type": "object", "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "left": {"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"},
+        "center": {"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"},
+        "right": {"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"}
+      }
+    },
     "calibration": {
       "type": "object", "additionalProperties": false,
-      "required": ["revision", "evidence", "drive", "footprint", "sensors"],
+      "required": ["revision", "evidence", "drive", "sensor_roles", "footprint", "sensors"],
       "properties": {
         "revision": {"$ref":"#/$defs/revision"},
         "evidence": {"$ref":"#/$defs/evidence"},
         "drive": {"$ref":"#/$defs/drive"},
+        "sensor_roles": {"$ref":"#/$defs/sensor_roles"},
         "footprint": {"$ref":"#/$defs/footprint"},
         "sensors": {"type":"array","items":{"$ref":"#/$defs/sensor"},"minItems":0,"maxItems":8}
       }
@@ -199,16 +221,60 @@
         "evidence": {"$ref":"#/$defs/evidence"}
       }
     },
+    "controller": {
+      "type": "object", "additionalProperties": false,
+      "required": ["speed_control", "kff", "kp", "ki", "min_speed_mps", "cruise_speed_mps", "imu_heading", "heading_gain", "heading_damping_s", "waypoint_tolerance_m", "waypoint_timeout_s", "stall_timeout_s"],
+      "properties": {
+        "speed_control": {"type":"boolean"},
+        "kff": {"type":"number","minimum":0,"exclusiveMaximum":1},
+        "kp": {"type":"number","minimum":0,"exclusiveMaximum":1},
+        "ki": {"type":"number","minimum":0,"exclusiveMaximum":10},
+        "min_speed_mps": {"type":"number","minimum":0,"maximum":0.3},
+        "cruise_speed_mps": {"type":"number","minimum":0.01,"maximum":0.3},
+        "imu_heading": {"type":"boolean"},
+        "heading_gain": {"type":"number","minimum":0.2,"maximum":10},
+        "heading_damping_s": {"type":"number","minimum":0,"maximum":2},
+        "waypoint_tolerance_m": {"type":"number","minimum":0.005,"maximum":0.05},
+        "waypoint_timeout_s": {"type":"number","minimum":1,"maximum":120},
+        "stall_timeout_s": {"type":"number","minimum":0.2,"maximum":5}
+      }
+    },
+    "static_ipv4": {
+      "type": "object", "additionalProperties": false,
+      "required": ["address", "gateway", "netmask"],
+      "properties": {
+        "address": {"type":"string","minLength":7,"maxLength":15,"pattern":"^[0-9.]+$"},
+        "gateway": {"type":"string","minLength":7,"maxLength":15,"pattern":"^[0-9.]+$"},
+        "netmask": {"type":"string","minLength":7,"maxLength":15,"pattern":"^[0-9.]+$"}
+      }
+    },
+    "radio": {
+      "type": "object", "additionalProperties": false,
+      "required": ["power_save", "bandwidth_mhz", "tx_power_dbm", "address_mode", "channel", "fallback", "evidence"],
+      "properties": {
+        "power_save": {"enum":["none","min_modem","max_modem"]},
+        "bandwidth_mhz": {"enum":[20]},
+        "tx_power_dbm": {"type":"number","minimum":0,"maximum":20},
+        "address_mode": {"enum":["dhcp","static"]},
+        "static_ipv4": {"$ref":"#/$defs/static_ipv4"},
+        "channel": {"type":"integer","minimum":0,"maximum":14},
+        "bssid": {"type":"string","pattern":"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"},
+        "fallback": {"enum":["dynamic_scan"]},
+        "evidence": {"$ref":"#/$defs/evidence"}
+      }
+    },
     "policy": {
       "type": "object", "additionalProperties": false,
-      "required": ["fleet", "network", "streams", "motion", "camera", "memory"],
+      "required": ["fleet", "network", "streams", "motion", "camera", "memory", "controller", "radio"],
       "properties": {
         "fleet": {"$ref":"#/$defs/fleet"},
         "network": {"$ref":"#/$defs/network"},
         "streams": {"$ref":"#/$defs/streams"},
         "motion": {"$ref":"#/$defs/motion"},
         "camera": {"$ref":"#/$defs/camera"},
-        "memory": {"$ref":"#/$defs/memory"}
+        "memory": {"$ref":"#/$defs/memory"},
+        "controller": {"$ref":"#/$defs/controller"},
+        "radio": {"$ref":"#/$defs/radio"}
       }
     },
     "fleet_override": {
@@ -290,6 +356,24 @@
         "evidence": {"$ref":"#/$defs/evidence"}
       }
     },
+    "controller_override": {
+      "type": "object", "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "speed_control": {"type":"boolean"},
+        "kff": {"type":"number","minimum":0,"exclusiveMaximum":1},
+        "kp": {"type":"number","minimum":0,"exclusiveMaximum":1},
+        "ki": {"type":"number","minimum":0,"exclusiveMaximum":10},
+        "min_speed_mps": {"type":"number","minimum":0,"maximum":0.3},
+        "cruise_speed_mps": {"type":"number","minimum":0.01,"maximum":0.3},
+        "imu_heading": {"type":"boolean"},
+        "heading_gain": {"type":"number","minimum":0.2,"maximum":10},
+        "heading_damping_s": {"type":"number","minimum":0,"maximum":2},
+        "waypoint_tolerance_m": {"type":"number","minimum":0.005,"maximum":0.05},
+        "waypoint_timeout_s": {"type":"number","minimum":1,"maximum":120},
+        "stall_timeout_s": {"type":"number","minimum":0.2,"maximum":5}
+      }
+    },
     "policy_override": {
       "type": "object", "additionalProperties": false,
       "required": [],
@@ -299,7 +383,9 @@
         "streams": {"$ref":"#/$defs/streams_override"},
         "motion": {"$ref":"#/$defs/motion_override"},
         "camera": {"$ref":"#/$defs/camera_override"},
-        "memory": {"$ref":"#/$defs/memory_override"}
+        "memory": {"$ref":"#/$defs/memory_override"},
+        "controller": {"$ref":"#/$defs/controller_override"},
+        "radio": {"$ref":"#/$defs/radio"}
       }
     },
     "hardware": {
@@ -317,12 +403,13 @@
     },
     "robot": {
       "type": "object", "additionalProperties": false,
-      "required": ["schema_version", "kind", "id", "revision", "hardware", "calibration", "overrides"],
+      "required": ["schema_version", "kind", "id", "revision", "identity", "hardware", "calibration", "overrides"],
       "properties": {
         "schema_version": {"enum":[1]},
         "kind": {"enum":["robot"]},
         "id": {"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"},
         "revision": {"$ref":"#/$defs/revision"},
+        "identity": {"$ref":"#/$defs/identity"},
         "hardware": {"$ref":"#/$defs/source"},
         "calibration": {"$ref":"#/$defs/calibration"},
         "overrides": {"$ref":"#/$defs/policy_override"}
@@ -343,10 +430,11 @@
     },
     "resolved": {
       "type": "object", "additionalProperties": false,
-      "required": ["schema_version", "kind", "sources", "hardware_evidence", "compiled", "calibration", "policy"],
+      "required": ["schema_version", "kind", "identity", "sources", "hardware_evidence", "compiled", "calibration", "policy"],
       "properties": {
         "schema_version": {"enum":[1]},
         "kind": {"enum":["resolved"]},
+        "identity": {"$ref":"#/$defs/identity"},
         "sources": {"type":"object","properties":{"hardware":{"$ref":"#/$defs/source"},"robot":{"$ref":"#/$defs/source"},"experiment":{"$ref":"#/$defs/source"}},"required":["hardware","robot","experiment"],"additionalProperties":false},
         "hardware_evidence": {"$ref":"#/$defs/evidence"},
         "compiled": {"$ref":"#/$defs/compiled"},
