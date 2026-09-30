@@ -132,7 +132,9 @@ the two placeholder keys with the real IDs, and enter the measured parameters:
 | `imu_heading` | `true` (default): odometry heading comes from the IMU yaw (game rotation vector, gyro + accelerometer) whenever a sample under 250 ms old exists, and from the encoder difference otherwise. Distance is always from the encoders |
 | `imu_yaw_sign` | `+1` when the IMU yaw increases for a left turn, `-1` otherwise. Check with `host/bench/heading_watch.py`: lift the robot, turn it a quarter turn left, and the IMU yaw column must read about +90. Robot 1 reads +90 with the sensor mounted upside down, because the yaw is taken about the vertical axis, not the sensor's own z |
 | `swap_sides` | `true` when the driver's left channel is wired to the chassis-right wheel and its encoder. Every other field is in chassis terms; the host swaps at the wire. A straight drive with equal counts cannot reveal this: check it by commanding one side faster and watching which way the robot turns |
-| `heading_damping_s` | Damping on the measured yaw rate in the heading loop (turn = 2.5 × error − this × rate), default 0.25; raise it on a narrow track, where the chassis yaws fast for a small wheel-speed difference |
+| `heading_gain` | Turn command per radian of heading error, default 2.5 |
+| `heading_damping_s` | Damping on the measured yaw rate in the heading loop (turn = gain × error − this × rate), default 0.25; raise it on a narrow track, where the chassis yaws fast for a small wheel-speed difference |
+| `tof_left`, `tof_center`, `tof_right` | Which ToF sensor index (0 = A, 1 = B, 2 = C) looks left of centre, straight ahead and right of centre; `-1` for a position the robot does not have (robot 4 has two angled sensors and no centre). The explorer and the edge detector take their layout from here |
 | `camera_url` | The robot's own MJPEG stream for the web page, e.g. `http://192.168.8.201:81/stream`; empty for robots without a camera |
 | `kff`, `kp`, `ki` | Firmware speed-loop gains in PWM percent per count/s (feed-forward, proportional) and per accumulated count (integral); defaults 0.02 / 0.01 / 0.05 |
 | Cruise speed | Start at a low measured speed; default 0.12 m/s |
@@ -222,8 +224,8 @@ detector raised no false alarm while the robot was driving. Only the
 nearest floor row is used: the farther rows swing by tens of centimetres as
 the sphere pitches. Drops shallower than about 4 cm are below the margin.
 `--no-cliff` on the explore script switches it off; `cliff_watch.py` shows
-the detector live without driving. A robot with two sensors gives the
-missing one as `-1` in `--sensors`.
+the detector live without driving. The sensor layout comes from the profile's
+`tof_*` fields (`--sensors` overrides it).
 
 Sensor indices default to A 25 degrees left, B straight ahead, C 25 degrees
 right, as verified on robot 1; distances and speeds are `ExploreConfig`
