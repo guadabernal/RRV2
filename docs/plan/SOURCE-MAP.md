@@ -1,7 +1,7 @@
 # Source map — Phase 0 extraction index
 
-Source baseline: **`c40581c`**. T01a established the initial index. T02a and T02b
-implement the control and sensor destinations described below; other future
+Source baseline: **`c40581c`**. T01a established the initial index. T02a, T02b and T02c
+implement the firmware destinations described below; other future
 destinations remain **planned, not implemented** until their extraction card
 lands. Resolve old line references with `git show c40581c:<path>`. Existing
 legacy files remain authoritative for the remaining responsibilities.
@@ -12,13 +12,13 @@ compatibility entry points. T02g verifies the final paths and interfaces against
 
 | Baseline source / responsibility | Future destination | Establishing card |
 |---|---|---|
-| `src/main.cpp:153` encoders, `:188` setMotor, `:217` speedStep, `:260` driveSpeed, `:279` stopAllMotors, `:913` motorService and setup timer | **Implemented:** `src/control/motors.cpp`, public `include/control/motors.h` (`control` namespace); main retains USB parsing and fleet callback wiring | T02a |
-| `src/main.cpp:434` ranging payload, `:505` sensor configuration, `:1095` queued bring-up log, `:1128` collection demand, `:1149` power service, `:1166` bring-up worker, `:1266` IMU, loop acquisition | **Implemented:** `src/sensors/service.cpp`, public `include/sensors/service.h`; main retains USB parsing and LED callbacks | T02b |
+| `src/main.cpp:153` encoders, `:188` setMotor, `:217` speedStep, `:260` driveSpeed, `:279` stopAllMotors, `:913` motorService and setup timer | **Implemented:** `src/control/motors.cpp`, public `include/control/motors.h` (`control` namespace); `protocol/usb.cpp` retains USB parsing; `app/runtime.cpp` wires fleet callbacks | T02a |
+| `src/main.cpp:434` ranging payload, `:505` sensor configuration, `:1095` queued bring-up log, `:1128` collection demand, `:1149` power service, `:1166` bring-up worker, `:1266` IMU, loop acquisition | **Implemented:** `src/sensors/service.cpp`, public `include/sensors/service.h`; `protocol/usb.cpp` retains USB parsing and LED callbacks | T02b |
 | `src/tof_multi.cpp`, `include/tof_multi.h`, `src/imu_bno085.cpp`, `src/imu_wt901.cpp`, `include/imu_bno085.h` driver APIs | **Implemented:** same basenames under `src/sensors/` and `include/sensors/`; original headers forward to the new headers | T02b |
-| `src/fleet_network.cpp`, `include/fleet_network.h` Wi-Fi/TCP/OTA | `src/network/**`, `include/network/**` | T02c |
-| `src/camera_stream.cpp`, `include/camera_stream.h` camera lifecycle and HTTP | `src/camera/**`, `include/camera/**` | T02c |
-| `src/main.cpp:302` USB framing, `:587` banner, `:1002` command dispatch; `include/fleet_wire.h` fleet codec/guard | `src/protocol/**`, `include/protocol/**`; legacy fleet header compatibility | T02c, T21a |
-| `src/main.cpp:1295` setup and `:1428` loop wiring | thin `src/main.cpp`, `src/app/**` | T02c, T02g |
+| `src/fleet_network.cpp`, `include/fleet_network.h` Wi-Fi/TCP/OTA | **Implemented:** `src/network/fleet_network.cpp`, `include/network/fleet_network.h`; legacy header forwards unchanged public global callbacks | T02c |
+| `src/camera_stream.cpp`, `include/camera_stream.h` camera lifecycle and HTTP | **Implemented:** `src/camera/camera_stream.cpp`, `include/camera/camera_stream.h`; legacy header forwards unchanged `camera::` API | T02c |
+| `src/main.cpp:302` USB framing, `:587` banner, `:1002` command dispatch; `include/fleet_wire.h` fleet codec/guard | **Implemented:** `src/protocol/usb.cpp`, `include/protocol/usb.h`, `include/protocol/fleet_wire.h`; legacy fleet codec header forwards | T02c; future contracts T21a |
+| `src/main.cpp:1295` setup and `:1428` loop wiring | **Implemented:** thin `src/main.cpp` delegates to `src/app/runtime.cpp` / `runtime.h` (`app::setup`, `app::loop`) | T02c; boundary gate T02g |
 | `host/fleet_server.py:72` Session, `:128` FleetServer connection/registry responsibilities | `host/rrv2/registry/**`, `host/rrv2/transport/**`; package root `host/rrv2/__init__.py` | T02d |
 | `host/fleet_server.py:33` load_profiles; `host/fleet_navigation.py:17` Profile | `host/rrv2/config/**` | T02e |
 | `host/fleet_navigation.py:87` Pose, `:98` Odometry, heading/time helpers | `host/rrv2/estimation/**` | T02e |
@@ -148,3 +148,58 @@ B/C retain bring-up settings; failed wake may mark all ToF offline; retry closes
 the fleet session before creating the bring-up task; task abandonment replaces
 rather than reuses the potentially locked Wire driver. These remain later
 behavior-card work. Tests/builds are software evidence only, not hardware proof.
+
+
+## T02c concrete firmware adapters and composition
+
+Network and camera implementations moved byte-for-byte to
+`src/network/fleet_network.cpp` and `src/camera/camera_stream.cpp`. Their public
+headers moved byte-for-byte to `include/network/fleet_network.h` and
+`include/camera/camera_stream.h`; the legacy headers forward to those paths.
+The standalone fleet v1 codec/command guard moved byte-for-byte to
+`include/protocol/fleet_wire.h`, with the original `include/fleet_wire.h` as a
+forwarding shim. Public global `fleet*` names, `FleetSpeedConfig`, default
+callback arguments, `camera::` names and fleet frame bytes are unchanged.
+
+The remaining USB compatibility code is in `src/protocol/usb.cpp`, with public
+`include/protocol/usb.h`. It retains the original COBS encoder, one Serial write
+per frame, short-write count, text truncation, cached banner, ASCII command
+buffer/overflow handling, ACK sequence count, configuration dance and LED state.
+Its sensor configuration/primary handles remain the synchronous compatibility
+handles documented under T02b, not a new thread-safe configuration interface.
+
+| Baseline responsibility / invocation | Stable current interface / owner |
+|---|---|
+| Arduino `setup()` and `loop()` | Five-line `src/main.cpp` delegates to `app::setup()` / `app::loop()` declared in `src/app/runtime.h`; app composition is contracts-owned after the gate |
+| Motor mutex → LED → motor hardware startup | `app::setup()` calls `control::createMotorMutex()`, `usb::initializeLed()`, `control::beginMotors()` in that order |
+| USB command polling, ACK/banner/log and sensor frame output | `usb::pollCommands()`, `ack()`, `printBanner()`, `logf()`, `sendFrame()` |
+| Sensor-successful-A-read LED capture | `usb::captureFrameLed(uint8_t &, uint8_t &)` passed through unchanged `sensors::Hooks` |
+| Raw/speed/stop/configuration fleet callbacks | `app::setup()` binds unchanged `control::driveBoth`, `stopAllMotors`, `driveSpeed`, `configureSpeed` to `fleetBegin` |
+| Camera initialization versus HTTP service startup | Existing independent `camera::begin()` and `camera::startServer()` calls; app still invokes server startup only when begin succeeds, after `sensors::begin()` |
+| Camera periodic power service | `camera::service()` remains after motor fault logs and before sensor lifecycle services in `app::loop()` |
+| Network state publication/poll | `fleetPoll(...)` remains after sensor power/IMU service and profiler reporting, before `sensors::acquire(...)`; cached encoder/PWM/sensor fields retain left/right order |
+| Wi-Fi-change log and pass profiler | Private functions/state in `src/app/runtime.cpp`; original 1 s / 10 s intervals and log strings |
+
+Production discovery now includes `app/`, `network/`, `camera/`, `protocol/`
+alongside existing control/sensors directories. All eight production/OTA
+environments inherit the filter. All four bench filters and every environment
+name are unchanged; legacy headers continue to support bench/external callers.
+
+Preserved behavior for later cards: absent camera at boot prevents HTTP service
+startup; `begin`/`startServer` remain separate hooks so T19a can activate the
+later policy through the frozen contract. Camera idle/retry/stream timing and
+buffer locking are unchanged. Network connect/welcome/stall deadlines remain
+1,000/2,000/1,500 ms, reconnect remains 2,000 ms (invalid host address 5,000 ms),
+and STATE/flush cadence remains 50 ms/configured 25 ms. The closed-CDC startup
+wait still ends after 3,000 ms. No recovery, power, scheduling or transport policy
+is changed by these adapters.
+
+`host/tests/foundation/test_firmware_adapters.py` links the actual USB and app
+translation units to fake services; the no-camera variant also links the actual
+camera no-op implementation. It compiles both old/new public headers together
+and checks callback types, routing, configuration/LED behavior, one-ERR overflow,
+ACK count, Serial short writes and log fanout. Actual encoded output is compared
+to the host COBS codec at zero/full-254-byte boundaries and maximum one/two-target
+payloads. Setup/loop checks cover camera success/failure, bounded closed USB wait,
+and offline/stopped sensors. Existing native fleet guard tests continue through
+the legacy codec shim. These checks and firmware builds make no physical claims.

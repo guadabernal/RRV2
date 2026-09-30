@@ -1,0 +1,41 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+
+// Hardware callbacks run only from the Arduino loop (except the OTA callback,
+// which also runs from that loop). Networking uses bounded nonblocking sockets.
+// Callbacks: raw PWM drive (DRIVE), wheel-speed drive in counts/s (DRIVE_SPEED),
+// controller configuration (CONFIG: signs and gains, decoded from the packet), stop.
+struct FleetSpeedConfig { int8_t motorSign[2], encSign[2]; float kff, kp, ki; uint8_t minPwm; };
+void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
+                void (*driveSpeed)(int16_t, int16_t, uint16_t) = nullptr,
+                void (*configure)(const FleetSpeedConfig &) = nullptr);
+void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
+               bool sensorOnline, bool streaming, uint32_t tofSeq);
+// TOF packet payload = [sensor index 0..2][legacy v1 ranging payload].
+void fleetSendTof(uint8_t sensor, const uint8_t *payload, size_t length);
+void fleetSendLog(const char *text);
+// IMU packet: seq u32, quaternion i j k real, gyro xyz rad/s, accel xyz m/s^2
+// (10 float32), accuracy u8 (0..3). Sent only when the IMU capability is set.
+void fleetSendImu(uint32_t seq, const float q[4], const float gyro[3], const float accel[3], uint8_t accuracy);
+// Extra capability bits advertised in HELLO (fleet_wire.h cannot be included after
+// Arduino.h, so the IMU bit is mirrored here).
+#define FLEET_CAP_IMU 8u
+void fleetSetCapability(uint32_t bit, bool on);
+// Radio power settings; override either in include/robot_local.h.
+#ifndef RRV2_WIFI_MODEM_SLEEP
+#define RRV2_WIFI_MODEM_SLEEP 0   // 0: radio always awake (default since 2026-09-26: with sleep on, robots dropped off the router for seconds at a time). 1 saves ~50 mA.
+#endif
+#ifndef RRV2_WIFI_TX_DBM
+#define RRV2_WIFI_TX_DBM 11       // transmit power in dBm, 2..19 (19.5 is the chip maximum); the bench is a few metres from the router
+#endif
+#ifndef RRV2_FLEET_FLUSH_MS
+#define RRV2_FLEET_FLUSH_MS 25    // queued packets are sent together in one TCP segment every this many ms (ACKs go at once)
+#endif
+
+bool fleetOwnsMotors();
+uint32_t fleetDroppedFrames();   // sensor packets skipped while the radio was stalled (link kept)
+bool fleetSensorsWanted();   // a welcomed host has asked for the sensors to run (SENSORS command)
+bool fleetUpdating();
+void fleetStopSession();
+const char *fleetRobotId();

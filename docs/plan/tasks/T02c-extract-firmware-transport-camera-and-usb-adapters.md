@@ -1,6 +1,6 @@
 # T02c – Extract firmware transport camera and USB adapters
 
-Status: ready | Lane: foundation | Branch: task/T02c
+Status: review | Lane: foundation | Branch: task/T02c
 Depends on: T02b
 Original task: 2
 
@@ -75,7 +75,36 @@ Session boundary:
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T02c` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Done: Extracted production Wi-Fi/TCP/OTA and camera services to their lane directories without changing implementation bytes; moved the fleet codec unchanged with legacy forwarding headers. Extracted USB framing/banner/commands/LED compatibility to `protocol/usb`, and original startup/loop composition to `app/runtime`. `main.cpp` is now five lines. Production source discovery includes the new directories; all environment names and bench source filters remain unchanged. Added 38 native adapter checks and updated SOURCE-MAP with stable callback/composition hooks and preserved quirks. Decisions T02c-D1–D4 recorded in the owned inbox. Full author checks pass below; no requests outstanding.
+- Next: Integrator reviews this submission, rebases on current main, reruns the exact full host suite, twelve build environments and ownership gate, then merges if accepted. Worker is quiescent after this handoff; do not start T02d from this branch.
+- Gotchas: `camera::startServer()` remains gated by successful `camera::begin()`; its separate callable hook is documented for the later lifecycle card, with no policy activation here. Network deadlines, camera buffer ownership, sensor synchronous configuration handles, loop order and USB command/frame bytes retain existing behavior. Tests use fake services and do not qualify hardware. Native test compilation initially needed missing fake Print/board declarations; corrected in the test fixture only. Initial exploratory environment used Python 3.11.7; it was replaced with isolated uv Python 3.12.13 before the passing adapter/full-suite checks. Plan validator is intentionally reserved for the integrator's synchronized main, not this branch-local review status.
+- Branch state: `task/T02c` at `/Users/gbernal/dev/RRV2-T02c`, base main `93e790ba17ca20055dcb1f9e462cc09852bb8e8f`; implementation/decisions/source-map commit `2f5a420`. This final handoff commit records review status and evidence; intended dirty/untracked files: none after commit. Ignored `host/.venv` and `.pio` build products remain local. Private `include/robot_local.h` confirmed absent before builds. No secrets, hardware access, uploads, pushes or merges. Outstanding requests: none.
+
+Author validation (2026-09-30):
+
+- Isolated environment: `/Users/gbernal/.local/bin/uv venv --clear --python 3.12 host/.venv`; `/Users/gbernal/.local/bin/uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`; Python 3.12.13.
+- Targeted: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/foundation/test_firmware_adapters.py` → **38 passed** (2.24 s).
+- Exact full host regression: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` → **137 passed, 16 warnings** (84.90 s). Includes existing fleet wire/command-guard tests via the legacy forwarding header. No socket permission failures.
+- Coordination: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'` → **23 passed** (6.980 s).
+- Ownership: `scripts/agent/check-ownership.sh T02c` → **PASS**, all changed paths within main's Owns, merge base `93e790ba17ca20055dcb1f9e462cc09852bb8e8f`. Rechecked after final handoff commit. `git diff --check` → clean.
+- Mechanical comparison against base main: both implementation sources, both public headers and fleet codec are **byte-identical moves**; complete former-main USB body is identical apart from exported function qualifiers and moving the serial-baud constant to app setup.
+- Builds: after `test ! -e include/robot_local.h`, exported `RRV2_OTA_PASSWORD=rrv2-build-check-only` and `PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'`. Every command below exited zero; no upload target used.
+
+| Exact build command | Result | Seconds |
+|---|---|---:|
+| `pio run -e rrv2` | PASS | 6.66 |
+| `pio run -e rrv2_wt901` | PASS | 6.20 |
+| `pio run -e rrv2_cam` | PASS | 6.34 |
+| `pio run -e rrv2_cam_nocam` | PASS | 6.30 |
+| `pio run -e rrv2_ota` | PASS | 6.13 |
+| `pio run -e rrv2_wt901_ota` | PASS | 6.25 |
+| `pio run -e rrv2_cam_ota` | PASS | 6.36 |
+| `pio run -e rrv2_cam_nocam_ota` | PASS | 6.27 |
+| `pio run -e bringup` | PASS | 3.36 |
+| `pio run -e conntest` | PASS | 3.42 |
+| `pio run -e tofinit` | PASS | 4.06 |
+| `pio run -e camtest` | PASS | 3.28 |
+
+Local logs (not repository artifacts): `/tmp/rrv2-t02c-pytest.log`,
+`/tmp/rrv2-t02c-adapters.log`, `/tmp/rrv2-t02c-coordination.log`,
+`/tmp/rrv2-t02c-build-<environment>.log`.
