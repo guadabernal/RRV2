@@ -1,6 +1,6 @@
 # T02h – Add firmware lifecycle extension hooks
 
-Status: todo | Lane: foundation | Branch: task/T02h
+Status: ready | Lane: foundation | Branch: task/T02h
 Depends on: T21a
 Original task: 2
 

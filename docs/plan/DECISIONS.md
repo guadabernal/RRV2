@@ -123,3 +123,12 @@ Source: `9930bfe0b874df379598628d3594448065fa1a09`, proposals T03a-D1–D4.
 - D056: Keep the schema dormant until the loading/activation cards; examples explicitly lack physical validation. Activation requires stopped-state checks, durable atomic selection and acknowledged hashes; schema validity alone never authorizes motion.
 
 - D057 (T21a boundary audit): Split missing gate scaffolding into serial foundation T02h firmware lifecycle, T02i host config/lifecycle, and T02j protocol-policy binding before T02g. Their inert defaults preserve behavior; explicit owner-local hooks prevent future lanes from requiring concurrent runtime/network edits. The final gate remains the sole release condition for parallel work.
+
+## T21a accepted decisions — 2026-09-30
+
+Source: `db8b1c4f25bfb45036771d35993d35451a92c058`, proposals T21a-D1–D5.
+
+- D058: Keep legacy codecs unchanged and add dormant strict Python/C++ envelope and offer codecs. Explicit v2 opt-in and fixed cross-language/malformed vectors protect compatibility without activating new links.
+- D059: Negotiate through an authenticated v1 capability path while stopped, with deferred legacy effects, a total transport-scale timeout and no automatic downgrade after an attempted upgrade. Separate boot, session, authority, config and acquisition identities; private credentials never reach exposed diagnostic events.
+- D060: Use immutable bounded owner interfaces, explicit sensor slot mapping and typed diagnostic source/reason fields. Support is distinct from readiness and physical validation; camera/diagnostic local operation does not depend on wire negotiation.
+- D061: Gate acceptance requires reachable owner-local factories, config/lifecycle inputs, session-policy and typed feature/sample dispatch. T02h/T02i/T02j implement inert legacy-compatible adapters before T02g; documentation alone cannot satisfy the gate.

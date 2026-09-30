@@ -1,6 +1,6 @@
 # T21a – Define fleet version capabilities and service contracts
 
-Status: review | Lane: foundation | Branch: task/T21a
+Status: done | Lane: foundation | Branch: task/T21a
 Depends on: T03a
 Original task: 21
 
@@ -75,3 +75,12 @@ Session boundary:
 - Firmware commands and outcomes: confirmed `include/robot_local.h` absent; set `RRV2_OTA_PASSWORD=rrv2-build-check-only` and exact non-operational `PLATFORMIO_BUILD_FLAGS` from AGENTS.md. `pio run -e rrv2`, `rrv2_wt901`, `rrv2_cam`, `rrv2_cam_nocam`, `rrv2_ota`, `rrv2_wt901_ota`, `rrv2_cam_ota`, `rrv2_cam_nocam_ota`, `bringup`, `conntest`, `tofinit`, `camtest`: **all twelve SUCCESS**. Individual build logs `/tmp/rrv2-t21a-<environment>.log`; build only, no upload.
 - Coordination outcomes: `scripts/agent/check-ownership.sh T21a` **PASS**; `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'` **23 passed**; `git diff --check` clean. Plan validator is intentionally reserved for integrator's synchronized main; task card review is ahead of local ROADMAP. No skipped check is reported passed.
 - Branch state: `task/T21a` in `/Users/gbernal/dev/RRV2-T21a`, base main `db3fee3225fd59788fc376f01e91eae7c71ad110`; last implementation/specification commit `1b74491551cfb22566a8747719b490506b483da1` (codec/test implementation `f51502200406a39590a8999610b72295e17c1a52`). This handoff-only commit follows it. The post-test changes were documentation only: exact typed feature dispatch, private authenticated send-action handling, sample-stamp lookup and serial gate amendment provenance; executable files remain the tested versions. Expected exact dirty/untracked state after committing: `git status --porcelain` empty; only ignored isolated venv/build artifacts remain. No unresolved requests, no changes outside Owns. Author is QUIESCENT after final handoff for integrator rebase/review; precise next action is integrator validation, not starting another card.
+
+## Integrator acceptance
+
+- Accepted source commit: `db8b1c4f25bfb45036771d35993d35451a92c058`; tested against main `781c921f753b8d6e60afc032848a32b16a0eb808`; merge `bb4af68f629cb6c6a1a09eaa320522fd3f284982`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T21a.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Independent acceptance review checked frame/offer byte layouts, native bounds and failure atomicity, explicit v2 opt-in, legacy codec identity, credential and stopped-upgrade boundaries, config receipt versus durable activation, boot/time/authority domains, all BOUNDARIES interfaces and concrete gate wiring inventory. Post-rebase full host suite **324 passed, 16 warnings**; all12 builds and ownership passed. No failed submission correction cycle.

@@ -8,6 +8,8 @@ Owns (may edit):
 - `host/rrv2/protocol/session.py`
 - `host/rrv2/protocol/__init__.py`
 - `include/protocol/session.h`
+- `include/protocol/features.h`
+- `host/rrv2/protocol/features.py`
 - `host/rrv2/transport/server.py`
 - `host/rrv2/registry/sessions.py`
 - `host/rrv2/runtime/**`

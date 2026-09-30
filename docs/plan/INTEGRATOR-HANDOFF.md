@@ -4,16 +4,16 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card bef
 
 ## Accepted work
 
-- plan/setup merged; T01a, T02a, T02b, T02c, T02d, T02e T02f and T03a done on main, independently reviewed/rebased/tested. Per-card gate commands/results are in docs/plan/integration/*.json; source map and task handoffs contain acceptance evidence.
-- Latest accepted host suite: 283 passed. All twelve firmware environments passed at each merge.
+- plan/setup merged; T01a, T02a, T02b, T02c, T02d, T02e T02f, T03a and T21a done on main, independently reviewed/rebased/tested. Per-card gate commands/results are in docs/plan/integration/*.json; source map and task handoffs contain acceptance evidence.
+- Latest accepted host suite: 324 passed. All twelve firmware environments passed at each merge.
 - T01a required one documentation correction and passed afterward. T02a needed the resolved platformio.ini ownership amendment. No open implementation blockers. T03a REQ-T03a-1 was resolved at be0b83a with narrow ownership of host/requirements-fleet.txt to pin jsonschema==4.26.0; branch rebased on 9babbea and worker resumed. D053 records this decision.
 - Coordination tests now normalize disposable fixture statuses; 23 tests pass. T21d owns foundation-test migrations after the gate (D042), in addition to other shared fixtures.
 
 ## Active work
 
-- T03a accepted at 9930bfe0b874df379598628d3594448065fa1a09; integration coordination db3fee3. T21a is active: task_worker_t21a, /Users/gbernal/dev/RRV2-T21a, task/T21a, base main db3fee3225fd59788fc376f01e91eae7c71ad110. No review submission or failed review yet. T02h → T02i → T02j → T02g follow; foundation remains serial.
-- After submission, explicitly quiesce, review acceptance, publish review status on main, rebase task branch onto main, independently rerun full pytest/all12 builds/ownership. Main must not advance between validation and merge. Return failures once; second failed review blocks.
-- Continue foundation T21a → T02h → T02i → T02j → T02g, then eligible distinct post-gate lanes (runtime offers three child slots beside integrator).
+- T21a accepted at db8b1c4f25bfb45036771d35993d35451a92c058 after independent 324 tests/all12 builds/ownership. No correction cycle.
+- Next assignment T02h (firmware lifecycle), then T02i host config/lifecycle, T02j protocol/typed feature bindings, and T02g final seal. Foundation remains serial. T21a gate-adapters.md is the concrete interface inventory; docs alone do not satisfy the gate.
+- After each worker submission, explicitly quiesce, review, publish ROADMAP review, rebase and independently rerun full gates. Main cannot advance between testing and merge. Stop only when nothing runnable; after gate occupy distinct ready lanes (runtime three child slots).
 
 ## Local session helpers (optional, not required repository tools)
 
