@@ -269,6 +269,20 @@ class CompletePlan(unittest.TestCase):
         self.root = Path(self.temp.name)
         actual = Path(__file__).resolve().parents[2]
         shutil.copytree(actual / "docs/plan", self.root / "docs/plan")
+        # These tests mutate a planning-state fixture, not the live scheduler.
+        # A task worktree intentionally has newer card status than ROADMAP;
+        # main also advances through review/done. Preserve current topology
+        # and ownership, but normalize only this disposable copy's statuses.
+        roadmap = self.root / "docs/plan/ROADMAP.md"
+        ledger = roadmap.read_text()
+        for task in c.cards(self.root).values():
+            status = "todo" if task["deps"] else "ready"
+            path = self.root / task["path"]
+            path.write_text(re.sub(r"^Status: \S+", "Status: " + status,
+                                   path.read_text(), count=1, flags=re.M))
+            ledger = re.sub(r"(^\| " + task["id"] + r" \| [a-z-]+ \| )[a-z-]+",
+                            lambda m: m[1] + status, ledger, flags=re.M)
+        roadmap.write_text(ledger)
 
     def tearDown(self):
         self.temp.cleanup()
