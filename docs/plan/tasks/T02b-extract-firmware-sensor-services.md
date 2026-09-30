@@ -1,6 +1,6 @@
 # T02b – Extract firmware sensor services
 
-Status: in-progress | Lane: foundation | Branch: task/T02b
+Status: review | Lane: foundation | Branch: task/T02b
 Depends on: T02a
 Original task: 2
 
@@ -64,12 +64,34 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T02b-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
-- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+- None. No unresolved requests or human questions. No hardware was operated; physical sensor/radio behavior remains unqualified.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T02b` from main `cb7ab1e06247d9714d7586950118f37f26eac817` at `/Users/gbernal/dev/RRV2-T02b`. Start commit contains coordination only; no implementation yet.
+- Done: Extracted sensor lifecycle, bring-up/recovery, power policy, payload construction, IMU forwarding and main-loop acquisition into `src/sensors/service.cpp` with explicit hooks and status accessors in `include/sensors/service.h`. Moved all three drivers and both API headers byte-for-byte; legacy include shims and `tofinit` build compatibility retained. Main keeps USB command parsing/LED callbacks. Source map and T02b decision inbox document concrete interfaces and preserved quirks. Added 25 native characterization cases executing production service/ToF code with fake hardware; complete v1 payload bytes independently checked for 16/64 zones and one/two targets.
+- Next: Integrator reviews commit `3d3f1b8`, rebases onto current main, reruns required full host/build/ownership gates, and merges if accepted. Worker is quiescent after the handoff commit; no successor task is started.
+- Gotchas: `configuration()` and `primary()` preserve synchronous USB compatibility, not concurrency or safe snapshot semantics. `collecting()` preserves original short-circuit evaluation; acquisition stays on the main loop after fleet polling. Keep STREAM's existing acquisition gate, serialization-time timestamps, separate sensor sequences, B/C-before-A order, 1 s idle delay, 10/250 ms IMU rates, timeout/kill/backoff limits, Wire replacement and session-stop-before-retry side effects. Initial development checks caught missing main banner constants and a wrong test expectation for the decoder's intermediate bit transition; both were corrected before final gates. No production behavior bug was fixed.
+- Branch state: `/Users/gbernal/dev/RRV2-T02b`, `task/T02b`; base main `cb7ab1e06247d9714d7586950118f37f26eac817`; last implementation commit `3d3f1b8` (handoff follows as a separate commit). All intended owned changes committed; no dirty/untracked intended files remain after handoff. Ignored worktree-local `host/.venv` and `.pio` outputs remain. No unresolved requests. Author explicitly quiescent for integration.
+
+### Validation evidence (2026-09-30)
+
+- Environment: isolated `host/.venv`, CPython 3.12.13 via `uv venv --python 3.12 host/.venv`; installed repository requirements using `uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`. No other worktree environment was used or changed.
+- Exact full host command: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` — **99 passed, 16 warnings in 86.33 s**, including all 25 new native sensor cases. Log: `/tmp/T02b-pytest.log`.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'` — **23 passed in 8.068 s**. Log: `/tmp/T02b-coordination.log`. Plan validator belongs to the integrator's synchronized main tree and was not run on this branch-local review state.
+- `scripts/agent/check-ownership.sh T02b` — **PASS**, all changed paths within authoritative main Owns. `git diff --check` — **PASS**. Direct byte comparisons against base main proved three moved driver implementations and two moved API headers unchanged.
+- Confirmed `include/robot_local.h` absent before build. Exported only the AGENTS.md dummy `RRV2_OTA_PASSWORD=rrv2-build-check-only` and `PLATFORMIO_BUILD_FLAGS` for SSID `rrv2-build-check`, all-zero fleet token and dummy OTA password. Exact build operations were `/Users/gbernal/.platformio/penv/bin/pio run -e <environment>` for each environment below, no upload targets. Logs: `/tmp/T02b-<environment>.log`.
+
+| Environment | Result | Seconds |
+|---|---|---:|
+| rrv2 | PASS | 6.609 |
+| rrv2_wt901 | PASS | 6.623 |
+| rrv2_cam | PASS | 6.216 |
+| rrv2_cam_nocam | PASS | 6.017 |
+| rrv2_ota | PASS | 6.048 |
+| rrv2_wt901_ota | PASS | 5.991 |
+| rrv2_cam_ota | PASS | 6.345 |
+| rrv2_cam_nocam_ota | PASS | 5.935 |
+| bringup | PASS | 3.327 |
+| conntest | PASS | 3.441 |
+| tofinit | PASS | 4.028 |
+| camtest | PASS | 3.308 |
