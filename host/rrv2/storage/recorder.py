@@ -22,3 +22,6 @@ class Recorder:
 
     def close(self):
         self.file.close()
+
+    async def aclose(self):
+        self.close()

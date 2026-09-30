@@ -62,3 +62,9 @@ Python tree. Firmware-created Stamp has received_ns/utc_ns=None until host ingre
 `Reason` denotes the diagnostics Reason enum; `QueueClass` is defined in
 transport.md. Public callbacks named Config/ConfigSnapshot accept this record
 unless an existing legacy signature explicitly specifies Profile.
+
+Python namespace mapping (T02i): shared `Revision`, `Ok`, `Error`, `Code`,
+`Result`, `ReadOnlyJSON`, `freeze_json` and `thaw_json` live in
+`rrv2.protocol.types`. `ConfigSnapshot` lives in `rrv2.config.snapshot`;
+`RuntimePorts`/`ServiceEvent` in `rrv2.api.client`, and `ServiceCommand` in
+`rrv2.control.mission`. These are in-process values, not wire serialization.

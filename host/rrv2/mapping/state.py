@@ -19,6 +19,19 @@ class MappingState:
     tof_at: dict = field(default_factory=dict)
     tof: dict | None = None
 
+    def prepare_config(self, snapshot):
+        # Pure preflight; commit must remain a non-failing pointer swap, no effects.
+        from rrv2.config.snapshot import check_snapshot
+        check_snapshot(snapshot)
+        return lambda: setattr(self, '_config_snapshot', snapshot)
+
+    def bind_config(self, snapshot):
+        self.prepare_config(snapshot)()
+
+    @property
+    def config_snapshot(self):
+        return getattr(self, '_config_snapshot', None)
+
     def initialize(self, calibrated):
         if calibrated:
             self.map = LiveMap(MapConfig())

@@ -21,6 +21,19 @@ class EstimationState:
     imu_count: int = 0
     samples: deque = field(default_factory=lambda: deque(maxlen=40))
 
+    def prepare_config(self, snapshot):
+        # Pure preflight; commit must remain a non-failing pointer swap, no effects.
+        from rrv2.config.snapshot import check_snapshot
+        check_snapshot(snapshot)
+        return lambda: setattr(self, '_config_snapshot', snapshot)
+
+    def bind_config(self, snapshot):
+        self.prepare_config(snapshot)()
+
+    @property
+    def config_snapshot(self):
+        return getattr(self, '_config_snapshot', None)
+
     def update_odometry(self, profile, encoders, data, uptime_ms, now):
         if profile.calibrated and encoders:
             # Fuse the gyro heading only from a running stream (BNO085 100 Hz, WT901 ~30 Hz over Wi-Fi):

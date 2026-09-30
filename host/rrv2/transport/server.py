@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import hmac
+import inspect
 import socket
 import time
 from typing import Awaitable, Callable, Mapping
@@ -27,7 +28,7 @@ class TransportHooks:
     packet_handlers: Mapping[int, Callable[[TransportSession, wire.Packet, float], Awaitable[dict]]]
     received: Callable[[TransportSession, wire.Packet, dict], None]
     stop: Callable[[], Awaitable[None]]
-    closed: Callable[[], None]
+    closed: Callable[[], None | Awaitable[None]]
 
 
 class ConnectionServer:
@@ -121,4 +122,6 @@ class ConnectionServer:
             s.writer.close()
         if self.handlers:
             await asyncio.gather(*list(self.handlers), return_exceptions=True)
-        self.hooks.closed()
+        result = self.hooks.closed()
+        if inspect.isawaitable(result):
+            await result

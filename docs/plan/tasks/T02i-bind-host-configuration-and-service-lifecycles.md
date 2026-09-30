@@ -1,6 +1,6 @@
 # T02i – Bind host configuration and service lifecycles
 
-Status: ready | Lane: foundation | Branch: task/T02i
+Status: review | Lane: foundation | Branch: task/T02i
 Depends on: T02h
 Original task: 2
 
@@ -73,11 +73,23 @@ Session boundary:
 
 ## Blocked / Requests
 
-- No unresolved request at creation. This card resolves a missing Phase 0 seam identified by T21a. New requests use REQ-T02i-N with exact paths, owner, interface, reason, acceptance and dependency impact.
+- REQ-T02i-1 (resolved; target owner: integrator / contracts foundation): The required shared `Revision`, `Result` (`Ok`/`Error`/`Code`) and `ReadOnlyJSON` types exist only in `contracts/interfaces/types.md`; no Python implementation or approved namespace exists. Add an integrator-approved shared module at `host/rrv2/protocol/types.py` and document that namespace in `contracts/interfaces/types.md`. Proposed interface: frozen `Revision(config_epoch:int, calibration_revision:int, active_hash:bytes)` with u32/32-byte validation; frozen generic `Ok(value)` and `Error(code:Code, detail:str)` with the existing closed Code vocabulary and redacted bounded details; recursive `ReadOnlyJSON` plus a bounded deep-freeze helper validating string-key JSON, rejecting nonfinite/cyclic/unsupported data and retaining no caller-owned mutable values. `rrv2.config.snapshot.ConfigSnapshot` will reference that same Revision and own immutable resolved/canonical values; `rrv2.api.client` owns RuntimePorts/ServiceEvent and the control owner owns ServiceCommand. Grant this exact shared module to T02i or land it as an integrator prerequisite; do not place private duplicate records in domain owners. Reason: consumers and T02j need identical contract records, while current Owns excludes all protocol paths and contract docs. Acceptance: immutable detached values, strict scalar/size checks, no runtime/GUI imports, and same type identity across snapshot/service consumers tested under owned foundation tests. Dependency impact: T02i remains blocked and T02j/T02g remain gated until the approved change is on main; no other lane can start. Resolution SHA: `ad78a9e62f96ec48a441cac939da630799056c20` (D064; exact protocol/types.py grant and namespace-only types.md mapping).
 
 ## Handoff Notes
 
-- Done: Integrator created this bounded prerequisite after the T21a adapter audit; no implementation started.
-- Next: Wait for dependencies to be done on main and exclusive assignment, then implement only this card.
-- Gotchas: Defaults must preserve behavior; later feature ownership is not permission to activate those features here.
-- Branch state: Not started. Record base main SHA, last implementation commit, exact dirty/untracked state, commands/results and requests before stopping.
+- Done: Implemented shared immutable values and strict bounded deep-freeze; validated immutable ConfigSnapshot and default-None owner lookup; same snapshot propagation before Session initialization and through synchronous control-owned stopped/session-fenced activation; pure prepare/non-failing commit config binding; inert owner-local navigation/camera/API factories; bounded detached allowlisted subscriptions with isolated failures and redacted optional client reads; unsupported command port; reverse partial-start cleanup; sync-compatible awaited recorder closure. SOURCE-MAP and task decisions document owner invariants. Existing extraction assertions are unchanged. REQ-T02i-1 resolved on main `ad78a9e62f96ec48a441cac939da630799056c20` (D064).
+- Next: Author gates complete; worker QUIESCENT for integrator independent rebase/review/gates/merge. T02j follows only after T02i is done on main; T02g still gates parallel lanes.
+- Gotchas: Defaults create no subscribers, tasks, threads, queues or endpoints and add no event copy/serialization/clock work without a listener. `prepare_config` must remain pure and its commit callback a non-failing pointer swap; later domain effects must not be added there. Stopped eligibility is legacy telemetry gating, not physical stopping evidence or durable activation. `snapshot_for` remains None; resolver/migration, real services, future command schemas/authority, health/map revisions and protocol negotiation remain future work. All service commands are unsupported at this gate; legacy GUI command behavior is unchanged. No hardware/radio/calibration outcome is claimed.
+- Branch state: Original assignment base main `428245e58fcc48882576b005855602f693903820`; resumed/rebased base main `13de090514539f45f368ecd85cb3eb3185d6e28f`. Worktree `/Users/gbernal/dev/RRV2-T02i`, branch `task/T02i`. Last implementation commit `94c62572c81e6fa6f440cbae6af4f6d9d3fa01d6` (531 production lines changed). Final intended dirty/untracked state: clean after committing this handoff; only this owned task card changed since the implementation commit. Outstanding requests: none.
+
+Commands and outcomes (all from assigned worktree):
+
+- `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv` and `/Users/gbernal/.local/bin/uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`: successful isolated Python 3.12.13 environment and all declared dependencies installed.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/foundation/test_host_control_extraction.py host/tests/foundation/test_host_service_extraction.py host/tests/foundation/test_host_transport_extraction.py`: 51 passed unchanged.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/foundation/test_host_lifecycle_seams.py`: 21 passed; covers values/bounds, default clock, activation rejection/atomicity, identity fencing, per-service subscription limits/faults/retained cancellation release, successful dispatch/redaction, factory lifecycle/partial failures/reverse cleanup and delayed recorder drain.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: intermediate full runs 348 passed/16 warnings in 92.68s and 351 passed/16 warnings in 81.12s; final committed-implementation run **352 passed, 16 warnings in 81.87s**.
+- Confirmed `include/robot_local.h` absent without reading any private file. `RRV2_OTA_PASSWORD=rrv2-build-check-only PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"' pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`: all twelve SUCCESS, 68.331 seconds. Build-only log `/tmp/rrv2-t02i-builds.log`; no upload/motion.
+- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: PASS, 64 cards, acyclic dependencies, ownership and metadata (before branch-local review status).
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: 23 tests passed.
+- `scripts/agent/check-ownership.sh T02i`: PASS, 22 changed paths within authoritative main Owns; merge base `13de090514539f45f368ecd85cb3eb3185d6e28f`.
+- `git diff --check` and staged diff check: clean. No checks skipped or hardware validations inferred.

@@ -43,3 +43,43 @@ class ClientAPI:
     @property
     def profiles(self):
         return self.read_profiles()
+
+
+# Optional owner services use these immutable in-process ports, never a Session.
+from typing import Awaitable, Protocol
+from rrv2.config.snapshot import ConfigSnapshot
+from rrv2.protocol.types import ReadOnlyJSON, Result, freeze_json, uint
+
+SERVICE_TOPICS = frozenset(('registry', 'state', 'imu', 'tof', 'health', 'map_revision', 'config', 'reset'))
+
+
+@dataclass(frozen=True)
+class ServiceEvent:
+    topic: str
+    robot_key: str | None
+    received_ns: int
+    data: ReadOnlyJSON
+
+    def __post_init__(self):
+        if self.topic not in SERVICE_TOPICS:
+            raise ValueError('invalid service topic')
+        uint(self.received_ns, 64)
+        if self.robot_key is not None and (type(self.robot_key) is not str or
+                not 12 <= len(self.robot_key) <= 16 or any(c not in '0123456789abcdef' for c in self.robot_key)):
+            raise ValueError('invalid robot key')
+        envelope = freeze_json(dict(topic=self.topic, robot_key=self.robot_key,
+                                    received_ns=self.received_ns, data=self.data))
+        object.__setattr__(self, 'data', envelope['data'])
+
+
+@dataclass(frozen=True)
+class RuntimePorts:
+    client: ClientAPI
+    config: Callable[[str], ConfigSnapshot | None]
+    command: Callable[..., Awaitable[Result]]
+    subscribe: Callable[[tuple[str, ...], Callable[[ServiceEvent], None]], Callable[[], None]]
+
+
+class RuntimeService(Protocol):
+    async def start(self) -> None: ...
+    async def close(self) -> None: ...

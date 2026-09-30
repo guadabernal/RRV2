@@ -10,6 +10,8 @@ import time
 
 from rrv2.registry import TransportSession
 from rrv2.config import Profile, ExploreConfig
+from rrv2.config import runtime as config_runtime
+from rrv2.config.snapshot import check_snapshot
 from rrv2.control.exploration import Explorer
 from rrv2.control.state import ControlState
 from rrv2.estimation import Odometry
@@ -58,8 +60,20 @@ class Session(TransportSession[Profile]):
     controller: asyncio.Task | None = None
 
     def __post_init__(self):
+        self.bind_config(config_runtime.snapshot_for(self.profile))
         self.odom = Odometry(self.profile)
         self.mapping.initialize(self.profile.calibrated)
+
+    def bind_config(self, snapshot):
+        check_snapshot(snapshot, self.robot_id)
+        commits = (self.estimation.prepare_config(snapshot), self.mapping.prepare_config(snapshot))
+        for commit in commits:
+            commit()
+        self._config_snapshot = snapshot
+
+    @property
+    def config_snapshot(self):
+        return self._config_snapshot
 
 
 # Preserve the legacy dataclass positional constructor while fields move to owners.
