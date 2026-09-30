@@ -1,9 +1,9 @@
 # Source map — Phase 0 extraction index
 
 Source baseline: **`c40581c`**. T01a established the initial index. T02a, T02b and T02c implement the firmware destinations; T02d implements
-host transport/registry; T02e implements host config/control/navigation/estimation. Other future
-destinations remain **planned, not implemented** until their extraction card
-lands. Resolve old line references with `git show c40581c:<path>`. Existing
+host transport/registry; T02e implements host config/control/navigation/estimation;
+T02f implements mapping/storage/simulation/clients/runtime. Other future
+destinations remain **planned, not implemented** until their establishing card lands. Resolve old line references with `git show c40581c:<path>`. Existing
 legacy files remain authoritative for the remaining responsibilities.
 
 The owning extraction card updates its rows with concrete files/symbols and
@@ -19,17 +19,17 @@ compatibility entry points. T02g verifies the final paths and interfaces against
 | `src/camera_stream.cpp`, `include/camera_stream.h` camera lifecycle and HTTP | **Implemented:** `src/camera/camera_stream.cpp`, `include/camera/camera_stream.h`; legacy header forwards unchanged `camera::` API | T02c |
 | `src/main.cpp:302` USB framing, `:587` banner, `:1002` command dispatch; `include/fleet_wire.h` fleet codec/guard | **Implemented:** `src/protocol/usb.cpp`, `include/protocol/usb.h`, `include/protocol/fleet_wire.h`; legacy fleet codec header forwards | T02c; future contracts T21a |
 | `src/main.cpp:1295` setup and `:1428` loop wiring | **Implemented:** thin `src/main.cpp` delegates to `src/app/runtime.cpp` / `runtime.h` (`app::setup`, `app::loop`) | T02c; boundary gate T02g |
-| `host/fleet_server.py:72` Session, `:128` FleetServer connection/registry responsibilities | **Implemented:** `host/rrv2/registry/sessions.py` (`TransportSession`, `RobotRegistry`), `host/rrv2/transport/server.py` (`ConnectionServer`, `TransportHooks`); `host/fleet_server.py` retains `Session`/`FleetServer` application adapters | T02d |
+| `host/fleet_server.py:72` Session, `:128` FleetServer connection/registry responsibilities | **Implemented:** `host/rrv2/registry/sessions.py` (`TransportSession`, `RobotRegistry`), `host/rrv2/transport/server.py` (`ConnectionServer`, `TransportHooks`); `host/rrv2/runtime/{session,server}.py` holds `Session`/`FleetServer` application adapters (moved by T02f); `host/fleet_server.py` re-exports them | T02d |
 | `host/fleet_server.py:33` load_profiles; `host/fleet_navigation.py:17` Profile | **Implemented:** `host/rrv2/config/profiles.py` (`Profile`, `load_profiles`) and `exploration.py` (`ExploreConfig`, `config_for`); legacy imports re-export identities | T02e |
 | `host/fleet_navigation.py:87` Pose, `:98` Odometry, heading/time helpers | **Implemented:** `host/rrv2/estimation/odometry.py` (`Pose`, `Odometry`, time/heading helpers, `PoseReader`) and `state.py` (`EstimationState`) | T02e |
 | `host/fleet_navigation.py:147` Waypoint, `:159` wheel_speeds, `:201` guide | **Implemented:** `host/rrv2/navigation/guidance.py` (`Waypoint`, `wheel_speeds`, `guide`); legacy `fleet_navigation.py` re-exports | T02e |
 | `host/fleet_server.py` goal/explorer/controller/sensor-demand methods; `host/fleet_explore.py:32` ExploreConfig, `:177` CliffDetector, `:298` Explorer; channel conversion helpers | **Implemented:** `host/rrv2/control/{mission,state,handles,commands,channels,exploration}.py`; `ExploreConfig` lives in config; legacy `fleet_explore.py` re-exports | T02e |
-| `host/fleet_map.py:35` MapConfig, `:97` LiveMap, `:361` replay; server map mutation | `host/rrv2/mapping/**` | T02f |
-| `host/fleet_server.py:53` Recorder | `host/rrv2/storage/**` | T02f |
-| `host/fleet_gui.py:21` Dashboard, `:341` launch | `host/rrv2/clients/dashboard/**` | T02f |
-| `host/fleet_web.py:107` WebServer; server-facing UI methods | `host/rrv2/clients/web/**`, `host/rrv2/api/**` | T02f |
-| `host/fleet_sim.py:28` SimRobot and demo_profiles | `host/rrv2/simulation/**` | T02f |
-| `host/fleet_server.py:631` run, `:684` main | `host/rrv2/runtime/**`; compatible `host/fleet_server.py` launcher/import surface | T02f, T02g |
+| `host/fleet_map.py:35` MapConfig, `:97` LiveMap, `:361` replay; server map mutation | **Implemented:** `host/rrv2/mapping/live_map.py` (unchanged algorithms), `state.py` (`MappingState`); legacy `fleet_map.py` re-exports | T02f |
+| `host/fleet_server.py:53` Recorder | **Implemented:** `host/rrv2/storage/recorder.py` (`Recorder`); legacy `fleet_server.Recorder` re-exports | T02f |
+| `host/fleet_gui.py:21` Dashboard, `:341` launch | **Implemented:** `host/rrv2/clients/dashboard/tk_dashboard.py`; legacy `fleet_gui.py` re-exports | T02f |
+| `host/fleet_web.py:107` WebServer; server-facing UI methods | **Implemented:** `host/rrv2/clients/web/server.py`, `host/rrv2/api/client.py` (read/command adapters); legacy `fleet_web.py` re-exports | T02f |
+| `host/fleet_sim.py:28` SimRobot and demo_profiles | **Implemented:** `host/rrv2/simulation/robot.py`; legacy `fleet_sim.py` re-exports | T02f |
+| `host/fleet_server.py:631` run, `:684` main | **Implemented:** `host/rrv2/runtime/launcher.py` (`run`, `main`), `paths.py` (repository root/default token), `server.py` (composition), `session.py` (compatibility facade); compatible `host/fleet_server.py` launcher/import surface | T02f; gate T02g |
 | `include/boards/*.h`, `include/fleet_config.h`, `configs/fleet.example.json`, Profile: current compile-time defaults and host geometry | `contracts/config/**`, `configs/hardware/**`, `configs/robots/examples/**`, `configs/experiments/examples/**`, `host/rrv2/config/schema.py` | T03a (specification only; loader T03b) |
 | `include/fleet_wire.h`, `host/fleet_protocol.py` wire v1 and command guard | `contracts/protocol/**`, `include/protocol/**`, `host/rrv2/protocol/**`; legacy shims preserved | T21a |
 | Current cross-domain calls and planned boundary obligations | `contracts/interfaces/{config,transport,diagnostics,control,sensors,estimation,mapping,storage,navigation,camera,clients}.md` | T21a; configuration also T03a |
@@ -349,8 +349,8 @@ renewal 100 ms, state freshness 350 ms, ACK timeout 1.5 s and command lease
 300 ms. Odometry invalid-interval/jump errors, IMU freshness/fusion/smoothing,
 waypoint timeouts and synchronous recording remain unchanged.
 
-T02f must move map/capture/client/composition responsibilities and give mapping
-its own state/handles, preserving the reset and lifecycle wiring above. T21a/T02g
+T02f completed the map/capture/client/composition moves and mapping-owned state
+described below, preserving the reset and lifecycle wiring above. T21a/T02g
 freeze service contracts before parallel lanes. These extraction adapters are
 not permission for future modules to take the broad legacy Session facade.
 
@@ -361,3 +361,77 @@ first-config group reuse, stop/reset/sensor policy, post-await link rechecks,
 automatic explore resume, command bytes/channel mapping, controller timing and
 odometry errors. Existing fleet/transport tests remain unchanged. Tests and builds
 are software-only evidence; no physical robot was operated.
+
+
+## T02f concrete mapping, recording, client and launcher boundary
+
+This section supersedes the T02d/T02e mapping/composition staging notes above.
+All five legacy modules remain identity-preserving import shims. The original
+`python host/fleet_server.py ...` command invokes `rrv2.runtime.launcher.main`;
+`run(args, publish=None, ready=None, shutdown=None)` keeps its original callback
+and return behavior. `runtime.paths.ROOT` resolves the repository root from its
+new location, preserving the default `data/` capture directory regardless of
+working directory. Headless imports do not load Tk or web client implementations.
+
+### Mapping ownership and inline composition
+
+`MappingState` in `rrv2.mapping.state` owns `map`, `trajectory`, `last_tof_at`,
+`tofs`, `tof_at` and `tof`. The compatibility `Session` now lives in
+`runtime.session`; its original dataclass fields, positional/keyword constructor,
+annotations and writable field aliases route to control, estimation and mapping
+owners. Transport still owns only its original link fields. Domain services do
+not receive the facade; runtime composition performs cross-domain wiring.
+
+| Operation | Explicit mapping interface and preserved order |
+|---|---|
+| Session construction | `initialize(calibrated)` allocates the default map only for calibrated profiles, preserving an explicitly passed map for an uncalibrated profile; dataclass defaults run once |
+| Encoder sample | Runtime estimates odometry, calls `observe_pose(uptime_ms, calibrated, encoders, PoseReader)`, then updates STATE/uptime and estimator arrival, calls `record_position(x_m, y_m)`, then awaits control processing |
+| ToF sample | Runtime validates advertised capability/readiness and decodes; `receive_frame(data, uptime_ms, now, anchored)` stores the latest frame, integrates inline if map/encoder anchor exist, updates per-sensor age, sets sensor-zero compatibility field, and updates last ToF age; transport records only after success |
+| Reconnect | Runtime keeps the original recent/non-reboot decision; carries odometry, `carry_from(previous_mapping)` preserves only map/path identity, resets estimator anchors, then passes control reconnect intent; latest ToF dictionaries are not carried |
+| Control-mediated reset | Runtime callback replaces odometry first; `reset(calibrated)` clears the existing trajectory then allocates a new map; control emits the original event/capture afterward; latest ToF fields remain unchanged |
+| Client map access | `MapReader.snapshot()` and `render_png()` call the captured live map synchronously; no grid/config/estimator mutation handle is exposed |
+
+`LiveMap`, `MapConfig`, `frame_points`, `png_bytes` and `replay` moved mechanically
+to `mapping.live_map`; scan matching, pending frame integration, time interpolation,
+map reset/replay semantics and PNG bytes are unchanged. The synchronous recorder
+moved mechanically to `storage.recorder`: one compact finite-only JSON object
+per line, flush after every event, then count increment. Filenames, UTC stamping,
+capture payloads, exception propagation and close ordering are unchanged. There
+are no worker tasks, queues, checkpoints or new backpressure policies here.
+
+### Embedded clients and runtime lifecycle
+
+`ClientAPI`, `ClientRobot`, `ClientProfile` and `MapReader` in `api.client` are
+frozen in-process read/command adapters assembled by `FleetServer.client_api`.
+They expose snapshot reads, robot key/camera URL, map snapshot/render methods,
+read-only profile summaries, and named existing exploration/stop/reset/forward/
+waypoint/sensor commands. They do not expose Session, socket, control state,
+estimator, mutable profiles or map grids. Client snapshots are detached copies
+of the unchanged legacy snapshot structure, including nested ToF lists;
+`FleetServer.snapshot()` retains its original shallow compatibility behavior.
+
+`WebServer(fleet, host, port)` remains accepted and normalizes a FleetServer to
+its client adapter; a ClientAPI can also be supplied directly. HTTP routes,
+methods, payload fields/bytes, status/errors, offline profile listing and map
+rendering stay unchanged. The adapter is not a persistent service API: web
+remains unauthenticated on its configured address and renders maps inline;
+T18a/T18c own service conversion and policy. No new authentication or subscription
+policy is activated by this extraction.
+
+Dashboard still embeds the runtime loop in its non-daemon worker thread. Its
+ready callback retains only the client adapter; snapshots still use the existing
+one-item latest-value queue and commands use the worker's event loop. Tk version/
+display checks and shutdown-event → join(timeout=3) → destroy ordering remain.
+`runtime.launcher` preserves server startup, ready callback, optional web startup,
+simulator tasks, 100 ms loop, optional sensors/forward rehearsal, and finally
+web close → fleet close → simulator cancel/gather. `SimRobot` and demo profiles
+moved mechanically to `simulation.robot` with unchanged wire/sensor/motion math.
+Empty teleop/camera client packages are ownership scaffolding, not implementations.
+
+`host/tests/foundation/test_host_service_extraction.py` covers module identities
+and import isolation; mapping aliases/carry/reset and partial failure ordering;
+encoder/map/control ordering; exact JSONL bytes and synchronous flush/failure count;
+client ownership and snapshot keys; all HTTP routes and real-loopback error/header
+responses; headless launcher with real TCP simulated sensors and cleanup; legacy
+CLI validation/default dispatch; and mocked Tk wrapper/worker shutdown and queue
+behavior. Tests open no physical device and construct no actual Tk window.
