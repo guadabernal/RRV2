@@ -11,6 +11,14 @@ Owns (may edit):
 - `host/rrv2/transport/server.py`
 - `host/rrv2/registry/sessions.py`
 - `host/rrv2/runtime/**`
+- `host/rrv2/control/mission.py`
+- `host/rrv2/estimation/state.py`
+- `host/rrv2/mapping/state.py`
+- `src/app/runtime.cpp`
+- `include/control/service.h`
+- `src/control/service.cpp`
+- `include/sensors/service.h`
+- `src/sensors/service.cpp`
 - `src/network/fleet_network.cpp`
 - `include/network/fleet_network.h`
 - `host/tests/foundation/**`
@@ -48,6 +56,7 @@ Baseline findings (current extraction snapshot `de7fd71`; historical baseline re
 - Current transport limits remain 2s first HELLO, 1s subsequent read, 200ms drain, 300ms close; firmware disconnect/retry/queue logic is unchanged by this refactor.
 
 Acceptance criteria:
+- Implement the T21a bounded typed FeatureHooks dispatch/read seam: config/authority/motion reach only control, measurement metadata reaches only its estimator/mapper owners, and firmware sample stamps refer to the exact emitted acquisition. Default handlers return unsupported/None without changing v1 effects; no fabricated timestamp/calibration/authority. Prove real caller reachability with fakes.
 - Provide default host/C++ session policies matching gate-adapters.md, with explicit credential boundary, authenticated context, bounded dispositions and selected framing. Keep the existing v1 CommandGuard and all v1 malformed/replay handling unchanged.
 - Wire begin/receive/tick/close, framing/capacity/encoding and ordered effects into real network/runtime paths. Preserve default read/write deadlines, frame limits, queue behavior, motor callbacks and ACK ordering; no v2 advertisement/negotiation enabled.
 - Use injected fake policies to prove legacy start/ACK effects can be deferred, bounded sends/drain barriers occur in order, parser changes require explicit selected state, and failures stop/close before later actions. Exercise actual Python transport and native firmware adapters, not only pure policy methods.
