@@ -11,9 +11,9 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card bef
 
 ## Active work
 
-- T03a accepted at 9930bfe0b874df379598628d3594448065fa1a09; integration coordination db3fee3. T21a is active: task_worker_t21a, /Users/gbernal/dev/RRV2-T21a, task/T21a, base main db3fee3225fd59788fc376f01e91eae7c71ad110. No review submission or failed review yet. T02g follows; foundation remains serial.
+- T03a accepted at 9930bfe0b874df379598628d3594448065fa1a09; integration coordination db3fee3. T21a is active: task_worker_t21a, /Users/gbernal/dev/RRV2-T21a, task/T21a, base main db3fee3225fd59788fc376f01e91eae7c71ad110. No review submission or failed review yet. T02h → T02i → T02j → T02g follow; foundation remains serial.
 - After submission, explicitly quiesce, review acceptance, publish review status on main, rebase task branch onto main, independently rerun full pytest/all12 builds/ownership. Main must not advance between validation and merge. Return failures once; second failed review blocks.
-- Continue foundation T21a → T02g, then eligible distinct post-gate lanes (runtime offers three child slots beside integrator).
+- Continue foundation T21a → T02h → T02i → T02j → T02g, then eligible distinct post-gate lanes (runtime offers three child slots beside integrator).
 
 ## Local session helpers (optional, not required repository tools)
 
@@ -32,3 +32,5 @@ Integrator requested maintained offline Draft 2020-12 validation (not a custom s
 ## T21a/T02g early integration audit
 
 T06a and T19a start before T21b negotiation, so local diagnostic identity/ring replay and camera recovery cannot require newly activated wire negotiation. T04a implements transaction codecs; T21b implements opt-in negotiation. T21a freezes exact types/layouts/ownership and dormant compatible codecs; its callable contracts must distinguish existing adapters from T02g wiring obligations. Current app camera start remains sensor-success-gated; T02g must provide a behavior-preserving owner hook enabling T19a to change that policy without app edits. Firmware build discovery still needs future estimation/navigation directories. Shared foundation characterizations must remain capability-aware rather than permanently forbidding intentional downstream behavior. These are audit inputs, not permission to start later cards.
+
+T21a gate audit required three new serial foundation cards (D057), now 64 cards / 13 foundation. T02h firmware boot/discovery, T02i immutable config and host lifecycle ports, T02j protocol-policy bindings; T02g verifies all and remains the release gate. Current codec author checks: 324 host tests and all12 builds passed; awaiting stable final contract review/handoff before quiescence. No submitted review failure.

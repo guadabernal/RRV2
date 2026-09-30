@@ -1,6 +1,6 @@
 # RRV2 restructuring roadmap
 
-This is the implementation plan for the 21-task restructuring analysis, preserved in 61 session-sized cards with all necessary baseline findings. **No implementation is included in plan/setup.** Source baseline: `c40581c`; reviewed host suite: 66 passed, with socket permission. Application/firmware source is unchanged by this setup.
+This is the implementation plan for the 21-task restructuring analysis, preserved in 64 session-sized cards with all necessary baseline findings. **No implementation is included in plan/setup.** Source baseline: `c40581c`; reviewed host suite: 66 passed, with socket permission. Application/firmware source is unchanged by this setup.
 
 Read AGENTS.md, this roadmap, and your assigned card at the start of every session. The integrator owns scheduling and this file; task branches own their card and task-local decision inbox only. Use [BOUNDARIES.md](BOUNDARIES.md) for the Phase 0 interface checklist. See [INTEGRATION.md](INTEGRATION.md) for startup, requests, and merge checks and [DECISIONS.md](DECISIONS.md) for accepted architecture decisions.
 
@@ -8,7 +8,7 @@ Read AGENTS.md, this roadmap, and your assigned card at the start of every sessi
 
 Original tasks 1–3 (baseline, splitting main.cpp and fleet_server.py, configuration schema) are assigned to the same foundation agent, one card and worktree at a time. That agent also completes the protocol contract and boundary gate; the integrator merges each submission before the agent starts its successor. No network, camera, control, mapping, navigation, contracts, or validation lane runs until the complete chain below lands on main. The initial task is ready; no task branch has been created. Extraction cards preserve all behavior, including known bugs and current timeouts. Behavior fixes are subsequent cards.
 
-`T01a → T02a → T02b → T02c → T02d → T02e → T02f → T03a → T21a → T02g`
+`T01a → T02a → T02b → T02c → T02d → T02e → T02f → T03a → T21a → T02h → T02i → T02j → T02g`
 
 | Step | Scope |
 |---|---|
@@ -21,6 +21,9 @@ Original tasks 1–3 (baseline, splitting main.cpp and fleet_server.py, configur
 | T02f | Extract host mapping, recording, simulator, clients, and launcher. |
 | T03a | Freeze versioned JSON configuration schemas and layering semantics. |
 | T21a | Freeze protocol version/capability and cross-lane service contracts; add compatible codecs/fixtures. |
+| T02h | Add behavior-preserving firmware lifecycle hooks and source discovery. |
+| T02i | Bind immutable host config inputs and optional service/recorder lifecycles. |
+| T02j | Bind protocol-owned session policies into host and firmware callers. |
 | T02g | Verify import/ownership boundaries, shims, tests, all builds; transfer ownership to lanes. |
 
 The code paths under the target directories do not exist yet. Phase 0 creates/moves them; this planning setup does not. Legacy file:line references in cards are anchored at c40581c, accessible via `git show c40581c:<path>`. T01a creates SOURCE-MAP.md and each extraction updates it. T02g must verify all future lane hooks, including camera service startup independent of sensor success, control-mediated reset, diagnostics, config, estimator, mapper, recorder, and client subscriptions. Creating the hooks must not activate changed behavior.
@@ -82,6 +85,9 @@ flowchart TD
     T02f["T02f: Extract host mapping recording and clients"]
     T03a["T03a: Define configuration schema and layering contract"]
     T21a["T21a: Define fleet version capabilities and service contracts"]
+    T02h["T02h: Add firmware lifecycle extension hooks"]
+    T02i["T02i: Bind host configuration and service lifecycles"]
+    T02j["T02j: Bind protocol session policy adapters"]
     T02g["T02g: Seal Phase 0 boundaries and verify compatibility"]
   end
   subgraph contracts["contracts"]
@@ -157,7 +163,10 @@ flowchart TD
   T02e --> T02f
   T02f --> T03a
   T03a --> T21a
-  T21a --> T02g
+  T21a --> T02h
+  T02h --> T02i
+  T02i --> T02j
+  T02j --> T02g
   T02g --> T03b
   T03b --> T04a
   T04a --> T21b
@@ -244,7 +253,10 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T02f | foundation | done | `task/T02f` | T02e |
 | T03a | foundation | done | `task/T03a` | T02f |
 | T21a | foundation | in-progress | `task/T21a` | T03a |
-| T02g | foundation | todo | `task/T02g` | T21a |
+| T02h | foundation | todo | `task/T02h` | T21a |
+| T02i | foundation | todo | `task/T02i` | T02h |
+| T02j | foundation | todo | `task/T02j` | T02i |
+| T02g | foundation | todo | `task/T02g` | T02j |
 | T03b | contracts | todo | `task/T03b` | T02g |
 | T04a | contracts | todo | `task/T04a` | T03b |
 | T21b | contracts | todo | `task/T21b` | T04a |
@@ -302,7 +314,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | Original task | Intended scope | Subtasks |
 |---|---|---|
 | 1 | Baseline and deployment inventory | [T01a](tasks/T01a-baseline-inventory-and-source-index.md) |
-| 2 | Firmware/host extraction and boundaries | [T02a](tasks/T02a-extract-firmware-motor-and-encoder-control.md), [T02b](tasks/T02b-extract-firmware-sensor-services.md), [T02c](tasks/T02c-extract-firmware-transport-camera-and-usb-adapters.md), [T02d](tasks/T02d-extract-host-transport-and-robot-registry.md), [T02e](tasks/T02e-extract-host-control-navigation-and-configuration-models.md), [T02f](tasks/T02f-extract-host-mapping-recording-and-clients.md), [T02g](tasks/T02g-seal-phase-0-boundaries-and-verify-compatibility.md) |
+| 2 | Firmware/host extraction and boundaries | [T02a](tasks/T02a-extract-firmware-motor-and-encoder-control.md), [T02b](tasks/T02b-extract-firmware-sensor-services.md), [T02c](tasks/T02c-extract-firmware-transport-camera-and-usb-adapters.md), [T02d](tasks/T02d-extract-host-transport-and-robot-registry.md), [T02e](tasks/T02e-extract-host-control-navigation-and-configuration-models.md), [T02f](tasks/T02f-extract-host-mapping-recording-and-clients.md), [T02g](tasks/T02g-seal-phase-0-boundaries-and-verify-compatibility.md), [T02h](tasks/T02h-add-firmware-lifecycle-extension-hooks.md), [T02i](tasks/T02i-bind-host-configuration-and-service-lifecycles.md), [T02j](tasks/T02j-bind-protocol-session-policy-adapters.md) |
 | 3 | Layered versioned robot configuration | [T03a](tasks/T03a-define-configuration-schema-and-layering-contract.md), [T03b](tasks/T03b-implement-layered-config-loading-and-migrations.md) |
 | 4 | Runtime configuration exchange and persistence | [T04a](tasks/T04a-implement-configuration-transaction-codec.md), [T04b](tasks/T04b-persist-and-activate-device-configuration-atomically.md) |
 | 5 | Ownership and sensor policies | [T05a](tasks/T05a-implement-mode-and-command-authority-arbitration.md), [T05b](tasks/T05b-separate-sensor-acquisition-from-motion-lifecycle.md) |
@@ -358,3 +370,7 @@ Phase 0 intentionally shares extraction paths but has **zero concurrently runnab
 Cards are bounded by code surface and a coherent verifiable mechanism, not calendar estimates. Approximate split triggers are 1,200 relevant source lines read / 600 production lines changed, excluding mechanical moves/fixtures. Main.cpp is divided into three extraction cards; fleet_server.py into three. Map registration, backend evaluation, solver integration, and tile rebuilding are separate cards. Client conversion is split into teleop, dashboard/web, four read-only tools, and four motion tools.
 
 T14c is an explicit research decision before T14d; a new solver dependency requires a contracts follow-up before implementation. Actual memory budgets, stopping distances, sensor mounting corrections, RF settings, and thermal limits remain unmeasured. Human-in-loop cards deliver instrumentation/procedures only. If implementation reveals a card exceeds the surface budget, the agent commits a proposed split and the integrator updates this plan before further work. No card currently authorizes a full new SLAM solver or decentralized consensus implementation.
+
+## Gate audit amendment — 2026-09-30
+
+T21a identified missing concrete owner interfaces: camera startup, resolved config propagation, awaitable recorder shutdown, optional service lifecycle, and negotiation policy dispatch. These are split into serial foundation T02h/T02i/T02j before T02g instead of expanding the final seal into an unbounded refactor. All preserve legacy behavior. Foundation now has 13 cards; post-gate counts and all 21 zero-overlap lane pairs remain unchanged. No additional lane may start early.
