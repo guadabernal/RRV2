@@ -17,6 +17,9 @@ Owns (may edit):
 - `src/app/runtime.cpp`
 - `include/control/service.h`
 - `src/control/service.cpp`
+- `include/navigation/service.h`
+- `src/navigation/service.cpp`
+- `host/rrv2/navigation/service.py`
 - `include/sensors/service.h`
 - `src/sensors/service.cpp`
 - `src/network/fleet_network.cpp`
