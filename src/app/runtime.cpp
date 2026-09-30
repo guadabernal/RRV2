@@ -6,6 +6,8 @@
 #include "fleet_network.h"
 #include "control/motors.h"
 #include "sensors/service.h"
+#include "estimation/service.h"
+#include "navigation/service.h"
 #include "camera_stream.h"
 #include "protocol/usb.h"
 
@@ -27,9 +29,11 @@ void setup() {
   sensors::begin();
 
 #if CAMERA_OV
-  if (camera::begin()) { camera::startServer(); usb::logf("init: camera %s detected; viewer http://<robot>/ , stream :81/stream (10 fps cap, sensor off when idle)", camera::sensorName()); }
+  if (camera::boot()) { usb::logf("init: camera %s detected; viewer http://<robot>/ , stream :81/stream (10 fps cap, sensor off when idle)", camera::sensorName()); }
   else usb::logf("init: camera NOT found (expansion board seated? ribbon?)");
 #endif
+  estimation::begin();
+  navigation::begin();
 }
 
 static void logWifiChanges() {
@@ -85,6 +89,8 @@ void loop() {
   struct PassEnd { uint32_t start; ~PassEnd() { uint32_t d = micros() - start; if (d > profWorstUs) profWorstUs = d; } } passEnd{passStart};
 
   sensors::acquire(profTofUs);
+  estimation::service();
+  navigation::service();
 }
 
 }  // namespace app

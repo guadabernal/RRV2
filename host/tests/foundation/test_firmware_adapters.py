@@ -93,6 +93,8 @@ HARNESS = r'''
 #include "protocol/usb.h"
 #include "app/runtime.h"
 #include "sensors/service.h"
+#include "estimation/service.h"
+#include "navigation/service.h"
 #include "control/motors.h"
 #include "fleet_network.h"
 #include "network/fleet_network.h"
@@ -147,6 +149,14 @@ uint32_t busHz() { return 400000; }
 uint32_t sequence() { return 42; }
 const imu::Sample &lastImu() { return sample; }
 }
+namespace estimation {
+void begin() { events.push_back("estimation-begin"); }
+void service() { events.push_back("estimation-service"); }
+}
+namespace navigation {
+void begin() { events.push_back("navigation-begin"); }
+void service() { events.push_back("navigation-service"); }
+}
 namespace control {
 void createMotorMutex() { events.push_back("mutex"); }
 void beginMotors() { events.push_back("motors-begin"); }
@@ -193,6 +203,12 @@ int intLevel() { return 1; }
 }
 #if CAMERA_OV
 namespace camera {
+bool boot() {
+ events.push_back("camera-boot");
+ const bool ok = begin();
+ if (ok) startServer();
+ return ok;
+}
 bool begin() { events.push_back("camera-begin"); return cameraOk; }
 void startServer() { events.push_back("camera-server"); }
 void service() { events.push_back("camera-service"); }
@@ -332,6 +348,11 @@ def test_configuration_dance_and_legacy_led(adapter_binary):
 @pytest.mark.parametrize("camera_result", ["ok", "fail"])
 def test_setup_and_camera_failure_order(adapter_binary, camera_result):
     result = run(adapter_binary, "setup", "", camera_result).stdout.splitlines()
+    assert result[-2:] == ["estimation-begin", "navigation-begin"]
+    result = result[:-2]
+    if adapter_binary[1]:
+        assert result[8] == "camera-boot"  # app invokes the replaceable owner hook
+        result.pop(8)
     assert result[:7] == ["mutex", "motors-begin", "serial", "serial-timeout", "fleet-begin",
                          "log:boot: RRV2 fw (VL53L5CX + interface), protocol v1", "bind"]
     assert result[7] == "sensors-begin"
@@ -357,7 +378,8 @@ def test_loop_order_even_when_sensors_offline_and_stream_stopped(adapter_binary)
     expected = ["fault-right", "fault-left"]
     if adapter_binary[1]:
         expected += ["camera-service"]
-    assert events[5:] == expected + ["bringup", "retry", "power", "imu-poll", "fleet-poll", "acquire"]
+    assert events[5:] == expected + ["bringup", "retry", "power", "imu-poll", "fleet-poll", "acquire",
+                                       "estimation-service", "navigation-service"]
 
 
 def test_short_write_count_and_closed_usb(adapter_binary):

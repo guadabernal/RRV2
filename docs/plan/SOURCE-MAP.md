@@ -2,7 +2,8 @@
 
 Source baseline: **`c40581c`**. T01a established the initial index. T02a, T02b and T02c implement the firmware destinations; T02d implements
 host transport/registry; T02e implements host config/control/navigation/estimation;
-T02f implements mapping/storage/simulation/clients/runtime. Other future
+T02f implements mapping/storage/simulation/clients/runtime; T02h adds inert
+firmware lifecycle extension points. Other future
 destinations remain **planned, not implemented** until their establishing card lands. Resolve old line references with `git show c40581c:<path>`. Existing
 legacy files remain authoritative for the remaining responsibilities.
 
@@ -37,13 +38,14 @@ compatibility entry points. T02g verifies the final paths and interfaces against
 
 ## Later lane destinations with no standalone baseline implementation
 
-These also remain **planned, not implemented**. Their absence is expected
-and is not authority to implement them during an extraction.
+Feature behavior at these destinations remains **planned, not implemented**.
+T02h establishes only inert firmware lifecycle scaffolding as marked below;
+absence of feature behavior is not authority to implement it during extraction.
 
 | Future destination | Baseline input / intended consumer |
 |---|---|
-| `src/estimation/**`, `include/estimation/**` | Host odometry/map concepts; robot-local estimation/grid in mapping lane |
-| `src/navigation/**`, `include/navigation/**` | Host guidance/exploration concepts; later local path tracker in navigation lane |
+| `src/estimation/**`, `include/estimation/**` | T02h inert `service.cpp`/`service.h` lifecycle hooks exist; robot-local estimation/grid remains future mapping-lane behavior |
+| `src/navigation/**`, `include/navigation/**` | T02h inert `service.cpp`/`service.h` lifecycle hooks exist; local path tracking remains future navigation-lane behavior |
 | `host/rrv2/camera/**`, `host/rrv2/clients/camera/**` | Firmware HTTP camera; later one host capture/fanout owner |
 | `host/rrv2/clients/teleop/**` | No standalone persistent-service teleop client in baseline |
 | `host/tests/{network,control,mapping,navigation,camera,system}/**` | Future lane-local regression/fake-device suites |
@@ -485,3 +487,41 @@ factories/subscriptions, and protocol-owned negotiation policy bindings. The
 integrator schedules serial T02h (firmware), T02i (host), T02j (protocol) scaffolding
 before T02g verifies them and seals Phase 0. No post-gate lane may substitute an
 unbounded queue, mutable Session or direct motor/socket access for these hooks.
+
+
+## T02h concrete firmware lifecycle extension points
+
+These hooks are implemented scaffolding, not active local mapping, navigation or
+camera recovery. They allocate no queues, start no tasks and introduce no new
+hardware effects. `src/app/runtime.cpp` retains the existing USB, motor, sensor,
+fleet and camera calls in their original relative order and retains both exact
+camera success/failure log messages.
+
+| Hook paths / exact signatures | Owner after gate / invocation / future activation |
+|---|---|
+| `include/camera/camera_stream.h`, `src/camera/camera_stream.cpp`: `bool camera::boot()` | Camera; app setup invokes under the existing `CAMERA_OV` guard after `sensors::begin()`. Calls existing `begin()`, calls `startServer()` only on success, returns the begin result. T19a may activate independent recoverable startup behind this seam. |
+| `include/estimation/service.h`, `src/estimation/service.cpp`: `void estimation::begin()`, `void estimation::service()` | Mapping; setup calls begin after existing camera setup/logging; each loop calls service after sensor acquisition. Defaults are empty. T13a owns later local estimation/grid work. |
+| `include/navigation/service.h`, `src/navigation/service.cpp`: `void navigation::begin()`, `void navigation::service()` | Navigation; begin follows estimation begin; service follows estimation service after acquisition. Defaults are empty. T16c owns later local path tracking; T02j first adds dormant feature dispatch. |
+| `platformio.ini`: `+<estimation/>`, `+<navigation/>` | Contracts composition/build ownership; production `rrv2` filter supplies all eight production/OTA variants by inheritance. The four diagnostic source filters remain unchanged. |
+
+Camera boot keeps the original detection/sleep/server behavior, including returning
+sensor success even when HTTP startup fails. Disabled-camera app startup still
+calls no camera hook; direct disabled `camera::boot()` returns false without work.
+No camera recovery, retries, control policy, sensor power policy, timeout, frame
+bytes, mapping or navigation algorithm is changed here.
+
+`host/tests/foundation/test_firmware_adapters.py` compiles real app/USB composition
+against fake owner hooks, proving setup/loop reachability, unchanged prior call
+ordering, offline-sensor behavior, camera branching and USB behavior.
+`host/tests/foundation/test_firmware_lifecycle_seams.py` separately compiles the
+real camera implementation against SDK fakes with camera enabled and disabled;
+it verifies detection success/failure, sleep-before-server ordering and HTTP
+startup failure. It also links the real empty estimation/navigation modules
+without hardware libraries and traps C++ heap allocation. These are native
+software checks only; no physical camera or robot validation is claimed.
+
+
+Per D042, these shared foundation characterizations remain contracts-owned after
+Phase 0. T19a's intentional startup-policy change requires an approved,
+capability-aware contracts test migration; T02g must track that dependency.
+The legacy failure/startup assertions must not be silently waived or deleted.
