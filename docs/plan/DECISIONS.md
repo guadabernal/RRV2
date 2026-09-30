@@ -132,3 +132,10 @@ Source: `db8b1c4f25bfb45036771d35993d35451a92c058`, proposals T21a-D1–D5.
 - D059: Negotiate through an authenticated v1 capability path while stopped, with deferred legacy effects, a total transport-scale timeout and no automatic downgrade after an attempted upgrade. Separate boot, session, authority, config and acquisition identities; private credentials never reach exposed diagnostic events.
 - D060: Use immutable bounded owner interfaces, explicit sensor slot mapping and typed diagnostic source/reason fields. Support is distinct from readiness and physical validation; camera/diagnostic local operation does not depend on wire negotiation.
 - D061: Gate acceptance requires reachable owner-local factories, config/lifecycle inputs, session-policy and typed feature/sample dispatch. T02h/T02i/T02j implement inert legacy-compatible adapters before T02g; documentation alone cannot satisfy the gate.
+
+## T02h accepted decisions — 2026-09-30
+
+Source: `3e0de5375c58a2b607f51f1409b4e0efc03c2dc0`, proposals T02h-D1–D3.
+
+- D062: Put camera startup policy in camera::boot while returning the original sensor-detection result and retaining app logging. T19a can change recovery inside its own module; failed HTTP startup retains its legacy semantics for now.
+- D063: Add inert estimation/navigation lifecycle calls after existing setup/acquisition and include their directories in inherited production discovery. Native real-source and caller-fake tests verify compatibility; no new algorithms, tasks or physical validation are implied.

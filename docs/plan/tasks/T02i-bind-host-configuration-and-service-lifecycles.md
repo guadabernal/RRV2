@@ -1,6 +1,6 @@
 # T02i – Bind host configuration and service lifecycles
 
-Status: todo | Lane: foundation | Branch: task/T02i
+Status: ready | Lane: foundation | Branch: task/T02i
 Depends on: T02h
 Original task: 2
 

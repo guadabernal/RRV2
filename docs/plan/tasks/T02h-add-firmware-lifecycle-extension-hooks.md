@@ -1,6 +1,6 @@
 # T02h – Add firmware lifecycle extension hooks
 
-Status: review | Lane: foundation | Branch: task/T02h
+Status: done | Lane: foundation | Branch: task/T02h
 Depends on: T21a
 Original task: 2
 
@@ -122,3 +122,12 @@ Commands and outcomes (2026-09-30, assigned worktree root):
   coordination difference: assigned branch retains ROADMAP ready while its card
   progresses to review. ROADMAP is integrator-owned; synchronized-tree validator
   remains the integrator's required check, not an author-claimed pass.
+
+## Integrator acceptance
+
+- Accepted source commit: `3e0de5375c58a2b607f51f1409b4e0efc03c2dc0`; tested against main `0b616d538c1adfa9ca9bde9e54dd370fe30f5066`; merge `3c593a5be585dd3822d0d1b498c8ca8b4da7bb97`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02h.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Independent acceptance: reviewed all production edits and existing/new native tests; production camera boot is tested separately from composition fakes for enabled/disabled, sensor failure and HTTP failure cases. Existing ordering and diagnostic filters remain unchanged. Rebased host suite **331 passed,16 warnings**, all12 builds/ownership passed. No failed-review correction.
