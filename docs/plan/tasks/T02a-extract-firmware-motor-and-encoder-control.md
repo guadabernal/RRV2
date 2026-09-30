@@ -1,6 +1,6 @@
 # T02a – Extract firmware motor and encoder control
 
-Status: in-progress | Lane: foundation | Branch: task/T02a
+Status: blocked | Lane: foundation | Branch: task/T02a
 Depends on: T01a
 Original task: 2
 
@@ -59,12 +59,12 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T02a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- REQ-T02a-1 | integrator (Phase 0 build composition) | `platformio.ini`, `[env:rrv2].build_src_filter` | Add `+<control/>` to the existing production source filter so `src/control/*.cpp` builds once in all eight inherited production/OTA environments. Current explicit filter excludes the extraction destination; including implementation from main would defeat the module boundary. Bench filters remain unchanged. Acceptance: all twelve build environments pass with the extracted module separately compiled in production; dependency impact: T02a and successors wait for resolution on main. Resolution: pending.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T02a` from main `db4cba54cf3244a20a14537eed95b7e342ac87ad` at `/Users/gbernal/dev/RRV2-T02a`. Start commit contains coordination only; no implementation yet.
+- Done: Read required coordination/context; confirmed task/T02a and T01a done on main. Identified production build filter excluding the assigned extraction directory; no implementation edits yet.
+- Next: Integrator resolves REQ-T02a-1 on main; rebase and record resolution SHA before extraction.
+- Gotchas: Keep current array ordering, leases, lock scope, timer cadence, and single-wheel MOT behavior unchanged. No tests/builds run yet; request is not a passed gate.
+- Branch state: Base main `db4cba54cf3244a20a14537eed95b7e342ac87ad`; branch `task/T02a`, worktree `/Users/gbernal/dev/RRV2-T02a`. This request-only commit follows the startup commit; no implementation, dirty or untracked intended files beyond this card.
