@@ -1,6 +1,6 @@
 # T02h – Add firmware lifecycle extension hooks
 
-Status: in-progress | Lane: foundation | Branch: task/T02h
+Status: review | Lane: foundation | Branch: task/T02h
 Depends on: T21a
 Original task: 2
 
@@ -66,7 +66,59 @@ Session boundary:
 
 ## Handoff Notes
 
-- Done: Integrator created this bounded prerequisite after the T21a adapter audit; no implementation started.
-- Next: Wait for dependencies to be done on main and exclusive assignment, then implement only this card.
-- Gotchas: Defaults must preserve behavior; later feature ownership is not permission to activate those features here.
-- Branch state: Created `task/T02h` from main `0abfc223890e0c248cbfd46bcf329a32d66a287b` at `/Users/gbernal/dev/RRV2-T02h`. Start commit contains coordination only; no implementation yet.
+- Done: Implemented out-of-line `camera::boot()` with unchanged begin →
+  success-only server startup → bool result. App keeps its camera guard and exact
+  success/failure logs. Added empty estimation/navigation begin/service modules,
+  called after existing setup and after acquisition in estimator-then-navigation
+  order. Production discovery includes both directories for all eight inherited
+  production/OTA environments; diagnostic filters are unchanged. SOURCE-MAP and
+  task-local proposals T02h-D1–D3 document ownership and future activation.
+- Done: Native composition tests preserve USB and prior setup/loop assertions
+  while proving the owner hooks are reached. New tests compile the real camera
+  source for enabled/disabled builds, sensor success/failure and HTTP startup
+  failure; real inert modules link without hardware libraries and trap C++ heap
+  allocation. No robot, physical camera, upload or motion operation occurred.
+- Next: Integrator independently reviews, rebases onto current main, reruns exact
+  host suite/all twelve builds/ownership, validates synchronized planning state,
+  then merges if accepted. T02i must wait for T02h done on main. Author is
+  quiescent after the handoff commit; no unresolved requests.
+- Gotchas: Camera boot still returns detection success if HTTP startup fails;
+  absent camera still prevents server startup. Defaults activate no new recovery,
+  estimator, navigation, mapping, queue or task. Under D042 the shared foundation
+  camera characterizations require an approved capability-aware contracts-owned
+  migration when T19a intentionally changes startup behavior. T02g must track
+  that dependency; baseline assertions must not be silently waived.
+- Branch state: `task/T02h`, assigned worktree `/Users/gbernal/dev/RRV2-T02h`;
+  base main `0abfc223890e0c248cbfd46bcf329a32d66a287b`; last implementation commit
+  `bb8cdeccd3c3154c64b97d7e9f146860a10a89a8`. At handoff preparation only this
+  card is dirty; this handoff commit leaves no tracked changes or untracked
+  intended files. Ignored local `host/.venv` and `.pio` are build/test outputs;
+  temporary build logs are `/tmp/T02h-build-<environment>.log`. No secrets were
+  read/copied; `test ! -e include/robot_local.h` passed before all builds.
+
+Commands and outcomes (2026-09-30, assigned worktree root):
+
+- `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv` and
+  `/Users/gbernal/.local/bin/uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`:
+  PASS; isolated Python 3.12.13 environment, declared dependencies installed.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/foundation/test_firmware_adapters.py host/tests/foundation/test_firmware_lifecycle_seams.py`:
+  PASS, 45 tests in 3.50 s.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`:
+  PASS, **331 passed, 16 warnings in 92.93 s**.
+- Exported `RRV2_OTA_PASSWORD=rrv2-build-check-only` and
+  `PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'`.
+  `pio run -e rrv2`, `pio run -e rrv2_wt901`, `pio run -e rrv2_cam`,
+  `pio run -e rrv2_cam_nocam`, `pio run -e rrv2_ota`,
+  `pio run -e rrv2_wt901_ota`, `pio run -e rrv2_cam_ota`,
+  `pio run -e rrv2_cam_nocam_ota`, `pio run -e bringup`,
+  `pio run -e conntest`, `pio run -e tofinit`, `pio run -e camtest`:
+  **all twelve PASS**, build only, no upload target.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`:
+  PASS, 23 tests.
+- `scripts/agent/check-ownership.sh T02h`: PASS, 13 paths within main Owns.
+- `git diff --check`: PASS.
+- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`:
+  exit 1, `ERROR: ROADMAP/card metadata mismatch: T02h`. Expected local
+  coordination difference: assigned branch retains ROADMAP ready while its card
+  progresses to review. ROADMAP is integrator-owned; synchronized-tree validator
+  remains the integrator's required check, not an author-claimed pass.
