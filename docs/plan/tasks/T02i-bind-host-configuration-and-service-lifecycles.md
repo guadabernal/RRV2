@@ -1,6 +1,6 @@
 # T02i – Bind host configuration and service lifecycles
 
-Status: in-progress | Lane: foundation | Branch: task/T02i
+Status: blocked | Lane: foundation | Branch: task/T02i
 Depends on: T02h
 Original task: 2
 
@@ -73,11 +73,11 @@ Session boundary:
 
 ## Blocked / Requests
 
-- No unresolved request at creation. This card resolves a missing Phase 0 seam identified by T21a. New requests use REQ-T02i-N with exact paths, owner, interface, reason, acceptance and dependency impact.
+- REQ-T02i-1 (open; target owner: integrator / contracts foundation): The required shared `Revision`, `Result` (`Ok`/`Error`/`Code`) and `ReadOnlyJSON` types exist only in `contracts/interfaces/types.md`; no Python implementation or approved namespace exists. Add an integrator-approved shared module at `host/rrv2/protocol/types.py` and document that namespace in `contracts/interfaces/types.md`. Proposed interface: frozen `Revision(config_epoch:int, calibration_revision:int, active_hash:bytes)` with u32/32-byte validation; frozen generic `Ok(value)` and `Error(code:Code, detail:str)` with the existing closed Code vocabulary and redacted bounded details; recursive `ReadOnlyJSON` plus a bounded deep-freeze helper validating string-key JSON, rejecting nonfinite/cyclic/unsupported data and retaining no caller-owned mutable values. `rrv2.config.snapshot.ConfigSnapshot` will reference that same Revision and own immutable resolved/canonical values; `rrv2.api.client` owns RuntimePorts/ServiceEvent and the control owner owns ServiceCommand. Grant this exact shared module to T02i or land it as an integrator prerequisite; do not place private duplicate records in domain owners. Reason: consumers and T02j need identical contract records, while current Owns excludes all protocol paths and contract docs. Acceptance: immutable detached values, strict scalar/size checks, no runtime/GUI imports, and same type identity across snapshot/service consumers tested under owned foundation tests. Dependency impact: T02i remains blocked and T02j/T02g remain gated until the approved change is on main; no other lane can start. Resolution SHA: pending.
 
 ## Handoff Notes
 
-- Done: Integrator created this bounded prerequisite after the T21a adapter audit; no implementation started.
-- Next: Wait for dependencies to be done on main and exclusive assignment, then implement only this card.
-- Gotchas: Defaults must preserve behavior; later feature ownership is not permission to activate those features here.
-- Branch state: Created `task/T02i` from main `428245e58fcc48882576b005855602f693903820` at `/Users/gbernal/dev/RRV2-T02i`. Start commit contains coordination only; no implementation yet.
+- Done: Read AGENTS, ROADMAP, assigned card, context contracts, DECISIONS, INTEGRATION, SOURCE-MAP and relevant host implementations. Confirmed Session lazy domain construction, existing narrow ControlHandle/ClientAPI, synchronous recorder teardown, and absence of required shared Python value records. Recorded REQ-T02i-1 before source implementation.
+- Next: Integrator resolves REQ-T02i-1 on main with approved type namespace and exact ownership/prerequisite. Resume only after resolution SHA is recorded; then bind snapshot/lifecycle seams and run full acceptance.
+- Gotchas: Preserve Session positional/dataclass/default-clock calls. Snapshot activation must reject unknown/stale/moving state, validate robot identity, and commit without await or mixed consumer state. Default subscriptions must avoid serialization/copy/extra clock work. No source implementation, tests or builds have been run or claimed passed.
+- Branch state: Base main `428245e58fcc48882576b005855602f693903820`; assigned worktree `/Users/gbernal/dev/RRV2-T02i`, branch `task/T02i`. Last implementation commit: none; existing assignment commit `87cef08`. This request commit changes only this task card and its decision inbox. After commit intended dirty/untracked state is clean. Read-only commands: `git status --short` (clean), `git log -2 --oneline`, `rg --files`, `rg` type inventory, and `cat`/`sed` context reads completed successfully. Outstanding request: REQ-T02i-1. Worker QUIESCENT for integrator amendment; no source, other worktree, main, secret or hardware changes.
