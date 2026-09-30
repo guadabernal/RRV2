@@ -1,6 +1,6 @@
 # T02d – Extract host transport and robot registry
 
-Status: ready | Lane: foundation | Branch: task/T02d
+Status: in-progress | Lane: foundation | Branch: task/T02d
 Depends on: T02c
 Original task: 2
 
@@ -66,4 +66,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T02d` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T02d` from main `f6a60b6fb3b81c6e93b5b7e0e6e5fe1455380795` at `/Users/gbernal/dev/RRV2-T02d`. Start commit contains coordination only; no implementation yet.
