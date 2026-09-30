@@ -12,7 +12,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card bef
 ## Active work
 
 - T21a accepted at db8b1c4f25bfb45036771d35993d35451a92c058 after independent 324 tests/all12 builds/ownership. No correction cycle.
-- Next assignment T02h (firmware lifecycle), then T02i host config/lifecycle, T02j protocol/typed feature bindings, and T02g final seal. Foundation remains serial. T21a gate-adapters.md is the concrete interface inventory; docs alone do not satisfy the gate.
+- Active worker task_worker_t02h in /Users/gbernal/dev/RRV2-T02h on task/T02h, base main 0abfc223890e0c248cbfd46bcf329a32d66a287b. No submission/failure yet. Next T02i host config/lifecycle, T02j protocol/typed feature bindings, and T02g final seal. Foundation remains serial. T21a gate-adapters.md is the concrete interface inventory; docs alone do not satisfy the gate.
 - After each worker submission, explicitly quiesce, review, publish ROADMAP review, rebase and independently rerun full gates. Main cannot advance between testing and merge. Stop only when nothing runnable; after gate occupy distinct ready lanes (runtime three child slots).
 
 ## Local session helpers (optional, not required repository tools)
