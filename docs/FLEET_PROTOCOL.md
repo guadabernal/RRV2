@@ -45,11 +45,12 @@ allowing firmware to reject delayed motion without synchronizing wall clocks.
 | 6 LOG | robot → host | UTF-8 diagnostic text |
 | 7 IMU | robot → host | `<I10fB`, 45 bytes: sequence, quaternion i j k real, gyro x y z (rad/s), accel x y z (m/s²), accuracy 0–3. BNO085 game rotation vector at 100 Hz: gyro and accelerometer only, no magnetometer, so yaw is relative to power-up and unaffected by indoor steel; the host uses its yaw for odometry heading |
 
-Capability bits: `1` motors, `2` quadrature encoders, `4` VL53L5CX ToF, `8` BNO085 IMU.
+Capability bits: `1` motors, `2` quadrature encoders, `4` VL53L5CX ToF, `8` IMU
+(BNO085 or WT901 behind the same sample API).
 They describe installed/configured hardware. STATE flag `1` means the ToF is
 currently online, `2` means ranging output is enabled. A configured but failed
 ToF is distinguishable from an absent sensor. The IMU bit is set only once the
-BNO085 driver is streaming; there is no battery telemetry.
+selected IMU driver has initialized; there is no battery telemetry.
 
 STATE is sent at approximately **20 Hz**, even without a ToF or while ranging
 is paused. TOF is sent on every new result of every sensor at its configured frequency
@@ -95,9 +96,13 @@ counts/s, both a lease in `[50,350]` ms and a state timestamp no older than
 `0 ≤ ki < 10`, a floor of at most 100, and a completed WELCOME. The host uses
 **300 ms** leases, refreshes at up to 10 Hz, and requires acknowledgment
 before another drive command. STOP still works with an old timestamp, but
-must have a valid ID, session, token, and new sequence. No queued motion is
-resumed after a reconnect or OTA reboot; a reboot also forgets CONFIG, which
-the host resends on the new session.
+must have a valid ID, session, token, and new sequence. Firmware does not retain queued motion across a reconnect or OTA reboot; a
+reboot also forgets CONFIG, which the host resends on the new session. The host
+does not resume waypoints. Its legacy reconnect policy can carry odometry, map
+and exploration configuration over from a disconnected session when state was
+received less than 60 s ago and reconnect uptime is nondecreasing; exploration
+can restart automatically after fresh state. This is existing behavior at
+`c40581c`, not a new safety/authority contract.
 
 Speed loop (firmware, in the 10 ms motor timer): measured speed is the
 encoder delta per 10 ms scaled to counts/s with the configured encoder sign
@@ -111,12 +116,14 @@ profile) is stopped and reported over LOG; the next CONFIG clears the fault.
 The H-bridge is driven symmetrically (slow decay, PWM on both inputs) so a
 given duty produces the same speed in either direction.
 
-Firmware output is bounded to 8192 bytes; backpressure exceeding 250 ms or
-buffer exhaustion closes the connection and stops motors. Queued packets are
+Firmware output is bounded to 8192 bytes. Buffer exhaustion drops an incoming
+TOF, IMU or LOG packet; overflow for HELLO, STATE or ACK closes the connection
+and stops motors. An incompletely drained queue older than 1500 ms also
+closes the connection (queue age is not reset by partial progress). Queued packets are
 sent together, one TCP segment per 25 ms flush period (`RRV2_FLEET_FLUSH_MS`)
 or sooner when 1400 bytes are waiting; an ACK flushes at once. Readers must
 therefore parse the byte stream by header length, never assume one packet
-per segment. The radio uses modem sleep and 11 dBm transmit power by default
+per segment. The radio disables modem sleep and uses 11 dBm transmit power by default
 (`RRV2_WIFI_MODEM_SLEEP`, `RRV2_WIFI_TX_DBM` in the local header). Receive work is
 bounded per loop. A separate 10 ms ESP timer task enforces motor deadlines
 even if sensor/serial work stalls the Arduino loop. USB motion commands are
@@ -124,7 +131,7 @@ rejected while the fleet controller owns the motors; USB `MOT STOP` also
 closes the fleet session so the old waypoint cannot re-drive the motors.
 
 Host telemetry staleness over 350 ms stops an active waypoint. Missing ACKs
-over 400 ms, encoder discontinuities, waypoint timeout, movement away from the
+over 1500 ms, encoder discontinuities, waypoint timeout, movement away from the
 target, and per-wheel stalls
 also fault it. Closing the GUI/server sends STOP, closes sockets, and flushes
 the capture. Each robot has its own network/control task, so one stalled peer

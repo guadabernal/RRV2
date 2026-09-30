@@ -1,5 +1,10 @@
 # Wi-Fi fleet setup, calibration, and OTA
 
+Software behavior below was reconciled against `c40581c` on 2026-09-30.
+Hardware steps are operator procedures, not T01a validation evidence. See
+the [recorded inventory](inventory/README.md) and
+[software baseline](validation/baseline/2026-09-30.md).
+
 The computer runs a Python TCP server, capture recorder, waypoint controller,
 and native Tk GUI. ESP32 firmware remains C++. Connect the computer and **1–4
 robots** to the same router; ESP32 requires a **2.4 GHz** Wi-Fi network. A
@@ -75,8 +80,8 @@ Keep the private header out of source control. The same network credentials
 can be compiled into all robots; factory IDs distinguish them automatically.
 
 ```bash
-pio run -e rrv2 -t upload --upload-port /dev/cu.usbmodemXXXX       # robots 1-3 (XIAO ESP32S3 Plus)
-pio run -e rrv2_cam -t upload --upload-port /dev/cu.usbmodemXXXX   # robot 4 (XIAO ESP32S3 Sense)
+pio run -e rrv2_wt901 -t upload --upload-port /dev/cu.usbmodemXXXX # recorded Plus robots 1-3
+pio run -e rrv2_cam_nocam -t upload --upload-port /dev/cu.usbmodemXXXX # recorded robot 4 (Sense)
 ```
 
 Replace the port with the actual device (`pio device list`), one board at a
@@ -86,7 +91,7 @@ The first USB upload installs that layout; every later update can go over
 Wi-Fi. PlatformIO documents the [ESP32 OTA upload and partition
 configuration](https://docs.platformio.org/en/latest/platforms/espressif32.html).
 
-Radio power defaults are modem sleep on, 11 dBm transmit power, and packets
+Radio power defaults are modem sleep off, 11 dBm transmit power, and packets
 batched into one TCP segment every 25 ms. A robot that must work far from the
 router can raise `RRV2_WIFI_TX_DBM` (up to 19) in the local header; the boot
 log's `wifi: connected` line shows the settings in force.
@@ -94,7 +99,7 @@ log's `wifi: connected` line shows the settings in force.
 For a unit with different hardware, set `RRV2_HAS_MOTORS`, `RRV2_HAS_ENCODERS`,
 and `RRV2_HAS_TOF` to 0/1 in the local header; any guarded pin in the board
 file can be overridden there too. A missing ToF does not prevent the encoder
-and system stream. The BNO085 IMU is streamed whenever the board file has one;
+and system stream. The selected BNO085 or WT901 IMU driver streams when initialized and requested;
 there is no battery telemetry. A different motor driver needs its own
 `setMotor` implementation.
 
@@ -110,7 +115,8 @@ host/.venv-fleet/bin/python host/fleet_server.py
 ```
 
 Allow the server through the computer's firewall on TCP 7447. Each connected
-robot appears with factory ID and IP, and streams immediately. Unknown robots
+robot appears with factory ID and IP, and streams state after the handshake;
+sensor acquisition requires SENSORS on. Unknown robots
 show **needs calibration** and cannot move. Match each ID to its physical
 robot by powering them one at a time and labeling the chassis. IDs also appear
 as `robot_id` in the USB boot banner and `rrv2-<ID>.local` OTA hostname.
@@ -178,8 +184,10 @@ The first test needs supervised motion with room for stopping/coasting.
    and repeat if actual distance differs from odometry. Wheel slip is not
    observable from encoders alone; `reached` is not a ground-truth measurement.
 5. Check a supervised stop/disconnect test. A lost network connection or
-   missing telemetry cancels the waypoint. Reconnection starts a new local
-   origin and never resumes the old motion automatically.
+   missing telemetry cancels the waypoint. Waypoints do not resume. For a reconnect within 60 s with nondecreasing
+   uptime, the current host can carry odometry/map state over and automatically
+   restart exploration after fresh state; otherwise the local origin resets.
+   This legacy policy is preserved during extraction, not a safety guarantee.
 
 The host updates motor commands from measured pose at up to 10 Hz. Firmware
 requires short leases; a separate timer stops motors after expiry. Per-wheel
@@ -272,8 +280,8 @@ the `fw_build` banner line.
 
 ```bash
 export RRV2_OTA_PASSWORD=$(sed -n 's/.*RRV2_OTA_PASSWORD "\(.*\)"/\1/p' include/robot_local.h)
-pio run -e rrv2_ota -t upload --upload-port 192.168.8.164       # robots 1-3
-pio run -e rrv2_cam_ota -t upload --upload-port 192.168.8.201   # robot 4
+pio run -e rrv2_wt901_ota -t upload --upload-port 192.168.8.164 # Plus WT901; verify current address
+pio run -e rrv2_cam_nocam_ota -t upload --upload-port 192.168.8.201 # camera-free Sense; verify address
 ```
 
 Upload to one robot at a time. The Arduino OTA service authenticates the
@@ -306,5 +314,6 @@ uncalibrated/sensor-limited robots. USB regression tests remain included.
 Hardware Wi-Fi, OTA flashing, encoder calibration, motor response, and measured
 0.5 m travel still require the physical bench procedure above. The simulator
 validates software integration, not tire traction or real sensor wiring.
-See [the software validation record](VALIDATION_WIFI_2026-09-15.md) for the
-tested builds, test results at that time, rehearsal measurements, and GUI QA limitations.
+See the [current software baseline](validation/baseline/2026-09-30.md) for
+66 tests and all twelve builds. The [historical validation record](VALIDATION_WIFI_2026-09-15.md)
+retains the 49-test result, rehearsals and GUI QA limitations from that date.

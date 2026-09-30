@@ -1,0 +1,67 @@
+# Source map — initial T01a index
+
+Source baseline: **`c40581c`**. T01a changes documentation/tooling only. All
+future destinations below are **planned, not implemented** at this baseline;
+no imports, callable hooks or wire contracts at these destinations are promised
+yet. Resolve old line references with `git show c40581c:<path>`. Existing
+legacy files remain authoritative until their extraction card lands.
+
+The owning extraction card updates its rows with concrete files/symbols and
+compatibility entry points. T02g verifies the final paths and interfaces against
+[BOUNDARIES.md](BOUNDARIES.md); this table grants no ownership beyond task cards.
+
+| Baseline source / responsibility | Future destination | Establishing card |
+|---|---|---|
+| `src/main.cpp:153` encoders, `:188` setMotor, `:217` speedStep, `:260` driveSpeed, `:279` stopAllMotors, `:913` motorService and setup timer | `src/control/**`, `include/control/**` | T02a |
+| `src/main.cpp:434` ranging payload, `:505` sensor configuration, `:1095` queued bring-up log, `:1128` collection demand, `:1149` power service, `:1166` bring-up worker, `:1266` IMU, loop acquisition | `src/sensors/**`, `include/sensors/**` | T02b |
+| `src/tof_multi.cpp`, `include/tof_multi.h`, `src/imu_bno085.cpp`, `src/imu_wt901.cpp`, `include/imu_bno085.h` driver APIs | `src/sensors/**`, `include/sensors/**` with legacy header compatibility | T02b |
+| `src/fleet_network.cpp`, `include/fleet_network.h` Wi-Fi/TCP/OTA | `src/network/**`, `include/network/**` | T02c |
+| `src/camera_stream.cpp`, `include/camera_stream.h` camera lifecycle and HTTP | `src/camera/**`, `include/camera/**` | T02c |
+| `src/main.cpp:302` USB framing, `:587` banner, `:1002` command dispatch; `include/fleet_wire.h` fleet codec/guard | `src/protocol/**`, `include/protocol/**`; legacy fleet header compatibility | T02c, T21a |
+| `src/main.cpp:1295` setup and `:1428` loop wiring | thin `src/main.cpp`, `src/app/**` | T02c, T02g |
+| `host/fleet_server.py:72` Session, `:128` FleetServer connection/registry responsibilities | `host/rrv2/registry/**`, `host/rrv2/transport/**`; package root `host/rrv2/__init__.py` | T02d |
+| `host/fleet_server.py:33` load_profiles; `host/fleet_navigation.py:17` Profile | `host/rrv2/config/**` | T02e |
+| `host/fleet_navigation.py:87` Pose, `:98` Odometry, heading/time helpers | `host/rrv2/estimation/**` | T02e |
+| `host/fleet_navigation.py:147` Waypoint, `:159` wheel_speeds, `:201` guide | `host/rrv2/navigation/**` | T02e |
+| `host/fleet_server.py` goal/explorer/controller/sensor-demand methods; `host/fleet_explore.py:32` ExploreConfig, `:177` CliffDetector, `:298` Explorer; channel conversion helpers | `host/rrv2/control/**` with explicit config/estimation/navigation handles | T02e |
+| `host/fleet_map.py:35` MapConfig, `:97` LiveMap, `:361` replay; server map mutation | `host/rrv2/mapping/**` | T02f |
+| `host/fleet_server.py:53` Recorder | `host/rrv2/storage/**` | T02f |
+| `host/fleet_gui.py:21` Dashboard, `:341` launch | `host/rrv2/clients/dashboard/**` | T02f |
+| `host/fleet_web.py:107` WebServer; server-facing UI methods | `host/rrv2/clients/web/**`, `host/rrv2/api/**` | T02f |
+| `host/fleet_sim.py:28` SimRobot and demo_profiles | `host/rrv2/simulation/**` | T02f |
+| `host/fleet_server.py:631` run, `:684` main | `host/rrv2/runtime/**`; compatible `host/fleet_server.py` launcher/import surface | T02f, T02g |
+| `include/boards/*.h`, `include/fleet_config.h`, `configs/fleet.example.json`, Profile: current compile-time defaults and host geometry | `contracts/config/**`, `configs/hardware/**`, `configs/robots/examples/**`, `configs/experiments/examples/**`, `host/rrv2/config/schema.py` | T03a (specification only; loader T03b) |
+| `include/fleet_wire.h`, `host/fleet_protocol.py` wire v1 and command guard | `contracts/protocol/**`, `include/protocol/**`, `host/rrv2/protocol/**`; legacy shims preserved | T21a |
+| Current cross-domain calls and planned boundary obligations | `contracts/interfaces/{config,transport,diagnostics,control,sensors,estimation,mapping,storage,navigation,camera,clients}.md` | T21a; configuration also T03a |
+| Current `host/tests/**`, native `host/tests/fleet_wire_test.cpp` | new `host/tests/foundation/**`, `host/tests/contracts/**`, `host/tests/fixtures/wire/**`, `host/tests/fixtures/config/**` alongside unchanged legacy tests | T02a–T02g, T03a, T21a |
+
+## Later lane destinations with no standalone baseline implementation
+
+These also remain **planned, not implemented**. Their absence is expected
+and is not authority to implement them during an extraction.
+
+| Future destination | Baseline input / intended consumer |
+|---|---|
+| `src/estimation/**`, `include/estimation/**` | Host odometry/map concepts; robot-local estimation/grid in mapping lane |
+| `src/navigation/**`, `include/navigation/**` | Host guidance/exploration concepts; later local path tracker in navigation lane |
+| `host/rrv2/camera/**`, `host/rrv2/clients/camera/**` | Firmware HTTP camera; later one host capture/fanout owner |
+| `host/rrv2/clients/teleop/**` | No standalone persistent-service teleop client in baseline |
+| `host/tests/{network,control,mapping,navigation,camera,system}/**` | Future lane-local regression/fake-device suites |
+| `scripts/radio/**`, `scripts/camera/**`, `scripts/validation/**` | Future diagnostic/qualification tools; no hardware claims |
+| `docs/{network,control,mapping,navigation,camera}/**`, `docs/validation/system/**` | Future lane procedures and evidence |
+
+## Extraction constraints and compatibility
+
+Preserve the USB frame bytes, fleet v1 bytes/guard, motor timer, sensor
+scheduling/power, current link deadlines, reconnect policy and map results.
+Keep public legacy launch/import paths working. Bench tools and original USB
+analysis tools stay in place unless a later card owns their move. Board headers
+and ignored secrets stay in place; do not copy secrets into worktrees.
+
+T02g must record explicit handles for camera service startup, sensor demand,
+control-mediated reset, diagnostics, configuration, estimation, mapping,
+recording and subscriptions. Baseline `Session` combines these concerns; this
+index does not bless shared mutable state as a final interface. Adapter
+creation must preserve legacy invocation timing until a later behavior card
+activates the new policy. The camera's initialization failure behavior and
+host exploration resumption are known baseline behavior, not extraction fixes.
