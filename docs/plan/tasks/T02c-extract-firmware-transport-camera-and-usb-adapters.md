@@ -1,6 +1,6 @@
 # T02c – Extract firmware transport camera and USB adapters
 
-Status: ready | Lane: foundation | Branch: task/T02c
+Status: in-progress | Lane: foundation | Branch: task/T02c
 Depends on: T02b
 Original task: 2
 
@@ -78,4 +78,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T02c` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T02c` from main `93e790ba17ca20055dcb1f9e462cc09852bb8e8f` at `/Users/gbernal/dev/RRV2-T02c`. Start commit contains coordination only; no implementation yet.
