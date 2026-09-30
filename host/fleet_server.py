@@ -10,18 +10,20 @@ import argparse
 import asyncio
 from collections import deque
 from dataclasses import asdict, dataclass, field
+from functools import wraps
+import inspect
 from datetime import datetime, timezone
-import hmac
 import json
 import math
 import os
 from pathlib import Path
 import re
-import socket
 import time
 import uuid
 
 import fleet_protocol as wire
+from rrv2.registry import RobotRegistry, TransportSession
+from rrv2.transport import ConnectionServer, TransportHooks
 from fleet_explore import ExploreConfig, Explorer, config_for, sector_ranges_mm
 from fleet_map import LiveMap, MapConfig
 from fleet_navigation import counts_per_second, to_channels, to_chassis, wheel_speeds, yaw_from_quat, Odometry, Profile, Waypoint, guide
@@ -69,26 +71,14 @@ class Recorder:
 
 
 @dataclass
-class Session:
-    robot_id: int
-    session_id: int
-    writer: asyncio.StreamWriter
-    profile: Profile
-    capabilities: int
-    firmware: str
-    peer: str
-    rx_seq: int
-    uptime_ms: int
+class Session(TransportSession[Profile]):
+    """Legacy application adapter; domain fields move in T02e/T02f."""
     odom: Odometry = field(init=False)
-    ready: bool = False
-    connected: bool = True
     last_state_at: float = 0
     last_tof_at: float = 0
     tofs: dict = field(default_factory=dict)          # sensor index -> latest decoded frame
     tof_at: dict = field(default_factory=dict)        # sensor index -> monotonic time
     last_drive_at: float = 0
-    tx_seq: int = 0
-    pending: dict = field(default_factory=dict)
     state: dict = field(default_factory=dict)
     tof: dict | None = None
     imu: dict | None = None
@@ -111,8 +101,6 @@ class Session:
     last_change: list = field(default_factory=lambda: [time.monotonic()] * 2)
     trajectory: deque = field(default_factory=lambda: deque(maxlen=300))
     samples: deque = field(default_factory=lambda: deque(maxlen=40))
-    packets: int = 0
-    sequence_gaps: int = 0
     controller: asyncio.Task | None = None
 
     def __post_init__(self):
@@ -120,9 +108,36 @@ class Session:
         if self.profile.calibrated:
             self.map = LiveMap(MapConfig())
 
-    @property
-    def key(self):
-        return wire.robot_key(self.robot_id)
+
+# Preserve the legacy dataclass positional constructor while fields move to owners.
+_SESSION_ARGUMENTS = (
+    'robot_id', 'session_id', 'writer', 'profile', 'capabilities', 'firmware', 'peer', 'rx_seq',
+    'uptime_ms', 'ready', 'connected', 'last_state_at', 'last_tof_at', 'tofs', 'tof_at',
+    'last_drive_at', 'tx_seq', 'pending', 'state', 'tof', 'imu', 'imu_yaw', 'imu_gap_s',
+    'yaw_rate', 'last_imu_at', 'imu_count', 'goal', 'explorer', 'resume_explore',
+    'resume_sensors', 'explore_faulted', 'map', 'status', 'last_command', 'speed_mode',
+    'sensors_on', 'sensors_control', 'last_change', 'trajectory', 'samples', 'packets',
+    'sequence_gaps', 'controller',
+)
+_session_init = Session.__init__
+_session_signature = inspect.signature(_session_init)
+
+
+@wraps(_session_init)
+def _legacy_session_init(self, *args, **kwargs):
+    if len(args) > len(_SESSION_ARGUMENTS):
+        raise TypeError("too many positional arguments for Session")
+    for name, value in zip(_SESSION_ARGUMENTS, args):
+        if name in kwargs:
+            raise TypeError(f"Session got multiple values for argument {name!r}")
+        kwargs[name] = value
+    _session_init(self, **kwargs)
+
+
+_legacy_session_init.__signature__ = _session_signature.replace(parameters=[
+    _session_signature.parameters[name] for name in ("self", *_SESSION_ARGUMENTS)])
+Session.__init__ = _legacy_session_init
+Session.__match_args__ = _SESSION_ARGUMENTS
 
 
 class FleetServer:
@@ -132,32 +147,28 @@ class FleetServer:
             raise ValueError("RRV2_FLEET_TOKEN must be exactly 32 hex characters")
         if not 1 <= max_robots <= 4:
             raise ValueError("max_robots must be between 1 and 4")
-        self.token = token.encode("ascii")
         self.profiles = profiles or {}
-        self.max_robots = max_robots
-        self.sessions: dict[str, Session] = {}
+        self.registry = RobotRegistry[Session](max_robots)
         self.recorder = Recorder(capture_dir)
         self.events = deque(maxlen=40)
-        self.listener = None
-        self.handlers = set()
-        self.closing = False
-        self.address = ""
+        self.transport = ConnectionServer(token.encode("ascii"), self.registry, TransportHooks(
+            create_session=self._create_session, prepare_session=self._prepare_session,
+            registered=self._registered, started=self._started, disconnect=self._disconnect,
+            error=self._connection_error,
+            packet_handlers={wire.STATE: self._receive_state, wire.TOF: self._receive_tof,
+                             wire.IMU: self._receive_imu, wire.ACK: self._receive_ack,
+                             wire.LOG: self._receive_log},
+            received=self._record_received, stop=self.stop, closed=self.recorder.close))
 
     async def start(self, bind: str = "0.0.0.0", port: int = 7447):
-        self.listener = await asyncio.start_server(self._accept, bind, port, limit=8192, backlog=8)
-        self.port = self.listener.sockets[0].getsockname()[1]
-        self.address = f"{bind}:{self.port}"
+        await self.transport.start(bind, port, self._accept)
 
     def event(self, session: Session, text: str):
         self.events.append(f"{session.profile.name} [{session.key}]: {text}")
         self.recorder.write(session.key, "event", session_id=session.session_id, text=text)
 
     async def _send(self, s: Session, op: int, left=0, right=0, purpose=""):
-        if not s.connected:
-            raise ConnectionError("robot disconnected")
-        if len(s.pending) >= 8:
-            raise ConnectionError("command acknowledgment backlog")
-        s.tx_seq = (s.tx_seq + 1) & 0xFFFFFFFF
+        self.transport.begin_command(s)
         p = s.profile
         # Chassis sides -> driver channels, for the drive commands only (SENSORS carries a flag in byte 1).
         ch_left, ch_right = to_channels(p, left, right) if op in (wire.DRIVE, wire.DRIVE_SPEED) else (left, right)
@@ -176,191 +187,166 @@ class FleetServer:
         self.recorder.write(s.key, "tx", session_id=s.session_id, seq=s.tx_seq,
                             uptime_ms=s.uptime_ms, op=op, left=left, right=right,
                             unit="cps" if op == wire.DRIVE_SPEED else "pwm", lease_ms=300, purpose=purpose)
-        s.writer.write(packet.encode())
-        await asyncio.wait_for(s.writer.drain(), .2)
+        await self.transport.write_command(s, packet)
 
     async def _accept(self, reader, writer):
-        task = asyncio.current_task()
-        s = None
-        if self.closing or len(self.handlers) >= 8:
-            writer.close()
-            return
-        self.handlers.add(task)
-        try:
-            first = await wire.read_packet(reader)
-            if first.kind != wire.HELLO or len(first.payload) != wire.HELLO_DATA.size:
-                raise wire.WireError("expected HELLO")
-            capabilities, token, firmware = wire.HELLO_DATA.unpack(first.payload)
-            if not hmac.compare_digest(token, self.token):
-                raise wire.WireError("invalid fleet token")
-            key = wire.robot_key(first.robot_id)
-            if key in self.sessions and self.sessions[key].connected:
-                raise wire.WireError(f"duplicate active robot ID {key}")
-            if sum(x.connected for x in self.sessions.values()) >= self.max_robots:
-                raise wire.WireError("fleet is full")
-            # Keep bounded history even if many previously unknown IDs connect.
-            if len(self.sessions) >= 16 and key not in self.sessions:
-                oldest = next((k for k, value in self.sessions.items() if not value.connected), None)
-                if oldest:
-                    del self.sessions[oldest]
-            old = self.sessions.get(key)
-            s = Session(first.robot_id, first.session_id, writer,
-                        self.profiles.get(key, Profile(name=f"Robot {key[-6:]}")), capabilities,
-                        firmware.rstrip(b"\0").decode("utf-8", errors="replace"),
-                        writer.get_extra_info("peername")[0], first.seq, first.uptime_ms)
-            # A robot back within a minute without rebooting (its uptime kept counting) has
-            # not moved much: the lease stopped its motors. Its odometry, map and exploration
-            # carry over, so a Wi-Fi hiccup does not end a run or wipe a map.
-            carried = old is not None and not old.connected and old.last_state_at and \
-                time.monotonic() - old.last_state_at < 60 and first.uptime_ms >= old.uptime_ms
-            if carried:
-                s.odom, s.map, s.trajectory = old.odom, old.map, old.trajectory
-                s.odom.previous = s.odom.previous_yaw = None   # re-anchor on the first packet: the gap is longer than one step
-                s.resume_explore = old.explorer.cfg if old.explorer else old.explore_faulted
-                s.resume_sensors = old.sensors_on
-            self.sessions[key] = s
-            writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            self.recorder.write(key, "hello", session_id=s.session_id, seq=first.seq,
-                                uptime_ms=first.uptime_ms, capabilities=capabilities,
-                                firmware=s.firmware, peer=s.peer, profile=asdict(s.profile))
-            self.event(s, "reconnected; odometry and map carried over" + (", exploration resuming" if s.resume_explore else "")
-                       if carried else "connected; local odometry origin reset")
-            await self._send(s, wire.WELCOME)
-            s.controller = asyncio.create_task(self._controller(s))
-            while not self.closing:
-                packet = await wire.read_packet(reader, 1.0)
-                if packet.robot_id != s.robot_id or packet.session_id != s.session_id:
-                    raise wire.WireError("packet identity/session changed")
-                if not wire.newer(packet.seq, s.rx_seq):
-                    raise wire.WireError("replayed/out-of-order packet")
-                gap = ((packet.seq - s.rx_seq) & 0xFFFFFFFF) - 1
-                s.sequence_gaps += gap
-                s.rx_seq = packet.seq
-                s.packets += 1
-                await self._receive(s, packet)
-        except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
-            if s:
-                self.event(s, f"connection closed: {str(exc) or type(exc).__name__}")
-            else:
-                self.events.append(f"Connection rejected: {str(exc) or type(exc).__name__}")
-        finally:
-            if s:
-                if s.controller:
-                    s.controller.cancel()
-                    await asyncio.gather(s.controller, return_exceptions=True)
-                if s.connected:
-                    try:
-                        await self._send(s, wire.STOP, purpose="disconnect")
-                    except (OSError, ValueError, asyncio.TimeoutError):
-                        pass
-                s.connected = s.ready = False
-                s.status = "offline"
-                if s.goal and s.goal.status in ("moving", "stopping"):
-                    s.goal.status, s.goal.reason = "fault", "connection lost"
-                self.event(s, "offline; a waypoint will not resume, an exploration resumes if the robot is back within a minute")
-            writer.close()
+        await self.transport.accept(reader, writer)
+
+    def _create_session(self, first, writer, capabilities, firmware):
+        key = wire.robot_key(first.robot_id)
+        return Session(first.robot_id, first.session_id, writer,
+                       self.profiles.get(key, Profile(name=f"Robot {key[-6:]}")), capabilities,
+                       firmware, writer.get_extra_info("peername")[0], first.seq, first.uptime_ms)
+
+    def _prepare_session(self, s, old, first):
+        # A robot back within a minute without rebooting carries its map/exploration.
+        # This policy belongs to the application, never the transport registry.
+        carried = old is not None and not old.connected and old.last_state_at and \
+            time.monotonic() - old.last_state_at < 60 and first.uptime_ms >= old.uptime_ms
+        if carried:
+            s.odom, s.map, s.trajectory = old.odom, old.map, old.trajectory
+            s.odom.previous = s.odom.previous_yaw = None
+            s.resume_explore = old.explorer.cfg if old.explorer else old.explore_faulted
+            s.resume_sensors = old.sensors_on
+        return carried
+
+    def _registered(self, s, first, carried):
+        self.recorder.write(s.key, "hello", session_id=s.session_id, seq=first.seq,
+                            uptime_ms=first.uptime_ms, capabilities=s.capabilities,
+                            firmware=s.firmware, peer=s.peer, profile=asdict(s.profile))
+        self.event(s, "reconnected; odometry and map carried over" + (", exploration resuming" if s.resume_explore else "")
+                   if carried else "connected; local odometry origin reset")
+
+    async def _started(self, s):
+        await self._send(s, wire.WELCOME)
+        s.controller = asyncio.create_task(self._controller(s))
+
+    def _connection_error(self, s, exc):
+        if s:
+            self.event(s, f"connection closed: {str(exc) or type(exc).__name__}")
+        else:
+            self.events.append(f"Connection rejected: {str(exc) or type(exc).__name__}")
+
+    async def _disconnect(self, s):
+        if s.controller:
+            s.controller.cancel()
+            await asyncio.gather(s.controller, return_exceptions=True)
+        if s.connected:
             try:
-                await asyncio.wait_for(writer.wait_closed(), .3)
-            except (OSError, asyncio.TimeoutError):
+                await self._send(s, wire.STOP, purpose="disconnect")
+            except (OSError, ValueError, asyncio.TimeoutError):
                 pass
-            self.handlers.discard(task)
+        s.connected = s.ready = False
+        s.status = "offline"
+        if s.goal and s.goal.status in ("moving", "stopping"):
+            s.goal.status, s.goal.reason = "fault", "connection lost"
+        self.event(s, "offline; a waypoint will not resume, an exploration resumes if the robot is back within a minute")
 
     async def _receive(self, s: Session, packet: wire.Packet):
-        now = time.monotonic()
-        data = {}
-        if packet.kind == wire.STATE:
-            if not s.ready:
-                raise wire.WireError("state before welcome ACK")
-            data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
-            for i, name in enumerate(("encoder_left", "encoder_right")):
-                if s.state.get(name) != data[name]:
-                    s.last_change[i] = now
-            if s.profile.calibrated and s.capabilities & wire.ENCODERS:
-                # Fuse the gyro heading only from a running stream (BNO085 100 Hz, WT901 ~30 Hz over Wi-Fi):
-                # the 4 Hz idle keep-alive lags too much to steer on.
-                fresh = s.imu_yaw is not None and now - s.last_imu_at < .25 and s.imu_gap_s < .12
-                s.odom.update(data["encoder_left"], data["encoder_right"], packet.uptime_ms, s.imu_yaw if fresh else None)
-                if s.map:
-                    s.map.add_pose(packet.uptime_ms, s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad)
-            s.state = data
-            s.uptime_ms = packet.uptime_ms  # command freshness is anchored to actual state samples
-            s.last_state_at = now
-            s.samples.append(now)
-            s.trajectory.append((s.odom.pose.x_m, s.odom.pose.y_m))
-            if s.goal and s.goal.status == "stopping" and not any(data[k] for k in ("pwm_left", "pwm_right")):
-                if not any(op == wire.STOP for op, _, _ in s.pending.values()):
-                    s.goal.status = "reached" if s.goal.error(s.odom.pose) <= s.profile.waypoint_tolerance_m else "fault"
-                    s.goal.reason = "" if s.goal.status == "reached" else "coasted outside waypoint tolerance"
-                    s.status = s.goal.status
-                    self.event(s, f"waypoint {s.goal.status}; error {s.goal.error(s.odom.pose):.3f} m")
-                    await self.set_sensors(s, False)
-        elif packet.kind == wire.TOF:
-            if not s.ready or not s.capabilities & wire.TOF_SENSOR:
-                raise wire.WireError("unadvertised ToF stream")
-            data = wire.unpack_tof(packet.payload)
-            s.tofs[data["sensor"]] = data
-            if s.map and s.odom.previous is not None:
-                s.map.add_frame(data, packet.uptime_ms)
-            s.tof_at[data["sensor"]] = now
-            if data["sensor"] == 0:
-                s.tof = data
-            s.last_tof_at = now
-        elif packet.kind == wire.IMU:
-            if not s.ready or not s.capabilities & wire.IMU_SENSOR:
-                raise wire.WireError("unadvertised IMU stream")
-            data = wire.unpack_imu(packet.payload)
-            s.imu = data
-            prev_yaw, prev_at = s.imu_yaw, s.last_imu_at
-            s.imu_yaw = yaw_from_quat(*data["quat"])
-            if s.last_imu_at:
-                s.imu_gap_s = .8 * s.imu_gap_s + .2 * min(1.0, now - s.last_imu_at)
-                dt = now - prev_at
-                if prev_yaw is not None and .005 < dt < .3:
-                    rate = s.profile.imu_yaw_sign * math.atan2(math.sin(s.imu_yaw - prev_yaw), math.cos(s.imu_yaw - prev_yaw)) / dt
-                    s.yaw_rate = .6 * s.yaw_rate + .4 * rate
-            s.last_imu_at = now
-            s.imu_count += 1
-        elif packet.kind == wire.ACK:
-            if len(packet.payload) != wire.ACK_DATA.size:
-                raise wire.WireError("invalid ACK length")
-            command_seq, result = wire.ACK_DATA.unpack(packet.payload)
-            data = dict(command_seq=command_seq, result=result)
-            pending = s.pending.pop(command_seq, None)
-            if pending is None:
-                raise wire.WireError("ACK references an unknown command")
-            op, _, purpose = pending
-            s.last_command = f"{OP_NAMES[op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
-            if result:
-                if op == wire.SENSORS:
-                    s.sensors_control = False
-                    self.event(s, f"firmware without sensor control (code {result}); its sensors run while connected")
-                elif op == wire.CONFIG:
-                    s.speed_mode = False
-                    self.event(s, f"firmware rejected the speed profile (code {result}); guiding with raw PWM")
-                elif op in (wire.DRIVE, wire.DRIVE_SPEED):
-                    await self.halt(s, f"drive rejected by firmware (code {result})", "fault")
-                else:
-                    raise wire.WireError(f"command {command_seq} rejected: {result}")
-            elif op == wire.WELCOME:
-                s.ready = True
-                s.status = "idle" if s.profile.calibrated else "needs calibration"
-                if s.resume_sensors:
-                    s.resume_sensors = False
-                    await self.set_sensors(s, True)
-                if s.profile.calibrated and s.profile.speed_control and \
-                        s.capabilities & (wire.MOTORS | wire.ENCODERS) == (wire.MOTORS | wire.ENCODERS):
-                    await self._send(s, wire.CONFIG, purpose="profile")
+        await self.transport.dispatch(s, packet)
+
+    async def _receive_state(self, s: Session, packet: wire.Packet, now: float):
+        if not s.ready:
+            raise wire.WireError("state before welcome ACK")
+        data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
+        for i, name in enumerate(("encoder_left", "encoder_right")):
+            if s.state.get(name) != data[name]:
+                s.last_change[i] = now
+        if s.profile.calibrated and s.capabilities & wire.ENCODERS:
+            # Fuse the gyro heading only from a running stream (BNO085 100 Hz, WT901 ~30 Hz over Wi-Fi):
+            # the 4 Hz idle keep-alive lags too much to steer on.
+            fresh = s.imu_yaw is not None and now - s.last_imu_at < .25 and s.imu_gap_s < .12
+            s.odom.update(data["encoder_left"], data["encoder_right"], packet.uptime_ms, s.imu_yaw if fresh else None)
+            if s.map:
+                s.map.add_pose(packet.uptime_ms, s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad)
+        s.state = data
+        s.uptime_ms = packet.uptime_ms  # command freshness is anchored to actual state samples
+        s.last_state_at = now
+        s.samples.append(now)
+        s.trajectory.append((s.odom.pose.x_m, s.odom.pose.y_m))
+        if s.goal and s.goal.status == "stopping" and not any(data[k] for k in ("pwm_left", "pwm_right")):
+            if not any(op == wire.STOP for op, _, _ in s.pending.values()):
+                s.goal.status = "reached" if s.goal.error(s.odom.pose) <= s.profile.waypoint_tolerance_m else "fault"
+                s.goal.reason = "" if s.goal.status == "reached" else "coasted outside waypoint tolerance"
+                s.status = s.goal.status
+                self.event(s, f"waypoint {s.goal.status}; error {s.goal.error(s.odom.pose):.3f} m")
+                await self.set_sensors(s, False)
+        return data
+
+    async def _receive_tof(self, s: Session, packet: wire.Packet, now: float):
+        if not s.ready or not s.capabilities & wire.TOF_SENSOR:
+            raise wire.WireError("unadvertised ToF stream")
+        data = wire.unpack_tof(packet.payload)
+        s.tofs[data["sensor"]] = data
+        if s.map and s.odom.previous is not None:
+            s.map.add_frame(data, packet.uptime_ms)
+        s.tof_at[data["sensor"]] = now
+        if data["sensor"] == 0:
+            s.tof = data
+        s.last_tof_at = now
+        return data
+
+    async def _receive_imu(self, s: Session, packet: wire.Packet, now: float):
+        if not s.ready or not s.capabilities & wire.IMU_SENSOR:
+            raise wire.WireError("unadvertised IMU stream")
+        data = wire.unpack_imu(packet.payload)
+        s.imu = data
+        prev_yaw, prev_at = s.imu_yaw, s.last_imu_at
+        s.imu_yaw = yaw_from_quat(*data["quat"])
+        if s.last_imu_at:
+            s.imu_gap_s = .8 * s.imu_gap_s + .2 * min(1.0, now - s.last_imu_at)
+            dt = now - prev_at
+            if prev_yaw is not None and .005 < dt < .3:
+                rate = s.profile.imu_yaw_sign * math.atan2(math.sin(s.imu_yaw - prev_yaw), math.cos(s.imu_yaw - prev_yaw)) / dt
+                s.yaw_rate = .6 * s.yaw_rate + .4 * rate
+        s.last_imu_at = now
+        s.imu_count += 1
+        return data
+
+    async def _receive_ack(self, s: Session, packet: wire.Packet, now: float):
+        if len(packet.payload) != wire.ACK_DATA.size:
+            raise wire.WireError("invalid ACK length")
+        command_seq, result = wire.ACK_DATA.unpack(packet.payload)
+        data = dict(command_seq=command_seq, result=result)
+        pending = s.pending.pop(command_seq, None)
+        if pending is None:
+            raise wire.WireError("ACK references an unknown command")
+        op, _, purpose = pending
+        s.last_command = f"{OP_NAMES[op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
+        if result:
+            if op == wire.SENSORS:
+                s.sensors_control = False
+                self.event(s, f"firmware without sensor control (code {result}); its sensors run while connected")
             elif op == wire.CONFIG:
-                s.speed_mode = True
-                self.event(s, "wheel-speed control configured from the profile")
-                if s.resume_explore is not None:
-                    cfg, s.resume_explore = s.resume_explore, None
-                    asyncio.create_task(self._resume_explore(s, cfg))
-        elif packet.kind == wire.LOG:
-            data = dict(text=packet.payload.decode("utf-8", errors="replace"))
-            self.events.append(f"{s.key}: {data['text']}")
-        else:
-            raise wire.WireError("unexpected device packet type")
+                s.speed_mode = False
+                self.event(s, f"firmware rejected the speed profile (code {result}); guiding with raw PWM")
+            elif op in (wire.DRIVE, wire.DRIVE_SPEED):
+                await self.halt(s, f"drive rejected by firmware (code {result})", "fault")
+            else:
+                raise wire.WireError(f"command {command_seq} rejected: {result}")
+        elif op == wire.WELCOME:
+            s.ready = True
+            s.status = "idle" if s.profile.calibrated else "needs calibration"
+            if s.resume_sensors:
+                s.resume_sensors = False
+                await self.set_sensors(s, True)
+            if s.profile.calibrated and s.profile.speed_control and \
+                    s.capabilities & (wire.MOTORS | wire.ENCODERS) == (wire.MOTORS | wire.ENCODERS):
+                await self._send(s, wire.CONFIG, purpose="profile")
+        elif op == wire.CONFIG:
+            s.speed_mode = True
+            self.event(s, "wheel-speed control configured from the profile")
+            if s.resume_explore is not None:
+                cfg, s.resume_explore = s.resume_explore, None
+                asyncio.create_task(self._resume_explore(s, cfg))
+        return data
+
+    async def _receive_log(self, s: Session, packet: wire.Packet, now: float):
+        data = dict(text=packet.payload.decode("utf-8", errors="replace"))
+        self.events.append(f"{s.key}: {data['text']}")
+        return data
+
+    def _record_received(self, s: Session, packet: wire.Packet, data: dict):
         self.recorder.write(s.key, "rx", session_id=s.session_id, seq=packet.seq,
                             uptime_ms=packet.uptime_ms, kind=packet.kind, data=data,
                             pose=asdict(s.odom.pose) if s.profile.calibrated else None)
@@ -614,18 +600,19 @@ class FleetServer:
                     records=self.recorder.count, robots=robots, events=list(self.events))
 
     async def close(self):
-        if self.closing:
-            return
-        self.closing = True
-        if self.listener:
-            self.listener.close()
-            await self.listener.wait_closed()
-        await self.stop()
-        for s in self.sessions.values():
-            s.writer.close()
-        if self.handlers:
-            await asyncio.gather(*list(self.handlers), return_exceptions=True)
-        self.recorder.close()
+        await self.transport.close()
+
+
+# Preserve the legacy public attributes as writable aliases to their single owner.
+def _owned_attribute(owner, name):
+    return property(lambda self: getattr(getattr(self, owner), name),
+                    lambda self, value: setattr(getattr(self, owner), name, value))
+
+
+for _name in ("sessions", "max_robots"):
+    setattr(FleetServer, _name, _owned_attribute("registry", _name))
+for _name in ("token", "listener", "handlers", "closing", "address", "port"):
+    setattr(FleetServer, _name, _owned_attribute("transport", _name))
 
 
 async def run(args, publish=None, ready=None, shutdown=None):

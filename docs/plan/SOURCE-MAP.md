@@ -1,7 +1,7 @@
 # Source map — Phase 0 extraction index
 
-Source baseline: **`c40581c`**. T01a established the initial index. T02a, T02b and T02c
-implement the firmware destinations described below; other future
+Source baseline: **`c40581c`**. T01a established the initial index. T02a, T02b and T02c implement the firmware destinations; T02d implements
+host transport/registry. Other future
 destinations remain **planned, not implemented** until their extraction card
 lands. Resolve old line references with `git show c40581c:<path>`. Existing
 legacy files remain authoritative for the remaining responsibilities.
@@ -19,7 +19,7 @@ compatibility entry points. T02g verifies the final paths and interfaces against
 | `src/camera_stream.cpp`, `include/camera_stream.h` camera lifecycle and HTTP | **Implemented:** `src/camera/camera_stream.cpp`, `include/camera/camera_stream.h`; legacy header forwards unchanged `camera::` API | T02c |
 | `src/main.cpp:302` USB framing, `:587` banner, `:1002` command dispatch; `include/fleet_wire.h` fleet codec/guard | **Implemented:** `src/protocol/usb.cpp`, `include/protocol/usb.h`, `include/protocol/fleet_wire.h`; legacy fleet codec header forwards | T02c; future contracts T21a |
 | `src/main.cpp:1295` setup and `:1428` loop wiring | **Implemented:** thin `src/main.cpp` delegates to `src/app/runtime.cpp` / `runtime.h` (`app::setup`, `app::loop`) | T02c; boundary gate T02g |
-| `host/fleet_server.py:72` Session, `:128` FleetServer connection/registry responsibilities | `host/rrv2/registry/**`, `host/rrv2/transport/**`; package root `host/rrv2/__init__.py` | T02d |
+| `host/fleet_server.py:72` Session, `:128` FleetServer connection/registry responsibilities | **Implemented:** `host/rrv2/registry/sessions.py` (`TransportSession`, `RobotRegistry`), `host/rrv2/transport/server.py` (`ConnectionServer`, `TransportHooks`); `host/fleet_server.py` retains `Session`/`FleetServer` application adapters | T02d |
 | `host/fleet_server.py:33` load_profiles; `host/fleet_navigation.py:17` Profile | `host/rrv2/config/**` | T02e |
 | `host/fleet_navigation.py:87` Pose, `:98` Odometry, heading/time helpers | `host/rrv2/estimation/**` | T02e |
 | `host/fleet_navigation.py:147` Waypoint, `:159` wheel_speeds, `:201` guide | `host/rrv2/navigation/**` | T02e |
@@ -203,3 +203,81 @@ to the host COBS codec at zero/full-254-byte boundaries and maximum one/two-targ
 payloads. Setup/loop checks cover camera success/failure, bounded closed USB wait,
 and offline/stopped sensors. Existing native fleet guard tests continue through
 the legacy codec shim. These checks and firmware builds make no physical claims.
+
+
+## T02d concrete host transport and registry boundary
+
+`rrv2.registry.TransportSession` owns link fields; `RobotRegistry` owns the
+logical-ID table, active duplicate rejection, fleet capacity and 16-entry
+history eviction. `rrv2.transport.ConnectionServer` owns authentication, TCP
+accept/read/write/close, identity/sequence checks, packet-kind callback dispatch
+and handler tracking. Neither module imports control, navigation, estimation,
+mapping, storage, clients, or `fleet_server`. The injected profile is opaque to
+these modules. `rrv2` and the two child packages have explicit import surfaces.
+
+`fleet_server.Session` remains a temporary application compatibility subclass:
+its first nine arguments and all optional positional/keyword arguments retain
+the baseline order through a constructor shim. Introspection and positional
+pattern matching retain that argument order. `FleetServer` retains its public
+constructor, methods and writable transport/registry attribute aliases. Its
+`_accept`, `_receive` and `_send` adapters remain callable. `start()` still binds
+the legacy `_accept` method. No public launch/import path moved.
+
+### Field ownership
+
+| Owner / fields | Meaning and permitted application interaction |
+|---|---|
+| Registry session: `robot_id`, `session_id`, `writer`, `capabilities`, `firmware`, `peer` | Connection identity/socket and advertised metadata; constructed by the explicit application factory |
+| Registry session: `profile` | Opaque application-owned profile handle; transport/registry never inspect it |
+| Registry session: `rx_seq`, `packets`, `sequence_gaps` | Transport updates after identity/replay checks, before invoking the packet callback |
+| Registry session: `tx_seq`, `pending` | `begin_command` guards connection/backlog and increments the sequence; application command encoder registers the pending operation/purpose before write, and ACK callback correlates/removes it |
+| Registry session: `uptime_ms` | HELLO initializes it; application STATE callback alone refreshes this command-freshness anchor, never LOG/IMU/ToF receipt |
+| Registry session: `ready`, `connected` | Factory defaults remain false/true; application ACK and disconnect callbacks retain original welcome/offline transitions |
+| Registry: `sessions`, `max_robots` | Legacy writable FleetServer aliases; admission remains synchronous and occurs after authentication but before construction/carryover/replacement |
+| Transport: `token`, `listener`, `handlers`, `closing`, `address`, `port` | Legacy writable FleetServer aliases over a single owner; token is never recorded or exposed by snapshots |
+| Application (T02e): `profile` contents, `goal`, `explorer`, `resume_explore`, `resume_sensors`, `explore_faulted`, `last_drive_at`, `status`, `last_command`, `speed_mode`, `sensors_on`, `sensors_control`, `last_change`, `controller` | Control/navigation/profile state and presentation; remains in fleet_server pending explicit domain handles |
+| Application (T02e/T02f): `odom`, `last_state_at`, `state`, `samples`, `imu`, `imu_yaw`, `imu_gap_s`, `yaw_rate`, `last_imu_at`, `imu_count` | Telemetry, estimation and freshness consumed by control; split through estimation/control handles in the next serial cards |
+| Application (T02f): `map`, `trajectory`, `last_tof_at`, `tofs`, `tof_at`, `tof` | Mapping and latest sensor data; transport has no knowledge of these fields |
+| Application server: `profiles`, `recorder`, `events` | Configuration selection, record output and human-readable events remain application-owned |
+
+### Injected callbacks and invocation order
+
+`TransportHooks` names every application crossing; callbacks are synchronous
+unless shown as awaited below. They run inline, without adding tasks/queues or
+changing when existing awaits occur.
+
+| Hook | Current application adapter / invocation |
+|---|---|
+| `create_session(first, writer, capabilities, firmware)` | `_create_session`: choose the profile and construct the compatibility Session after admission |
+| `prepare_session(s, old, first)` | `_prepare_session`: existing <60 s/nondecreasing-uptime odometry/map/exploration carryover before registry replacement; no waypoint resumption |
+| `registered(s, first, carried)` | `_registered`: HELLO recording and connected event, after replacement and TCP_NODELAY |
+| awaited `started(s)` | `_started`: await WELCOME, then create the existing controller task |
+| awaited `packet_handlers[kind](s, packet, now)` | `_receive_state`, `_receive_tof`, `_receive_imu`, `_receive_ack`, `_receive_log`; unchanged domain statements, capability/readiness guards and awaits, returning decoded record data |
+| `received(s, packet, data)` | `_record_received`: record decoded packet/pose after its callback succeeds; no record on rejected packet |
+| `error(s_or_none, exception)` | `_connection_error`: existing rejection or connection-closed event text, retaining the same caught exception classes |
+| awaited `disconnect(s)` | `_disconnect`: cancel/gather controller, attempt STOP, clear connected/ready, mark offline/goal fault, append offline event; transport then closes writer, awaits close and discards handler |
+| awaited `stop()` | Existing application `stop`: after listener closes during server shutdown, before all session writers close |
+| `closed()` | Recorder close after transport handlers finish |
+
+The compatibility Session is **staged application code, not a permanent shared
+cross-lane mutable object**. T02e/T02f may move its domain fields/callback bodies
+into their owned modules and update the factory/wiring without modifying any
+transport/registry implementation. T21a/T02g must replace cross-domain mutation
+with their explicit handles/snapshots before parallel work. Callback acceptance
+of a TransportSession does not grant another lane ownership of the class or of
+other domains' fields. This extraction does not freeze new service contracts.
+
+Preserved limits and behavior: 8 concurrent accept handlers, 4 default/maximum
+active robots, 16 retained identities, 8 pending command cap, 2 s initial HELLO
+read, 1 s subsequent read, 200 ms drain, 300 ms writer-close wait, 300 ms command
+lease, unchanged controller timeouts and synchronous recording. Active duplicate
+IDs are rejected even with valid credentials; no replacement/recovery policy was
+introduced. Reconnect carries odometry/map/trajectory and exploration/sensor
+intent only under the original conditions, resetting odometry anchoring.
+
+`host/tests/foundation/test_host_transport_extraction.py` characterizes legacy
+constructor compatibility, registry admission/history, domain-independent
+imports, real loopback authentication/duplicates/teardown, independent callback
+dispatch, identity/session/replay rejection, exact read/write/close deadlines and
+teardown order, carryover boundaries, command wrap/backlog and stalled writes.
+These are software/fake-device checks; no hardware was operated.
