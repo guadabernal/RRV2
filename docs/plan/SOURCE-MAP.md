@@ -525,3 +525,85 @@ Per D042, these shared foundation characterizations remain contracts-owned after
 Phase 0. T19a's intentional startup-policy change requires an approved,
 capability-aware contracts test migration; T02g must track that dependency.
 The legacy failure/startup assertions must not be silently waived or deleted.
+
+## T02i immutable host inputs and optional lifecycles
+
+`rrv2.protocol.types` supplies shared frozen `Revision`, `Ok`/`Error`/`Code`,
+`Result` and bounded `ReadOnlyJSON` helpers. `freeze_json` detaches recursively,
+rejects cycles/nonfinite values/invalid keys, caps depth at 32 and compact UTF-8
+JSON at 65536 bytes, and preserves signed64/u64 integers exactly. This generic
+in-process helper does not impose the configuration document's 2**53 bound.
+`rrv2.config.snapshot.ConfigSnapshot` validates an already-resolved document,
+identity, canonical bytes/hash, calibration revision and immutable tree; it does
+not resolve layers, migrate profiles or manufacture activation acknowledgments.
+`rrv2.config.runtime.snapshot_for(profile)` returns None until T03b implements
+lookup. Construction of an active record requires a nonzero epoch; only the
+future acknowledged activation owner may supply one.
+
+`runtime.session.Session.__post_init__` looks up and binds one identical snapshot
+before legacy Odometry/map initialization. Its existing dataclass fields,
+constructor positions, matching, default factories and clock calls are preserved;
+configuration is dynamic private storage, not another dataclass field.
+`estimation.state.EstimationState` and `mapping.state.MappingState` expose
+`bind_config`, `prepare_config` and read-only `config_snapshot` inputs.
+**prepare_config is pure preflight and returns a non-failing pointer-swap commit:
+no callbacks, suspension, domain allocations, hardware or additional mutation/irreversible effects
+may be added to that commit.** Session prepares both owners before either commit,
+then publishes its shared control read. A rejected preparation leaves all three
+consumers on the old snapshot. Future owner validation belongs in preparation.
+
+`FleetServer.activate_config(key, session_id)` delegates to
+`MissionControl.activate_config`; its narrow `ControlHandle.activate_config`
+effect refreshes through snapshot_for, fences the captured session identity,
+checks control-owned eligibility, and binds synchronously with no await. The
+default eligibility rejects absent/disconnected/unready/stale/future STATE,
+unknown or nonzero PWM, outstanding commands and active/resumable missions;
+it uses the existing .35-second STATE freshness threshold. Snapshot robot ID
+must match. This is an explicit input-update seam, not configuration persistence,
+physical stopping verification, a new stop policy or permission to arm. No legacy
+path invokes it automatically. Future control activation can use the existing
+handle without taking runtime ownership.
+
+`navigation.service`, `camera.service` and `api.service` each expose owner-local
+`create_runtime_service(RuntimePorts)` returning an inert start/close adapter.
+`runtime.services.Services` creates them in that order after the existing fleet
+listener starts. No factory starts a task; all defaults add zero subscriptions,
+queues, threads, endpoints or policies. Factories receive frozen `RuntimePorts`
+from `api.client`: narrow ClientAPI, immutable configuration lookup, the control
+service-command callback and an owner-scoped subscription callback. The optional
+service ClientAPI retains detached read shapes, redacts the fleet credential and
+URL credentials, and redirects legacy command slots to the rejecting control
+callback; the existing embedded GUI ClientAPI remains unchanged. New service
+commands must use `MissionControl.service_command(ServiceCommand)`, which rejects
+all gate operations as unsupported before interpreting future payload schemas.
+It neither grants authority nor silently invokes a legacy motion operation.
+
+Subscriptions are synchronous owner-loop callbacks with eight listeners maximum
+per service, detached immutable `ServiceEvent` envelopes capped at 65536 encoded
+bytes, idempotent cancellation and no delivery after close. Lazy producers avoid
+copying/encoding/additional clock reads when no matching listener exists.
+Publication is at successful registry registration/disconnection, recorded
+STATE/IMU/ToF dispatch, config input update and control-mediated reset. Payloads
+are allowlisted numeric/identity/revision records; raw LOG, HELLO bytes, firmware
+text, exception details and credentials are excluded. Health/map_revision remain
+reserved topics until owners supply actual events; no synthetic revisions or
+health data are invented. Listener exceptions or awaitable returns cancel only
+that subscription and append a fixed redacted failure notice to the existing
+bounded event deque. No subscriber may block, await or reenter mutation.
+
+On startup failure, the runtime closes the listener and attempts reverse service
+cleanup, including a service whose start partially ran, then recorder closure;
+factory/start exceptions remain the original startup error. Normal teardown keeps
+legacy listener → stop → writers → handler join ordering, then closes services
+API → camera → navigation and awaits `Recorder.aclose`. Close attempts continue
+after a service error; recorder closure runs finally. The default aclose calls
+legacy close immediately without suspension. `TransportHooks.closed` calls once
+and awaits only awaitable results, retaining synchronous callback compatibility
+and original exceptions. T15a may add an awaited drain behind the owner seam.
+
+`host/tests/foundation/test_host_lifecycle_seams.py` uses validated fixtures,
+replacement owner factories, real loopback listeners and fake writers to verify
+these hooks, atomic rejection, exact u64s, bounded ownership, credential omission,
+subscriber faults, partial-start cleanup and delayed recorder drain. Existing
+extraction characterizations remain unchanged. Builds/simulation do not establish
+physical stopping, calibration, radio or hardware outcomes.

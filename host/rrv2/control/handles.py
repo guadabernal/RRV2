@@ -31,6 +31,7 @@ class ControlInputs:
     last_imu_at: float
     tofs: object
     tof_at: object
+    config_snapshot: object
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class ControlHandle:
     close: Callable
     mark_ready: Callable
     mark_disconnected: Callable
+    activate_config: Callable | None = None
 
 
 # Deliberately enumerated, read-only inputs; never forward arbitrary attributes.

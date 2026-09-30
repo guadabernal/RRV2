@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import math
 import time
 
@@ -14,6 +14,28 @@ from .commands import OP_NAMES
 from .exploration import Explorer, sector_ranges_mm
 from .handles import ControlHandle
 from .state import ControlState
+
+from rrv2.protocol.types import Code, Error, Ok, ReadOnlyJSON, freeze_json, uint
+
+
+@dataclass(frozen=True)
+class ServiceCommand:
+    robot_key: str
+    kind: str
+    request_id: int
+    payload: ReadOnlyJSON
+
+    def __post_init__(self):
+        uint(self.request_id, 64)
+        if (type(self.robot_key) is not str or not 12 <= len(self.robot_key) <= 16
+                or any(c not in '0123456789abcdef' for c in self.robot_key)):
+            raise ValueError('invalid command robot key')
+        if self.kind not in ('acquire', 'renew', 'release', 'drive', 'stop', 'reset',
+                             'demand', 'configure', 'waypoint', 'reserve'):
+            raise ValueError('invalid service command kind')
+        envelope = freeze_json(dict(robot_key=self.robot_key, kind=self.kind,
+                                    request_id=self.request_id, payload=self.payload))
+        object.__setattr__(self, 'payload', envelope['payload'])
 
 
 class MissionControl:
@@ -28,6 +50,30 @@ class MissionControl:
     @property
     def closing(self):
         return self._closing()
+
+    async def service_command(self, command=None, *args, **kwargs):
+        # Reject before interpreting any future domain payload or causing effects.
+        if type(command) is not ServiceCommand:
+            return Error(Code.INVALID)
+        return Error(Code.UNSUPPORTED)
+
+    def config_stopped(self, s):
+        age = time.monotonic() - s.last_state_at
+        return (s.connected and s.ready and s.last_state_at > 0 and 0 <= age <= .35
+                and s.capabilities & (wire.MOTORS | wire.ENCODERS) == (wire.MOTORS | wire.ENCODERS)
+                and not s.pending and not s.control.explorer
+                and not s.control.resume_explore and not s.control.explore_faulted
+                and not (s.control.goal and s.control.goal.status in ('moving', 'stopping'))
+                and all(type(s.state.get(k)) is int and s.state[k] == 0
+                        for k in ('pwm_left', 'pwm_right')))
+
+    def activate_config(self, key, session_id):
+        s = self.sessions.get(key)
+        if s is None or s.session_id != session_id:
+            return Error(Code.STALE)
+        if not s.activate_config:
+            return Error(Code.UNSUPPORTED)
+        return s.activate_config()
 
     async def _send(self, s, *args, **kwargs):
         await s.send(*args, **kwargs)

@@ -10,7 +10,7 @@ import asyncio
 from collections import deque
 from copy import copy, deepcopy
 from types import MappingProxyType
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 import re
 import time
@@ -31,6 +31,9 @@ from rrv2.navigation import Waypoint, guide, wheel_speeds
 
 from rrv2.storage.recorder import Recorder
 from rrv2.runtime.session import Session
+from rrv2.runtime.services import Services, redact
+from rrv2.config import runtime as config_runtime
+from rrv2.protocol.types import Code, Error, Ok
 from rrv2.runtime.paths import ROOT, DEMO_TOKEN
 from rrv2.api.client import ClientAPI, ClientProfile, ClientRobot, MapReader
 
@@ -46,6 +49,7 @@ class FleetServer:
         self.registry = RobotRegistry[Session](max_robots)
         self.recorder = Recorder(capture_dir)
         self.events = deque(maxlen=40)
+        self._services = Services(self.events.append)
         self.control = MissionControl(
             lambda: {key: self._control_handle(s) for key, s in self.sessions.items()},
             lambda: self.closing)
@@ -56,10 +60,47 @@ class FleetServer:
             packet_handlers={wire.STATE: self._receive_state, wire.TOF: self._receive_tof,
                              wire.IMU: self._receive_imu, wire.ACK: self._receive_ack,
                              wire.LOG: self._receive_log},
-            received=self._record_received, stop=self.stop, closed=self.recorder.close))
+            received=self._record_received, stop=self.stop, closed=self._closed))
 
     async def start(self, bind: str = "0.0.0.0", port: int = 7447):
         await self.transport.start(bind, port, self._accept)
+        try:
+            legacy = self.client_api
+            secret = self.token.decode('ascii')
+            client = replace(legacy, snapshot=lambda: redact(legacy.snapshot(), secret),
+                robot=lambda key: replace(legacy.robot(key), camera_url=redact(legacy.robot(key).camera_url, secret)),
+                read_profiles=lambda: MappingProxyType({key: replace(profile,
+                    name=redact(profile.name, secret), camera_url=redact(profile.camera_url, secret))
+                    for key, profile in legacy.profiles.items()}))
+            # Legacy embedded GUI commands are not authority ports for new services.
+            client = replace(client, **{name: self.control.service_command for name in
+                ('explore', 'stop', 'reset_map', 'reset_maps', 'forward', 'waypoint', 'sensors')})
+            await self._services.start(client, self._config_for, self.control.service_command)
+        except BaseException:
+            try:
+                await self.close()
+            except BaseException:
+                self.events.append('service startup cleanup failed')
+            if not self._services._closed:
+                try:
+                    await self._closed()
+                except BaseException:
+                    self.events.append('service cleanup failed')
+            raise
+
+    def _config_for(self, key):
+        s = self.sessions.get(key)
+        return s.config_snapshot if s else None
+
+    async def _closed(self):
+        try:
+            await self._services.close()
+        finally:
+            await self.recorder.aclose()
+
+    def activate_config(self, key, session_id):
+        return self.control.activate_config(key, session_id)
+
 
     def event(self, session: Session, text: str):
         self.events.append(f"{session.profile.name} [{session.key}]: {text}")
@@ -105,6 +146,9 @@ class FleetServer:
         self.event(s, "reconnected; odometry and map carried over" + (", exploration resuming" if s.resume_explore else "")
                    if carried else "connected; local odometry origin reset")
 
+        self._services.publish('registry', s.key, lambda: dict(session_id=s.session_id,
+                               connected=s.connected, capabilities=s.capabilities))
+
     async def _started(self, s):
         await self.control.started(self._control_handle(s), lambda: self._controller(s))
 
@@ -116,6 +160,7 @@ class FleetServer:
 
     async def _disconnect(self, s):
         await self.control.disconnect(self._control_handle(s))
+        self._services.publish('registry', s.key, lambda: dict(session_id=s.session_id, connected=False))
 
     async def _receive(self, s: Session, packet: wire.Packet):
         await self.transport.dispatch(s, packet)
@@ -171,6 +216,10 @@ class FleetServer:
                             uptime_ms=packet.uptime_ms, kind=packet.kind, data=data,
                             pose=asdict(s.odom.pose) if s.profile.calibrated else None)
 
+        topic = {wire.STATE: 'state', wire.TOF: 'tof', wire.IMU: 'imu'}.get(packet.kind)
+        if topic:
+            self._services.publish(topic, s.key, lambda: data)
+
     def _can_move(self, s: Session):
         return self.control._can_move(self._control_handle(s))
 
@@ -218,6 +267,7 @@ class FleetServer:
         # decoded ToF frames remain lists, but are detached from mapping storage.
         readers = {
             "key": lambda: s.key, "session_id": lambda: s.session_id,
+            "config_snapshot": lambda: s.config_snapshot,
             "profile": lambda: copy(s.profile), "connected": lambda: s.connected,
             "ready": lambda: s.ready, "capabilities": lambda: s.capabilities,
             "pending": lambda: MappingProxyType(dict(s.pending)),
@@ -233,6 +283,21 @@ class FleetServer:
         def reset():
             s.odom = Odometry(s.profile)
             s.mapping.reset(s.profile.calibrated)
+            self._services.publish('reset', s.key, lambda: dict(session_id=s.session_id))
+
+        def activate_config():
+            if self._services._publishing:
+                return Error(Code.BUSY)
+            snapshot = config_runtime.snapshot_for(s.profile)
+            if self.sessions.get(s.key) is not s:
+                return Error(Code.STALE)
+            if not self.control.config_stopped(self._control_handle(s)):
+                return Error(Code.NOT_READY)
+            s.bind_config(snapshot)
+            self._services.publish('config', s.key, lambda: dict(
+                readiness=snapshot.readiness if snapshot else 'unconfigured',
+                hash=snapshot.revision.active_hash.hex() if snapshot else None))
+            return Ok(None)
 
         def disconnected():
             s.connected = s.ready = False
@@ -241,7 +306,7 @@ class FleetServer:
             s.control, lambda name: readers[name](), lambda *a, **kw: self._send(s, *a, **kw),
             lambda text: self.event(s, text),
             lambda event, **data: self.recorder.write(s.key, event, **data),
-            reset, s.writer.close, lambda: setattr(s, "ready", True), disconnected)
+            reset, s.writer.close, lambda: setattr(s, "ready", True), disconnected, activate_config)
 
     @property
     def client_api(self) -> ClientAPI:
