@@ -1,6 +1,6 @@
 # T02h – Add firmware lifecycle extension hooks
 
-Status: ready | Lane: foundation | Branch: task/T02h
+Status: in-progress | Lane: foundation | Branch: task/T02h
 Depends on: T21a
 Original task: 2
 
@@ -69,4 +69,4 @@ Session boundary:
 - Done: Integrator created this bounded prerequisite after the T21a adapter audit; no implementation started.
 - Next: Wait for dependencies to be done on main and exclusive assignment, then implement only this card.
 - Gotchas: Defaults must preserve behavior; later feature ownership is not permission to activate those features here.
-- Branch state: Not started. Record base main SHA, last implementation commit, exact dirty/untracked state, commands/results and requests before stopping.
+- Branch state: Created `task/T02h` from main `0abfc223890e0c248cbfd46bcf329a32d66a287b` at `/Users/gbernal/dev/RRV2-T02h`. Start commit contains coordination only; no implementation yet.
