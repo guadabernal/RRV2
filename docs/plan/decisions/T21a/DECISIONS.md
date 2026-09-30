@@ -26,3 +26,10 @@ Use `date | ID | decision | rationale | affected contracts | status`. The integr
   host services/negotiation under lane ownership. Integrator splits scaffolding
   serially into T02h/T02i/T02j before T02g rather than treating prose as reachable
   runtime wiring. This task implements contracts only, not those adapters.
+
+- 2026-09-30 | T21a-D5 | Add typed authenticated feature-dispatch and exact
+  acquisition-stamp provider callbacks to the required gate policy seam. | Without
+  these bindings, new config/authority messages and stamped measurements would
+  require later network/runtime edits outside lane ownership. | gate-adapters.md;
+  integrator amendments `709728d` and `1758329` establish serial prerequisites
+  and narrow adapter ownership. | Proposed for acceptance with T21a.

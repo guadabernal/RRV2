@@ -77,8 +77,9 @@ network owner binds these narrow callbacks once from its private credentials. Re
 now_us:U64,connect_timeout_ms:U32,config:ConfigSnapshot|None,
 capabilities:U32)` is detached. `Disposition(mode:legacy|negotiating|active|closed,
 actions:tuple[Action,...],dispatch_legacy:bool)` ≤8 actions, total encoded bytes
-≤4096. `Action(kind:send|stop|defer_start|resume_start|set_version|close,
-frame:Frame|None)`; non-send has no frame except set_version carries the validated
+≤4096. `Action(kind:send|stop|defer_start|resume_start|set_version|close|deliver,
+frame:Frame|None,event:FeatureEvent|None)`; event is set only for deliver.
+Non-send has no frame except set_version carries the validated
 NEGOTIATE frame. Runtime owns defer/resume of controller/config/sensor ACK effects;
 network owns ordered frame writes, drain barriers and parser version switch.
 `stop` goes through control callback, never direct GPIO. Side effects execute in
@@ -122,3 +123,131 @@ then audits all callbacks/imports/ownership, verifies unchanged v1 characterizat
 and seals the gate. No feature lane starts until all prerequisites and T02g are
 done on main. The matrix is a required interface specification, not permission
 for T21a or a future lane to edit an unassigned path.
+
+## Typed feature delivery and measurement source hooks (T02j)
+
+Negotiation actions alone are insufficient. T02j additionally binds the following
+protocol-owned records/callbacks in `include/protocol/features.h` and
+`host/rrv2/protocol/features.py` (declarations/inert adapters only at the gate).
+These are in-process parsed types, not packed native wire structs. Protocol owns
+field/token/schema validation and encoding; domain owners receive authenticated,
+credential-free typed values. Unknown/unsupported requests return an explicit
+unsupported result, never silently fall through into legacy command execution.
+
+Common `RequestMeta(identity:Identity,command_seq:U32)` identifies a validated
+current connection. `FeatureRequest` is the following closed tagged union:
+
+- `ConfigRequest(meta,action:begin|chunk|commit|abort,transaction_id:U64,
+  total_bytes:U32,schema_version:U32,hash:Hash,offset:U32,data:bytes)`; only fields
+  belonging to the selected subtype are populated; unused scalars/hash/data are
+  zero/empty. Bounds/layout/idempotency come from fleet-v2.md, data≤4051 bytes.
+- `AuthorityRequest(meta,action:acquire|renew|release,owner_id:U64,
+  authority_epoch:U64,config_epoch:U32,lease_ms:U16,active_hash:Hash)`.
+- `MotionRequest(meta,opcode:welcome|drive|drive_speed|stop|sensors,
+  owner_id:U64,authority_epoch:U64,config_epoch:U32,observed_state_id:U64,
+  active_hash:Hash,left:I32,right:I32,lease_ms:U16,demand:bool)`;
+  body domains follow exact wire opcode; unused fields zero. No raw token remains.
+- `WireReservation(meta,action:request|grant|release|deny,
+  coordinator_epoch:U64,grant_id:U64,owner_id:U64,expires_us:DeviceUs,
+  path_id:Id,zones:tuple[Id,...])`, ≤16 zones, exact protocol bounds.
+
+Replies/events are a closed union `FeatureEvent`:
+`CommandResult(meta,result:U8)` for ACK, `ConfigResult(meta,transaction_id:U64,
+result:U8,revision:Revision,requested_hash:Hash)` for transaction RESULT,
+`Event` from diagnostics.md, `Sample` from sensors.md, or `WireReservation`.
+An absent active config uses zero Revision, per wire contract. ConfigResult
+contains durable-active only when the control/config owner proves it. Neither
+protocol nor transport may convert successful queue admission to an active ACK.
+
+`FeatureHooks` is bound once, with application lifetime callbacks:
+
+- `control(request:ConfigRequest|AuthorityRequest|MotionRequest)->Result[tuple[FeatureEvent,...]]`
+- `navigation(request:WireReservation)->Result[tuple[FeatureEvent,...]]`
+- `received(event:FeatureEvent)->Result[None]`
+- `read_revision()->Revision|None`
+- `capture_state()->Result[StateSample]`
+- `sample_stamp(kind:U8,sensor_index:U8,sample_seq:U32)->SampleStamp|None`
+
+`FeatureReplyBuffer` is caller-owned fixed storage for eight FeatureEvent values
+and 4096 total encoded bytes, with explicit count/used_bytes. Views borrow only
+for the callback; asynchronous owners copy within their separate admitted budgets.
+One callback invocation returns ≤8 replies with combined encoded size≤4096;
+ordinary errors produce the documented typed rejection/ACK, while an invalid
+callback result closes/disarms. Synchronous firmware calls finish on the owning
+loop without disk/network waits; staging bytes are copied only within the owner's
+allocated capacity. Slow persistence uses a bounded owner work slot and later
+`emit(event:FeatureEvent)->Submit` callback into the protocol outbound policy;
+completion is correlated by meta/transaction and rechecks current session before
+sending. No owner has a socket/writer. Host callbacks may be awaitable on the
+owner loop; slow work still returns admission then a later completion event,
+never blocks the transport reader on storage. Delayed replies to a replaced
+session are discarded with explicit loss, not rebound to the new connection.
+
+`SampleStamp(acquisition_id:U64,acquired_us:DeviceUs,revision:Revision)` is exactly
+the v2 measurement prefix information. `StateSample(encoder_left:I32,
+encoder_right:I32,pwm_left:I32,pwm_right:I32,stamp:SampleStamp)` is one coherent
+control-owned encoder/output snapshot; STATE network metrics remain transport-owned.
+`sample_stamp` returns metadata for the exact previously captured ToF/IMU sequence,
+not the newest sample or serialization time. A lookup miss cannot fabricate an
+acquisition ID; v2 measurement is rejected/counted until a fresh coherent sample
+arrives. Identity/host arrival fields are attached by protocol/host transport;
+firmware samples do not know host clocks. Local storage for pending stamp lookup
+has a fixed four-entry ring per stream (three ToF + one IMU); lookup ambiguity
+across wrap is rejected. Samples coalesced before send lose both payload and stamp
+as one unit. Gate defaults return None/unsupported and retain unchanged v1 sender.
+
+The per-session policy adds exact calls
+`dispatch(request:FeatureRequest)->Result[tuple[FeatureEvent,...]]`,
+`encode_event(event:FeatureEvent)->Result[Frame]`, and
+`encode_measurement(kind:U8,legacy_payload:bytes,stamp:SampleStamp)->Result[Frame]`.
+Only an active negotiated capability permits dispatch/encoding. Protocol parses
+and validates the entire typed request before invoking FeatureHooks, including
+current robot/boot/session identity and credential checks. Control still validates
+current authority/expiry/config and safety locally; parse success is not permission.
+On receive, a `deliver` Action carries one `FeatureEvent` instead of Frame;
+Disposition retains max8 actions/4096 encoded bytes, and dispatch_legacy=false
+prevents duplicate legacy handling. `deliver` invokes the bound received callback.
+
+Required exact domain scaffolding paths/binding:
+
+- `include/control/service.h`, `src/control/service.cpp` provide
+  `control::dispatchFeature(const FeatureRequest&,FeatureReplyBuffer&)->Result`,
+  `control::readRevision(Revision&)->bool`,
+  `control::captureState(StateSample&)->bool`. Gate defaults return unsupported/
+  false. T04b/T05a implement configuration/authority dispatch behind this owned seam;
+  motor authority and durable configuration remain control-owned.
+- `include/sensors/service.h`, `src/sensors/service.cpp` add
+  `sensors::sampleStamp(uint8_t kind,uint8_t sensor,uint32_t seq,SampleStamp&)->bool`,
+  default false; T05b/T11b populate acquisition metadata at acquisition boundaries.
+- `include/navigation/service.h`, `src/navigation/service.cpp` expose analogous
+  `navigation::dispatchFeature` for reservation requests, default unsupported.
+- `include/network/fleet_network.h`, `src/network/fleet_network.cpp` add an optional
+  `FeatureHooks` binding to `fleetBegin`, preserving the existing four-callback
+  overload. `src/app/runtime.cpp` binds named control/sensor/navigation callbacks
+  once. Network calls protocol dispatch for negotiated messages and the measurement
+  policy wrapper for emitted samples; legacy default takes the original path.
+- Host `TransportHooks` gains optional typed feature dispatch/event callbacks;
+  `runtime/server.py` wires `MissionControl.receive_feature`,
+  `EstimationState.receive_feature`, `MappingState.receive_feature` (existing owner
+  files), and navigation's runtime service callback. Exact host signatures are
+  `async MissionControl.receive_feature(event:FeatureEvent)->Result[None]`,
+  `EstimationState.receive_feature(sample:Sample)->Result[Estimate]`,
+  `EstimationState.snapshot_estimate()->Estimate|None`,
+  `MappingState.receive_feature(sample:Sample,estimate:Estimate|None)->Result[None]`,
+  and `async navigation RuntimeService.receive_feature(event:FeatureEvent)->Result[None]`.
+  Runtime forwards the successful STATE estimate to mapping with the same sample;
+  ToF gets a detached current estimate or None, never a mutable odometry handle.
+  Gate implementations return
+  unsupported without side effects; legacy handlers remain untouched. Runtime
+  routes Sample STATE/IMU to estimator and TOF to mapping with the same immutable
+  ConfigSnapshot; config/authority result to control, health to bounded service
+  subscribers and redacted recorder. `rrv2.control.mission` supplies the outbound
+  typed request callback through protocol encode rather than directly writing a
+  frame. T21b then implements wire policy, T04b/T05a and mapping cards implement
+  owner behavior, with no post-gate edit to another lane's transport/runtime.
+
+These additional control/sensor host and firmware paths require the integrator's
+narrow T02j ownership amendment. Gate fakes must prove config/authority/reservation
+reaches exactly one owner, rejected authentication reaches none, async completion
+is session-fenced, and exact sample metadata survives encode/decode without
+changing the legacy path. Declaration-only unreachable callbacks do not pass.
