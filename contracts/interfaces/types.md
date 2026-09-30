@@ -68,3 +68,9 @@ Python namespace mapping (T02i): shared `Revision`, `Ok`, `Error`, `Code`,
 `rrv2.protocol.types`. `ConfigSnapshot` lives in `rrv2.config.snapshot`;
 `RuntimePorts`/`ServiceEvent` in `rrv2.api.client`, and `ServiceCommand` in
 `rrv2.control.mission`. These are in-process values, not wire serialization.
+
+REQ-T02j-1 canonical native vocabulary lives in `include/protocol/types.h`;
+Python common values extend `rrv2.protocol.types`. Feature requests/events,
+Sample/Estimate, sample/state metadata and FeatureHooks live in
+`include/protocol/features.h` and `rrv2.protocol.features`. These are shared
+contracts-owned records; domain owners must not define incompatible private copies.

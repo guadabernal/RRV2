@@ -1,31 +1,15 @@
-# T02j – Bind protocol session policy adapters
+# T02j – Define bounded protocol feature vocabulary
 
 Status: ready | Lane: foundation | Branch: task/T02j
 Depends on: T02i
 Original task: 2
 
 Owns (may edit):
-- `host/rrv2/protocol/session.py`
-- `host/rrv2/protocol/__init__.py`
-- `include/protocol/session.h`
-- `include/protocol/features.h`
+- `host/rrv2/protocol/types.py`
 - `host/rrv2/protocol/features.py`
-- `host/rrv2/transport/server.py`
-- `host/rrv2/registry/sessions.py`
-- `host/rrv2/runtime/**`
-- `host/rrv2/control/mission.py`
-- `host/rrv2/estimation/state.py`
-- `host/rrv2/mapping/state.py`
-- `src/app/runtime.cpp`
-- `include/control/service.h`
-- `src/control/service.cpp`
-- `include/navigation/service.h`
-- `src/navigation/service.cpp`
-- `host/rrv2/navigation/service.py`
-- `include/sensors/service.h`
-- `src/sensors/service.cpp`
-- `src/network/fleet_network.cpp`
-- `include/network/fleet_network.h`
+- `include/protocol/types.h`
+- `include/protocol/features.h`
+- `contracts/interfaces/types.md`
 - `host/tests/foundation/**`
 - `docs/plan/SOURCE-MAP.md`
 - `docs/plan/tasks/T02j-bind-protocol-session-policy-adapters.md`
@@ -39,6 +23,9 @@ Reads (context only):
 - `docs/plan/SOURCE-MAP.md`
 - `contracts/interfaces/gate-adapters.md`
 - `contracts/interfaces/types.md`
+- `contracts/interfaces/sensors.md`
+- `contracts/interfaces/estimation.md`
+- `contracts/interfaces/diagnostics.md`
 - `contracts/protocol/fleet-v2.md`
 
 Must not edit:
@@ -48,33 +35,31 @@ Must not edit:
 - docs/plan/INTEGRATION.md
 - scripts/agent/**
 - .codex/**
-- contracts/**
+- contracts/** except contracts/interfaces/types.md for namespace mapping only; no semantic redesign.
 - include/robot_local.h
 - configs/fleet.local.json
-- Other task cards/decision inboxes and all paths outside Owns. Request contract amendments from the integrator; do not silently redesign T21a.
+- Other task cards/inboxes and any paths outside Owns. Request amendments before outside edits.
 
-Goal: Route framing and lifecycle decisions through the protocol-owned per-session policy seam frozen by T21a. The default policy preserves v1 bytes, validation, timing and side effects; live negotiation remains T21b.
+Goal: Define the shared bounded values and callback vocabulary required by the T21a protocol policy contract in Python and C++. This is inert type scaffolding only; real host and firmware caller binding belongs to T02k and T02l, and live negotiation remains T21b.
 
-Baseline findings (current extraction snapshot `de7fd71`; historical baseline remains `c40581c`):
-- At de7fd71, host/rrv2/transport/server.py:56 directly calls Packet.encode; lines75/90 directly call legacy read_packet. Runtime starts the controller during _started and WELCOME ACK can issue CONFIG, so a later negotiation policy needs reachable defer/resume hooks.
-- At de7fd71, src/network/fleet_network.cpp:23 fixes rx to HEADER_SIZE + MAX_COMMAND (76 bytes); receive at line86 accepts only v1 command lengths37/39/50. T21b owns protocol files, not this caller. Receive capacity, selected framing, authenticated dispatch and queued frame formation need protocol-owned seams with legacy defaults.
-- Current transport limits remain 2s first HELLO, 1s subsequent read, 200ms drain, 300ms close; firmware disconnect/retry/queue logic is unchanged by this refactor.
+Baseline findings (source references frozen at accepted T02i `a13a7d3b2a38ad62d6e3f9a36b1ea2c7ae41ec72`; historical baseline `c40581c`):
+- host/rrv2/protocol/types.py:1 contains Revision/Result/JSON only; no native types.h exists. gate-adapters.md requires common typed request/event/sample records, so private domain substitutes would conflict.
+- host/rrv2/transport/server.py:57 directly encodes Packet and accept uses legacy read_packet; runtime/control split controller start and WELCOME ACK CONFIG/resume effects. T21b does not own these callers.
+- src/network/fleet_network.cpp:23 fixes RX to76bytes; receive:86 accepts only v1 command lengths37/39/50. TX is8192bytes with retained partial-write offset. These defaults are compatibility obligations, not proposed fixes.
+- REQ-T02j-1/2 found a 900–1400-line combined implementation. Split vocabulary, host executor and native executor serially; every original criterion remains required before T02g.
 
 Acceptance criteria:
-- Implement the T21a bounded typed FeatureHooks dispatch/read seam: config/authority/motion reach only control, measurement metadata reaches only its estimator/mapper owners, and firmware sample stamps refer to the exact emitted acquisition. Default handlers return unsupported/None without changing v1 effects; no fabricated timestamp/calibration/authority. Prove real caller reachability with fakes.
-- Provide default host/C++ session policies matching gate-adapters.md, with explicit credential boundary, authenticated context, bounded dispositions and selected framing. Keep the existing v1 CommandGuard and all v1 malformed/replay handling unchanged.
-- Wire begin/receive/tick/close, framing/capacity/encoding and ordered effects into real network/runtime paths. Preserve default read/write deadlines, frame limits, queue behavior, motor callbacks and ACK ordering; no v2 advertisement/negotiation enabled.
-- Use injected fake policies to prove legacy start/ACK effects can be deferred, bounded sends/drain barriers occur in order, parser changes require explicit selected state, and failures stop/close before later actions. Exercise actual Python transport and native firmware adapters, not only pure policy methods.
-- Test fragmented/coalesced input, truncated/oversize frames, wrong identity/session, partial writes and policy teardown with the default policy and representative fake dispositions. No secret bytes may enter exposed contexts, events or logs.
-- Ensure T21b can implement selection inside its existing Owns without another mandatory transport/runtime patch; identify unresolved hooks through a committed request instead of accepting a decorative adapter.
-- Update SOURCE-MAP and record future feature activation explicitly. Keep live negotiation, config transaction handling and new authority behavior out of this card.
-- Run exact full host pytest and all twelve firmware builds from AGENTS.md; record results and meaningful new tests. `scripts/agent/check-ownership.sh T02j` must pass.
-- Commit complete handoff, task-local decisions and resolved request provenance. Do not claim hardware validation.
+- Implement shared Identity/LegacyIdentity, Revision/Result, Stamp, Pose2, Velocity and Submit primitives in the canonical protocol types modules; reuse existing Python Revision/Result identity. Define only the required closed FeatureRequest/FeatureEvent records, Sample/Estimate, SampleStamp/StateSample, FeatureHooks and bounded reply/disposition values from gate-adapters.md. Document exact namespaces in types.md without redesigning semantic contracts.
+- Use immutable detached Python records with strict scalar domains (bool excluded for integers), finite numeric data, closed tags, subtype-unused fields, identity/revision checks and documented payload/string/collection limits. Native equivalents use explicit lengths and caller-owned fixed storage/borrowed call-lifetime views; no dynamic allocation, hidden large stack arrays or socket/runtime/GUI dependency.
+- Enforce max8 reply/actions and4096 combined encoded-byte budgets without claiming queue admission means active/persisted. Test overflow/invalid union/oversize/cycle or nonfinite inputs and failed publication leaves outputs unchanged. Borrowed native data may not outlive its callback; async callers must copy within their own budgets.
+- Include STATE in Sample.kind per the approved sensors.md clarification: sensor_id0 in the state stream namespace and exact legacy STATE payload under the common stamp. Test state/tof/imu identity and metadata without inventing acquisition IDs, timestamps, calibration or readiness.
+- Add Python and separately compiled native tests for shared vocabulary bounds, immutable detachment, consistent identity/revision use, fixed-capacity failure and allocation-free native values. Do not implement parser selection, network/domain wiring, negotiation, authority, config persistence or future algorithms. Declaration-only work is sufficient only for this vocabulary card, never for T02k/T02l or the gate.
+- Update SOURCE-MAP and complete handoff/decision notes. Run exact full host pytest and all twelve firmware builds in AGENTS.md; `scripts/agent/check-ownership.sh T02j` must pass. Record meaningful new tests and request resolution SHAs; no physical validation claims.
 
 Tags: extraction no-behavior-change foundation-scaffolding
 
 Session boundary:
-- One serial foundation worker, one card/worktree at a time. No parallel lanes until T02g is done. Aim for one coherent mechanism; if implementation exceeds roughly 600 production lines changed or needs outside paths, stop affected work with a proposed split/request.
+- One serial foundation worker/card/worktree at a time. No parallel lanes before T02g. Approximately600 production changed lines/1200 relevant source lines are split triggers, excluding mechanical moves/fixtures. Stop affected work with a concrete request if more scope or outside paths are required.
 
 ## Blocked / Requests
 

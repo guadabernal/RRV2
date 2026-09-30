@@ -2,7 +2,7 @@
 
 This is T21a's concrete gate input, not a claim these adapters exist. The
 integrator schedules T02h firmware scaffolding, T02i host config/lifecycle ports,
-and T02j protocol policy binding before T02g final verification; each is serial
+T02j typed vocabulary, T02k host policy binding and T02l firmware policy binding before T02g final verification; each is serial
 foundation and needs its own approved ownership before edits. The default implementations
 below preserve v1 behavior and start no new threads, queues, services or policies.
 Factories are owner-local; runtime binds explicit handles once, never a Session
@@ -51,7 +51,7 @@ This port is in-process only; persistent external serialization belongs T18a.
 
 ## Protocol policy seam
 
-A per-session policy belongs to contracts. T02j gate default wraps existing v1 codecs
+A per-session policy belongs to contracts. T02k/T02l gate defaults wrap existing v1 codecs
 and emits only `legacy` dispositions; no upgrade advertisement or new opcode.
 Python `create_policy(credentials:Credentials)->SessionPolicy`; C++
 `protocol::SessionPolicy(const CredentialHooks&)` is a header-only value owned
@@ -100,7 +100,7 @@ through these seams. Existing CommandGuard/token checks remain default. The gate
 must demonstrate fake policy can suppress legacy start/ACK effects, emit bounded
 ordered writes, and change only the negotiated reader state. A callback name
 without reachable wiring is not sufficient. If this complete seam cannot preserve
-legacy behavior within T02j's budget, integrator splits gate scaffolding before
+legacy behavior within the respective T02k/T02l budget, integrator splits gate scaffolding before
 post-gate assignments; it must not leave T21b requiring unauthorized network edits.
 
 ## Existing seams needing verification, not new policy
@@ -117,17 +117,18 @@ imports may load inert owner modules, but cannot activate future behavior.
 
 T02h owns firmware camera boot plus inert estimation/navigation setup/loop and
 source discovery. T02i owns host snapshot propagation, recorder async closure,
-optional owner-local factories and RuntimePorts. T02j owns protocol policy hooks
-and their network/runtime bindings using completed T02h/T02i scaffolding. T02g
+optional owner-local factories and RuntimePorts. T02j owns bounded shared types; T02k binds the host policy
+and typed domain routing; T02l binds the native policy and feature/sample hooks.
+All use completed T02h/T02i scaffolding and remain serial. T02g
 then audits all callbacks/imports/ownership, verifies unchanged v1 characterization,
 and seals the gate. No feature lane starts until all prerequisites and T02g are
 done on main. The matrix is a required interface specification, not permission
 for T21a or a future lane to edit an unassigned path.
 
-## Typed feature delivery and measurement source hooks (T02j)
+## Typed feature delivery and measurement source hooks (T02j/T02k/T02l)
 
-Negotiation actions alone are insufficient. T02j additionally binds the following
-protocol-owned records/callbacks in `include/protocol/features.h` and
+Negotiation actions alone are insufficient. T02j defines the following protocol-owned records/callbacks; T02k/T02l bind their
+real callers. Definitions live in `include/protocol/features.h` and
 `host/rrv2/protocol/features.py` (declarations/inert adapters only at the gate).
 These are in-process parsed types, not packed native wire structs. Protocol owns
 field/token/schema validation and encoding; domain owners receive authenticated,
@@ -247,7 +248,7 @@ Required exact domain scaffolding paths/binding:
   owner behavior, with no post-gate edit to another lane's transport/runtime.
 
 These additional control/sensor host and firmware paths require the integrator's
-narrow T02j ownership amendment. Gate fakes must prove config/authority/reservation
+narrow T02k/T02l ownership allocation. Gate fakes must prove config/authority/reservation
 reaches exactly one owner, rejected authentication reaches none, async completion
 is session-fenced, and exact sample metadata survives encode/decode without
 changing the legacy path. Declaration-only unreachable callbacks do not pass.

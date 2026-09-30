@@ -1,7 +1,7 @@
 # T02g – Seal Phase 0 boundaries and verify compatibility
 
 Status: todo | Lane: foundation | Branch: task/T02g
-Depends on: T02j
+Depends on: T02l
 Original task: 2
 
 Owns (may edit):
@@ -45,7 +45,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
-- Verify T02h/T02i/T02j concrete gate adapters against contracts/interfaces/gate-adapters.md with reachable fake-factory/policy tests; do not reimplement their scaffolding or waive missing hooks.
+- Verify T02h/T02i/T02j/T02k/T02l concrete gate adapters against contracts/interfaces/gate-adapters.md with reachable fake-factory/policy tests; do not reimplement their scaffolding or waive missing hooks.
 - Add architecture/import tests for forbidden reverse imports, clear module ownership, and compatible legacy entry points.
 - Run all 66 baseline cases plus added tests and every listed firmware build; record exact commands/results.
 - Verify every interface in BOUNDARIES.md has a documented owner, stable callback/module path, bounded data contract, and compatibility adapter.

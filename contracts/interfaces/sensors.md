@@ -24,7 +24,7 @@ perform I2C or configure a driver concurrently.
 
 `SensorSnapshot(revision:Revision,samples:tuple[Sample,...],health:tuple[SensorHealth,...])`
 contains ≤3 ToFs and ≤1 IMU. `Sample(stamp:Stamp,sensor_id:U8,
-kind:tof|imu,payload:bytes)` owns/copies the original complete ranging/IMU payload
+kind:state|tof|imu,payload:bytes)` owns/copies the original complete STATE/ranging/IMU payload
 ≤4096 bytes, preserving all configured targets/quality/status; no parsed pointer
 outlives the snapshot. `SensorHealth(sensor_id:U8,state:absent|starting|ready|stale|
 recovering|failed,last_good_us:DeviceUs|None,failures:U32)` distinguishes capability
@@ -50,3 +50,10 @@ kind namespace and matches the single compiled IMU ID. A generalized arbitrary-I
 manifest must supply an explicit reviewed slot map before activation; absence,
 duplicate slot, mismatched ID/driver or advertised nonexistent slot is rejected,
 never guessed from list position. Mapping/control consume the same binding.
+
+REQ-T02j-1 clarification: STATE samples use sensor_id=0 in the separate `state`
+stream namespace and carry the exact legacy STATE payload under the common Stamp.
+They describe the coherent control-owned encoder/output acquisition; they are not
+an additional physical sensor in SensorSnapshot's three-ToF/one-IMU limit. The
+protocol/host routes them to estimation and mapping as specified in gate-adapters.md.
+This type clarification does not activate v2 or manufacture acquisition metadata.
