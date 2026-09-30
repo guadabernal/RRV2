@@ -12,7 +12,7 @@ Re-read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card 
 
 ## Active sequence
 
-Next assignment T02i, then T02j, then T02g. These are serial foundation, one fresh task_worker per card. No parallel lane until T02g done. Afterward first ready contracts T03b/network T06a/camera T19a; runtime allows3 child workers plus integrator, within requested maximum4 workers. Use distinct dependency-ready lanes and one merge at a time.
+Active worker task_worker_t02i in /Users/gbernal/dev/RRV2-T02i, branch task/T02i, base main 428245e58fcc48882576b005855602f693903820. No review submission or failure yet. Next T02j, then T02g. These are serial foundation, one fresh task_worker per card. No parallel lane until T02g done. Afterward first ready contracts T03b/network T06a/camera T19a; runtime allows3 child workers plus integrator, within requested maximum4 workers. Use distinct dependency-ready lanes and one merge at a time.
 
 Review submitted card/decisions/diff, obtain explicit author quiescence, publish ROADMAP review, rebase onto main, independently run exact host/all12build/ownership gate. Main must not advance between testing and merge. Return a failing submission once; second failure blocks with evidence, continue other runnable lanes. Collect human questions in QUESTIONS.md. Only integrator updates main card after quiescence/merge.
 
