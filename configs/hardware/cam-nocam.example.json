@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "kind": "hardware",
+  "id": "synthetic-cam-nocam",
+  "revision": 1,
+  "evidence": {
+    "status": "unvalidated",
+    "reference": "synthetic-not-for-operation"
+  },
+  "compiled": {
+    "variant": "rrv2_cam_nocam",
+    "manifest_revision": "synthetic-v1",
+    "pin_map_revision": "synthetic-build-only",
+    "flash_layout_revision": "synthetic-build-only",
+    "imu_driver": "none",
+    "camera_driver": "none",
+    "flash_bytes": 8388608,
+    "psram_bytes": 8388608,
+    "internal_budget_bytes": 65536,
+    "psram_budget_bytes": 1048576,
+    "sensors": [
+      {
+        "id": "A",
+        "kind": "tof"
+      },
+      {
+        "id": "B",
+        "kind": "tof"
+      }
+    ]
+  },
+  "defaults": {
+    "fleet": {
+      "capacity": 4
+    },
+    "network": {
+      "transport_idle_ms": 10000,
+      "heartbeat_ms": 1000,
+      "connect_timeout_ms": 5000,
+      "write_timeout_ms": 1000,
+      "ack_timeout_ms": 1500,
+      "reconnect_min_ms": 500,
+      "reconnect_max_ms": 10000,
+      "outgoing_queue_bytes": 8192,
+      "reserved_control_bytes": 1024
+    },
+    "streams": {
+      "state_hz": 20,
+      "imu_hz": 0,
+      "tof_hz": 10,
+      "diagnostics_hz": 1
+    },
+    "motion": {
+      "remote_lease_ms": 300,
+      "renewal_ms": 100,
+      "state_freshness_ms": 350,
+      "obstacle_freshness_ms": 200,
+      "local_watchdog_ms": 100,
+      "max_speed_mps": 0.2,
+      "max_yaw_rate_radps": 1,
+      "max_acceleration_mps2": 0.3,
+      "stop_margin_m": 0.1,
+      "min_pwm": 20,
+      "max_pwm": 55,
+      "disconnected_policy": "stop",
+      "evidence": {
+        "status": "unvalidated",
+        "reference": "synthetic-not-for-operation"
+      }
+    },
+    "camera": {
+      "enabled": false,
+      "capture_hz": 0,
+      "delivery_hz": 0,
+      "max_jpeg_bytes": 0,
+      "frame_buffers": 0,
+      "request_timeout_ms": 2000,
+      "max_clients": 0,
+      "idle_power_down_ms": 5000,
+      "thermal_limit_c": 0,
+      "evidence": {
+        "status": "unvalidated",
+        "reference": "synthetic-not-for-operation"
+      }
+    },
+    "memory": {
+      "local_grid_bytes": 32768,
+      "observation_buffer_bytes": 8192,
+      "camera_copy_bytes": 0,
+      "internal_bytes": 65536,
+      "psram_bytes": 0,
+      "evidence": {
+        "status": "unvalidated",
+        "reference": "synthetic-not-for-operation"
+      }
+    },
+    "controller": {
+      "speed_control": true,
+      "kff": 0.02,
+      "kp": 0.01,
+      "ki": 0.05,
+      "min_speed_mps": 0.04,
+      "cruise_speed_mps": 0.12,
+      "imu_heading": false,
+      "heading_gain": 2.5,
+      "heading_damping_s": 0.25,
+      "waypoint_tolerance_m": 0.02,
+      "waypoint_timeout_s": 20,
+      "stall_timeout_s": 1.5
+    },
+    "radio": {
+      "power_save": "none",
+      "bandwidth_mhz": 20,
+      "tx_power_dbm": 10,
+      "address_mode": "dhcp",
+      "channel": 0,
+      "fallback": "dynamic_scan",
+      "evidence": {
+        "status": "unvalidated",
+        "reference": "synthetic-not-for-operation"
+      }
+    }
+  }
+}

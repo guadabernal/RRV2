@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "experiment",
+  "id": "synthetic-bench-plus-wt901",
+  "revision": 1,
+  "hardware": {
+    "id": "synthetic-plus-wt901",
+    "revision": 1
+  },
+  "robot": {
+    "id": "synthetic-unit-plus-wt901",
+    "revision": 1
+  },
+  "overrides": {
+    "fleet": {
+      "capacity": 8
+    },
+    "motion": {
+      "max_speed_mps": 0.15
+    },
+    "controller": {
+      "cruise_speed_mps": 0.1
+    }
+  }
+}
