@@ -56,3 +56,10 @@ The reviewed installed framework is Arduino ESP32 2.0.17 / ESP-IDF 4.4.7. Use in
 |---|---|---|
 | D033 | Use one task_worker session per foundation card, never concurrently, then dependency-ready workers in distinct lanes; the user designated the integrator to merge without intermediate human review. | Latest user instruction supersedes D030's persistent-agent identity requirement while retaining serial foundation ownership and per-card verification. |
 | D034 | Return failed submissions once for correction, then block on a second failed review; collect human questions in QUESTIONS.md and proceed with other runnable cards. | Makes the user's autonomous stopping and retry policy recoverable from the repository. |
+
+## T01a accepted decisions — 2026-09-30
+
+Source: task/T01a `51c11bdd67b8f689ecd4f1ab9c44de899b5d0715`, proposals T01a-D1/D2.
+
+- D035: Record deployment facts with provenance and explicit unknown revisions; local build success does not prove deployed hardware state.
+- D036: Preserve historical validation records and distinguish planned source destinations from implemented interfaces; this retains evidence without promising nonexistent APIs.

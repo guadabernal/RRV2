@@ -1,6 +1,6 @@
 # T02a – Extract firmware motor and encoder control
 
-Status: todo | Lane: foundation | Branch: task/T02a
+Status: ready | Lane: foundation | Branch: task/T02a
 Depends on: T01a
 Original task: 2
 

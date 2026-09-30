@@ -1,6 +1,6 @@
 # T01a – Baseline inventory and source index
 
-Status: review | Lane: foundation | Branch: task/T01a
+Status: done | Lane: foundation | Branch: task/T01a
 Depends on: none
 Original task: 1
 
@@ -77,3 +77,10 @@ Session boundary:
 - Next: author is quiescent after submission. Integrator reviews, rebases onto main, reruns the exact host suite/all twelve builds/ownership and synchronized coordination checks, then merges and sets done. No successor task has been started.
 
 - Review correction attempt 1: restored the required `Branch state` handoff label and clarified the robot 1 README row to show only the recorded WT901 deployment; the row already selected `rrv2_wt901` / `rrv2_wt901_ota`, and retained BNO085 compatibility remains in the firmware-environment table. Integrator rebased this branch onto main `ea29ad2`; rebased implementation commit is `3fbc8ec`, prior handoff `6cff0d0`. No product source changed. Correction checks: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'` passed all **23 tests in 6.424 s**; ownership and `git diff --check` passed. Current merge base is `ea29ad2d55770e315e521483cf0490d6ab0db89a`. All intended changes are committed, with no dirty/untracked intended files; author is quiescent again after this correction submission. Integrator owns the independent product gate.
+
+## Integrator acceptance
+
+- Accepted source commit: `51c11bdd67b8f689ecd4f1ab9c44de899b5d0715`; tested against main `ea29ad2d55770e315e521483cf0490d6ab0db89a`; merge `0d4a277fcfb4d98ae07a3eb3b37c63377ab83803`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T01a.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.

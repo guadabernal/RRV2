@@ -4,7 +4,9 @@ The integrator collects questions here without interrupting runnable work. No ha
 
 ## Open questions
 
-None collected yet. Recorded hardware unknowns will be linked after T01a review.
+- Q001 (physical evidence pending; not a software blocker): What are the exact deployed firmware/source hashes and immutable calibration revisions for robots 1–4? T01a records eight explicit unknowns in `docs/inventory/recorded-fleet.json`.
+- Q002 (physical evidence pending): Have robot 3’s right encoder failure, robot 2/3’s IMU mounting issues, or CAM’s camera condition changed since the recorded sessions? No current measurements were performed.
+- Q003 (GUI qualification pending): The isolated Python 3.12.13 environment reports Tk 9.0. Host tests pass, but actual GUI display/input behavior has not been exercised; validate with the later client qualification tooling.
 
 ## Execution policy
 
