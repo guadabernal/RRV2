@@ -4,16 +4,16 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card bef
 
 ## Accepted work
 
-- plan/setup merged; T01a, T02a, T02b, T02c, T02d and T02e done on main, independently reviewed/rebased/tested. Per-card gate commands/results are in docs/plan/integration/*.json; source map and task handoffs contain acceptance evidence.
-- Latest accepted host suite: 172 passed. All twelve firmware environments passed at each merge.
+- plan/setup merged; T01a, T02a, T02b, T02c, T02d, T02e and T02f done on main, independently reviewed/rebased/tested. Per-card gate commands/results are in docs/plan/integration/*.json; source map and task handoffs contain acceptance evidence.
+- Latest accepted host suite: 188 passed. All twelve firmware environments passed at each merge.
 - T01a required one documentation correction and passed afterward. T02a needed the resolved platformio.ini ownership amendment. No open implementation blockers.
 - Coordination tests now normalize disposable fixture statuses; 23 tests pass. T21d owns foundation-test migrations after the gate (D042), in addition to other shared fixtures.
 
 ## Active work
 
-- T02f: task_worker_t02f, /Users/gbernal/dev/RRV2-T02f, task/T02f. Worker is implementing; no submission or failed review yet. Sole worker in the serial foundation.
+- T03a: task_worker_t03a, /Users/gbernal/dev/RRV2-T03a, task/T03a. Worker is implementing; no submission or failed review yet. Sole worker in the serial foundation.
 - After submission, explicitly quiesce, review acceptance, publish review status on main, rebase task branch onto main, independently rerun full pytest/all12 builds/ownership. Main must not advance between validation and merge. Return failures once; second failed review blocks.
-- Continue foundation T03a → T21a → T02g, then eligible distinct post-gate lanes (runtime offers three child slots beside integrator).
+- Continue foundation T21a → T02g, then eligible distinct post-gate lanes (runtime offers three child slots beside integrator).
 
 ## Local session helpers (optional, not required repository tools)
 
