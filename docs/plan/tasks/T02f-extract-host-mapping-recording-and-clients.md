@@ -1,6 +1,6 @@
 # T02f – Extract host mapping recording and clients
 
-Status: ready | Lane: foundation | Branch: task/T02f
+Status: review | Lane: foundation | Branch: task/T02f
 Depends on: T02e
 Original task: 2
 
@@ -67,12 +67,70 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T02f-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- None. No ownership or external prerequisite requests were needed.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T02f` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Done: Extracted unchanged map algorithms into `rrv2.mapping.live_map`, Recorder into `rrv2.storage.recorder`, simulator into `rrv2.simulation.robot`, and Tk/web clients into their owned packages. `rrv2.runtime` now owns Session/FleetServer composition, launcher and repository-root defaults. All five legacy modules retain identity imports; the original fleet_server command-line entry point remains valid. MappingState owns map/trajectory/latest-ToF fields with explicit pose/anchor inputs. Runtime supplies frozen client read/command adapters; synchronous map/render/record execution, captures, snapshots, reset/reconnect order and GUI lifecycle remain preserved. Updated SOURCE-MAP and four task-local decision proposals. Added 16 service characterization cases.
+- Next: Integrator independently reviews, rebases onto current main, reruns the required full suite/build matrix/ownership gates, and merges only after acceptance. Author is quiescent after this committed submission; do not start a successor from this worktree.
+- Gotchas: ClientAPI is an in-process adapter, not the T18a/T18c persistent service. The legacy web page remains unauthenticated and synchronous; Dashboard still owns its embedded runtime worker. `FleetServer.snapshot()` retains its original shallow compatibility structure while the client adapter detaches nested buffers. No timeouts, control policies, map math, frame bytes, recorder worker behavior or physical operation were changed. Initial targeted test run had one fixture missing required Session constructor fields (15 passed/1 failed); correcting the fixture produced 16 passes. No physical devices or actual Tk windows were opened. No unresolved human questions or requests arose on this tooling-only extraction.
+- Branch state: Worktree `/Users/gbernal/dev/RRV2-T02f`, branch `task/T02f`; base main `90f2f8a6c7a48a66f8a535d7e659bb67f47b3df1`; startup commit `4412305`; last implementation commit `3cc97f89759a087ec62e09d844fc9e22c1ae9720`. This documentation-only handoff follows that implementation. All intended owned changes are committed and the final ownership/status checks require no dirty or untracked intended files. Ignored `host/.venv/` and `.pio/` are local verification outputs. Build logs are `/tmp/T02f-build-<environment>.log`.
+
+Validation from this worktree:
+
+```bash
+/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv
+/Users/gbernal/.local/bin/uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt
+# PASS: isolated Python 3.12.13 environment; all 18 declared/resolved packages installed.
+
+PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/foundation/test_host_service_extraction.py
+# PASS: 16 passed in 1.44s after correcting the test fixture.
+
+PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests
+# PASS at final implementation commit: 188 passed, 16 warnings in 79.96s.
+# Earlier complete checkpoints: 172 passed/16 warnings (existing suite),
+# then 188 passed/16 warnings before the final Session annotation preservation.
+
+PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python host/fleet_server.py --help
+# PASS: exit 0; existing options and help text retained.
+
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'
+# PASS: 23 tests in 7.400s.
+
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py
+# EXPECTED TASK-LOCAL MISMATCH, NOT A PASS: ROADMAP/card metadata mismatch: T02f.
+# This branch's card is ahead of its read-only ROADMAP copy; the integrator runs
+# the validator on the synchronized ledger during integration.
+
+scripts/agent/check-ownership.sh T02f
+# PASS: 30 changed paths within main's Owns list; merge base is the base main SHA above.
+git diff --check
+# PASS: no whitespace errors.
+```
+
+Private `include/robot_local.h` absence was asserted before builds without reading
+any secret. A Python subprocess loop invoked each of the following exact build
+commands with the stated environment, writing one log per environment:
+
+```bash
+export RRV2_OTA_PASSWORD=rrv2-build-check-only
+export PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'
+pio run -e rrv2
+pio run -e rrv2_wt901
+pio run -e rrv2_cam
+pio run -e rrv2_cam_nocam
+pio run -e rrv2_ota
+pio run -e rrv2_wt901_ota
+pio run -e rrv2_cam_ota
+pio run -e rrv2_cam_nocam_ota
+pio run -e bringup
+pio run -e conntest
+pio run -e tofinit
+pio run -e camtest
+# PASS: all 12 environments; no upload target and no environmental failures.
+```
+
+Additional extraction audit: AST comparison against base-main source confirmed
+all five map definitions, both simulator definitions, and Recorder are identical
+apart from module location/imports. This is software preservation evidence only.

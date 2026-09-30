@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""LAN fleet server, capture recorder and waypoint controller (1–4 robots).
+
+Run `python host/fleet_server.py --demo` for the native live GUI with two
+simulated TCP robots, or see docs/WIFI_FLEET.md for physical robots.
+"""
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from copy import copy, deepcopy
+from types import MappingProxyType
+from dataclasses import asdict
+from pathlib import Path
+import re
+import time
+
+import fleet_protocol as wire
+from rrv2.registry import RobotRegistry
+from rrv2.transport import ConnectionServer, TransportHooks
+from rrv2.config import ExploreConfig, Profile, config_for, load_profiles
+from rrv2.control.exploration import Explorer, sector_ranges_mm
+from rrv2.control.commands import OP_NAMES, command_payload
+from rrv2.control.handles import ControlHandle
+from rrv2.control.mission import MissionControl
+from rrv2.estimation.odometry import PoseReader
+from rrv2.mapping.live_map import LiveMap, MapConfig
+from rrv2.control.channels import counts_per_second, to_channels, to_chassis
+from rrv2.estimation import Odometry, yaw_from_quat
+from rrv2.navigation import Waypoint, guide, wheel_speeds
+
+from rrv2.storage.recorder import Recorder
+from rrv2.runtime.session import Session
+from rrv2.runtime.paths import ROOT, DEMO_TOKEN
+from rrv2.api.client import ClientAPI, ClientProfile, ClientRobot, MapReader
+
+
+class FleetServer:
+    def __init__(self, token: str, profiles: dict[str, Profile] | None = None,
+                 capture_dir: Path = ROOT / "data", max_robots: int = 4):
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", token):
+            raise ValueError("RRV2_FLEET_TOKEN must be exactly 32 hex characters")
+        if not 1 <= max_robots <= 4:
+            raise ValueError("max_robots must be between 1 and 4")
+        self.profiles = profiles or {}
+        self.registry = RobotRegistry[Session](max_robots)
+        self.recorder = Recorder(capture_dir)
+        self.events = deque(maxlen=40)
+        self.control = MissionControl(
+            lambda: {key: self._control_handle(s) for key, s in self.sessions.items()},
+            lambda: self.closing)
+        self.transport = ConnectionServer(token.encode("ascii"), self.registry, TransportHooks(
+            create_session=self._create_session, prepare_session=self._prepare_session,
+            registered=self._registered, started=self._started, disconnect=self._disconnect,
+            error=self._connection_error,
+            packet_handlers={wire.STATE: self._receive_state, wire.TOF: self._receive_tof,
+                             wire.IMU: self._receive_imu, wire.ACK: self._receive_ack,
+                             wire.LOG: self._receive_log},
+            received=self._record_received, stop=self.stop, closed=self.recorder.close))
+
+    async def start(self, bind: str = "0.0.0.0", port: int = 7447):
+        await self.transport.start(bind, port, self._accept)
+
+    def event(self, session: Session, text: str):
+        self.events.append(f"{session.profile.name} [{session.key}]: {text}")
+        self.recorder.write(session.key, "event", session_id=session.session_id, text=text)
+
+    async def _send(self, s: Session, op: int, left=0, right=0, purpose=""):
+        self.transport.begin_command(s)
+        payload = command_payload(s.profile, op, left, right, self.token)
+        packet = wire.Packet(wire.COMMAND, s.robot_id, s.session_id, s.tx_seq, s.uptime_ms, payload)
+        s.pending[s.tx_seq] = (op, time.monotonic(), purpose)
+        s.last_command = f"{OP_NAMES[op]} #{s.tx_seq} ({left}, {right}) — waiting for ACK"
+        # Tokens are never written to disk or displayed in snapshots.
+        self.recorder.write(s.key, "tx", session_id=s.session_id, seq=s.tx_seq,
+                            uptime_ms=s.uptime_ms, op=op, left=left, right=right,
+                            unit="cps" if op == wire.DRIVE_SPEED else "pwm", lease_ms=300, purpose=purpose)
+        await self.transport.write_command(s, packet)
+
+    async def _accept(self, reader, writer):
+        await self.transport.accept(reader, writer)
+
+    def _create_session(self, first, writer, capabilities, firmware):
+        key = wire.robot_key(first.robot_id)
+        return Session(first.robot_id, first.session_id, writer,
+                       self.profiles.get(key, Profile(name=f"Robot {key[-6:]}")), capabilities,
+                       firmware, writer.get_extra_info("peername")[0], first.seq, first.uptime_ms)
+
+    def _prepare_session(self, s, old, first):
+        # A robot back within a minute without rebooting carries its map/exploration.
+        # This policy belongs to the application, never the transport registry.
+        carried = old is not None and not old.connected and old.last_state_at and \
+            time.monotonic() - old.last_state_at < 60 and first.uptime_ms >= old.uptime_ms
+        if carried:
+            s.odom = old.odom
+            s.mapping.carry_from(old.mapping)
+            s.odom.previous = s.odom.previous_yaw = None
+            self.control.prepare_reconnect(self._control_handle(s), old.control)
+        return carried
+
+    def _registered(self, s, first, carried):
+        self.recorder.write(s.key, "hello", session_id=s.session_id, seq=first.seq,
+                            uptime_ms=first.uptime_ms, capabilities=s.capabilities,
+                            firmware=s.firmware, peer=s.peer, profile=asdict(s.profile))
+        self.event(s, "reconnected; odometry and map carried over" + (", exploration resuming" if s.resume_explore else "")
+                   if carried else "connected; local odometry origin reset")
+
+    async def _started(self, s):
+        await self.control.started(self._control_handle(s), lambda: self._controller(s))
+
+    def _connection_error(self, s, exc):
+        if s:
+            self.event(s, f"connection closed: {str(exc) or type(exc).__name__}")
+        else:
+            self.events.append(f"Connection rejected: {str(exc) or type(exc).__name__}")
+
+    async def _disconnect(self, s):
+        await self.control.disconnect(self._control_handle(s))
+
+    async def _receive(self, s: Session, packet: wire.Packet):
+        await self.transport.dispatch(s, packet)
+
+    async def _receive_state(self, s: Session, packet: wire.Packet, now: float):
+        if not s.ready:
+            raise wire.WireError("state before welcome ACK")
+        data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
+        self.control.observe_encoders(self._control_handle(s), data, now)
+        s.estimation.update_odometry(s.profile, s.capabilities & wire.ENCODERS, data, packet.uptime_ms, now)
+        s.mapping.observe_pose(packet.uptime_ms, s.profile.calibrated,
+                               s.capabilities & wire.ENCODERS, PoseReader(s.odom.pose))
+        s.state = data
+        s.uptime_ms = packet.uptime_ms  # command freshness is anchored to actual state samples
+        s.estimation.record_arrival(now)
+        s.mapping.record_position(s.odom.pose.x_m, s.odom.pose.y_m)
+        await self.control.state_received(self._control_handle(s), data)
+        return data
+
+    async def _receive_tof(self, s: Session, packet: wire.Packet, now: float):
+        if not s.ready or not s.capabilities & wire.TOF_SENSOR:
+            raise wire.WireError("unadvertised ToF stream")
+        data = wire.unpack_tof(packet.payload)
+        s.mapping.receive_frame(data, packet.uptime_ms, now, s.odom.previous is not None)
+        return data
+
+    async def _receive_imu(self, s: Session, packet: wire.Packet, now: float):
+        if not s.ready or not s.capabilities & wire.IMU_SENSOR:
+            raise wire.WireError("unadvertised IMU stream")
+        data = wire.unpack_imu(packet.payload)
+        s.estimation.receive_imu(s.profile, data, now)
+        return data
+
+    async def _receive_ack(self, s: Session, packet: wire.Packet, now: float):
+        if len(packet.payload) != wire.ACK_DATA.size:
+            raise wire.WireError("invalid ACK length")
+        command_seq, result = wire.ACK_DATA.unpack(packet.payload)
+        data = dict(command_seq=command_seq, result=result)
+        pending = s.pending.pop(command_seq, None)
+        if pending is None:
+            raise wire.WireError("ACK references an unknown command")
+        op, _, purpose = pending
+        await self.control.acknowledged(self._control_handle(s), command_seq, result, op, purpose)
+        return data
+
+    async def _receive_log(self, s: Session, packet: wire.Packet, now: float):
+        data = dict(text=packet.payload.decode("utf-8", errors="replace"))
+        self.events.append(f"{s.key}: {data['text']}")
+        return data
+
+    def _record_received(self, s: Session, packet: wire.Packet, data: dict):
+        self.recorder.write(s.key, "rx", session_id=s.session_id, seq=packet.seq,
+                            uptime_ms=packet.uptime_ms, kind=packet.kind, data=data,
+                            pose=asdict(s.odom.pose) if s.profile.calibrated else None)
+
+    def _can_move(self, s: Session):
+        return self.control._can_move(self._control_handle(s))
+
+    def _explore_inputs(self, s: Session, cfg: ExploreConfig, now: float):
+        return self.control._explore_inputs(self._control_handle(s), cfg, now)
+
+    async def explore(self, keys: list[str], config: ExploreConfig | None = None):
+        return await self.control.explore(keys, config)
+
+    async def waypoint(self, key: str, x_m: float, y_m: float):
+        return await self.control.waypoint(key, x_m, y_m)
+
+    async def forward(self, keys: list[str], distance: float = .5):
+        return await self.control.forward(keys, distance)
+
+    async def set_sensors(self, s: Session, on: bool):
+        return await self.control.set_sensors(self._control_handle(s), on)
+
+    async def sensors(self, keys: list[str] | None, on: bool):
+        return await self.control.sensors(keys, on)
+
+    async def reset_maps(self):
+        return await self.control.reset_maps()
+
+    async def reset_map(self, key: str):
+        return await self.control.reset_map(key)
+
+    async def halt(self, s: Session, reason="operator stop", status="stopped"):
+        return await self.control.halt(self._control_handle(s), reason, status)
+
+    async def stop(self, keys: list[str] | None = None):
+        return await self.control.stop(keys)
+
+    async def _controller(self, s: Session):
+        return await self.control._controller(self._control_handle(s))
+
+    async def _resume_explore(self, s: Session, cfg: ExploreConfig):
+        return await self.control._resume_explore(self._control_handle(s), cfg)
+
+    async def _explore_step(self, s: Session, now: float):
+        return await self.control._explore_step(self._control_handle(s), now)
+
+    def _control_handle(self, s: Session) -> ControlHandle:
+        # Read just the requested input at each original read point. Lists in
+        # decoded ToF frames remain lists, but are detached from mapping storage.
+        readers = {
+            "key": lambda: s.key, "session_id": lambda: s.session_id,
+            "profile": lambda: copy(s.profile), "connected": lambda: s.connected,
+            "ready": lambda: s.ready, "capabilities": lambda: s.capabilities,
+            "pending": lambda: MappingProxyType(dict(s.pending)),
+            "last_state_at": lambda: s.last_state_at,
+            "state": lambda: MappingProxyType(dict(s.state)),
+            "pose": lambda: PoseReader(s.odom.pose),
+            "imu_yaw": lambda: s.imu_yaw, "yaw_rate": lambda: s.yaw_rate,
+            "last_imu_at": lambda: s.last_imu_at,
+            "tofs": lambda: MappingProxyType(deepcopy(s.tofs)),
+            "tof_at": lambda: MappingProxyType(dict(s.tof_at)),
+        }
+
+        def reset():
+            s.odom = Odometry(s.profile)
+            s.mapping.reset(s.profile.calibrated)
+
+        def disconnected():
+            s.connected = s.ready = False
+
+        return ControlHandle(
+            s.control, lambda name: readers[name](), lambda *a, **kw: self._send(s, *a, **kw),
+            lambda text: self.event(s, text),
+            lambda event, **data: self.recorder.write(s.key, event, **data),
+            reset, s.writer.close, lambda: setattr(s, "ready", True), disconnected)
+
+    @property
+    def client_api(self) -> ClientAPI:
+        def robot(key):
+            s = self.sessions.get(key)
+            if s is None:
+                raise KeyError(key)
+            live = s.map
+            return ClientRobot(s.key, s.profile.camera_url,
+                               MapReader(live.snapshot, live.render_png) if live else None)
+
+        def profiles():
+            return MappingProxyType({key: ClientProfile(p.name, p.calibrated, p.camera_url)
+                                     for key, p in self.profiles.items()})
+
+        return ClientAPI(lambda: deepcopy(self.snapshot()), robot, profiles, self.explore, self.stop,
+                         self.reset_map, self.reset_maps, self.forward, self.waypoint, self.sensors)
+
+    def snapshot(self) -> dict:
+        now = time.monotonic()
+        robots = []
+        for s in self.sessions.values():
+            rate = (len(s.samples) - 1) / (s.samples[-1] - s.samples[0]) if len(s.samples) > 1 else 0
+            robots.append(dict(robot_id=s.key, session_id=s.session_id, name=s.profile.name,
+                               peer=s.peer, firmware=s.firmware, connected=s.connected, ready=s.ready,
+                               calibrated=s.profile.calibrated, capabilities=s.capabilities,
+                               age_s=now - s.last_state_at if s.last_state_at else None,
+                               tof_age_s=now - s.last_tof_at if s.last_tof_at else None,
+                               status=s.status, state=s.state.copy(), tof=s.tof,
+                               tofs=dict(s.tofs), tof_ages_s={k: now - v for k, v in s.tof_at.items()},
+                               imu=s.imu, imu_age_s=now - s.last_imu_at if s.last_imu_at else None, imu_count=s.imu_count,
+                               pose=asdict(s.odom.pose) if s.profile.calibrated else None,
+                               heading_enc_rad=s.odom.enc_heading_rad, heading_imu_steps=s.odom.imu_steps,
+                               heading_encoder_steps=s.odom.encoder_steps,
+                               goal=asdict(s.goal) if s.goal else None,
+                               goal_error_m=s.goal.error(s.odom.pose) if s.goal else None,
+                               profile=asdict(s.profile), trajectory=list(s.trajectory),
+                               explore=dict(state=s.explorer.state, turns=s.explorer.turns, backups=s.explorer.backups,
+                                            cliffs=s.explorer.cliffs, ranges_mm=dict(s.explorer.ranges),
+                                            cliff=s.explorer.cliff.snapshot() if s.explorer.cliff else None) if s.explorer else None,
+                               map=s.map.snapshot() if s.map else None, sensors_on=s.sensors_on,
+                               last_command=s.last_command, speed_mode=s.speed_mode, state_hz=rate, packets=s.packets,
+                               sequence_gaps=s.sequence_gaps))
+        return dict(address=self.address, capture=str(self.recorder.path),
+                    records=self.recorder.count, robots=robots, events=list(self.events))
+
+    async def close(self):
+        await self.transport.close()
+
+
+# Preserve the legacy public attributes as writable aliases to their single owner.
+def _owned_attribute(owner, name):
+    return property(lambda self: getattr(getattr(self, owner), name),
+                    lambda self, value: setattr(getattr(self, owner), name, value))
+
+
+for _name in ("sessions", "max_robots"):
+    setattr(FleetServer, _name, _owned_attribute("registry", _name))
+for _name in ("token", "listener", "handlers", "closing", "address", "port"):
+    setattr(FleetServer, _name, _owned_attribute("transport", _name))
