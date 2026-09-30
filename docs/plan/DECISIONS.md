@@ -63,3 +63,5 @@ Source: task/T01a `51c11bdd67b8f689ecd4f1ab9c44de899b5d0715`, proposals T01a-D1/
 
 - D035: Record deployment facts with provenance and explicit unknown revisions; local build success does not prove deployed hardware state.
 - D036: Preserve historical validation records and distinguish planned source destinations from implemented interfaces; this retains evidence without promising nonexistent APIs.
+
+- D037 (REQ-T02a-1, author request `5c226be`): Grant serial T02a ownership of `platformio.ini` for control source discovery only. The explicit production filter excludes the new translation unit; a narrow build-filter edit preserves behavior and avoids including implementation files through main.cpp. Existing bench filters remain unchanged. No post-gate ownership changes.

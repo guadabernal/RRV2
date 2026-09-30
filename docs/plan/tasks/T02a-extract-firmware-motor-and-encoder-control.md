@@ -8,6 +8,7 @@ Owns (may edit):
 - `src/main.cpp`
 - `src/control/**`
 - `include/control/**`
+- `platformio.ini`
 - `host/tests/foundation/test_motor_extraction.py`
 - `host/tests/foundation/motor_harness.cpp`
 - `docs/plan/SOURCE-MAP.md`
@@ -45,6 +46,7 @@ Acceptance criteria:
 - Add characterization tests for side order, signs, stop/lease boundaries, and unchanged callback behavior using a native harness.
 - Keep main.cpp as the composition caller and preserve USB/fleet entry points.
 - Build all variants and update SOURCE-MAP.md with moved symbols.
+- For REQ-T02a-1, append `+<control/>` to the production source filter so the extracted translation unit builds; preserve inherited board flags and all bench filters. This is build discovery for the same behavior, not a runtime change.
 - Run the full tests and firmware build matrix from AGENTS.md; record commands, results, and any environmental blockers. A blocked check is not a pass.
 - `scripts/agent/check-ownership.sh T02a` succeeds; handoff and task-scoped decision notes are committed.
 
