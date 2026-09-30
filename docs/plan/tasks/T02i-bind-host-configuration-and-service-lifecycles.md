@@ -1,6 +1,6 @@
 # T02i – Bind host configuration and service lifecycles
 
-Status: review | Lane: foundation | Branch: task/T02i
+Status: done | Lane: foundation | Branch: task/T02i
 Depends on: T02h
 Original task: 2
 
@@ -93,3 +93,12 @@ Commands and outcomes (all from assigned worktree):
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: 23 tests passed.
 - `scripts/agent/check-ownership.sh T02i`: PASS, 22 changed paths within authoritative main Owns; merge base `13de090514539f45f368ecd85cb3eb3185d6e28f`.
 - `git diff --check` and staged diff check: clean. No checks skipped or hardware validations inferred.
+
+## Integrator acceptance
+
+- Accepted source commit: `a13a7d3b2a38ad62d6e3f9a36b1ea2c7ae41ec72`; tested against main `66faa9b9deb4374c402fc1723e5c23df8d0bfa61`; merge `34da984b61ed3cc1f653cf8da6f376cbd919677c`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02i.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Independent integration result: **352 passed, 16 warnings**; all12 build environments successful; ownership22 paths. Reviewed shared type bounds/identity, atomic owner preflight, command isolation, successful-event dispatch, partial-start cleanup and retained-cancel release. No submitted-review correction needed.

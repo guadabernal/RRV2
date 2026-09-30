@@ -1,6 +1,6 @@
 # T02j – Bind protocol session policy adapters
 
-Status: todo | Lane: foundation | Branch: task/T02j
+Status: ready | Lane: foundation | Branch: task/T02j
 Depends on: T02i
 Original task: 2
 
