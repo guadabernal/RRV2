@@ -50,7 +50,7 @@ Typical release waves (eligibility follows the exact graph, not the headings):
 
 ## Shared files: one owner
 
-After T02g, the **contracts lane** is the only code owner of protocol definitions on both sides (`include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`), `contracts/**`, `host/rrv2/config/**`, common `host/tests/fixtures/**`, `host/tests/test_fleet.py`, and native wire fixtures. It also owns packaging/build declarations and app composition. Actual task permission is always the narrower Owns list; the lane reservation is not blanket permission to edit every shared file.
+After T02g, the **contracts lane** is the only code owner of protocol definitions on both sides (`include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`), `contracts/**`, `host/rrv2/config/**`, common `host/tests/fixtures/**`, `host/tests/foundation/**`, `host/tests/test_fleet.py`, and native wire fixtures. It also owns packaging/build declarations and app composition. Actual task permission is always the narrower Owns list; the lane reservation is not blanket permission to edit every shared file.
 
 The **integrator** alone owns AGENTS.md, ROADMAP.md, canonical DECISIONS.md, INTEGRATION.md, `scripts/agent/**`, and `.codex/**`. All task-local decision files and handoff cards are distinct. They are exempt from lane directory summaries because each belongs to exactly one task, not because they are shared.
 
@@ -58,7 +58,7 @@ All unassigned paths are read-only. In particular, board headers/private credent
 
 Reserved post-gate directories and files:
 
-- **contracts:** `contracts/**`, `include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`, `host/rrv2/config/**`, `configs/hardware/**`, `configs/robots/examples/**`, `configs/experiments/examples/**`, `host/tests/contracts/**`, `host/tests/fixtures/**`, `host/tests/test_fleet.py`, `host/tests/fleet_wire_test.cpp`, `docs/FLEET_PROTOCOL.md`, `pyproject.toml`, `uv.lock`, `host/requirements.txt`, `host/requirements-fleet.txt`, `platformio.ini`, `.github/workflows/**`, `host/rrv2/runtime/**`, `src/app/**`, `src/main.cpp`, `host/rrv2/__init__.py`.
+- **contracts:** `contracts/**`, `include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`, `host/rrv2/config/**`, `configs/hardware/**`, `configs/robots/examples/**`, `configs/experiments/examples/**`, `host/tests/contracts/**`, `host/tests/fixtures/**`, `host/tests/foundation/**`, `host/tests/test_fleet.py`, `host/tests/fleet_wire_test.cpp`, `docs/FLEET_PROTOCOL.md`, `pyproject.toml`, `uv.lock`, `host/requirements.txt`, `host/requirements-fleet.txt`, `platformio.ini`, `.github/workflows/**`, `host/rrv2/runtime/**`, `src/app/**`, `src/main.cpp`, `host/rrv2/__init__.py`.
 - **network:** `src/network/**`, `include/network/**`, `host/rrv2/transport/**`, `host/rrv2/registry/**`, `host/tests/network/**`, `docs/network/**`, `scripts/radio/**`.
 - **control:** `src/control/**`, `include/control/**`, `src/sensors/**`, `include/sensors/**`, `host/rrv2/control/**`, `host/rrv2/api/**`, `host/rrv2/clients/teleop/**`, `host/rrv2/clients/dashboard/**`, `host/rrv2/clients/web/**`, `host/bench/**`, `host/tests/control/**`, `docs/control/**`.
 - **mapping:** `src/estimation/**`, `include/estimation/**`, `host/rrv2/estimation/**`, `host/rrv2/mapping/**`, `host/rrv2/storage/**`, `host/tests/mapping/**`, `docs/mapping/**`.

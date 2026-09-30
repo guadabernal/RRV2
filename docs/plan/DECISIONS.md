@@ -79,3 +79,5 @@ Source: `c34cc99d276628f32abf7e44252f62d265251226`, proposals T02b-D1–D4.
 
 - D040: Keep sensor lifecycle/acquisition in a separate service with explicit application callbacks, unchanged drivers and legacy header shims; this preserves current loop/task scheduling while establishing a sensor-owned area.
 - D041: Existing mutable configuration/primary-sensor handles are synchronous USB compatibility adapters only; future snapshot and concurrency contracts must not treat them as thread-safe. Fake-device tests verify envelopes, topology, acquisition and recovery without claiming hardware validation.
+
+- D042 (integrator boundary audit after T02b): Assign shared foundation characterization tests to the contracts lane after T02g, initially T21d. Later intentional policy changes may require explicit legacy/new test modes; a single owner prevents concurrent edits or silent regression-test removal.
