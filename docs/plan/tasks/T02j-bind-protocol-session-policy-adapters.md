@@ -1,6 +1,6 @@
 # T02j – Define bounded protocol feature vocabulary
 
-Status: ready | Lane: foundation | Branch: task/T02j
+Status: in-progress | Lane: foundation | Branch: task/T02j
 Depends on: T02i
 Original task: 2
 
@@ -70,4 +70,4 @@ Session boundary:
 - Done: Integrator created this bounded prerequisite after the T21a adapter audit; no implementation started.
 - Next: Wait for dependencies to be done on main and exclusive assignment, then implement only this card.
 - Gotchas: Defaults must preserve behavior; later feature ownership is not permission to activate those features here.
-- Branch state: Not started. Record base main SHA, last implementation commit, exact dirty/untracked state, commands/results and requests before stopping.
+- Branch state: Created `task/T02j` from main `2ad1487b8d93726b9ffabcfbbad1f53bebec4a91` at `/Users/gbernal/dev/RRV2-T02j`. Start commit contains coordination only; no implementation yet.
