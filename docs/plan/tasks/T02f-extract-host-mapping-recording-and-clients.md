@@ -1,6 +1,6 @@
 # T02f – Extract host mapping recording and clients
 
-Status: ready | Lane: foundation | Branch: task/T02f
+Status: in-progress | Lane: foundation | Branch: task/T02f
 Depends on: T02e
 Original task: 2
 
@@ -75,4 +75,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T02f` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T02f` from main `90f2f8a6c7a48a66f8a535d7e659bb67f47b3df1` at `/Users/gbernal/dev/RRV2-T02f`. Start commit contains coordination only; no implementation yet.
