@@ -1,0 +1,64 @@
+# In-process contract vocabulary
+
+All interfaces in this directory are specifications for the named owner cards,
+unless marked **existing**. They are not wire schemas or implemented services.
+Wire layouts live in `../protocol/fleet-v2.md`. Types below are language-neutral
+records: Python future implementations use frozen dataclasses/tuples; firmware
+uses fixed-capacity value structs/views with explicit lengths. An immutable view
+never conveys permission to change another owner's object. No broad Session,
+socket, mutable config/map/grid, or GUI object crosses a service interface.
+
+Scalar names are exact domains: `U8/U16/U32/U64` unsigned widths (bool excluded),
+`I32/I64` signed32/signed64, `F64` finite binary64, `Hash` 32 bytes, `Id` ASCII 1..64 bytes,
+`Text` UTF-8 ≤256 bytes, `MonoNs` host u64 monotonic ns, `DeviceUs` boot-scoped
+u64 microseconds. Python bytes are immutable. `Result[T]` is either
+`Ok(value:T)` or `Error(code:Code, detail:Text)`; detail is redacted.
+`Code` = invalid|unsupported|unauthorized|stale|busy|full|not_ready|closed|
+failed|conflict|timeout. No exception may escape a firmware callback; Python
+programming errors can raise, but ordinary rejection uses Result.
+
+Common value records (field order shown is not a serialization layout):
+
+- `Identity(robot_id:U64, boot_id:U64, session_id:U32)` all nonzero for v2;
+  `LegacyIdentity(robot_id:U64, session_id:U32)` explicitly has no boot continuity.
+- `Revision(config_epoch:U32, calibration_revision:U32, active_hash:Hash)`;
+  zero epoch/hash denotes unconfigured and cannot arm.
+- `Stamp(identity:Identity|LegacyIdentity, stream:Id, acquisition_id:U64,
+  acquired_us:DeviceUs|None, serialized_ms:U32, received_ns:MonoNs|None,
+  utc_ns:U64|None, uncertainty_us:U32|None, revision:Revision|None)`.
+  Legacy acquisition identity is scoped to session and labelled inferred.
+- `Pose2(x_m:F64,y_m:F64,yaw_rad:F64)`, `Velocity(v_mps:F64,w_radps:F64)`.
+- `Transform(parent:Id,child:Id,translation_m:tuple[F64,F64,F64],
+  rotation_xyzw:tuple[F64,F64,F64,F64],revision:U64)` uses config.md direction.
+- `Grant(identity:Identity,owner_id:U64,epoch:U64,expires_us:DeviceUs,revision:Revision)`.
+- `Loss(topic:Id,first_id:U64,last_id:U64,count:U64,reason:Code)`.
+- `Submit(accepted:bool,replaced:U32,dropped:U32,reason:Code|None)`; accepted
+  means queued/copied only, never applied/persisted/delivered.
+- `Limits(max_items:U32,max_bytes:U32)` positive, checked before allocation.
+- `Subscription.close()->None` idempotently releases ownership; no callback
+  after close completion. `Subscription.next(deadline_ns:MonoNs)->Result[T]`
+  is awaitable on host; one waiter and bounded queue per subscriber.
+
+Factories take explicit config/dependency handles. Composition constructs one
+owner service per domain/robot as indicated, retains service handles and closes
+them in reverse order after stopping submissions. Binding occurs before start;
+callbacks execute on the declared owner loop, cannot synchronously reenter
+mutation or block on disk/network. Host cross-thread callers schedule onto that
+loop. Copy on enqueue; never retain borrowed driver buffers. Queue budgets count
+payload plus metadata, not just item counts. No-PSRAM firmware rejects allocations
+outside its validated internal envelope. Runtime creation of queues, new threads,
+subscriptions or authority remains the later behavior card's work.
+
+`ConfigSnapshot(robot_id:U64,revision:Revision,canonical:bytes,
+resolved:ReadOnlyJSON,readiness:ConfigReadiness)` is a deep immutable validated
+resolved document, not a Profile or mutable dictionary. `ReadOnlyJSON` means
+scalar/tuple/read-only string-key mapping recursively. `ConfigReadiness` =
+unconfigured|validated|staged|active|mismatch|failed; validation alone never means
+active. T03b supplies `rrv2.config.snapshot.from_resolved(resolved:dict)->ConfigSnapshot`
+with epoch=0/readiness=validated and canonical bytes/hash; only activation ACK
+constructs an active Revision. Its namespace is contracts-owned. Device equivalent
+holds bounded parsed fields plus exact canonical hash; it need not retain a host
+Python tree. Firmware-created Stamp has received_ns/utc_ns=None until host ingress.
+`Reason` denotes the diagnostics Reason enum; `QueueClass` is defined in
+transport.md. Public callbacks named Config/ConfigSnapshot accept this record
+unless an existing legacy signature explicitly specifies Profile.

@@ -154,3 +154,20 @@ device attestation, or signed firmware. Use the router's WPA2/WPA3 network,
 keep these services off the internet, and use a separate robot LAN if needed.
 Internet operation would require authenticated encryption and a separate
 firmware-signing/provisioning design.
+
+## Dormant successor contracts (T21a)
+
+The deployed/runtime v1 contract above is unchanged. Strict optional codecs in
+`host/rrv2/protocol/contracts.py` and `include/protocol/contracts.h` implement
+only exact v1/v2 envelopes and capability offers; application code does not import
+them. Their shared byte fixtures live in `host/tests/fixtures/wire/contracts.json`.
+
+[Fleet contract 2](../contracts/protocol/fleet-v2.md) freezes opt-in upgrade,
+boot identity, capability handling, authority/configuration/measurement prefixes,
+unsupported-version behavior and future queue classes. No v2 frame or extended
+HELLO is sent to an old peer. Unknown or malformed framing closes the connection;
+there is no heuristic downgrade/resynchronization. Default codecs still select v1.
+[Service contracts](../contracts/interfaces/types.md) and the
+[serial gate adapters](../contracts/interfaces/gate-adapters.md) distinguish
+in-process future interfaces from wire payloads and existing extraction adapters.
+Live negotiation, transaction activation and policy changes remain later cards.

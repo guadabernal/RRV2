@@ -1,6 +1,6 @@
 # T21a – Define fleet version capabilities and service contracts
 
-Status: ready | Lane: foundation | Branch: task/T21a
+Status: review | Lane: foundation | Branch: task/T21a
 Depends on: T03a
 Original task: 21
 
@@ -64,12 +64,14 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T21a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
-- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+- No unresolved T21a requests. Integrator reviewed the concrete gate-adapter inventory and approved serial T02h firmware, T02i host, T02j protocol scaffolding before T02g. Those future adapters are explicitly not implemented by T21a. Resolved planning amendments: `709728d2cdd9ada2686d72b986994e332a76daad` creates the serial prerequisites; `1758329ef51eadd0c9b7760372582ab1523a4b11` grants narrow typed feature/control/sensor adapter ownership. No task branch rebase performed while author active.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T21a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Done: Frozen version/feature/boot/session/authority/configuration/measurement and queue contracts; all named BOUNDARIES interface documents plus shared immutable types and concrete gate adapter matrix. Added dormant strict Python/C++ frame/offer codecs, fixed byte vectors, native malformed/output-preservation and deterministic parity tests. Legacy Python/C++ runtime codecs/defaults and all runtime behavior remain unchanged. Task decision proposals and SOURCE-MAP committed.
+- Next: Integrator independently reviews, rebases on main, reruns exact full tests/all twelve builds/ownership, merges and marks done. Then implement approved serial T02h/T02i/T02j prerequisites before T02g seal; no post-gate lane starts early. T04a owns transaction payload codecs; T21b owns live negotiation. No code from these later cards is activated here.
+- Gotchas: In-process future signatures are specifications, not existing service implementations. Strict codecs validate envelope/offer, not opaque per-kind payloads or authentication. V2 decode opt-in is not negotiation proof. V1 legacy validation quirks remain intentionally unchanged. Unknown feature bits decode but may not be negotiated; camera/local diagnostics operate independently of wire activation. Physical radio/calibration/thermal/safety outcomes remain unvalidated; no hardware operated.
+- Commands and outcomes: isolated environment created with `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv`; installed declared `host/requirements.txt` and `host/requirements-fleet.txt` via uv pip using that interpreter. `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/contracts/test_wire_contracts.py`: **41 passed**. First isolated targeted collection reported missing legacy import path; test-local host path setup corrected it, then all targeted cases passed. Exact full `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **324 passed, 16 warnings**, 91.24 seconds (283 inherited +41 new).
+- Firmware commands and outcomes: confirmed `include/robot_local.h` absent; set `RRV2_OTA_PASSWORD=rrv2-build-check-only` and exact non-operational `PLATFORMIO_BUILD_FLAGS` from AGENTS.md. `pio run -e rrv2`, `rrv2_wt901`, `rrv2_cam`, `rrv2_cam_nocam`, `rrv2_ota`, `rrv2_wt901_ota`, `rrv2_cam_ota`, `rrv2_cam_nocam_ota`, `bringup`, `conntest`, `tofinit`, `camtest`: **all twelve SUCCESS**. Individual build logs `/tmp/rrv2-t21a-<environment>.log`; build only, no upload.
+- Coordination outcomes: `scripts/agent/check-ownership.sh T21a` **PASS**; `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'` **23 passed**; `git diff --check` clean. Plan validator is intentionally reserved for integrator's synchronized main; task card review is ahead of local ROADMAP. No skipped check is reported passed.
+- Branch state: `task/T21a` in `/Users/gbernal/dev/RRV2-T21a`, base main `db3fee3225fd59788fc376f01e91eae7c71ad110`; last implementation/specification commit `1b74491551cfb22566a8747719b490506b483da1` (codec/test implementation `f51502200406a39590a8999610b72295e17c1a52`). This handoff-only commit follows it. The post-test changes were documentation only: exact typed feature dispatch, private authenticated send-action handling, sample-stamp lookup and serial gate amendment provenance; executable files remain the tested versions. Expected exact dirty/untracked state after committing: `git status --porcelain` empty; only ignored isolated venv/build artifacts remain. No unresolved requests, no changes outside Owns. Author is QUIESCENT after final handoff for integrator rebase/review; precise next action is integrator validation, not starting another card.
