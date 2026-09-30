@@ -1,6 +1,6 @@
 # T03a – Define configuration schema and layering contract
 
-Status: in-progress | Lane: foundation | Branch: task/T03a
+Status: blocked | Lane: foundation | Branch: task/T03a
 Depends on: T02f
 Original task: 3
 
@@ -65,12 +65,12 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T03a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- REQ-T03a-1 | target owner: integrator (serial foundation dependency amendment) | exact path: `host/requirements-fleet.txt` | proposed interface: declare `jsonschema==4.26.0` for the standalone Draft 2020-12 configuration validator using an offline `referencing.Registry`; grant T03a narrow ownership of that file | reason: a maintained validator avoids a bespoke partial schema evaluator and verifies the published schemas independently; no runtime loading activation | acceptance: isolated environment installs declared requirements, all four schemas pass `Draft202012Validator.check_schema`, local reference validation and rejection tests pass without network resolution, full regression/build/ownership gates pass | dependency impact: no graph change; this dependency is needed for T03a validation and later T03b loading | resolution commit: pending.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T03a` from main `ead0863d42a0ccf8a22f1987a505b28742bd2fb5` at `/Users/gbernal/dev/RRV2-T03a`. Start commit contains coordination only; no implementation yet.
+- Done: Read assignment/context/contracts; drafted strict shared definitions and four schema entry points. No validator, loader, canonicalizer, examples, or tests implemented yet. Raised REQ-T03a-1 at integrator direction.
+- Next: Integrator resolves dependency/ownership amendment on main; rebase and record its SHA, then implement maintained-validator checks, documented deterministic Python canonical JSON/hash contract with golden bytes, synthetic examples and acceptance tests.
+- Gotchas: Schema draft is not validated or final. No runtime behavior changes. Hardware variants are distinct from robot labels; CAM transforms must be explicit. No physical measurements are claimed.
+- Branch state: Base main `ead0863d42a0ccf8a22f1987a505b28742bd2fb5`; last implementation commit is this request/draft commit (record its SHA from Git after commit). Draft schema files and card are all intended changes. Isolated Python 3.12 environment created with `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv`; declared host/fleet requirements installed successfully. No tests/builds run yet. Outstanding request REQ-T03a-1. Author quiescent pending main amendment; no other dirty/untracked intended files.
