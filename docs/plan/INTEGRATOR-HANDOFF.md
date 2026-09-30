@@ -11,7 +11,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card bef
 
 ## Active work
 
-- T03a accepted at 9930bfe0b874df379598628d3594448065fa1a09. Next assignment T21a, then T02g; foundation remains serial.
+- T03a accepted at 9930bfe0b874df379598628d3594448065fa1a09; integration coordination db3fee3. T21a is active: task_worker_t21a, /Users/gbernal/dev/RRV2-T21a, task/T21a, base main db3fee3225fd59788fc376f01e91eae7c71ad110. No review submission or failed review yet. T02g follows; foundation remains serial.
 - After submission, explicitly quiesce, review acceptance, publish review status on main, rebase task branch onto main, independently rerun full pytest/all12 builds/ownership. Main must not advance between validation and merge. Return failures once; second failed review blocks.
 - Continue foundation T21a → T02g, then eligible distinct post-gate lanes (runtime offers three child slots beside integrator).
 
@@ -27,4 +27,8 @@ Fresh worktrees use `uv venv --python 3.12 host/.venv` and declared requirements
 
 ## Accepted T03a contract context
 
-Integrator requested maintained offline Draft 2020-12 validation (not a custom subset evaluator), explicit schema meta-validation, and a named deterministic Python canonical JSON profile with golden bytes; receivers hash exact delivered bytes without reserializing. No runtime loader in this card. Worker is adding radio settings required by T10a, preserving all legacy Profile numeric/bool controller fields, explicit per-robot ToF role IDs and a documented camera_url discovery migration disposition. Examples are synthetic/unvalidated; hardware variants are separate from historical robot labels. No submitted-review failure yet.
+Integrator requested maintained offline Draft 2020-12 validation (not a custom subset evaluator), explicit schema meta-validation, and a named deterministic Python canonical JSON profile with golden bytes; receivers hash exact delivered bytes without reserializing. No runtime loader in this card. The accepted schema includes radio settings required by T10a, all legacy Profile numeric/bool controller fields, explicit per-robot ToF role IDs and a documented camera_url discovery migration disposition. Examples are synthetic/unvalidated; hardware variants are separate from historical robot labels. No submitted-review failure yet.
+
+## T21a/T02g early integration audit
+
+T06a and T19a start before T21b negotiation, so local diagnostic identity/ring replay and camera recovery cannot require newly activated wire negotiation. T04a implements transaction codecs; T21b implements opt-in negotiation. T21a freezes exact types/layouts/ownership and dormant compatible codecs; its callable contracts must distinguish existing adapters from T02g wiring obligations. Current app camera start remains sensor-success-gated; T02g must provide a behavior-preserving owner hook enabling T19a to change that policy without app edits. Firmware build discovery still needs future estimation/navigation directories. Shared foundation characterizations must remain capability-aware rather than permanently forbidding intentional downstream behavior. These are audit inputs, not permission to start later cards.
