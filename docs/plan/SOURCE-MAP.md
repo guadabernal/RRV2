@@ -1,7 +1,7 @@
 # Source map — Phase 0 extraction index
 
-Source baseline: **`c40581c`**. T01a established the initial index. T02a
-implements the motor/encoder/lease destination described below; other future
+Source baseline: **`c40581c`**. T01a established the initial index. T02a and T02b
+implement the control and sensor destinations described below; other future
 destinations remain **planned, not implemented** until their extraction card
 lands. Resolve old line references with `git show c40581c:<path>`. Existing
 legacy files remain authoritative for the remaining responsibilities.
@@ -13,8 +13,8 @@ compatibility entry points. T02g verifies the final paths and interfaces against
 | Baseline source / responsibility | Future destination | Establishing card |
 |---|---|---|
 | `src/main.cpp:153` encoders, `:188` setMotor, `:217` speedStep, `:260` driveSpeed, `:279` stopAllMotors, `:913` motorService and setup timer | **Implemented:** `src/control/motors.cpp`, public `include/control/motors.h` (`control` namespace); main retains USB parsing and fleet callback wiring | T02a |
-| `src/main.cpp:434` ranging payload, `:505` sensor configuration, `:1095` queued bring-up log, `:1128` collection demand, `:1149` power service, `:1166` bring-up worker, `:1266` IMU, loop acquisition | `src/sensors/**`, `include/sensors/**` | T02b |
-| `src/tof_multi.cpp`, `include/tof_multi.h`, `src/imu_bno085.cpp`, `src/imu_wt901.cpp`, `include/imu_bno085.h` driver APIs | `src/sensors/**`, `include/sensors/**` with legacy header compatibility | T02b |
+| `src/main.cpp:434` ranging payload, `:505` sensor configuration, `:1095` queued bring-up log, `:1128` collection demand, `:1149` power service, `:1166` bring-up worker, `:1266` IMU, loop acquisition | **Implemented:** `src/sensors/service.cpp`, public `include/sensors/service.h`; main retains USB parsing and LED callbacks | T02b |
+| `src/tof_multi.cpp`, `include/tof_multi.h`, `src/imu_bno085.cpp`, `src/imu_wt901.cpp`, `include/imu_bno085.h` driver APIs | **Implemented:** same basenames under `src/sensors/` and `include/sensors/`; original headers forward to the new headers | T02b |
 | `src/fleet_network.cpp`, `include/fleet_network.h` Wi-Fi/TCP/OTA | `src/network/**`, `include/network/**` | T02c |
 | `src/camera_stream.cpp`, `include/camera_stream.h` camera lifecycle and HTTP | `src/camera/**`, `include/camera/**` | T02c |
 | `src/main.cpp:302` USB framing, `:587` banner, `:1002` command dispatch; `include/fleet_wire.h` fleet codec/guard | `src/protocol/**`, `include/protocol/**`; legacy fleet header compatibility | T02c, T21a |
@@ -103,3 +103,48 @@ GPIO/PWM, interrupt, clock, mutex and timer APIs. It checks startup/callback
 order, channel/sign mapping, encoder transitions, exact PWM writes, stop/lease
 boundaries including wraparound, speed faults and controller/mode transitions.
 These are simulator checks, with no physical motion or safety qualification.
+
+## T02b concrete sensor boundary
+
+`src/sensors/service.cpp` owns ToF fleet/configuration state, per-position
+sequence counters, payload construction, configuration stop/readback/restart,
+bring-up task and queued logs, retry/recovery, power service and acquisition.
+The three driver sources moved byte-for-byte to `src/sensors/`; their public
+headers moved byte-for-byte to `include/sensors/`. Legacy `tof_multi.h` and
+`imu_bno085.h` include paths forward to those headers and preserve `tofm`/`imu`.
+Production source discovery now uses `+<sensors/>`; `tofinit` selects only
+`+<sensors/tof_multi.cpp>` so it does not pull in the application service.
+
+| Baseline symbol / call site | Current symbol / caller |
+|---|---|
+| Setup bus initialization, pin diagnostic, ToF/IMU start | `sensors::begin()` at the original setup point; camera startup still follows in main |
+| Main logging, ACK, banner, USB frame, LED transition | `sensors::bind(Hooks)` passes original main functions; `frameLed` runs only after a successful A read, before payload timestamp/emission |
+| `serviceTofBringUp`, `retryTofIfAbsent`, `serviceSensorPower`, `pollImu` | Same names in `sensors::`, same main-loop order before profiling and `fleetPoll` |
+| Main-loop data-ready/read/emission block | `sensors::acquire(uint32_t &profileTofUs)` after `fleetPoll`; 2 ms poll throttle and B/C-before-A order unchanged |
+| `hostCollecting` | `sensors::collecting()`: original short-circuit fleet demand OR USB-open-and-streaming expression |
+| `buildRangingPayload` | `sensors::buildRangingPayload`; original serialization-time `millis()`, v1 bytes, separate A/B/C sequence counters and static buffers |
+| Cached banner/fleet status | `online()`, `present(position)`, `busHz()`, `sequence()`, `lastImu()`; no new sensor reads |
+| USB configuration commands | `configuration()` and `primary()` compatibility handles, `danceStop()` / `danceStart()`; USB parsing and individual command setters remain in main |
+
+`configuration()` is the existing mutable configuration/LED cache and `primary()`
+is the existing sensor-A command handle. Both are deliberately limited to the
+legacy synchronous command path; neither promises concurrency or atomic
+snapshots. T02c retains these adapters while extracting USB parsing; T21a/T02g
+must freeze later safe configuration and snapshot contracts before parallel
+lanes. Public fleet calls remain through `fleet_network.h`, never network
+private state. No background acquisition worker or new demand policy is enabled.
+
+Characterization in `host/tests/foundation/test_sensor_extraction.py` separately
+compiles the production service with fake clock, tasks, I2C, sensors and fleet
+calls. It verifies actual power delay/wake and wraparound, busy/OTA suppression,
+wake failure, partial presence, sample order/sequences/poll gating, exact sample
+bytes at 16/64 zones and one/two targets, timeout/recovery ordering, and IMU batch
+forwarding. Topology checks compile the actual ToF driver for Plus decoder, CAM
+one-LPn and legacy per-bus selection, also compiling legacy header shims.
+
+Preserved quirks: STREAM off prevents all ranging reads even when fleet demand
+keeps power active; cached configuration describes A after USB changes, while
+B/C retain bring-up settings; failed wake may mark all ToF offline; retry closes
+the fleet session before creating the bring-up task; task abandonment replaces
+rather than reuses the potentially locked Wire driver. These remain later
+behavior-card work. Tests/builds are software evidence only, not hardware proof.
