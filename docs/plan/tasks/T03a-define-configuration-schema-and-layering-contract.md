@@ -1,6 +1,6 @@
 # T03a – Define configuration schema and layering contract
 
-Status: review | Lane: foundation | Branch: task/T03a
+Status: done | Lane: foundation | Branch: task/T03a
 Depends on: T02f
 Original task: 3
 
@@ -84,3 +84,12 @@ Session boundary:
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **23 passed**.
 - `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: **PASS**, 61 cards/DAG/metadata/ownership, while card and local ledger were in-progress. Integrator reruns on synchronized tree after review status transfer.
 - `scripts/agent/check-ownership.sh T03a`: **PASS**, 30 changed paths within authoritative main Owns; rerun after this handoff commit. `git diff --check`: **PASS**.
+
+## Integrator acceptance
+
+- Accepted source commit: `9930bfe0b874df379598628d3594448065fa1a09`; tested against main `bbd95b7d30234c1a78e8a054e37e677b3f4cc2f8`; merge `49cfb066958ad52c736f214d52dfee9d325c32db`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T03a.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Independent acceptance review: checked closed schemas, local-only references, canonical identity compatibility, bounded finite values, calibrated inventory/transforms, policy and memory relationships, precedence/radio clearing, canonical golden bytes, and legacy-loader independence. Full host suite: **283 passed, 16 warnings**; all twelve builds and ownership passed after rebase. No correction cycle required.

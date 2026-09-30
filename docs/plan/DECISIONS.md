@@ -113,3 +113,11 @@ Source: `6abbdcbf11b85e149fe82a1ba022ca22a5316b6c`, T02f-D1–D4.
 - D052: Embedded web/Tk clients use a frozen in-process ClientAPI with detached snapshots and read-only map methods; persistent API, authentication and asynchronous rendering remain later behavior cards. Mocked Tk and real loopback tests verify software lifecycle only.
 
 - D053 (REQ-T03a-1, author request `5cd1959119bb913e9607c51f0cb1bee46e9c0451`): Grant serial T03a narrow ownership of host/requirements-fleet.txt to pin jsonschema==4.26.0 for maintained Draft 2020-12 validation and offline local references, replacing a proposed custom subset evaluator. This reduces schema drift; schema meta-validation and no-fetch tests are required. [Official validation API](https://python-jsonschema.readthedocs.io/en/stable/validate/). Broader packaging remains T21c and post-gate dependency ownership remains contracts.
+
+## T03a accepted decisions — 2026-09-30
+
+Source: `9930bfe0b874df379598628d3594448065fa1a09`, proposals T03a-D1–D4.
+
+- D054: Use four closed configuration documents, policy-only hardware → robot → experiment resolution, complete radio replacement and whole-array replacement. This preserves immutable build constraints and prevents stale static-IP/BSSID fields from surviving overrides.
+- D055: Validate offline with the pinned Draft 2020-12 validator plus explicit semantic checks, and hash resolved RRV2-PYJSON-1 bytes. Receivers hash exact transmitted bytes, avoiding assumptions about cross-language float serialization; provenance participates in the digest.
+- D056: Keep the schema dormant until the loading/activation cards; examples explicitly lack physical validation. Activation requires stopped-state checks, durable atomic selection and acknowledged hashes; schema validity alone never authorizes motion.

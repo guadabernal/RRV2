@@ -1,6 +1,6 @@
 # T21a – Define fleet version capabilities and service contracts
 
-Status: todo | Lane: foundation | Branch: task/T21a
+Status: ready | Lane: foundation | Branch: task/T21a
 Depends on: T03a
 Original task: 21
 
