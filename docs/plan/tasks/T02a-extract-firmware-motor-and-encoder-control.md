@@ -1,6 +1,6 @@
 # T02a – Extract firmware motor and encoder control
 
-Status: review | Lane: foundation | Branch: task/T02a
+Status: done | Lane: foundation | Branch: task/T02a
 Depends on: T01a
 Original task: 2
 
@@ -78,3 +78,12 @@ Validation (2026-09-30, worktree root):
 - `pio run -e rrv2`, `pio run -e rrv2_wt901`, `pio run -e rrv2_cam`, `pio run -e rrv2_cam_nocam`, `pio run -e rrv2_ota`, `pio run -e rrv2_wt901_ota`, `pio run -e rrv2_cam_ota`, `pio run -e rrv2_cam_nocam_ota`, `pio run -e bringup`, `pio run -e conntest`, `pio run -e tofinit`, `pio run -e camtest`: **all 12 passed**. Production logs show separate `src/control/motors.cpp.o` compilation. Temporary logs `/tmp/T02a-build-<env>.log` are supplemental local output, not required task artifacts.
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **23 passed** in 12.380 s.
 - `scripts/agent/check-ownership.sh T02a`: **PASS**, all 9 changed paths within main's amended Owns list; repeated after final handoff commit. `git diff --check`: passed. Final `git status --porcelain`: empty.
+
+## Integrator acceptance
+
+- Accepted source commit: `9fac72b3e6437305c26d2073d7212fa9dfad8199`; tested against main `7a59d45e735757c922059a5b78c2cd6b488521d0`; merge `23ba3e7fb28f963bc82bccbf29ef79c721369b44`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02a.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Integrator review additionally compared all eleven moved core function bodies to the prior main implementation: identical. Independently rerun host suite: **74 passed**, including eight native motor scenarios.

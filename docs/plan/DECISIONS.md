@@ -65,3 +65,10 @@ Source: task/T01a `51c11bdd67b8f689ecd4f1ab9c44de899b5d0715`, proposals T01a-D1/
 - D036: Preserve historical validation records and distinguish planned source destinations from implemented interfaces; this retains evidence without promising nonexistent APIs.
 
 - D037 (REQ-T02a-1, author request `5c226be`): Grant serial T02a ownership of `platformio.ini` for control source discovery only. The explicit production filter excludes the new translation unit; a narrow build-filter edit preserves behavior and avoids including implementation files through main.cpp. Existing bench filters remain unchanged. No post-gate ownership changes.
+
+## T02a accepted decisions — 2026-09-30
+
+Source: `9fac72b3e6437305c26d2073d7212fa9dfad8199`, T02a-D1/D2/D3.
+
+- D038: Keep motor state private in `control/motors.cpp` with explicit callbacks/read APIs and unchanged FleetSpeedConfig; this removes main.cpp ownership without changing side ordering or lock scope.
+- D039: Preserve split mutex/LED/hardware startup and existing mode/fault quirks during extraction; characterization uses the separately compiled production module with fake hardware, not physical validation.

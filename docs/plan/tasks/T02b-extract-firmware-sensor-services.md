@@ -1,6 +1,6 @@
 # T02b – Extract firmware sensor services
 
-Status: todo | Lane: foundation | Branch: task/T02b
+Status: ready | Lane: foundation | Branch: task/T02b
 Depends on: T02a
 Original task: 2
 
