@@ -8,6 +8,7 @@
 // sensor is powered down after 30 s without a request (heat).
 #include <stdint.h>
 namespace camera {
+bool boot();                  // legacy startup: begin, startServer only on success; returns begin result
 bool begin();                 // initialise the sensor; false if absent or failed
 void startServer();           // start the HTTP server (call once Wi-Fi is up or at setup end)
 void service();               // call from the main loop: powers the sensor down when idle

@@ -228,3 +228,11 @@ const char *sensorName() { return "none"; }
 const char *health() { return "none"; }
 }
 #endif
+
+namespace camera {
+bool boot() {
+  const bool ok = begin();
+  if (ok) startServer();
+  return ok;
+}
+}  // namespace camera
