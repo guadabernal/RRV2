@@ -1,6 +1,6 @@
 # T03a – Define configuration schema and layering contract
 
-Status: ready | Lane: foundation | Branch: task/T03a
+Status: in-progress | Lane: foundation | Branch: task/T03a
 Depends on: T02f
 Original task: 3
 
@@ -73,4 +73,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T03a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T03a` from main `ead0863d42a0ccf8a22f1987a505b28742bd2fb5` at `/Users/gbernal/dev/RRV2-T03a`. Start commit contains coordination only; no implementation yet.
