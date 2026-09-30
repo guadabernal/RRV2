@@ -31,8 +31,8 @@ compatibility entry points. T02g verifies the final paths and interfaces against
 | `host/fleet_sim.py:28` SimRobot and demo_profiles | **Implemented:** `host/rrv2/simulation/robot.py`; legacy `fleet_sim.py` re-exports | T02f |
 | `host/fleet_server.py:631` run, `:684` main | **Implemented:** `host/rrv2/runtime/launcher.py` (`run`, `main`), `paths.py` (repository root/default token), `server.py` (composition), `session.py` (compatibility facade); compatible `host/fleet_server.py` launcher/import surface | T02f; gate T02g |
 | `include/boards/*.h`, `include/fleet_config.h`, `configs/fleet.example.json`, Profile: current compile-time defaults and host geometry | **Implemented:** `contracts/config/{common,hardware,robot,experiment,resolved}.schema.json`, `contracts/interfaces/config.md`, synthetic examples in `configs/{hardware,robots/examples,experiments/examples}/`, and standalone `host/rrv2/config/schema.py` | T03a (dormant validation/hash contract only; loader T03b) |
-| `include/fleet_wire.h`, `host/fleet_protocol.py` wire v1 and command guard | `contracts/protocol/**`, `include/protocol/**`, `host/rrv2/protocol/**`; legacy shims preserved | T21a |
-| Current cross-domain calls and planned boundary obligations | `contracts/interfaces/{config,transport,diagnostics,control,sensors,estimation,mapping,storage,navigation,camera,clients}.md` | T21a; configuration also T03a |
+| `include/fleet_wire.h`, `host/fleet_protocol.py` wire v1 and command guard | **Implemented, dormant:** `contracts/protocol/fleet-v2.md`, `include/protocol/contracts.h`, `host/rrv2/protocol/contracts.py`; legacy codecs/defaults unchanged | T21a |
+| Current cross-domain calls and planned boundary obligations | **Specified:** `contracts/interfaces/{config,transport,diagnostics,control,sensors,estimation,mapping,storage,navigation,camera,clients}.md`; shared types and required serial gate adapters distinguish existing and future callables | T21a; configuration also T03a |
 | Current `host/tests/**`, native `host/tests/fleet_wire_test.cpp` | new `host/tests/foundation/**`, `host/tests/contracts/**`, `host/tests/fixtures/wire/**`, `host/tests/fixtures/config/**` alongside unchanged legacy tests | T02a–T02g, T03a, T21a |
 
 ## Later lane destinations with no standalone baseline implementation
@@ -455,3 +455,33 @@ bytes/hash live in `host/tests/fixtures/config`; tests in
 `host/tests/contracts/test_config_schema.py` never activate hardware. All examples
 are synthetic/unvalidated; hardware budget values and calibration revisions are
 not measurements or operational qualification.
+
+## T21a dormant wire and cross-lane contracts
+
+Legacy `host/fleet_protocol.py` and `include/protocol/fleet_wire.h` remain unchanged
+and are the only runtime codecs. New `host/rrv2/protocol/contracts.py` exports
+frozen `Frame`/`Offer`, `decode_frame`/`decode_offer` and `ContractError`;
+`include/protocol/contracts.h` provides fixed-width, allocation-free equivalent
+`fleet_contract` codecs. V2 decoding requires explicit opt-in; neither module
+negotiates, loads configuration, changes scheduling or activates a capability.
+`host/tests/fixtures/wire/contracts.json` and `host/tests/contracts/test_wire_contracts.py`
+with native `wire_contract_test.cpp` pin cross-language bytes and malformed bounds.
+
+`contracts/protocol/fleet-v2.md` defines exact legacy-safe upgrade, boot/session/
+authority/acquisition identity, hashes/transaction prefixes, time/wrap/freshness,
+feature dependencies and queue classes. T04a owns transaction payload codecs;
+T21b owns live negotiation through the required protocol-policy seam.
+`contracts/interfaces/{transport,diagnostics,control,sensors,estimation,mapping,
+storage,navigation,camera,clients}.md` materialize all BOUNDARIES obligations;
+`types.md` defines immutable shared values and `config.md` retains T03a's schema
+and activation contract. Factories, callback ownership, size/time limits and
+legacy/future distinctions are explicit. These documents are not feature
+implementations and do not authorize a lane to edit another owner's paths.
+
+`contracts/interfaces/gate-adapters.md` lists concrete **required, not yet
+implemented** gate hooks: camera owner-local boot, immutable config propagation
+to mapping/estimator/control, awaited recorder closure, inert host service
+factories/subscriptions, and protocol-owned negotiation policy bindings. The
+integrator schedules serial T02h (firmware), T02i (host), T02j (protocol) scaffolding
+before T02g verifies them and seals Phase 0. No post-gate lane may substitute an
+unbounded queue, mutable Session or direct motor/socket access for these hooks.

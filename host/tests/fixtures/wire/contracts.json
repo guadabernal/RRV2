@@ -1,0 +1,299 @@
+{
+  "frames": [
+    {
+      "name": "v1-kind1",
+      "fields": {
+        "kind": 1,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 1,
+        "boot_id": 0,
+        "payload": "00ff5252"
+      },
+      "hex": "5252010104000807060504030201d4c3b2a1feffffff98badcfe00ff5252"
+    },
+    {
+      "name": "v1-kind2",
+      "fields": {
+        "kind": 2,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 1,
+        "boot_id": 0,
+        "payload": "00ff5252"
+      },
+      "hex": "5252010204000807060504030201d4c3b2a1feffffff98badcfe00ff5252"
+    },
+    {
+      "name": "v1-kind3",
+      "fields": {
+        "kind": 3,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 1,
+        "boot_id": 0,
+        "payload": "00ff5252"
+      },
+      "hex": "5252010304000807060504030201d4c3b2a1feffffff98badcfe00ff5252"
+    },
+    {
+      "name": "v1-kind4",
+      "fields": {
+        "kind": 4,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 1,
+        "boot_id": 0,
+        "payload": "00ff5252"
+      },
+      "hex": "5252010404000807060504030201d4c3b2a1feffffff98badcfe00ff5252"
+    },
+    {
+      "name": "v1-kind5",
+      "fields": {
+        "kind": 5,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 1,
+        "boot_id": 0,
+        "payload": "00ff5252"
+      },
+      "hex": "5252010504000807060504030201d4c3b2a1feffffff98badcfe00ff5252"
+    },
+    {
+      "name": "v1-kind6",
+      "fields": {
+        "kind": 6,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 1,
+        "boot_id": 0,
+        "payload": "00ff5252"
+      },
+      "hex": "5252010604000807060504030201d4c3b2a1feffffff98badcfe00ff5252"
+    },
+    {
+      "name": "v1-kind7",
+      "fields": {
+        "kind": 7,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 1,
+        "boot_id": 0,
+        "payload": "00ff5252"
+      },
+      "hex": "5252010704000807060504030201d4c3b2a1feffffff98badcfe00ff5252"
+    },
+    {
+      "name": "v2-kind1",
+      "fields": {
+        "kind": 1,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020104000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind2",
+      "fields": {
+        "kind": 2,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020204000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind3",
+      "fields": {
+        "kind": 3,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020304000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind4",
+      "fields": {
+        "kind": 4,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020404000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind5",
+      "fields": {
+        "kind": 5,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020504000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind6",
+      "fields": {
+        "kind": 6,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020604000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind7",
+      "fields": {
+        "kind": 7,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020704000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind8",
+      "fields": {
+        "kind": 8,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020804000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind9",
+      "fields": {
+        "kind": 9,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020904000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind10",
+      "fields": {
+        "kind": 10,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020a04000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind11",
+      "fields": {
+        "kind": 11,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020b04000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    },
+    {
+      "name": "v2-kind12",
+      "fields": {
+        "kind": 12,
+        "robot_id": 72623859790382856,
+        "session_id": 2712847316,
+        "seq": 4294967294,
+        "uptime_ms": 4275878552,
+        "version": 2,
+        "boot_id": 1234605616436508552,
+        "payload": "00ff5252"
+      },
+      "hex": "5252020c04000807060504030201d4c3b2a1feffffff98badcfe887766554433221100ff5252"
+    }
+  ],
+  "offers": [
+    {
+      "fields": {
+        "min_version": 1,
+        "max_version": 2,
+        "supported": 511,
+        "required": 0
+      },
+      "hex": "01020000ff010000000000000000000000000000"
+    },
+    {
+      "fields": {
+        "min_version": 2,
+        "max_version": 2,
+        "supported": 511,
+        "required": 7
+      },
+      "hex": "02020000ff010000000000000700000000000000"
+    },
+    {
+      "fields": {
+        "min_version": 2,
+        "max_version": 255,
+        "supported": 9223372036854775808,
+        "required": 9223372036854775808
+      },
+      "hex": "02ff000000000000000000800000000000000080"
+    }
+  ]
+}

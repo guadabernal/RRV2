@@ -1,0 +1,52 @@
+# Acquisition service and bus ownership
+
+Control owns `include/sensors/service.h` and `src/sensors/service.cpp`.
+Existing `bind(const Hooks&)`, `begin()`, `serviceTofBringUp()`,
+`retryTofIfAbsent()`, `serviceSensorPower()`, `pollImu()`,
+`acquire(uint32_t&)`, `collecting()`, `online()`, `present(int)`, `sequence()`
+retain current ordering/power behavior. `configuration()` and `primary()` are
+mutable synchronous USB-only compatibility adapters, never new consumer APIs.
+`lastImu()` is a borrowed legacy reference, not an immutable concurrent snapshot.
+
+T05b/T11b add owner-local `sensors::setDemand(const Demand&)->Result[None]`,
+`releaseDemand(uint64_t consumer_id)->void`,
+`snapshot(SensorSnapshot& out)->bool`,
+`configure(const ConfigSnapshot&,const ResetBarrier&)->Result[None]`,
+`requestRecovery(uint8_t sensor_id)->Submit`.
+`Demand(consumer_id:U64,kind:DemandKind,expires_us:DeviceUs,min_rate_hz:U16)`;
+`DemandKind` = safety|mapping|recording|calibration|viewer. ≤8 consumers,
+max expiry bounded by configured TTL, aggregate maximum requested rate bounded
+by compiled driver/config. Disconnect removes only that consumer's demand;
+idle/stopped does not remove independent mapping/recording/local-safety demand.
+Expired entries are removed on owner tick. Drivers and power transitions have
+exactly one owner task per bus; callers enqueue bounded safe commands, never
+perform I2C or configure a driver concurrently.
+
+`SensorSnapshot(revision:Revision,samples:tuple[Sample,...],health:tuple[SensorHealth,...])`
+contains ≤3 ToFs and ≤1 IMU. `Sample(stamp:Stamp,sensor_id:U8,
+kind:tof|imu,payload:bytes)` owns/copies the original complete ranging/IMU payload
+≤4096 bytes, preserving all configured targets/quality/status; no parsed pointer
+outlives the snapshot. `SensorHealth(sensor_id:U8,state:absent|starting|ready|stale|
+recovering|failed,last_good_us:DeviceUs|None,failures:U32)` distinguishes capability
+from current success. Firmware implementation may copy selected samples into
+caller-supplied bounded storage; if insufficient, returns false without partial
+publication. Latest value per sensor is coalesced with loss counters. Sampling
+IDs increment at acquisition, before telemetry enqueue; acquisition timestamps
+cannot be replaced by serialization time.
+
+Configuration/recovery commands run at explicit acquisition boundaries. Consumers
+observe either complete old or new Revision, never mixed extrinsics/samples.
+Backpressure in networking/recording cannot block the acquisition owner. Buffer
+counts and full allocation size must fit validated internal/PSRAM budgets; do not
+allocate large snapshots on timer stack. Scheduling changes and independent demand
+wait for their cards; T02g only preserves bind/lifecycle adapters and documents
+where these owner-local methods will attach.
+
+Stable wire sensor indices map explicitly to physical compiled ToF slots:
+0→A, 1→B, 2→C, matching legacy A/B/C wiring; CAM has A/B only. Config manifest
+sensor IDs and calibration IDs must match those slot IDs exactly for this adapter;
+array order is irrelevant. IMU uses stream `imu` with sensor_id=0 in its separate
+kind namespace and matches the single compiled IMU ID. A generalized arbitrary-ID
+manifest must supply an explicit reviewed slot map before activation; absence,
+duplicate slot, mismatched ID/driver or advertised nonexistent slot is rejected,
+never guessed from list position. Mapping/control consume the same binding.
