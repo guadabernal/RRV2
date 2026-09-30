@@ -1,0 +1,320 @@
+"""Legacy host mission policies operating only on explicit control handles."""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import asdict
+import math
+import time
+
+import fleet_protocol as wire
+from rrv2.config import ExploreConfig, config_for
+from rrv2.navigation import Waypoint, guide, wheel_speeds
+from .channels import counts_per_second
+from .commands import OP_NAMES
+from .exploration import Explorer, sector_ranges_mm
+from .handles import ControlHandle
+from .state import ControlState
+
+
+class MissionControl:
+    def __init__(self, sessions, closing):
+        self._sessions = sessions
+        self._closing = closing
+
+    @property
+    def sessions(self):
+        return self._sessions()
+
+    @property
+    def closing(self):
+        return self._closing()
+
+    async def _send(self, s, *args, **kwargs):
+        await s.send(*args, **kwargs)
+
+    def event(self, s, text):
+        s.event(text)
+
+    def prepare_reconnect(self, s, previous: ControlState):
+        s.control.resume_explore = previous.explorer.cfg if previous.explorer else previous.explore_faulted
+        s.control.resume_sensors = previous.sensors_on
+
+    async def started(self, s, controller):
+        await self._send(s, wire.WELCOME)
+        s.control.controller = asyncio.create_task(controller())
+
+    async def disconnect(self, s):
+        if s.control.controller:
+            s.control.controller.cancel()
+            await asyncio.gather(s.control.controller, return_exceptions=True)
+        if s.connected:
+            try:
+                await self._send(s, wire.STOP, purpose="disconnect")
+            except (OSError, ValueError, asyncio.TimeoutError):
+                pass
+        s.mark_disconnected()
+        s.control.status = "offline"
+        if s.control.goal and s.control.goal.status in ("moving", "stopping"):
+            s.control.goal.status, s.control.goal.reason = "fault", "connection lost"
+        self.event(s, "offline; a waypoint will not resume, an exploration resumes if the robot is back within a minute")
+
+    def _can_move(self, s: ControlHandle):
+        if not s.connected or not s.ready or time.monotonic() - s.last_state_at > .35:
+            raise ValueError(f"{s.key}: waiting for fresh telemetry")
+        if not s.profile.calibrated:
+            raise ValueError(f"{s.key}: calibrate the profile before moving")
+        if s.capabilities & (wire.MOTORS | wire.ENCODERS) != (wire.MOTORS | wire.ENCODERS):
+            raise ValueError(f"{s.key}: motors and encoders are required for waypoint control")
+        if s.control.goal and s.control.goal.status in ("moving", "stopping"):
+            raise ValueError(f"{s.key}: already executing a waypoint")
+        if s.control.explorer:
+            raise ValueError(f"{s.key}: already exploring")
+        if s.pending:
+            raise ValueError(f"{s.key}: waiting for command acknowledgment")
+
+    def _explore_inputs(self, s: ControlHandle, cfg: ExploreConfig, now: float):
+        idx = [i for i in (cfg.sensor_left, cfg.sensor_center, cfg.sensor_right) if i >= 0]   # -1 = the robot has no such sensor
+        frames = dict(left=s.tofs.get(cfg.sensor_left) if cfg.sensor_left >= 0 else None,
+                      center=s.tofs.get(cfg.sensor_center),
+                      right=s.tofs.get(cfg.sensor_right) if cfg.sensor_right >= 0 else None)
+        left = sector_ranges_mm(frames["left"], cfg)
+        centre = sector_ranges_mm(frames["center"], cfg)
+        right = sector_ranges_mm(frames["right"], cfg)
+        if cfg.sensor_center >= 0:
+            ranges = dict(front=centre[1], front_left=left[1], front_right=right[1], left=left[0], right=right[2])
+        else:
+            # Two angled sensors only: straight ahead is covered by their inner thirds.
+            inner = [v for v in (left[2], right[0]) if v is not None]
+            ranges = dict(front=min(inner) if inner else None, front_left=left[1], front_right=right[1], left=left[0], right=right[2])
+        ages = tuple(now - s.tof_at[i] if i in s.tof_at else float("inf") for i in idx)
+        return ranges, ages, frames
+
+    async def explore(self, keys: list[str], config: ExploreConfig | None = None):
+        """Random maze exploration on the front ToF sensors (layout from the profile); STOP ends it."""
+        cfg = config
+        if not keys or len(keys) != len(set(keys)):
+            raise ValueError("select unique robots")
+        for key in keys:
+            s = self.sessions[key]
+            if cfg is None:
+                cfg = config_for(s.profile)
+            self._can_move(s)
+            if not s.capabilities & wire.TOF_SENSOR:
+                raise ValueError(f"{s.key}: exploration needs the ToF sensors")
+            if not s.control.speed_mode:
+                raise ValueError(f"{s.key}: exploration needs the firmware wheel-speed loop (profile speed_control)")
+        for key in keys:
+            await self.set_sensors(self.sessions[key], True)
+        deadline = time.monotonic() + 4.0
+        while True:   # the sensors wake from sleep in a few hundred ms; wait for a fresh frame from each
+            now = time.monotonic()
+            stale = [k for k in keys if any(age > cfg.stale_s for age in self._explore_inputs(self.sessions[k], cfg, now)[1])]
+            if not stale:
+                break
+            if now > deadline:
+                for k in keys:
+                    await self.set_sensors(self.sessions[k], False)
+                raise ValueError(f"{stale[0]}: no fresh frame from every sensor the explorer uses")
+            await asyncio.sleep(.1)
+        now = time.monotonic()
+        for key in keys:
+            s = self.sessions[key]
+            s.control.goal = None
+            s.control.explorer = Explorer(cfg, s.profile.track_width_m, now)
+            s.control.last_change = [now] * 2
+            s.control.status = "exploring"
+            self.event(s, "exploring: random forward / back-up / gentle turn on the front ToF sensors")
+            s.record("explore", session_id=s.session_id, config=asdict(cfg))
+
+    async def waypoint(self, key: str, x_m: float, y_m: float):
+        s = self.sessions[key]
+        self._can_move(s)
+        pose = s.pose
+        if not all(math.isfinite(v) for v in (x_m, y_m)) or not .03 <= math.hypot(x_m - pose.x_m, y_m - pose.y_m) <= 2:
+            raise ValueError("waypoint must be finite and 0.03–2 m from the current local pose")
+        await self.set_sensors(s, True)
+        s.control.goal = Waypoint(x_m, y_m, time.monotonic())
+        s.control.goal.initial_distance_m = s.control.goal.error(pose)
+        s.control.last_change = [time.monotonic()] * 2
+        s.control.status = "moving"
+        self.event(s, f"waypoint accepted: ({x_m:.3f}, {y_m:.3f}) m in this robot's local frame")
+        s.record("waypoint", session_id=s.session_id, target=asdict(s.control.goal))
+
+    async def forward(self, keys: list[str], distance: float = .5):
+        # Preflight all selected robots before starting any of them.
+        if not keys or len(keys) != len(set(keys)) or not .03 <= distance <= 2:
+            raise ValueError("select unique robots and a distance of 0.03–2 m")
+        for key in keys:
+            self._can_move(self.sessions[key])
+        for key in keys:
+            pose = self.sessions[key].pose
+            await self.waypoint(key, pose.x_m + distance * math.cos(pose.heading_rad),
+                                pose.y_m + distance * math.sin(pose.heading_rad))
+
+    async def set_sensors(self, s: ControlHandle, on: bool):
+        """Ask the robot to run (True) or idle (False) its ToF sensors and full-rate IMU."""
+        if not s.connected or not s.ready or s.control.sensors_on == on or not s.control.sensors_control:
+            return
+        s.control.sensors_on = on
+        await self._send(s, wire.SENSORS, 1 if on else 0, purpose="sensors on" if on else "sensors off")
+
+    async def sensors(self, keys: list[str] | None, on: bool):
+        for s in [s for k, s in self.sessions.items() if s.connected and (keys is None or k in keys)]:
+            await self.set_sensors(s, on)
+
+    async def reset_maps(self):
+        """Fleet-wide restart of the mapping: every connected robot gets a new map and origin."""
+        for key, s in list(self.sessions.items()):
+            if s.connected:
+                await self.reset_map(key)
+
+    async def reset_map(self, key: str):
+        """Start mapping from zero: new map, odometry origin at the robot's current position and heading."""
+        s = self.sessions[key]
+        s.reset()
+        self.event(s, "map and odometry origin reset")
+        s.record("reset", session_id=s.session_id)
+
+    async def halt(self, s: ControlHandle, reason="operator stop", status="stopped"):
+        if status != "fault":
+            s.control.explore_faulted = None
+        if s.control.goal:
+            s.control.goal.status, s.control.goal.reason = status, reason
+        if s.control.explorer:
+            ex = s.control.explorer
+            s.control.explorer = None
+            s.control.explore_faulted = ex.cfg if status == "fault" else None
+            reason = f"{reason} (explored {time.monotonic() - ex.started:.0f} s: {ex.turns} turns, {ex.backups} back-ups, {ex.cliffs} cliffs)"
+            s.record("explore_end", session_id=s.session_id, reason=reason, turns=ex.turns, backups=ex.backups)
+        s.control.status = status
+        self.event(s, reason)
+        if s.connected:
+            await self._send(s, wire.STOP, purpose=status)
+            await self.set_sensors(s, False)
+
+    async def stop(self, keys: list[str] | None = None):
+        selected = [s for k, s in self.sessions.items() if s.connected and (keys is None or k in keys)]
+        results = await asyncio.gather(*(self.halt(s) for s in selected), return_exceptions=True)
+        for s, result in zip(selected, results):
+            if isinstance(result, BaseException):
+                s.close()  # Firmware lease also expires if STOP cannot be delivered.
+
+    async def _controller(self, s: ControlHandle):
+        try:
+            while s.connected and not self.closing:
+                await asyncio.sleep(.05)
+                now = time.monotonic()
+                # A late ACK pauses the drive commands (nothing new is sent while one is pending, and the
+                # firmware lease stops the wheels within 300 ms); only a long silence is a fault.
+                if any(now - sent > 1.5 for _, sent, _ in s.pending.values()):
+                    await self.halt(s, "command acknowledgment timeout", "fault")
+                    s.close()
+                    return
+                if s.control.explorer:
+                    await self._explore_step(s, now)
+                    continue
+                goal = s.control.goal
+                if not goal or goal.status not in ("moving", "stopping"):
+                    continue
+                if now - s.last_state_at > .35:
+                    await self.halt(s, "telemetry timeout", "fault")
+                elif now - goal.started_at > s.profile.waypoint_timeout_s:
+                    await self.halt(s, "waypoint timeout; check wheel calibration", "fault")
+                elif goal.error(s.pose) > goal.initial_distance_m + .15:
+                    await self.halt(s, "moving away from waypoint; check motor/encoder signs", "fault")
+                elif goal.status == "moving":
+                    if s.control.speed_mode:
+                        rate = s.yaw_rate if (s.imu_yaw is not None and now - s.last_imu_at < .25) else 0.0
+                        left, right = counts_per_second(s.profile, *wheel_speeds(s.profile, s.pose, goal, rate))
+                    else:
+                        left, right = guide(s.profile, s.pose, goal)
+                    if not left and not right:
+                        goal.status = s.control.status = "stopping"
+                        await self._send(s, wire.STOP, purpose="reached")
+                    elif any(abs(s.state.get(name, 0)) >= max(1, s.profile.min_pwm) and
+                             now - s.control.last_change[i] > s.profile.stall_timeout_s
+                             for i, name in enumerate(("pwm_left", "pwm_right"))):
+                        await self.halt(s, "wheel stalled or encoder not reporting", "fault")
+                    elif now - s.control.last_drive_at >= .1 and not s.pending:
+                        await self._send(s, wire.DRIVE_SPEED if s.control.speed_mode else wire.DRIVE, left, right)
+                        s.control.last_drive_at = now
+        except (OSError, ValueError, asyncio.TimeoutError) as exc:
+            self.event(s, f"controller stopped: {str(exc) or type(exc).__name__}")
+            s.close()
+
+    async def _resume_explore(self, s: ControlHandle, cfg: ExploreConfig):
+        try:
+            for _ in range(30):                       # fresh state first (the explorer's preflight needs it)
+                if s.state and time.monotonic() - s.last_state_at < .35:
+                    break
+                await asyncio.sleep(.1)
+            await self.explore([s.key], cfg)
+            self.event(s, "exploration resumed after the reconnect")
+        except (ValueError, OSError, asyncio.TimeoutError) as exc:
+            self.event(s, f"exploration not resumed: {exc}")
+
+    async def _explore_step(self, s: ControlHandle, now: float):
+        ex = s.control.explorer
+        if now - s.last_state_at > .35:
+            await self.halt(s, "telemetry timeout", "fault")
+        elif any(abs(s.state.get(name, 0)) >= max(1, s.profile.min_pwm) and
+                 now - s.control.last_change[i] > s.profile.stall_timeout_s
+                 for i, name in enumerate(("pwm_left", "pwm_right"))):
+            await self.halt(s, "wheel stalled or encoder not reporting", "fault")
+        elif now - s.control.last_drive_at >= .1 and not s.pending:
+            ranges, ages, frames = self._explore_inputs(s, ex.cfg, now)
+            pose = s.pose
+            v, w = ex.step(ranges, ages, pose.heading_rad, (pose.x_m, pose.y_m), now, frames)
+            if ex.cliff:
+                while ex.cliff.log:
+                    self.event(s, ex.cliff.log.pop(0))
+            if ex.state == "stopped":
+                await self.halt(s, f"exploration stopped: {ex.reason}", "fault")
+                return
+            half = s.profile.track_width_m / 2
+            left, right = counts_per_second(s.profile, v - w * half, v + w * half)
+            await self._send(s, wire.DRIVE_SPEED, left, right, purpose=ex.state)
+            s.control.last_drive_at = now
+
+    async def acknowledged(self, s, command_seq, result, op, purpose):
+        s.control.last_command = f"{OP_NAMES[op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
+        if result:
+            if op == wire.SENSORS:
+                s.control.sensors_control = False
+                self.event(s, f"firmware without sensor control (code {result}); its sensors run while connected")
+            elif op == wire.CONFIG:
+                s.control.speed_mode = False
+                self.event(s, f"firmware rejected the speed profile (code {result}); guiding with raw PWM")
+            elif op in (wire.DRIVE, wire.DRIVE_SPEED):
+                await self.halt(s, f"drive rejected by firmware (code {result})", "fault")
+            else:
+                raise wire.WireError(f"command {command_seq} rejected: {result}")
+        elif op == wire.WELCOME:
+            s.mark_ready()
+            s.control.status = "idle" if s.profile.calibrated else "needs calibration"
+            if s.control.resume_sensors:
+                s.control.resume_sensors = False
+                await self.set_sensors(s, True)
+            if s.profile.calibrated and s.profile.speed_control and \
+                    s.capabilities & (wire.MOTORS | wire.ENCODERS) == (wire.MOTORS | wire.ENCODERS):
+                await self._send(s, wire.CONFIG, purpose="profile")
+        elif op == wire.CONFIG:
+            s.control.speed_mode = True
+            self.event(s, "wheel-speed control configured from the profile")
+            if s.control.resume_explore is not None:
+                cfg, s.control.resume_explore = s.control.resume_explore, None
+                asyncio.create_task(self._resume_explore(s, cfg))
+
+    def observe_encoders(self, s, data, now):
+        for i, name in enumerate(("encoder_left", "encoder_right")):
+            if s.state.get(name) != data[name]:
+                s.control.last_change[i] = now
+
+    async def state_received(self, s, data):
+        if s.control.goal and s.control.goal.status == "stopping" and not any(data[k] for k in ("pwm_left", "pwm_right")):
+            if not any(op == wire.STOP for op, _, _ in s.pending.values()):
+                s.control.goal.status = "reached" if s.control.goal.error(s.pose) <= s.profile.waypoint_tolerance_m else "fault"
+                s.control.goal.reason = "" if s.control.goal.status == "reached" else "coasted outside waypoint tolerance"
+                s.control.status = s.control.goal.status
+                self.event(s, f"waypoint {s.control.goal.status}; error {s.control.goal.error(s.pose):.3f} m")
+                await self.set_sensors(s, False)
