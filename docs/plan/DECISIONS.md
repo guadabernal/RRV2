@@ -72,3 +72,10 @@ Source: `9fac72b3e6437305c26d2073d7212fa9dfad8199`, T02a-D1/D2/D3.
 
 - D038: Keep motor state private in `control/motors.cpp` with explicit callbacks/read APIs and unchanged FleetSpeedConfig; this removes main.cpp ownership without changing side ordering or lock scope.
 - D039: Preserve split mutex/LED/hardware startup and existing mode/fault quirks during extraction; characterization uses the separately compiled production module with fake hardware, not physical validation.
+
+## T02b accepted decisions — 2026-09-30
+
+Source: `c34cc99d276628f32abf7e44252f62d265251226`, proposals T02b-D1–D4.
+
+- D040: Keep sensor lifecycle/acquisition in a separate service with explicit application callbacks, unchanged drivers and legacy header shims; this preserves current loop/task scheduling while establishing a sensor-owned area.
+- D041: Existing mutable configuration/primary-sensor handles are synchronous USB compatibility adapters only; future snapshot and concurrency contracts must not treat them as thread-safe. Fake-device tests verify envelopes, topology, acquisition and recovery without claiming hardware validation.

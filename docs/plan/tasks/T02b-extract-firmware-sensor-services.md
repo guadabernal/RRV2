@@ -1,6 +1,6 @@
 # T02b – Extract firmware sensor services
 
-Status: review | Lane: foundation | Branch: task/T02b
+Status: done | Lane: foundation | Branch: task/T02b
 Depends on: T02a
 Original task: 2
 
@@ -95,3 +95,12 @@ Session boundary:
 | conntest | PASS | 3.441 |
 | tofinit | PASS | 4.028 |
 | camtest | PASS | 3.308 |
+
+## Integrator acceptance
+
+- Accepted source commit: `c34cc99d276628f32abf7e44252f62d265251226`; tested against main `87a7b2f5843d5279ef71cd58564c6121cd95d8fd`; merge `b1450fdb5f26122007f329d038c604913ac3b225`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02b.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Integrator independently verified **99 host tests passed** and all twelve builds. Moved driver sources were byte-identical; payload/configuration/bring-up/recovery bodies preserve prior behavior with logging/banner callback substitution.

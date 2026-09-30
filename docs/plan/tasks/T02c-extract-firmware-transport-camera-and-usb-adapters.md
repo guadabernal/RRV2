@@ -1,6 +1,6 @@
 # T02c – Extract firmware transport camera and USB adapters
 
-Status: todo | Lane: foundation | Branch: task/T02c
+Status: ready | Lane: foundation | Branch: task/T02c
 Depends on: T02b
 Original task: 2
 
