@@ -1,6 +1,6 @@
 # T02i – Bind host configuration and service lifecycles
 
-Status: ready | Lane: foundation | Branch: task/T02i
+Status: in-progress | Lane: foundation | Branch: task/T02i
 Depends on: T02h
 Original task: 2
 
@@ -80,4 +80,4 @@ Session boundary:
 - Done: Integrator created this bounded prerequisite after the T21a adapter audit; no implementation started.
 - Next: Wait for dependencies to be done on main and exclusive assignment, then implement only this card.
 - Gotchas: Defaults must preserve behavior; later feature ownership is not permission to activate those features here.
-- Branch state: Not started. Record base main SHA, last implementation commit, exact dirty/untracked state, commands/results and requests before stopping.
+- Branch state: Created `task/T02i` from main `428245e58fcc48882576b005855602f693903820` at `/Users/gbernal/dev/RRV2-T02i`. Start commit contains coordination only; no implementation yet.
