@@ -236,7 +236,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | Task ID | Lane | Status | Branch | Depends on |
 |---|---|---|---|---|
 | T01a | foundation | done | `task/T01a` | none |
-| T02a | foundation | ready | `task/T02a` | T01a |
+| T02a | foundation | in-progress | `task/T02a` | T01a |
 | T02b | foundation | todo | `task/T02b` | T02a |
 | T02c | foundation | todo | `task/T02c` | T02b |
 | T02d | foundation | todo | `task/T02d` | T02c |
