@@ -4,6 +4,12 @@
 
 Exactly one integrator manages main, scheduling, shared planning files, and merges. Coding agents never merge main. The integrator may be an explicitly assigned agent or a human; task assignment is not integrator authorization.
 
+### Authorized autonomous run (2026-09-30)
+
+The user assigned the integrator to run every runnable card without between-card human review. `plan/setup` has been merged into main. Spawn one task_worker session per foundation card, serially, preserving continuity through the committed source index and handoffs. This latest instruction supersedes the earlier requirement for one persistent agent identity across Phase 0; the foundation role remains exclusive. After T02g, keep dependency-ready distinct lanes occupied within runtime capacity (currently three child workers plus the integrator).
+
+Independently review acceptance, rebase and rerun the full tests/builds/ownership gate before each merge. Return a failed submission to its worker once with concrete failures; if its correction still fails, record the evidence and mark it blocked. Continue other eligible lanes. Keep human questions and pending physical validation in QUESTIONS.md, without stopping runnable software work. Process contract requests through the owned contracts workflow. Never push, force-push, reset main, read/copy secrets, or operate hardware. Stop the run only when no task is runnable; preserve blocked worktrees and report done/blocked/questions. After context compaction, reread ROADMAP, applicable cards and this procedure.
+
 First review and land `plan/setup` on main. No implementation worktree should be created from plan/setup. `new-task.sh` deliberately reads the card and dependencies from **current local main** and fails while this plan is absent there. There is no implicit fetch/pull and no remote is assumed. This setup delivery itself does not merge to main.
 
 Read AGENTS.md and ROADMAP. Run the plan validator and coordination-script tests before accepting this structure. T01a is the only initially ready card. All subsequent task readiness is derived from dependencies being done on main, not from elapsed time or the existence of another task branch.

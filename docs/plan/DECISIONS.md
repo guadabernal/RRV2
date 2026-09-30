@@ -49,3 +49,10 @@ The reviewed installed framework is Arduino ESP32 2.0.17 / ESP-IDF 4.4.7. Use in
 | D030 | Assign the complete serial foundation to one designated agent, including original tasks 1–3, protocol contract, and boundary gate. | Preserves extraction context while each card remains separately reviewed and merged. |
 | D031 | Configure four spawned workers maximum and depth one; task_worker uses gpt-6-astra with high reasoning and workspace-write, with no delegation. | Implements the requested bounded parallelism without letting worker count bypass lane exclusivity. |
 | D032 | Permit worker-created worktrees from explicit main only under integrator-serialized assignment, or resume helper-created worktrees. | Supports the requested worker startup while preventing duplicate assignments and accidental branching from another task. |
+
+## Autonomous integration authorization — 2026-09-30
+
+| ID | Decision | Rationale |
+|---|---|---|
+| D033 | Use one task_worker session per foundation card, never concurrently, then dependency-ready workers in distinct lanes; the user designated the integrator to merge without intermediate human review. | Latest user instruction supersedes D030's persistent-agent identity requirement while retaining serial foundation ownership and per-card verification. |
+| D034 | Return failed submissions once for correction, then block on a second failed review; collect human questions in QUESTIONS.md and proceed with other runnable cards. | Makes the user's autonomous stopping and retry policy recoverable from the repository. |
