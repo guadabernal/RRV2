@@ -1,6 +1,6 @@
 # T02e – Extract host control navigation and configuration models
 
-Status: review | Lane: foundation | Branch: task/T02e
+Status: done | Lane: foundation | Branch: task/T02e
 Depends on: T02d
 Original task: 2
 
@@ -72,3 +72,11 @@ Session boundary:
 - Branch state: `task/T02e` at `/Users/gbernal/dev/RRV2-T02e`, base main `4fb9ce0f22384225f74d1db6c5904f8b64cdca60`. Last implementation commit `d8c191064fd8b939f92847f359e87801fb29a076`; this subsequent handoff commit records final passing checks and review status. All intended changes are owned and committed; `git status --porcelain` was empty before this handoff-only edit and is required empty after its commit. Only ignored `host/.venv` / PlatformIO outputs and external `/tmp/rrv2-T02e-build-*.log` build logs are generated. No intended dirty/untracked files remain.
 - Final validation: isolated Python 3.12 venv created with `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv`, dependencies installed with `uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`. Existing fleet/transport target: 51 passed; new foundation target: 22 passed. Exact full `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: 172 passed, 16 warnings in 78.17 s on the final implementation (earlier run 172 passed in 90.14 s). AST comparison: 21 mechanically extracted models/algorithms unchanged. `scripts/agent/check-ownership.sh T02e`: PASS; `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: 23 passed. `git diff --check`: clean. Plan validator belongs to the integrator synchronized tree.
 - Firmware validation: confirmed `include/robot_local.h` absent. With `RRV2_OTA_PASSWORD=rrv2-build-check-only` and `PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'`, each `pio run -e <env>` returned 0: `rrv2`, `rrv2_wt901`, `rrv2_cam`, `rrv2_cam_nocam`, `rrv2_ota`, `rrv2_wt901_ota`, `rrv2_cam_ota`, `rrv2_cam_nocam_ota`, `bringup`, `conntest`, `tofinit`, `camtest`. Build only; no uploads. No environmental blockers.
+
+## Integrator acceptance
+
+- Accepted source commit: `86d879ea412656b723ed2a6815981dd72f8b0a8a`; tested against main `528627883e54baf1ec05398b1fe52e198f0cfd3b`; merge `52870907a5d5a3bb0af54eec195153131d1a3d17`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02e.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+- Independent acceptance review: 21 extracted model/algorithm ASTs match prior main exactly; reviewed explicit state/handle boundaries, command generation and lifecycle ordering. Await-sensitive pose identity and post-STOP rechecks are characterized. Post-rebase full suite: 172 passed, 16 warnings; all twelve builds passed. Pre-submission review notes were addressed; no failed-submission correction cycle required.

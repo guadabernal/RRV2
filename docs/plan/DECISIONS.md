@@ -95,3 +95,11 @@ Source: `b35f97f88c7956fe5bbff28fa125875f9d1f8ca0`, T02d-D1–D3.
 
 - D045: Separate link-owned registry/session fields and TCP lifecycle from application domains using explicit inline TransportHooks; retain authentication, admission, timeout and teardown ordering during extraction.
 - D046: Keep a staged legacy Session adapter with preserved positional/keyword constructor and writable FleetServer aliases; T02e/T02f separate remaining domain state before the Phase 0 gate.
+
+## T02e accepted decisions — 2026-09-30
+
+Source: `86d879ea412656b723ed2a6815981dd72f8b0a8a`, T02e-D1–D4.
+
+- D047: Separate configuration, estimation, guidance and mission control with identity-preserving legacy imports and domain-owned state behind the Session compatibility facade; this makes policy ownership explicit without changing algorithms.
+- D048: Give mission code named effects and narrowly read inputs; a read-only live PoseReader preserves the original pose object's behavior across awaited sensor delivery and origin replacement. Detached snapshots remain appropriate for other inputs.
+- D049: Control owns reconnect intent, start/disconnect, ACK and STATE mission policies; mapping and recording remain explicit staged composition callbacks for T02f. Extraction preserves existing reset, sensor shutdown and automatic-resume behavior.

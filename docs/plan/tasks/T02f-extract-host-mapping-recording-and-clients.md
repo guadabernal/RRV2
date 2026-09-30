@@ -1,6 +1,6 @@
 # T02f – Extract host mapping recording and clients
 
-Status: todo | Lane: foundation | Branch: task/T02f
+Status: ready | Lane: foundation | Branch: task/T02f
 Depends on: T02e
 Original task: 2
 
