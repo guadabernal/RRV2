@@ -49,3 +49,7 @@ Send concise progress about every60seconds; waits at most55seconds. Keep main/cu
 ## Latest T09b checkpoint supersedes active author note
 
 T09b abed8adcec25a34cbd85fe53bf96a5ba5978efa8 BLOCKED/QUIESCENT, tests c36be52827a399bb5491fe02f5a638d0b3710254.290network48.83s, ownership9/diff/planpass; exactREQ4two-countmigrationcomplete. REQ3stillawaitsM15. Root mirrored fullcard/blockedledger; noauthorprocesses. Worker06 now boundedread-onlyT13a lifecycleaudit only, noedits. M15authorfullhoststillrunning/all12+coordpassed, source77dc82ff67e04c15894ddf3afcf32d1dc60fc1d4 exact4fixturelines. Rootreviewverifieddiff. T13a99native tests/firstPlusbuild, auditingfullstack/static<=32KiB beforefinalgates.
+
+## M15 root integration window
+
+Author1d87fc96a250e5e65cbc217c240cbdd9f82f5c66 REVIEW/QUIESCENT, source77dc82ff67e04c15894ddf3afcf32d1dc60fc1d4/base342d5ba.2632host440.57s/all12/coord30/ownership6; rootreviewfourfixturelinesretainsallassertions. Mirrorreview thenrootrebase/fullgate; holdmainfixed throughmerge, hostfixtureonly noopt-ins. T09bquiescentabed8ad waitsM15. T13aactive discovered immediateactiveconfig→oldreadysnapshotwindow; investigatingexactoutside-safe-revisionprovider, nofinishedrequestyet. Queueanyamendmentuntilcurrentrootgateends.

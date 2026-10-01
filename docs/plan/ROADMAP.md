@@ -489,4 +489,4 @@ M14 exact temporary mapping state/live_map/new deferred test ownership follows T
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M15 | in-progress | Exact REQ-T09b-3 four absent-port test setups; T09b requester quiescent at amendment, later owned work disjoint. Native T13a disjoint. |
+| T21d | M15 | review | Exact REQ-T09b-3 four absent-port test setups; T09b requester quiescent at amendment, later owned work disjoint. Native T13a disjoint. |
