@@ -5,6 +5,8 @@ Depends on: T21c, T04b
 Original task: 21
 
 Owns (may edit):
+- `host/tests/control/acquisition_harness.cpp`
+- `host/tests/control/test_acquisition_scheduling.py`
 - `include/protocol/usb.h`
 - `src/protocol/usb.cpp`
 - `host/tests/control/test_authority.py`
@@ -631,3 +633,28 @@ Root reattached fully merged branch/ff-only main `b5d858b9a02616c00bb95f457c3da5
 ### M12 independent acceptance
 
 Accepted merge `475eabe5d2574ca5ee2e7a48595a20d811c798d5`, source `762088b3e4747d265750b63c9006e427111b5534`, testedmain `bbee6d57958e1b294a4142113e900fd9d8a27f40`. Rootgate45041:2355passed/16warnings363.67s, all12 and ownership4, stable clean refs. One inspected card-only rebase conflict; all4submittedfiles byte-identical6f7c28c. Exact fixture-only scope, no new opt-in claim. T21d.json now M12; M11 archived. REQ-T09a-2 resolved; actual queue final acceptance remains T09a. No independent correction quota used.
+
+## Supplemental M13 — native configured acquisition/grid contracts and fixtures (in-progress)
+
+Resolve committed REQ-T13a-2 (6a0be0a and root D303 clarification) and REQ-T11b-6 (8998263c46bae4cfab1ff0cff20ecf0ba2a75206). Initial/M1–M12 acceptance retained. Both requester trees are quiescent; T09a continues disjoint network work. No new card, production implementation or schema/wire change.
+
+Exact seven editable provider paths:
+- contracts/interfaces/estimation.md: native boot-local metadata/readiness and exact lifecycle query below; preserve host/wire Stamp semantics.
+- contracts/interfaces/sensors.md: genuine bounded LocalConfig projection/application, async evidence and single-finalizer semantics D301–303/REQ1, not driver implementation.
+- host/tests/foundation/test_firmware_lifecycle_seams.py: only strict estimator declaration/new lifecycle helper and necessary public fake/link support. All camera/navigation behavior assertions preserved.
+- host/tests/foundation/test_sensor_extraction.py: only exact fake global pointer alias rename and four unavailable public control collaborators/external fake switch specified REQ6. Telemetry strings and namespace fleet unchanged.
+- host/tests/control/acquisition_harness.cpp: only six fake pointer references fleet-> become matching new alias; no scenario/assertion change.
+- host/tests/control/test_acquisition_scheduling.py: only matching literal HARNESS recovery injection search/replacement pointer name; preserve injected pause and task assertion.
+- host/tests/contracts/test_local_grid_provider.py: independent native metadata/lifecycle/helper/collaborator/selector regressions. Own card/inbox also permitted; no other historical Owns path assigned.
+
+Prior-control fixture exception is narrow and serialized: T11b M1's exact seven production paths/newtest exclude these two historical fixtures despite its broader original Owns; requester quiesced for amendment. M13 and any explicitly resumed independent M1 tests must remain disjoint. No other active control task.
+
+Freeze minimal native API: estimation::snapshot(GridSnapshot&) returns bool in service.h with forward declaration; mapping-owned local_grid.h defines value-initializable GridSnapshot with int8_t*cells and size_t capacity, max256x256=65536 cell bytes and metadata separate. Detached complete geometry/revision/odom_epoch/grid_revision, actual boot identity/local acquisition+generation/acquired_us and explicit unknown/gap status; optional real wire Stamp only if genuinely available. No connected identity invented from boot evidence. Query false leaves metadata/backing unchanged. No extra readiness query, allocator, motor hook or schema setting.
+
+Lifecycle acceptance: actual public RRV2_LOCAL_GRID_API absent/0 preserves exact original inert body/source set. Only exact integer1 selects actual estimator service/local_grid + inert navigation with unavailable public config/sensor/state/boot evidence and deterministic clock. Trap heap allocation and motor/driver access;100 bounded begin/service checks, zero AND sufficient65536-cell backing return false with unchanged sentinel metadata/cells, so zero capacity alone cannot explain failure. Synthetic selector/new-helper tests must mask inherited declaration and reject malformed/unsupported declarations. No unfinished consumer imports or test-only production fallback. Actual configured positive behavior remains T13a acceptance.
+
+Sensor SDK acceptance: rename only fake pointer references/assignment to avoid actual namespace fleet collision. Add exact loop-side NOT_READY readLocalConfig, false readRevision, NOT_READY validateReset/finishReset, unchanged outputs/no authority/config mutation. Forward declaration suffices where current main lacks concrete LocalConfig. Explicit test-only RRV2_SENSOR_TEST_EXTERNAL_CONTROL absent/0 supplies default fakes; exact1 omits only those definitions and requires real harness collaborators; malformed values reject, missing extern definitions must not silently pass. Compile/call actual default fake definitions with safe explicit test value types, external positive/negative linkage, public signature and unchanged sentinel tests. Preserve all existing sensor/worker/demand/temporal assertions and current-main independent fullsuite.
+
+Document configure one copied reserved request/result, BUSY pending, idempotent polls, representable rate/all-slot readback/current projection/current real barrier/generation before Ok; worker only copied driver work, control only loop. Ok publishes applied settings while barrier remains held; T13a alone calls finishReset before prepared no-fail grid commit. Pending cancellation/timeout/current-config/USB/recovery fence late proof; consumed success barrier is not required forever. Applied settings are not grid/motion/physical calibration proof. M1 owns actual implementation/final tests.
+
+Full exacthost/all12/coord/ownership/clean committed review and independent integration gate required. Fixture/docs only, no new production opt-in claim. Keep requester requests unresolved until accepted merge SHA.

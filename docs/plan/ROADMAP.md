@@ -474,4 +474,8 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T11b | M1 | in-progress | Exact REQ-T13a-1 configured control/sensor projection/application; T13a quiescent, contracts M12/network disjoint. |
+| T11b | M1 | blocked | Exact REQ-T13a-1 configured control/sensor projection/application; T13a quiescent, contracts M12/network disjoint. |
+
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
+| T21d | M13 | in-progress | Exact REQ-T13a-2/REQ-T11b-6 native docs and shared fixture support; both requesters quiescent, network disjoint. |
