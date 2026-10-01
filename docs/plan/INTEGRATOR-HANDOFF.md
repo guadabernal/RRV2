@@ -10,12 +10,14 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 
 ## Immediate continuation
 
-T12b just merged after independent gate4578: **1629 tests / 16 warnings / 190.97s**, all twelve firmware builds and ownership8 passed. Source `58657f0f29b5fc269480f914b9b01a845563ad10`, tested main `2c61d7f5b46434825740bd09d490a81707b549be`, merge `ac49b7959a3ee301be389913c4217303d47ab7df`. Proof T12b.json. Commit this acceptance, remove/release T12b. Its successor T13a waits T11b. No root gate running; T05a final author suite nearly complete, next independent review/rebase/gate. T16a already accepted cb3c0b0 and removed/released.
+T21d M2 was independently accepted and removed/released (acceptance8222911). Its exact ACK-timeout fixture provider passed1646 tests/16warnings158.72s, all12/ownership3; current T21d.json is M2, initial/M1 proofs remain archived. No root gate running.
+
+T05a is now ACTIVE for final verification on accepted provider/main87d5a17. Rebased HEAD97422ff66619b21d5c42865858f4ee14f04a272c; source is byte-identical to author checkpoint00945f8 (implementationb6e0325) across all owned code/tests/inbox. Only final card rebase conflict used the complete copied checkpoint plus resolution and in-progress status. Worker_t19a must run full host/all12/2optin/coord/ownership on this new base, including T12b/T16a interactions, then submit review/quiescence. Once accepted, resolve REQ-T07b-3 and resume T07b immediately; assign T05b concurrently. No other card is currently dependency-ready.
 
 | Worker | Current task | Exact state |
 |---|---|---|
-| task_worker_t19a | T05a | BLOCKED/QUIESCENT00945f80c735200567a2422a86e4684984cad706, sourceb6e0325. REQ4 exact shared close assertion migration pending M2. Full1533pass/1fail; all12/2optin/coord30/ownership16 pass. |
-| task_worker_t03b | T21d M2 | ACTIVE existing contracts tree, startup5d2c5af from main9252fcd, lease reserved. Exact shared ACK-timeout characterization only; no product edits. T12b accepted/removed/released. |
+| task_worker_t19a | T05a | ACTIVE final verification, HEAD97422ff from main87d5a17. All four provider requests resolved. Prior single shared test failure now has accepted exact migration; fresh full gates required. |
+| task_worker_t03b | none | M2 accepted and tree removed/released; free for future dependency-ready work. T12b also accepted; T13a waits T11b. |
 | task_worker_t06a | none | T16a author QUIESCENT; corrected review3ea28b/source2e95fa7, now independently accepted. Free for T07b after T05a lands. |
 | retained | T07b | BLOCKED/QUIESCENT bb308a295784d1b6489ee934d5284924ef880dc2. No implementation. Shared REQ1/2 resolved by accepted M1; still waits independently accepted T05a REQ3. Rebase/resume and record exact resolution when control lands. |
 
@@ -87,3 +89,5 @@ M2 is now assigned to task_worker_t03b in existing RRV2-T21d, startup5d2c5af. Ro
 M2 final author REVIEW/QUIESCENT8bac9188baf544c2f1256074c66366092beb392e, sourcecfa0893, base9252fcd:1646full/16warnings185.34s, all12/39focused/coord30/ownership3 pass. Root reviewed exact helper/17 branch tests; no production changes. Rebase then independent gate next; hold main through merge.
 
 M2 ACCEPTED source3e2d4cbadfe24eb585515205a79be27e72683df4, testedmainda8674bfb368e170a86b39bbadc74776477b49f1, merge244f8fb31bce00596f2bbeba49317b8f993035f0:1646full/16warnings158.72s, all12/ownership3. Current T21d.json is M2; initial and M1 proofs archived, opt-in proof still explicitly M1 source (none newly needed for fixture-only M2). Remove/release after commit; resume/rebase T05a immediately, sameworker_t19a. No root gate running.
+
+Latest root resumption commit87d5a17 and worker followup: T05a active at97422ff, all other workers quiescent. Preserve existing branch/tree and no provider workaround. No root gate running.
