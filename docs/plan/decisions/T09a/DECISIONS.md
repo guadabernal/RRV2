@@ -16,3 +16,12 @@ RRD1 numeric-only records retain original robot/boot/session/event/time/category
 ## T09a-D3 — strict shared characterization migration requested
 
 REQ-T09a-1 asks the existing contracts owner to migrate only the foundation completion final-position assumption under explicit queue version1. Exact completion bytes, copied producer storage, correlation, control order, contiguous sequence and stale-session rejection remain mandatory. No shared assertion or provider interface changed by this lane. Full regression/build acceptance is pending provider resolution and author completion.
+
+
+## T09a-D4 — final replay representation and scheduling limits
+
+The final formatter follows shared metric bit semantics: IDs11–13 print unsigned U64; other IDs print signed64. Extreme-value actual replay tests preserve original event identity, optional timestamps, code/reset and all16 metrics within the1024-byte bound. An explicit nonzero outgoing reservation keeps both its sequence and uptime; an incompatible next sequence fails closed. Real device-policy sequence0 templates receive the transport sequence at selection, without touching payload acquisition/correlation fields.
+
+Control precedes all unsent noncontrol records at each frame boundary. STATE then has strict priority over ToF/IMU/ordinary LOG, except a pending diagnostic record receives service after at most four noncontrol selections. This is diagnostic progress/control reservation, not sensor-stream fairness: a sustained slow link can repeatedly serve fresh STATE and replay before ToF. Optional future throughput tuning must preserve frame atomicity, reserved control and visible acquisition gaps; it is not a new prerequisite or a hardware throughput claim.
+
+REQ-T09a-1 is resolved by accepted M11 mergef1858adf1be860215305c5fddcc2db520ec3f9ef. The actual version1 declaration and control completion path now pass the unchanged strict shared provider tests; no assertion was waived.

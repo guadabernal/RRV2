@@ -611,7 +611,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     // Check even when coalescing suppresses a send; appending frames, ACKs or
     // socket writability never renew this timer. Only positive send progress does.
     if (uint32_t(now - sendProgressAt) > fleet_deadlines::send_progress_ms) { disconnect(diagnostics::Detail::send_stall, 0, 3); return; }
-    // Coalesce: one TCP segment (one radio frame) per flush period instead of one per packet.
+    // Batch work on the flush cadence; TCP/radio segmentation is owned by the stack.
     if (!flushNow && now - lastFlushAt < RRV2_FLEET_FLUSH_MS && txSize - txSent < 1400) return;
     lastFlushAt = now; flushNow = false;
     // Bounded work: at most the fixed record budget per poll. A partial frame

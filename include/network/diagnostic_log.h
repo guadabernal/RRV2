@@ -36,8 +36,12 @@ class Log {
     add(" received_ns="); if(e.received_ns.present) add("%llu",(unsigned long long)e.received_ns.value); else add("-");
     add(" utc_ns="); if(e.utc_ns.present) add("%llu",(unsigned long long)e.utc_ns.value); else add("-");
     add(" metrics=");
-    for(size_t i=0;i<e.metric_count && i<16;++i)
-      add("%s%u:%lld",i?",":"",e.metrics[i].id,(long long)int64_t(e.metrics[i].bits));
+    for(size_t i=0;i<e.metric_count && i<16;++i) {
+      const auto &metric=e.metrics[i];
+      if(metric.id>=11 && metric.id<=13)
+        add("%s%u:%llu",i?",":"",metric.id,(unsigned long long)metric.bits);
+      else add("%s%u:%lld",i?",":"",metric.id,(long long)int64_t(metric.bits));
+    }
   }
   void loss(const Health &health, const Loss &lost) {
     add("RRD1 loss");

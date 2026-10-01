@@ -41,6 +41,9 @@ void typedReady() {
   assert(sessionMode==protocol::Mode::active);drain();fake::outgoing.clear();fake::sendLimit=0;
 }
 int main(int argc,char**argv) {
+  static_assert(RRV2_NETWORK_TX_QUEUE_VERSION==1,"actual queue contract declaration");
+  static_assert(sizeof(outgoing)+sizeof(tx)<=20000,"fixed queue storage including metadata");
+  static_assert(sizeof(diagnostics::Log)<=1040,"bounded replay formatter");
   assert(argc==2);const std::string mode=argv[1];
   if(mode=="typed-gaps") typedReady(); else ready();
   if(mode=="sustained") {
@@ -104,6 +107,39 @@ int main(int argc,char**argv) {
     fake::outgoing.clear();fake::sendLimit=20000;advance(retryAt-nowMs);poll();welcome();drain();
     assert(guard.session!=oldSession && fake::drives==0);
     for(auto&f:decoded())assert(f.session_id==guard.session && f.kind!=fleet::TOF);
+  } else if(mode=="valid-reserved") {
+    uint8_t ack[5]={};fleet::put(ack,0x12345678,4);
+    fleet_contract::Frame f;f.version=1;f.kind=fleet::ACK;f.robot_id=guard.id;
+    f.session_id=guard.session;f.seq=txSeq+1;f.uptime_ms=42;f.payload=ack;f.size=5;
+    std::vector<uint8_t> expected(31);size_t size=0;
+    assert(fleet_contract::encode(f,expected.data(),expected.size(),size));
+    assert(queueFrame(f));memset(ack,0xff,sizeof(ack));
+    telemetry(fleet::TOF,999);advance(200);fake::sendLimit=3;poll();
+    assert(outgoing.sent==3 && txSeq==f.seq);
+    fake::sendLimit=0;advance(25);poll();assert(txSeq==f.seq);
+    drain();auto frames=decoded();assert(frames.front().seq==f.seq && frames.front().uptime_ms==42);
+    assert(std::equal(expected.begin(),expected.end(),fake::outgoing.begin()));
+  } else if(mode=="diagnostic-bounds") {
+    diagnostics::Event e={};e.identity.kind=protocol::IdentityKind::connected;
+    e.identity.connected={guard.id,bootId,777};e.occurred_us=UINT64_MAX;
+    e.received_ns={true,UINT64_MAX};e.utc_ns={true,UINT64_MAX};
+    e.sdk_code=INT32_MIN;e.reset_reason={true,INT32_MIN};e.metric_count=16;
+    for(size_t i=0;i<16;++i)e.metrics[i]={uint16_t(i+1),i%2?uint64_t(INT64_MAX):uint64_t(INT64_MIN)};
+    for(size_t i=10;i<=12;++i)e.metrics[i].bits=UINT64_MAX;
+    e.metrics[15].bits=e.source;
+    assert(diagnostics::emit(e));
+    fake::sendLimit=20000;for(int i=0;i<16;++i){advance(250);poll();}
+    bool found=false;
+    for(auto&f:decoded())if(f.kind==fleet::LOG) {
+      assert(f.size<diagnostics::kLogBytes);
+      std::string text(reinterpret_cast<const char*>(f.payload),f.size);
+      if(text.find("session=777 ")==std::string::npos)continue;
+      found=true;assert(text.find("1:-9223372036854775808,2:9223372036854775807")!=std::string::npos);
+      assert(text.find("11:18446744073709551615,12:18446744073709551615,13:18446744073709551615")!=std::string::npos);
+      assert(text.find("received_ns=18446744073709551615 utc_ns=18446744073709551615")!=std::string::npos);
+      assert(text.find("code=-2147483648 reset=-2147483648")!=std::string::npos);
+    }
+    assert(found);
   } else if(mode=="reserved-sequence") {
     uint8_t ack[5]={};fleet_contract::Frame f;f.version=1;f.kind=fleet::ACK;f.robot_id=guard.id;f.session_id=guard.session;f.seq=txSeq+99;f.payload=ack;f.size=5;
     assert(queueFrame(f));fake::sendLimit=20000;poll();assert(sock<0 && fake::outgoing.empty());
