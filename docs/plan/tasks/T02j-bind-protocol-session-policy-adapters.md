@@ -1,6 +1,6 @@
 # T02j – Define bounded protocol feature vocabulary
 
-Status: review | Lane: foundation | Branch: task/T02j
+Status: done | Lane: foundation | Branch: task/T02j
 Depends on: T02i
 Original task: 2
 
@@ -78,3 +78,12 @@ Session boundary:
 - Validation: Confirmed `test ! -e include/robot_local.h` before both build passes. Final builds used `RRV2_OTA_PASSWORD=rrv2-build-check-only` and `PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'`. Sequential `pio run -e rrv2`, `pio run -e rrv2_wt901`, `pio run -e rrv2_cam`, `pio run -e rrv2_cam_nocam`, `pio run -e rrv2_ota`, `pio run -e rrv2_wt901_ota`, `pio run -e rrv2_cam_ota`, `pio run -e rrv2_cam_nocam_ota`, `pio run -e bringup`, `pio run -e conntest`, `pio run -e tofinit`, and `pio run -e camtest` all passed on final source; no upload target. Full final log `/tmp/rrv2-t02j-firmware-builds-final.log`; earlier successful pass `/tmp/rrv2-t02j-firmware-builds.log`.
 - Validation: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'` passed **23 tests**. `scripts/agent/check-ownership.sh T02j` and `git diff --check` passed. Plan validator remains the integrator's synchronized-tree check; no branch-local validator result is claimed because ROADMAP is not task-owned.
 - Branch state: Base main `5732e0118dc2c66bfae818102f2ab0e2892ce685`; `task/T02j` at `/Users/gbernal/dev/RRV2-T02j`. Last implementation commit `1af0cec64c1b3ec13d4e0fb7444a3ae617feb865`; following commit contains this review handoff only. All intended owned changes committed; no dirty or untracked intended files. Isolated venv/bytecode/PlatformIO outputs are ignored. Author reports final review SHA and QUIESCENT to integrator.
+
+## Integrator acceptance
+
+- Accepted source commit: `e28c9fef4150d5d16e0fd7d235ce9653daa8717f`; tested against main `273a539af84c734f9d79823d506503e2f450e123`; merge `69ba5acba98b9b0970be1bdecf86fb4fe1a72400`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02j.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Independent integration result: **409 passed, 16 warnings**; all12 firmware environments passed; ownership10 paths. Reviewed closed tagged unions, identity/slot/payload agreement, whole-frame budgets, transactional native publication, borrowed lifetimes, credential repr suppression and native UTF-8/macro behavior. Additional early400-case exact covariance comparison had zero disagreements. No submitted-review correction required.

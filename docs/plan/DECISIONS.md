@@ -154,3 +154,11 @@ Source: `a13a7d3b2a38ad62d6e3f9a36b1ea2c7ae41ec72`, proposals T02i-D1–D4 (shar
 - D069 (REQ-T02j-1): Common values extend Python protocol/types.py and native protocol/types.h; feature values use protocol/features modules. Clarify STATE as Sample.kind with sensor0 in its separate stream and exact legacy STATE payload, consistent with existing gate routing; no new physical sensor or live behavior is implied.
 
 - D070 (REQ-T02j-3, request71de67099e0dc343f05409727ce3eb3b727a4c3e): Fix Sample stream labels to state/imu/tof:0/tof:1/tof:2 with matching sensor slots. Distinct per-sensor acquisition counters otherwise collide in observation/replay keys; this clarification changes no wire layout or running behavior.
+
+## T02j accepted decisions — 2026-09-30
+
+Source: `e28c9fef4150d5d16e0fd7d235ce9653daa8717f`, proposals T02j-D3–D5; prerequisite resolutions D068–D070.
+
+- D071: Share bounded immutable host values and fixed-width native tagged values across protocol feature owners, with explicit pre-session BootIdentity. Keep vocabulary inert and validate metadata consistency without inventing acquisition time, configuration readiness or authority.
+- D072: Limit reply/action publication to eight values and4096 full encoded bytes, including envelope/metadata, with no partial publication on validation failure. Exponent-scaled covariance checks and paired exact-oracle cases preserve extreme finite/singular behavior.
+- D073: Native record copies retain borrowed pointees; returned views require caller or owner-retained backing through immediate synchronous copy/encoding, and bounded owned copies before deferral, queueing or drain. Gate contract and T02l acceptance explicitly require this lifetime; redacted native errors use bounded UTF-8 detail without allocation.

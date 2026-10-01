@@ -1,6 +1,6 @@
 # T02k – Bind host session policy adapters
 
-Status: todo | Lane: foundation | Branch: task/T02k
+Status: ready | Lane: foundation | Branch: task/T02k
 Depends on: T02j
 Original task: 2
 
