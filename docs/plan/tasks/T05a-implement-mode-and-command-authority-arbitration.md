@@ -55,6 +55,8 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Incoming REQ-T07b-3 (requestbb308a295784d1b6489ee934d5284924ef880dc2): in existing owned mission.py, separate command ACK timeout from transport death. The current _controller >1.5s pending branch calls halt then s.close, killing active links before generous5s writes can recover. Fault/pause motion once, prevent new drive and automatic late-ACK resume, keep bounded delayed-response correlation and bounded best-effort STOP; do not refresh STATE/pending timestamps, authority or motor lease. Transport alone decides peer/write expiry. Do not broaden unrelated controller exception handling without a demonstrated same failure.
+- Add tests in owned test_authority.py through actual runtime/captured sessions: live IMU/STATE with3s delayed admitted write/ACK keeps the same link, motion expires under existing short limits, no repeated50ms STOP/backlog, late ACK touches only its operation and cannot resume or mutate a replacement. A genuinely silent/stalled peer must still be closable by independent transport policy. Tests may provide public fake transport timing to isolate this control provider; do not require unmerged T07b defaults/heartbeat or edit its code/tests/shared fixtures. Integrator gates this provider before T07b resumes. Preserve all previously accepted authority/configuration tests and <=350ms motion validity.
 - ResetBarrier structural value is shared via T21d; control retains trusted issuance/proof. Align begin_reset/finish_reset and validation with the independently landed estimation contract: stopped/current revision, nonreused single-use barrier, no proof inferred from ordinary STOP send/ACK. Provide meaningful owner tests; no implementation of estimation algorithms or runtime edits. This supersedes the earlier request sentence calling reset barriers owner-local.
 - REQ-T05a-2 grants prior test_config_activation.py only additive arbiter.cpp source-link maintenance; preserve all earlier T04b assertions and place new authority behavior tests in this card's test_authority.py/authority_harness.cpp.
 - Test conflicting owners, old-generation commands, manual takeover, OTA, STOP, and owner expiry.
@@ -108,3 +110,7 @@ Session boundary:
 ## Integrator provider resolution
 
 REQ-T05a-1 resolved by independently accepted T21d merge `65a9718cbc29fd110d01ffa2d062f8aed0f48138`. Shared values, real caller provider tests and contracts are on main. REQ-T05a-2 exact test source-link grant resolved main43b38c6. Resume existing retained branch after integrator rebase; control owns actual authority and trusted barrier proof.
+
+## Incoming network request amendment
+
+REQ-T07b-3 is assigned here after author quiescence5886170d94b4cbaa4f478632a6241e68bdd43b8f. Exact existing ownership suffices: host/rrv2/control/mission.py and host/tests/control/test_authority.py. No transport/protocol files are granted; provider must pass independently with existing transport. Main T07b depends on T05a and remains blocked until accepted resolution SHA. Worker resumes its existing coherent authority checkpoint; no new card or separate scaffold is created.
