@@ -1,6 +1,6 @@
 # T09a – Implement firmware message-aware outgoing queues
 
-Status: in-progress | Lane: network | Branch: task/T09a
+Status: blocked | Lane: network | Branch: task/T09a
 Depends on: T08b
 Original task: 9
 
@@ -150,3 +150,12 @@ REQ-T09a-3 approved: only diagnostics_harness.cpp queue scenario latest-only2026
 ## Integrator limited resumption for resolved REQ3
 
 REQ-T09a-3 resolved by main amendment `b5d858b9a02616c00bb95f457c3da5d6d5aa8ef9`; exact two fixture scenarios are granted. Author may now complete only this independent owned migration and focused regressions after root rebase. REQ-T09a-2 remains unresolved: do not edit shared paths or claim a passing complete suite/review; wait for accepted M12 before final full verification. This partial assignment does not waive any request or acceptance and keeps network lane reserved. Root will explicitly quiesce before any subsequent rebase/main-card amendment.
+
+
+### Limited REQ3 completion checkpoint — waiting for M12
+
+- Done: Implemented only granted `diagnostics_harness.cpp` queue scenario and `liveness_harness.cpp` progress setup in **`0a16f5050205fede253004aa5c5edbf758f858d5`**. Exact absent/0 selector preserves legacy behavior; exact1 expects2026 pending bytes/four obsolete same-stream drops, while the first diagnostic event retains metric7=1 and its actual2026-byte queue observation. High-water/disconnect assertions remain intact. Progress now sends exactly one byte of the4026-byte framed LOG first, making it immutable active backlog before the original six3000ms steps; unchanged5000ms-live/5001ms-stall, identity, STOP and reason checks all pass. No production or shared fixture changes in this limited resumption.
+- Checks: Locked isolated Python3.12 project sync PASS. `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/network/test_firmware_diagnostics.py host/tests/network/test_firmware_liveness.py host/tests/network/test_tx_queue.py host/tests/network/test_host_heartbeat_native.py` → **94 passed in12.63s**, `/tmp/T09a-req3-focused.log`. Compiled the exact selector blocks extracted from each actual modified scenario in temporary C++ artifacts: absent/0/1 accepted with correct branch value;2,0+1,1u,true,false,empty,string1 rejected (20 total compile cases). `git diff --check` PASS; ownership PASS11 paths before handoff (card will become12th changed path).
+- Next: Parent accepts M12, records REQ2 provider resolution, rebases this retained tree and explicitly resumes final T09a gates. Then run fullhost/all12/Plusmode1/CAMmode2/coordination/ownership on the complete accepted-provider source and submit REVIEW only on success. No fullsuite/build rerun or claim made in this deliberately limited test-only resumption.
+- Gotchas: REQ3 resolved by grant `b5d858b9a02616c00bb95f457c3da5d6d5aa8ef9`; **REQ2 still pending accepted M12 merge**. Previous2257pass/8fail full run remains historical evidence, not a current passing gate. No other scenario, timing, source, dependency or protocol behavior changed; no hardware/secret/remote work.
+- Branch state: `task/T09a`, `/Users/gbernal/dev/RRV2-T09a`, base main **`f7f094f5ff3cc1184058e28f581a17bef7358106`**, integrator-rebased source **`d683aa9989d2e648ffb518113a13497b84aef1ef`**, last fixture implementation **`0a16f5050205fede253004aa5c5edbf758f858d5`**. Handoff/inbox committed next; tree clean and author processes exited at explicit QUIESCENT report. No further command/edit/amendment until parent resumption.
