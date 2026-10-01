@@ -103,6 +103,11 @@ int main(int argc, char **argv) {
  assert(!camera::online());  // unchanged: detection sleeps until a viewer asks
  assert(camera::detected() == (CAMERA_OV && cameraOk));
  assert(camera::framesServed() == 0);
+#ifdef RRV2_CAMERA_LIFECYCLE_VERSION
+ std::cout << "lifecycle:" << RRV2_CAMERA_LIFECYCLE_VERSION << '\n';
+#else
+ std::cout << "lifecycle:0\n";
+#endif
  for (const auto &event : events) std::cout << event << '\n';
 }
 '''
@@ -138,17 +143,23 @@ def camera_binary(tmp_path_factory, request):
 def test_real_camera_boot_preserves_detection_sleep_and_server_gating(camera_binary, mode):
     binary, camera = camera_binary
     result = subprocess.run([str(binary), mode], text=True, capture_output=True, check=True)
-    events = result.stdout.splitlines()
+    marker, *events = result.stdout.splitlines()
+    assert marker in ("lifecycle:0", "lifecycle:1"), "unknown camera lifecycle contract"
+    recoverable = marker == "lifecycle:1"
     if not camera:
         assert events == []
-    elif mode == "sensor-fail":
+    elif mode == "sensor-fail" and not recoverable:
         assert events == ["mutex", "sensor-init", "sensor-deinit"]
     else:
-        expected = ["mutex", "sensor-init", "flip", "standby", "sleep-delay", "sensor-deinit", "server:80"]
-        if mode == "success":
+        expected = (["mutex", "sensor-init", "sensor-deinit"] if mode == "sensor-fail" else
+                    ["mutex", "sensor-init", "flip", "standby", "sleep-delay", "sensor-deinit"])
+        expected += ["server:80"]
+        if mode != "server-fail":
             expected += ["route:/:0", "route:/capture:0", "route:/off:0", "route:/off:1"]
+            if recoverable:
+                expected += ["route:/health:0", "route:/reset:1"]
         expected += ["server:81"]
-        if mode == "success":
+        if mode != "server-fail":
             expected += ["route:/stream:0"]
         assert events == expected
 

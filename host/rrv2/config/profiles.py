@@ -83,7 +83,10 @@ class Profile:
 def load_profiles(path: Path | None) -> dict[str, Profile]:
     if path is None:
         return {}
-    data = json.loads(path.read_text())
+    from .loader import ConfigLoader, read_json
+    data = read_json(path)
+    if isinstance(data, dict) and data.get('kind') == 'fleet':
+        return ConfigLoader().load_profiles(data, base=Path(path).parent)
     if not isinstance(data, dict) or set(data) != {"robots"} or not isinstance(data["robots"], dict):
         raise ValueError("fleet config must contain a robots object")
     profiles = {}
