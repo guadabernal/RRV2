@@ -1,6 +1,6 @@
 # T12a – Use calibrated sensor geometry in mapping
 
-Status: ready | Lane: mapping | Branch: task/T12a
+Status: in-progress | Lane: mapping | Branch: task/T12a
 Depends on: T02g, T03b
 Original task: 12
 
@@ -74,4 +74,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T12a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T12a` from main `6c2d9b5fecd7a93164e984d781f75c22ff5f591b` at `/Users/gbernal/dev/RRV2-T12a`. Start commit contains coordination only; no implementation yet.
