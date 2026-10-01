@@ -49,6 +49,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Provision and pin the Node.js test runner for T20a embedded-page fault tests (locally validated v26.5.0), expose it on PATH in clean environments/CI, and record its version. It is a test-tool prerequisite, not a product runtime dependency; missing Node must fail clearly without skipping tests.
 - Add clean-environment import/CLI smoke tests and document supported Python/Tk versions.
 - CI supplies non-operational credentials and runs loopback tests and the full build matrix without uploads.
 - Do not upgrade firmware framework as an incidental packaging change; any shared wiring change must follow an accepted request.

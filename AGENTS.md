@@ -37,6 +37,8 @@ Set the branch-local card to `review` only when acceptance and checks pass. Use 
 
 Run from your worktree root. Worktrees do not copy ignored virtual environments: create an isolated Python environment and install the current repository's declared test dependencies before running. The pre-packaging baseline uses `host/requirements.txt` and `host/requirements-fleet.txt`; Python 3.12 with Tk 8.6+ is the intended GUI environment. Do not mutate another worktree's environment.
 
+The full host suite also executes the embedded camera page JavaScript with Node.js once T20a lands. Install Node.js on PATH; the validated local test runner is **v26.5.0** (`node --version`). This is a test prerequisite, not a robot or host runtime dependency. Tests must report a missing runner as an environment failure, never silently skip browser-logic checks. T21c owns reproducible CI provisioning of this runner.
+
 Exact full host regression command (baseline: **66 passed**, 324 existing dependency warnings):
 
 ```bash
