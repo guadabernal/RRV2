@@ -70,3 +70,9 @@ Questions: Q001–3 deployed calibration/physical/GUI; Q004 required diagnostic 
 ## T07b unfinished source review for resumption
 
 Root read-only audit c541b09a: public typed measurement prefix is feature_wire.MEASUREMENT `<QQII32s>`=56bytes, not current provisional28; worker already marks offset verification unfinished. Policy-generated begin/tick/received dispositions need reservation contention audit before _execute slot; preserve early incoming receipt/HEALTH delivery while a write drains. Sent both to quiescent worker for later resumption, not authorization to edit during M4. Author owns new actual-source tests and all gates after provider acceptance.
+
+## Current active T07b review checkpoint
+
+Worker_t06a ACTIVE from resumestart885e66a/source01fed2b/basefa292c2, current main ee4199f before this note. All six requests resolved; no root gate. Must finish actual host/native implementation and tests, not submit prior checkpoint as complete. Root added cause-reporting review: idle timeout must use owned diagnostics/error hook to distinguish reason3 timeout from default5 ordinary disconnect, with captured-link cause tests. Existing public diagnostics supports this; no shared hook needed. Prior public typed ToF56-byte prefix and policy reservation contention notes remain.
+
+Worker_t19a performed bounded READ-ONLY frozen01fed2b native review and is QUIESCENT: no production defect identified in query/legacy heartbeat. Active-v2 gates/false unchanged outputs, generation exhaustion/reuse/retirement-beforecallbacks and canonical authenticated fresh no-STOP heartbeat fit accepted contracts. New actual-source native test file and all builds were not yet present in frozen checkpoint; active author must supply them. No tests/builds/edits by reviewer; no independent-gate failure quota consumed. Worker_t03b QUIESCENT after M4 acceptance, available for bounded independent work.
