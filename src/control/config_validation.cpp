@@ -301,6 +301,8 @@ uint8_t DocumentValidation::validate(uint64_t robot, const uint8_t *data, size_t
     candidate.encoder_sign[side]=int8_t(j.val(wheel,"encoder_sign"));
   }
   candidate.kff=float(j.val(controller,"kff"));candidate.kp=float(j.val(controller,"kp"));candidate.ki=float(j.val(controller,"ki"));
+  candidate.remote_lease_ms=uint16_t(j.val(motion,"remote_lease_ms"));
+  candidate.state_freshness_ms=uint16_t(j.val(motion,"state_freshness_ms"));
   candidate.min_pwm=uint8_t(j.val(motion,"min_pwm"));
   if(candidate.kff>=1 || candidate.kp>=1 || candidate.ki>=10)return unsupported;
   candidate.calibration_revision=uint32_t(j.val(calibration,"revision"));

@@ -1,4 +1,5 @@
 #include "control/service.h"
+#include "control/arbiter.h"
 #include "control/config_validation.h"
 #include "control/config_storage.h"
 #include "control/motors.h"
@@ -24,6 +25,58 @@ std::aligned_storage<sizeof(Engine),alignof(Engine)>::type engineMemory;
 Engine *engine = nullptr;
 bool recovered = false;
 uint64_t acquisition = 0;
+Arbiter arbiter;
+uint64_t eventId=0;
+protocol::Metric metrics[6];
+void authorityStop(){arbiter.stop();}
+bool authorityTick(uint64_t now){return arbiter.tick(now);}
+void authorityConfigure(const configuration::Snapshot *snapshot){
+  if(snapshot)arbiter.configure(snapshot->revision,snapshot->values.remote_lease_ms,snapshot->values.state_freshness_ms);
+  else arbiter.configure({});
+}
+void authorityObserve(uint64_t id,uint64_t at){arbiter.observe(id,at);}
+uint64_t authorityNow(){return uint64_t(esp_timer_get_time());}
+protocol::Result authorityRequest(const protocol::FeatureRequest &request,protocol::FeatureReplyBuffer &out,
+                                  bool stopped,uint64_t now,MotorDecision &decision) {
+  using namespace protocol;
+  if(request.kind!=RequestKind::authority && request.kind!=RequestKind::motion)return {Code::unsupported};
+  const auto meta=request.kind==RequestKind::authority?request.authority.meta:request.motion.meta;
+  if(!valid(request))return {Code::invalid};
+  if(request.kind==RequestKind::motion && request.motion.opcode==MotionOpcode::stop) {
+    arbiter.stop();decision.stop=true;if(engine)engine->stop();
+  }
+  uint16_t duration=0;
+  Result result= eventId==UINT64_MAX ? Result{Code::full} : request.kind==RequestKind::authority ?
+    arbiter.authority(request.authority,now,stopped) : arbiter.motion(request.motion,now,duration);
+  FeatureEvent events[2]={};events[0].kind=FeatureKind::command;
+  events[0].command={meta,uint8_t(result.ok()?0:result.code==Code::unsupported?4:3)};
+  size_t count=1;
+  if(result.ok()) {
+    uint8_t reason=0;
+    if(request.kind==RequestKind::authority) {
+      reason=request.authority.action==AuthorityAction::release?10:9;
+      decision.stop=request.authority.action==AuthorityAction::release;
+    } else {
+      decision.stop=request.motion.opcode==MotionOpcode::stop;
+      decision.drive=request.motion.opcode==MotionOpcode::drive_speed;
+      decision.left=int16_t(request.motion.left);decision.right=int16_t(request.motion.right);decision.ms=duration;
+      reason=decision.stop?2:0;
+    }
+    if(reason && (request.selected_features & 8)) {
+      auto *grant=arbiter.grant();
+      const auto *active=engine?engine->active():nullptr;
+      metrics[0]={11,grant?grant->owner_id:0};metrics[1]={12,grant?grant->epoch:0};
+      metrics[2]={13,grant?grant->expires_us:0};metrics[3]={14,meta.command_seq};
+      metrics[4]={15,active?active->revision.config_epoch:0};metrics[5]={16,0};
+      events[1].kind=FeatureKind::diagnostic;auto &event=events[1].diagnostic;
+      event.identity.kind=IdentityKind::connected;event.identity.connected=meta.identity;
+      event.event_id=++eventId;event.occurred_us=now;event.category=5;event.reason=reason;
+      event.metrics=metrics;event.metric_count=6;count=2;
+    }
+  }
+  if(!out.publish(events,count)){arbiter.stop();decision={};decision.stop=true;return {Code::full};}
+  return {Code::ok}; // a correlated domain rejection is admitted, never a disconnect
+}
 char pinRevision[32], layoutRevision[32];
 uint32_t hashWord(uint32_t hash,uint32_t value) {
   for(unsigned i=0;i<4;++i){hash=(hash^(value&255))*16777619u;value>>=8;}return hash;
@@ -72,6 +125,7 @@ void bindFeatureEmitter(FeatureEmitter) {
   auto *validation=new(&validationMemory) DocumentValidation(build());
   engine=new(&engineMemory) Engine(ESP.getEfuseMac(),storage,*validation,publication);
   bindConfigurationStop(stopped);
+  bindAuthority({authorityRequest,authorityStop,authorityTick,authorityConfigure,authorityObserve,authorityNow});
   recovered=storage.begin() && engine->recover();
   if(!recovered)inhibitConfigurationMotion();
   // Failed NVS recovery does not erase storage or pretend a revision is active.
@@ -79,7 +133,7 @@ void bindFeatureEmitter(FeatureEmitter) {
   // configuration has ever been durably selected.
 }
 protocol::Result dispatchFeature(const protocol::FeatureRequest &request, protocol::FeatureReplyBuffer &out) {
-  if(request.kind!=protocol::RequestKind::config)return {protocol::Code::unsupported};
+  if(request.kind!=protocol::RequestKind::config)return dispatchMotorAuthority(request,out);
   if(!engine || !recovered)return {protocol::Code::not_ready};
   return engine->request(request.config,out);
 }
@@ -97,6 +151,29 @@ bool captureState(protocol::StateSample &out) {
   protocol::StateSample sample={};
   if(!captureMotorState(sample))return false;
   sample.stamp={++acquisition,uint64_t(esp_timer_get_time()),snapshot?snapshot->revision:protocol::Revision{}};
+  observeAuthorityState(sample.stamp.acquisition_id,sample.stamp.acquired_us);
   out=sample;return true;
+}
+protocol::Result beginReset(protocol::ResetBarrier &barrier) {
+  return withStoppedMotorProof([](bool stopped,void *value){
+    return arbiter.begin_reset(stopped,*static_cast<protocol::ResetBarrier*>(value));
+  },&barrier);
+}
+protocol::Result validateReset(const protocol::ResetBarrier &barrier) {
+  auto copy=barrier;
+  return withStoppedMotorProof([](bool stopped,void *value){
+    return arbiter.validate_reset(*static_cast<protocol::ResetBarrier*>(value),stopped);
+  },&copy);
+}
+protocol::Result finishReset(const protocol::ResetBarrier &barrier,const protocol::Revision &revision) {
+  struct Completion {protocol::ResetBarrier barrier;protocol::Revision revision;} context={barrier,revision};
+  return withStoppedMotorProof([](bool stopped,void *value){
+    auto &completion=*static_cast<Completion*>(value);
+    const auto *active=activeConfiguration();
+    if(!active || active->revision.config_epoch!=completion.revision.config_epoch ||
+       active->revision.calibration_revision!=completion.revision.calibration_revision ||
+       !protocol::equal(active->revision.active_hash,completion.revision.active_hash))return protocol::Result{protocol::Code::stale};
+    return arbiter.finish_reset(completion.barrier,completion.revision,stopped);
+  },&context);
 }
 } // namespace control

@@ -1,0 +1,71 @@
+#include "control/arbiter.h"
+namespace control {
+using namespace protocol;
+namespace {
+bool same(const Revision &a, const Revision &b) {
+  return a.config_epoch==b.config_epoch && a.calibration_revision==b.calibration_revision && equal(a.active_hash,b.active_hash);
+}
+bool same(const Identity &a, const Identity &b) {
+  return a.robot_id==b.robot_id && a.boot_id==b.boot_id && a.session_id==b.session_id;
+}
+}
+void Arbiter::stop() {
+  active_=false;barrier_={};cursor_=0;for(auto &observation:observations_)observation={};
+}
+void Arbiter::configure(const Revision &revision,uint16_t lease_ms,uint16_t freshness_ms) {
+  stop();revision_=revision;lease_ms_=lease_ms<350?lease_ms:350;freshness_ms_=freshness_ms<350?freshness_ms:350;
+}
+bool Arbiter::tick(uint64_t now) {
+  if(active_ && now>=grant_.expires_us){stop();return true;}return false;
+}
+void Arbiter::observe(uint64_t id,uint64_t now) { observations_[cursor_++%8]={id,now}; }
+Result Arbiter::authority(const AuthorityRequest &r,uint64_t now,bool stopped) {
+  tick(now);
+  if(!valid(r))return {Code::invalid};
+  if(!revision_.config_epoch || !revision_.calibration_revision || zero(revision_.active_hash))return {Code::not_ready};
+  if(r.config_epoch!=revision_.config_epoch || !equal(r.active_hash,revision_.active_hash))return {Code::stale};
+  if(r.action!=AuthorityAction::release && (!r.lease_ms || r.lease_ms>lease_ms_ || now>UINT64_MAX-uint64_t(r.lease_ms)*1000))return {Code::invalid};
+  if(r.action==AuthorityAction::acquire) {
+    if(active_ || !stopped || barrier_.id)return {Code::busy};
+    if(epoch_==UINT64_MAX)return {Code::full};
+    stop(); // observations from before this authority/session cannot authorize motion
+    grant_={r.meta.identity,r.owner_id,++epoch_,now+uint64_t(r.lease_ms)*1000,revision_};active_=true;
+  } else {
+    if(!active_ || !same(r.meta.identity,grant_.identity) || r.owner_id!=grant_.owner_id || r.authority_epoch!=grant_.epoch)return {Code::stale};
+    if(r.action==AuthorityAction::release)stop();
+    else grant_.expires_us=now+uint64_t(r.lease_ms)*1000;
+  }
+  return {Code::ok};
+}
+Result Arbiter::motion(const MotionRequest &r,uint64_t now,uint16_t &duration) {
+  tick(now);
+  if(!valid(r))return {Code::invalid};
+  if(r.opcode==MotionOpcode::stop){stop();duration=0;return {Code::ok};}
+  // New configured motion never falls back to uncalibrated raw PWM.
+  if(r.opcode!=MotionOpcode::drive_speed)return {Code::unsupported};
+  if(!active_ || !same(r.meta.identity,grant_.identity) || r.owner_id!=grant_.owner_id || r.authority_epoch!=grant_.epoch ||
+     r.config_epoch!=revision_.config_epoch || !equal(r.active_hash,revision_.active_hash))return {Code::stale};
+  if(!r.lease_ms || r.lease_ms>lease_ms_)return {Code::invalid};
+  bool fresh=false;for(auto o:observations_)if(o.id && o.id==r.observed_state_id && now>=o.at && now-o.at<=uint64_t(freshness_ms_)*1000)fresh=true;
+  if(!fresh)return {Code::not_ready};
+  const uint64_t remaining=(grant_.expires_us-now)/1000;
+  if(!remaining)return {Code::stale};
+  duration=uint16_t(remaining<r.lease_ms?remaining:r.lease_ms);return {Code::ok};
+}
+Result Arbiter::begin_reset(bool stopped,ResetBarrier &out) {
+  if(!stopped)return {Code::not_ready};
+  if(barrier_.id)return {Code::busy};
+  if(barrier_id_==UINT64_MAX)return {Code::full};
+  stop();barrier_={++barrier_id_,revision_};out=barrier_;return {Code::ok};
+}
+Result Arbiter::validate_reset(const ResetBarrier &barrier,bool stopped) const {
+  if(!stopped)return {Code::not_ready};
+  if(!valid(barrier) || !barrier_.id || barrier.id!=barrier_.id || !same(barrier.old_revision,revision_) ||
+     !same(barrier.old_revision,barrier_.old_revision))return {Code::stale};
+  return {Code::ok};
+}
+Result Arbiter::finish_reset(const ResetBarrier &barrier,const Revision &revision,bool stopped) {
+  auto result=validate_reset(barrier,stopped);if(!result.ok())return result;
+  configure(revision,lease_ms_,freshness_ms_);return {Code::ok};
+}
+} // namespace control

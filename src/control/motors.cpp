@@ -53,6 +53,7 @@ static esp_timer_handle_t motorTimer;
 static void (*configurationStop)() = nullptr;
 static bool configurationSelected = false;
 static bool configurationBarrier = false;
+static AuthorityHooks authority = {};
 
 // Caller holds motorMutex. pct: -100..100, 0 = coast. Slow decay both ways:
 // the driving pin is held high and the other pin carries the inverted PWM
@@ -127,6 +128,11 @@ static void speedStep() {   // called from the 10 ms timer only
     setMotor(i == 1, (int)lroundf(spdCfg.motorSign[cfgIdx] * pwm));
     (void)side;
   }
+  if (authority.stop && (speedFault[0] || speedFault[1])) {
+    authority.stop();
+    motStopAt[0]=motStopAt[1]=0; speedMode[0]=speedMode[1]=false;targetCps[0]=targetCps[1]=0;
+    setMotor(false,0);setMotor(true,0);
+  }
   xSemaphoreGive(motorMutex);
 }
 
@@ -151,11 +157,17 @@ void configureSpeed(const FleetSpeedConfig &c) {
   xSemaphoreGive(motorMutex);
 }
 
+static void stopLocked() {
+  motStopAt[0] = motStopAt[1] = 0;
+  speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
+  setMotor(false, 0); setMotor(true, 0);
+}
 void stopAllMotors() {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
   motStopAt[0] = motStopAt[1] = 0;
   speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
   setMotor(false, 0); setMotor(true, 0);
+  if (authority.stop) authority.stop();
   xSemaphoreGive(motorMutex);
   if (configurationStop) configurationStop();
 }
@@ -177,11 +189,13 @@ void motorService() {
   // serial reader, or sensor transaction cannot keep extending a motor lease.
   xSemaphoreTake(motorMutex, portMAX_DELAY);
   uint32_t now = millis();
+  if (authority.tick && authority.tick(authority.now())) stopLocked();
   for (int i = 0; i < 2; i++) {
     if (motStopAt[i] && (int32_t)(now - motStopAt[i]) >= 0) {
       motStopAt[i] = 0;
       speedMode[i] = false; targetCps[i] = 0;
       setMotor(i == 1, 0);
+      if (authority.stop) { authority.stop(); stopLocked(); }
     }
   }
   xSemaphoreGive(motorMutex);
@@ -239,6 +253,7 @@ bool enterConfiguration() {
     xSemaphoreGive(motorMutex); return false;
   }
   motStopAt[0] = motStopAt[1] = 0;
+  if (authority.stop) authority.stop();
   configurationBarrier = true;
   return true;
 }
@@ -249,6 +264,7 @@ bool publishConfiguration(const configuration::Snapshot *snapshot) {
     spdCfg = {{v.motor_sign[0],v.motor_sign[1]}, {v.encoder_sign[0],v.encoder_sign[1]}, v.kff,v.kp,v.ki,v.min_pwm};
     configurationSelected = true;
   }
+  if (authority.configured) authority.configured(snapshot);
   // A rollback to unconfigured never revives old remote motor leases.
   integ[0] = integ[1] = 0; opposedMs[0] = opposedMs[1] = 0;
   speedFault[0] = speedFault[1] = speedFaultLogged[0] = speedFaultLogged[1] = false;
@@ -265,9 +281,47 @@ bool captureMotorState(protocol::StateSample &sample) {
 void inhibitConfigurationMotion() {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
   configurationSelected = true;
+  if (authority.stop) authority.stop();
   motStopAt[0] = motStopAt[1] = 0;
   speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
   setMotor(false,0);setMotor(true,0);
+  xSemaphoreGive(motorMutex);
+}
+
+void bindAuthority(AuthorityHooks hooks) {
+  if(!motorMutex || !hooks.request || !hooks.stop || !hooks.tick || !hooks.configured || !hooks.observe || !hooks.now)return;
+  xSemaphoreTake(motorMutex,portMAX_DELAY);
+  if (!authority.request) { stopLocked(); authority=hooks; }
+  xSemaphoreGive(motorMutex);
+}
+protocol::Result dispatchMotorAuthority(const protocol::FeatureRequest &request,protocol::FeatureReplyBuffer &out) {
+  if(!motorMutex || !authority.request)return {protocol::Code::not_ready};
+  xSemaphoreTake(motorMutex,portMAX_DELAY);
+  bool stopped=!motorPct[0]&&!motorPct[1]&&!targetCps[0]&&!targetCps[1]&&!speedMode[0]&&!speedMode[1];
+  if(authority.tick && authority.tick(authority.now()))stopLocked();
+  MotorDecision decision;
+  auto result=authority.request(request,out,stopped,authority.now(),decision);
+  if(decision.stop)stopLocked();
+  if(result.ok()) {
+    if(decision.drive && configurationSelected && !configurationBarrier) {
+      uint32_t deadline=millis()+decision.ms;
+      motStopAt[0]=motStopAt[1]=deadline?deadline:1;
+      targetCps[1]=decision.left;targetCps[0]=decision.right;
+      if(!speedMode[0] || !speedMode[1]) {integ[0]=integ[1]=0;speedFault[0]=speedFault[1]=false;}
+      speedMode[0]=speedMode[1]=true;
+    }
+  }
+  xSemaphoreGive(motorMutex);return result;
+}
+protocol::Result withStoppedMotorProof(protocol::Result (*operation)(bool,void*),void *context) {
+  if(!motorMutex || !operation)return {protocol::Code::not_ready};
+  xSemaphoreTake(motorMutex,portMAX_DELAY);
+  bool stopped=!motorPct[0]&&!motorPct[1]&&!targetCps[0]&&!targetCps[1]&&!speedMode[0]&&!speedMode[1];
+  auto result=operation(stopped,context);xSemaphoreGive(motorMutex);return result;
+}
+void observeAuthorityState(uint64_t id,uint64_t at) {
+  xSemaphoreTake(motorMutex,portMAX_DELAY);
+  if(authority.observe)authority.observe(id,at);
   xSemaphoreGive(motorMutex);
 }
 

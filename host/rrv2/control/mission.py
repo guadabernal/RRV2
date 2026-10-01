@@ -16,9 +16,10 @@ from .exploration import Explorer, sector_ranges_mm
 from .handles import ControlHandle
 from .state import ControlState
 from .configuration import ConfigTransactions, MAX_PEERS
-from rrv2.protocol.features import ConfigResult, Sample
+from .authority import Authority
+from rrv2.protocol.features import ConfigResult, Sample, Event, CommandResult
 
-from rrv2.protocol.types import Code, Error, Ok, ReadOnlyJSON, freeze_json, uint, Identity
+from rrv2.protocol.types import Code, Error, Ok, ReadOnlyJSON, freeze_json, uint, Identity, Revision
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class MissionControl:
         self._sessions = sessions
         self._closing = closing
         self._config_handles = {}
+        self.authority = Authority()
         self.configurations = ConfigTransactions(current=self._config_current, publish=self._publish_config)
 
     @property
@@ -61,7 +63,7 @@ class MissionControl:
         if type(command) is not ServiceCommand:
             return Error(Code.INVALID)
         if command.kind != 'configure':
-            return Error(Code.UNSUPPORTED)
+            return await self._authority_command(command)
         if not isinstance(command.payload, Mapping):
             return Error(Code.INVALID)
         if not command.payload:
@@ -84,6 +86,64 @@ class MissionControl:
         if action == 'abort':
             return await self.configurations.abort(identity, self.feature_sender(identity), command.request_id)
         return Error(Code.INVALID)
+
+    def _authority_binding(self, key, *, stop_only=False, expected=None):
+        handle=self.sessions.get(key)
+        if handle is None or not handle.connected:return Error(Code.STALE)
+        if expected is not None and handle.control is not expected.control:return Error(Code.STALE)
+        identity=handle.protocol_identity
+        if type(identity) is not Identity:return Error(Code.UNSUPPORTED)
+        snapshot=handle.config_snapshot
+        status=self.configurations.status(identity)
+        if not stop_only and (snapshot is None or snapshot.readiness!='active' or not isinstance(status,Ok)
+                or status.value!=snapshot):return Error(Code.NOT_READY)
+        def current():
+            live=self.sessions.get(key)
+            return (not self.closing and live is not None and live.connected
+                    and live.control is handle.control and live.protocol_identity==identity
+                    and live.config_snapshot==snapshot)
+        motion=snapshot.resolved['policy']['motion'] if snapshot is not None else {'remote_lease_ms':350,'state_freshness_ms':350}
+        revision=snapshot.revision if snapshot is not None else Revision(0,0,bytes(32))
+        result=self.authority.bind(identity,handle.control,revision,self.feature_sender(identity),
+            current,lambda:self.configurations.raw_state(identity),lease_ms=motion['remote_lease_ms'],
+            freshness_ms=motion['state_freshness_ms'])
+        return result if isinstance(result,Error) else Ok(handle)
+
+    def _pause_authority_mission(self, handle):
+        if handle.control.goal:
+            handle.control.goal.status='paused';handle.control.goal.reason='authority transition'
+        handle.control.explorer=None;handle.control.resume_explore=None;handle.control.explore_faulted=None
+        handle.control.status='paused'
+
+    async def _authority_command(self, command):
+        payload=command.payload
+        if not isinstance(payload,Mapping):return Error(Code.INVALID)
+        if not payload:return Error(Code.UNSUPPORTED)  # retain the inert legacy empty-payload seam
+        fields={
+            'acquire':({'owner_id'},{'owner_id','mode','lease_ms','takeover'}),
+            'renew':({'owner_id','epoch'},{'owner_id','epoch','lease_ms'}),
+            'release':({'owner_id','epoch'},{'owner_id','epoch'}),
+            'drive':({'owner_id','epoch','left','right'},{'owner_id','epoch','left','right','lease_ms'}),
+            'stop':({'action'},{'action'}), 'reset':({'action'},{'action'})}
+        if command.kind not in fields:return Error(Code.UNSUPPORTED)
+        required,allowed=fields[command.kind]
+        if not required<=set(payload)<=allowed:return Error(Code.INVALID)
+        if command.kind in ('stop','reset') and payload['action']!='begin':return Error(Code.INVALID)
+        if 'takeover' in payload and type(payload['takeover']) is not bool:return Error(Code.INVALID)
+        bound=self._authority_binding(command.robot_key,stop_only=command.kind=='stop')
+        if isinstance(bound,Error):return bound
+        handle=bound.value;identity=handle.protocol_identity
+        lease=payload.get('lease_ms',handle.config_snapshot.resolved['policy']['motion']['remote_lease_ms'] if handle.config_snapshot else 350)
+        if command.kind=='acquire':
+            return await self.authority.acquire(identity,payload['owner_id'],payload.get('mode','manual'),lease,
+                                                takeover=payload.get('takeover',False),suspend=lambda:self._pause_authority_mission(handle))
+        if command.kind=='renew':return await self.authority.renew(identity,payload['owner_id'],payload['epoch'],lease)
+        if command.kind=='release':
+            self._pause_authority_mission(handle)
+            return await self.authority.release(identity,payload['owner_id'],payload['epoch'])
+        if command.kind=='drive':return await self.authority.drive(identity,payload['owner_id'],payload['epoch'],payload['left'],payload['right'],lease)
+        self._pause_authority_mission(handle)
+        return await (self.authority.stop(identity) if command.kind=='stop' else self.authority.begin_reset(identity))
 
     def _config_current(self, identity):
         bound = self._config_handles.get(identity.robot_id)
@@ -114,6 +174,7 @@ class MissionControl:
         handle = self._config_handles[identity.robot_id][1]
         if handle.activate_config is None:
             return Error(Code.UNSUPPORTED)
+        self.authority.invalidate(identity)
         return handle.activate_config(snapshot, identity)
 
     async def configure(self, key, session_id, transaction_id, candidate=None):
@@ -170,6 +231,9 @@ class MissionControl:
         s.event(text)
 
     def prepare_reconnect(self, s, previous: ControlState):
+        if s.config_snapshot is not None or previous.acknowledgment_fault:
+            s.control.resume_explore=None;s.control.resume_sensors=False
+            return
         s.control.resume_explore = previous.explorer.cfg if previous.explorer else previous.explore_faulted
         s.control.resume_sensors = previous.sensors_on
 
@@ -186,6 +250,11 @@ class MissionControl:
             return bound if isinstance(bound, Error) else self.configurations.observe(event)
         if type(event) is ConfigResult:
             return self.configurations.receive_result(event)
+        if type(event) in (Event,CommandResult):
+            identity=event.meta.identity if type(event) is CommandResult else event.identity
+            handle=self.sessions.get(wire.robot_key(identity.robot_id))
+            if handle is None or handle.protocol_identity!=identity:return Error(Code.UNSUPPORTED)
+            return self.authority.receive(event)
         return Error(Code.UNSUPPORTED)
 
     async def dispatch_feature(self, request):
@@ -201,6 +270,7 @@ class MissionControl:
             self.start_controller(s, controller)
 
     async def disconnect(self, s):
+        if type(s.protocol_identity) is Identity:self.authority.retire(s.protocol_identity)
         for robot, (identity, handle) in tuple(self._config_handles.items()):
             if handle.control is s.control:
                 self.configurations.retire(identity)
@@ -220,6 +290,8 @@ class MissionControl:
         self.event(s, "offline; a waypoint will not resume, an exploration resumes if the robot is back within a minute")
 
     def _can_move(self, s: ControlHandle):
+        if s.control.acknowledgment_fault:
+            raise ValueError(f"{s.key}: command acknowledgment fault; motion inhibited")
         identity = getattr(s, 'protocol_identity', None)
         if type(identity) is Identity:
             if not self.configurations.matches(identity, s.config_snapshot):
@@ -344,6 +416,9 @@ class MissionControl:
         s.record("reset", session_id=s.session_id)
 
     async def halt(self, s: ControlHandle, reason="operator stop", status="stopped"):
+        live=self.sessions.get(s.key)
+        if live is None or live.control is not s.control:return Error(Code.STALE)
+        if type(s.protocol_identity) is Identity:self.authority.invalidate(s.protocol_identity)
         if status != "fault":
             s.control.explore_faulted = None
         if s.control.goal:
@@ -357,8 +432,18 @@ class MissionControl:
         s.control.status = status
         self.event(s, reason)
         if s.connected:
-            await self._send(s, wire.STOP, purpose=status)
-            await self.set_sensors(s, False)
+            if type(s.protocol_identity) is Identity:
+                bound=self._authority_binding(s.key,stop_only=True,expected=s)
+                if isinstance(bound,Error):return bound
+                result=await self.authority.stop(s.protocol_identity)
+                if isinstance(result,Error) and result.code==Code.TIMEOUT:
+                    s.control.status='fault'
+                    if s.control.goal:s.control.goal.status,s.control.goal.reason='fault','STOP acknowledgment timeout'
+                    return result  # local operation deadline is not transport failure
+                if isinstance(result,Error):raise ValueError('typed STOP failed')
+            else:
+                await self._send(s, wire.STOP, purpose=status)
+                await self.set_sensors(s, False)
 
     async def stop(self, keys: list[str] | None = None):
         selected = [s for k, s in self.sessions.items() if s.connected and (keys is None or k in keys)]
@@ -372,11 +457,17 @@ class MissionControl:
             while s.connected and not self.closing:
                 await asyncio.sleep(.05)
                 now = time.monotonic()
-                # A late ACK pauses the drive commands (nothing new is sent while one is pending, and the
-                # firmware lease stops the wheels within 300 ms); only a long silence is a fault.
+                # Motion freshness and peer liveness are independent. Latch
+                # this captured control generation once; transport owns death.
                 if any(now - sent > 1.5 for _, sent, _ in s.pending.values()):
-                    await self.halt(s, "command acknowledgment timeout", "fault")
-                    s.close()
+                    s.control.acknowledgment_fault = True
+                    s.control.resume_explore = None
+                    s.control.resume_sensors = False
+                    try:
+                        await self.halt(s, "command acknowledgment timeout", "fault")
+                    except (OSError, ValueError, asyncio.TimeoutError):
+                        pass  # bounded best effort; transport retains its own failure policy
+                    s.control.explore_faulted = None
                     return
                 if s.control.explorer:
                     await self._explore_step(s, now)
@@ -445,12 +536,19 @@ class MissionControl:
             s.control.last_drive_at = now
 
     async def acknowledged(self, s, command_seq, result, op, purpose):
+        current = self.sessions.get(s.key)
+        if (current is None or current.control is not s.control or not s.connected
+                or s.control.acknowledgment_fault):
+            return  # runtime retires that exact pending sequence; no late effects
         s.control.last_command = f"{OP_NAMES[op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
         if result:
             if op == wire.SENSORS:
                 s.control.sensors_control = False
                 self.event(s, f"firmware without sensor control (code {result}); its sensors run while connected")
             elif op == wire.CONFIG:
+                if s.config_snapshot is not None:
+                    await self.halt(s,"configured profile rejected; motion inhibited","fault")
+                    return
                 s.control.speed_mode = False
                 self.event(s, f"firmware rejected the speed profile (code {result}); guiding with raw PWM")
             elif op in (wire.DRIVE, wire.DRIVE_SPEED):
