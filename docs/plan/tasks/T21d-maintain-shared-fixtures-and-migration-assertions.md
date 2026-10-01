@@ -5,6 +5,12 @@ Depends on: T21c
 Original task: 21
 
 Owns (may edit):
+- `host/rrv2/protocol/contracts.py`
+- `host/rrv2/protocol/session.py`
+- `include/protocol/contracts.h`
+- `include/protocol/session.h`
+- `include/protocol/device_policy.h`
+- `src/app/runtime.cpp`
 - `host/rrv2/transport/server.py`
 - `host/rrv2/runtime/server.py`
 - `host/rrv2/protocol/types.py`
@@ -52,6 +58,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Maintenance M1: resolve REQ-T07b-1/-2 recorded in the authoritative blocked T07b card. Its exact request, mandatory tests and approved direction below are additional acceptance, not permission to weaken original tests.
 - Resolve REQ-T12b-1 (requesta127725) from the main T12b card: frozen inert shared ResetBarrier and Record with exact identity/Stamp/revision/payload validation; snapshot returns None before observations or after reset. No timestamp/carry hook or fabricated boot continuity. Existing no-proof configured-origin reset must fail before map/query/odom mutation; preserve unconfigured legacy reset and staging configuration cancellation assertions.
 - Document trusted owner-supplied synchronous validate_reset callback (absent fails NOT_READY), current revision/barrier issuance validation and single-use consumption by estimator. Structural ResetBarrier grants no authority; T05a owns proof/issuance and stopped transition, T12b owns atomic reset/activation state. Clarify reset without a fresh sample cannot return an invented Estimate; Result[Estimate | None] is truthful. No speculative runtime success hook or private control proof.
 - Provide optional bind_record_sink callback through existing session construction, current captured identity/connection fences and stable immutable envelope serialization to existing synchronous JSONL Recorder.write. Success means successful write/flush only, not fsync durability or nonblocking delivery. Preserve original unknown Stamp fields and bytes as hex; redact decoded data at owner. Existing owners without binding method remain unchanged. Actual fake-owner/current/stale/disconnected/malformed/failed-writer JSONL tests must pass independently; T12b actual caller coverage follows its merge.
@@ -99,3 +106,14 @@ Session boundary:
 - Accepted source `d5e070fb05fdb19be7b192d24bd1a564ca72ffcd`; tested main `2430c7c01dbb883954e8261741b3c1f0bfd92b78`; merge `65a9718cbc29fd110d01ffa2d062f8aed0f48138`.
 - Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
 - Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+## Maintenance M1 — REQ-T07b-1/-2
+
+Maintenance status: assigned (initial accepted Status above remains done).
+
+- Scope: independently passing capability-aware deadline fixture and shared transport-only keepalive. The accepted dependency baseline65a9718 remains valid; T07b is blocked until this supplemental gate lands. T05a and T12b may continue using only the earlier accepted contracts. No new card or prerequisite split.
+- Approved direction: feature bit9 for v2, legacy HELLO bit5, canonical existing COMMAND/WELCOME framing with zero ancillary/authority/config/state/lease fields after capability establishment and completed startup. First legacy WELCOME and peers without support retain existing semantics; never probe unsupported requests. Native v2 policy must consume the admitted keepalive without calling control or STOP; host policy consumes only its own correlated ACK and cannot start welcome/config behavior. Policy API heartbeat(context, command_seq) returns a sealed public Frame/typed failure via normal transport authentication/sequence ownership; bound one outstanding exchange and fence connection/generation. Define cancellation/late/lost ACK semantics explicitly. The heartbeat capability is independent of control mask3/15 and advertised only by implemented native provider. Runtime app change is only that declaration, with mode0 unchanged.
+- Source ownership is the exact Owns list. Existing host transport/server.py exception may be used only if a minimal provider adapter is essential; T07b remains explicitly quiescent throughout. Host/native codecs and shared foundation/contract fixtures may add only required capability/API/semantic compatibility changes. Native legacy network behavior belongs to the granted T07b consumer, not this provider. Current host transport should pass unchanged before new defaults/scheduler land.
+- Test default characterization absent/0 versus marker1 (HELLO5s, drain5s) and unknown marker rejection; retain every identity/replay/teardown assertion. Shared policy tests cover legacy/v2 capability-off and on, malformed/replayed/wrong identity, empty canonical fields, late/lost ACK, reused-ID connection, held-authority no mutation, config-only peers and supported/required selection. Do not require unmerged T05a/T07b behavior for provider checks.
+- Explicitly resolve old-host/new-native idle expiry: an old host cannot emit this heartbeat. Document/test actual10s T07a expiry compatibility instead of claiming sustained idle interoperability. Do not silently weaken peer/motion deadlines, invent proof of host activity from outbound telemetry, or change legacy first-WELCOME behavior. Consumer actual native integration after this provider must remain an explicit unresolved acceptance of T07b until implemented.
+- Full author suite/all12/ownership plus actual opt-in Plusmode1/CAMmode2 builds; integrator independently repeats gates. Append handoff and decisions with M1 provenance, never overwrite initial acceptance. No physical evidence claim.

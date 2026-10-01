@@ -188,6 +188,7 @@ flowchart TD
   T06a --> T06b
   T06b --> T07a
   T21b --> T07a
+  T05a --> T07b
   T07a --> T07b
   T21d --> T07b
   T07b --> T08a
@@ -284,7 +285,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
-| T07b | network | in-progress | `task/T07b` | T07a, T21d |
+| T07b | network | blocked | `task/T07b` | T07a, T21d, T05a |
 | T08a | network | todo | `task/T08a` | T07b |
 | T08b | network | todo | `task/T08b` | T08a |
 | T09a | network | todo | `task/T09a` | T08b |
@@ -373,7 +374,7 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | contracts / validation | 2 | 0 |
 | control / mapping | 64 | 0 |
 | control / navigation | 37 | 0 |
-| control / network | 79 | 0 |
+| control / network | 67 | 0 |
 | control / validation | 11 | 0 |
 | mapping / navigation | 12 | 0 |
 | mapping / network | 86 | 0 |
@@ -409,3 +410,11 @@ The integrator updated 13 historical Reads entries in 12 inactive cards (T06a, T
 ### T02g final boundary resolutions
 
 REQ-T02g-2 permits one bounded, inert numeric map-query adapter within the serial gate (estimated250–350 production lines), including exact shared value/API/mapping-factory paths and two-runtime/reset-fence proofs. Actual map queries remain T15c behavior. REQ-T02g-3 makes T11b sensor snapshot publication an explicit prerequisite of T13a; local mapping cannot race its sensor interface provider. Counts remain67 cards/16 foundation and all21 concurrent lane pairs have zero ownership overlap.
+
+## Supplemental maintenance assignments
+
+Initial done rows preserve independently accepted dependency baselines. These supplemental assignments use the existing owner/card/branch, never new prerequisite cards. Consumers with unresolved requests remain blocked until the supplemental merge SHA is recorded.
+
+| Existing card | Maintenance | Status | Request / exclusion |
+|---|---|---|---|
+| T21d | M1 | in-progress | REQ-T07b-1/-2; T07b blocked/quiescent, including transport exception. T05a/control and T20c/camera own disjoint files and may continue. T12b retained/quiescent. |
