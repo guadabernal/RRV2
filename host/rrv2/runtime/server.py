@@ -282,7 +282,9 @@ class FleetServer:
                         or observed.value.generation != event.data['previous_generation']):
                     return Error(Code.STALE)
                 if any(getattr(s, name) is getattr(old, name) for name in
-                       ('control', 'estimation', 'mapping', 'odom', 'map', 'trajectory')):
+                       ('control', 'estimation', 'mapping', 'odom', 'trajectory')):
+                    return Error(Code.INVALID)
+                if s.map is not None and s.map is old.map:
                     return Error(Code.INVALID)
             if (s.controller is not None or s.goal is not None or s.explorer is not None
                     or s.resume_explore is not None or s.explore_faulted is not None
