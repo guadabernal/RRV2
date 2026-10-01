@@ -2,25 +2,52 @@
 #include "board_config.h"
 #if CAMERA_OV
 #include <Arduino.h>
+#include <atomic>
 #include "esp_camera.h"
 #include "esp_http_server.h"
 
 namespace camera {
 namespace {
-bool isOnline = false;
-uint32_t served = 0, lastRequestMs = 0;
-const char *name = "none";
-httpd_handle_t server = nullptr, streamServer = nullptr;   // the stream handler never returns, so it gets its own server on port 81
-SemaphoreHandle_t camLock = nullptr;
-constexpr uint32_t IDLE_OFF_MS = 30000;     // power the sensor down after this long without a request
-constexpr uint32_t INIT_RETRY_MS = 30000;   // after a failed sensor start, refuse further attempts this long
-constexpr int      INIT_MAX_FAILS = 3;      // ...and give up until reboot after this many failures
-constexpr uint32_t MIN_HEAP_FOR_CAMERA = 80000;   // never start the camera with less free heap than this
-uint32_t initFailedAt = 0; int initFails = 0;
+std::atomic<bool> isOnline{false};
+std::atomic<uint32_t> served{0};
+std::atomic<const char *> name{"none"};
+std::atomic<LifecycleState> state{LifecycleState::OFF};
+std::atomic<const char *> reason{"off"};
+uint32_t lastRequestMs = 0;
+httpd_handle_t server = nullptr, streamServer = nullptr;
+std::atomic<SemaphoreHandle_t> camLock{nullptr};
+std::atomic_flag mutexRetryBusy = ATOMIC_FLAG_INIT;
+uint32_t mutexFailedAt = 0;
+bool begun = false, borrowed = false, failed = false, serverAttempted = false;
+uint32_t failedAt = 0, serverAttemptAt = 0;
+unsigned failures = 0;
+constexpr uint32_t IDLE_OFF_MS = 30000;
+constexpr uint32_t INIT_RETRY_MS = 30000;
+constexpr uint32_t FAULT_RETRY_MS = 300000;
+constexpr unsigned INIT_MAX_FAILS = 3;
+constexpr uint32_t MIN_HEAP_FOR_CAMERA = 80000;
+
+void failure(const char *why) {
+  failed = true;
+  failedAt = millis();
+  if (failures < INIT_MAX_FAILS) ++failures;
+  reason.store(why);
+  state.store(failures >= INIT_MAX_FAILS ? LifecycleState::FAULT : LifecycleState::BACKOFF);
+}
+
 constexpr uint32_t STREAM_FRAME_MS = 100;   // cap the stream at 10 fps: heat and Wi-Fi load
 constexpr int XCLK_HZ = 10000000;           // 10 MHz sensor clock runs far cooler than 20
 
 bool initSensor() {
+  // All calls run on boot/control/capture tasks with camLock held, never in service().
+  const uint32_t cooldown = failures >= INIT_MAX_FAILS ? FAULT_RETRY_MS : INIT_RETRY_MS;
+  if (failed && uint32_t(millis() - failedAt) < cooldown) return false;
+  if (ESP.getFreeHeap() < MIN_HEAP_FOR_CAMERA) {
+    failure("low heap; retry cooling down");
+    return false;
+  }
+  state.store(LifecycleState::INITIALIZING);
+  reason.store("initializing");
   camera_config_t c = {};
   c.ledc_channel = LEDC_CHANNEL_4; c.ledc_timer = LEDC_TIMER_2;   // channels 0-2 belong to the motors and LED code
   c.pin_d0 = CAM_Y2_PIN; c.pin_d1 = CAM_Y3_PIN; c.pin_d2 = CAM_Y4_PIN; c.pin_d3 = CAM_Y5_PIN;
@@ -37,35 +64,29 @@ bool initSensor() {
   c.grab_mode = CAMERA_GRAB_LATEST;
   if (esp_camera_init(&c) != ESP_OK) {
     esp_camera_deinit();          // release whatever the failed start allocated
-    initFailedAt = millis(); ++initFails;
+    failure("sensor start failed; retry cooling down");
     return false;
   }
-  initFails = 0;
+  failed = false;
+  failures = 0;
   sensor_t *s = esp_camera_sensor_get();
   if (s) {
     name = s->id.PID == 0x3660 ? "OV3660" : s->id.PID == 0x2642 ? "OV2640" : "unknown";
     s->set_vflip(s, 1);   // the Sense mounts the module upside down
   }
   isOnline = true;
+  state.store(LifecycleState::READY);
+  reason.store("on");
   return true;
 }
 
 bool ensureOn() {
-  xSemaphoreTake(camLock, portMAX_DELAY);
-  bool ok = isOnline;
-  if (!ok) {
-    // A sensor that will not start must not be poked again and again: each failed
-    // start costs heap and time, and a robot that spends its heap on a dead camera
-    // loses its fleet link. Retry after a pause, give up after a few failures.
-    bool allowed = initFails < INIT_MAX_FAILS && (initFailedAt == 0 || millis() - initFailedAt >= INIT_RETRY_MS) &&
-                   ESP.getFreeHeap() >= MIN_HEAP_FOR_CAMERA;
-    ok = allowed && initSensor();
-  }
-  lastRequestMs = millis();
+  if (!camLock || xSemaphoreTake(camLock, 0) != pdTRUE) return false;
+  bool ok = isOnline || initSensor();
+  if (ok) lastRequestMs = millis();
   xSemaphoreGive(camLock);
   return ok;
 }
-
 
 // Sensor to sleep: the Sense board has no PWDN pin, so use the sensor's own
 // software standby (OV3660/OV5640 family: SYSTEM_CTRL0 0x3008 bit 6; OV2640:
@@ -80,14 +101,37 @@ void sleepSensor() {
   }
   esp_camera_deinit();
   isOnline = false;
+  state.store(LifecycleState::OFF);
+  reason.store("off");
 }
 
 camera_fb_t *grab() {
-  xSemaphoreTake(camLock, portMAX_DELAY);
-  camera_fb_t *fb = isOnline ? esp_camera_fb_get() : nullptr;
-  lastRequestMs = millis();
+  if (!camLock || xSemaphoreTake(camLock, 0) != pdTRUE) return nullptr;
+  camera_fb_t *fb = nullptr;
+  if (isOnline && !borrowed) {
+    state.store(LifecycleState::CAPTURING);
+    fb = esp_camera_fb_get();
+    if (fb) {
+      borrowed = true;
+      lastRequestMs = millis();
+    } else {
+      sleepSensor();
+      failure("capture failed; retry cooling down");
+    }
+  }
   xSemaphoreGive(camLock);
   return fb;
+}
+
+void returnFrame(camera_fb_t *fb, bool delivered) {
+  // Driver return is short; no socket operation takes place under this lock.
+  xSemaphoreTake(camLock, portMAX_DELAY);
+  esp_camera_fb_return(fb);
+  borrowed = false;
+  if (delivered) ++served;
+  lastRequestMs = millis();
+  state.store(LifecycleState::READY);
+  xSemaphoreGive(camLock);
 }
 
 const char PAGE[] =
@@ -107,13 +151,27 @@ const char PAGE[] =
   "window.addEventListener('pagehide',function(){navigator.sendBeacon&&navigator.sendBeacon('/off');});"
   "</script></body>";
 
-// Powers the sensor down right away (the viewer's Pause button and page close).
+// Sleep an idle sensor; a borrowed frame makes off fail busy until it returns.
 esp_err_t handleOff(httpd_req_t *req) {
-  xSemaphoreTake(camLock, portMAX_DELAY);
-  if (isOnline) sleepSensor();
+  if (!camLock || xSemaphoreTake(camLock, 0) != pdTRUE) {
+    httpd_resp_send_500(req); return ESP_FAIL;
+  }
+  const bool busy = borrowed;
+  if (isOnline && !busy) sleepSensor();
   xSemaphoreGive(camLock);
+  if (busy) { httpd_resp_send_500(req); return ESP_FAIL; }
   httpd_resp_set_type(req, "text/plain");
   return httpd_resp_send(req, "off", HTTPD_RESP_USE_STRLEN);
+}
+
+esp_err_t handleHealth(httpd_req_t *req) {
+  httpd_resp_set_type(req, "text/plain");
+  return httpd_resp_send(req, health(), HTTPD_RESP_USE_STRLEN);
+}
+
+esp_err_t handleReset(httpd_req_t *req) {
+  if (!reset()) { httpd_resp_send_500(req); return ESP_FAIL; }
+  return handleHealth(req);
 }
 
 esp_err_t handleIndex(httpd_req_t *req) {
@@ -129,8 +187,7 @@ esp_err_t handleCapture(httpd_req_t *req) {
   httpd_resp_set_hdr(req, "Content-Disposition", "inline; filename=capture.jpg");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   esp_err_t r = httpd_resp_send(req, (const char *)fb->buf, fb->len);
-  esp_camera_fb_return(fb);
-  ++served;
+  returnFrame(fb, r == ESP_OK);
   return r;
 }
 
@@ -148,76 +205,110 @@ esp_err_t handleStream(httpd_req_t *req) {
     esp_err_t r = httpd_resp_send_chunk(req, BOUNDARY, strlen(BOUNDARY));
     if (r == ESP_OK) r = httpd_resp_send_chunk(req, part, n);
     if (r == ESP_OK) r = httpd_resp_send_chunk(req, (const char *)fb->buf, fb->len);
-    esp_camera_fb_return(fb);
+    returnFrame(fb, r == ESP_OK);
     if (r != ESP_OK) return r;   // client went away
-    ++served;
     uint32_t spent = millis() - t0;
     if (spent < STREAM_FRAME_MS) vTaskDelay(pdMS_TO_TICKS(STREAM_FRAME_MS - spent));
   }
 }
 }  // namespace
 
-// Called from the main loop: powers the sensor down after IDLE_OFF_MS without
-// a request. The next request re-initialises it (a few hundred ms).
+// The fleet loop never waits for the lifecycle mutex or initializes the sensor.
+// Recovery is driven by a capture request; repeated idle ticks allocate nothing.
 void service() {
-  if (!camLock || !isOnline) return;
-  if (millis() - lastRequestMs < IDLE_OFF_MS) return;
-  if (xSemaphoreTake(camLock, 0) != pdTRUE) return;
-  if (isOnline && millis() - lastRequestMs >= IDLE_OFF_MS) sleepSensor();
+  if (!server || !streamServer) startServer();
+  if (!camLock || xSemaphoreTake(camLock, 0) != pdTRUE) return;
+  if (isOnline && !borrowed && uint32_t(millis() - lastRequestMs) >= IDLE_OFF_MS) sleepSensor();
   xSemaphoreGive(camLock);
 }
 
 bool begin() {
+  if (begun) return detected();
+  begun = true;
   camLock = xSemaphoreCreateMutex();
+  if (!camLock) {
+    mutexFailedAt = millis();
+    state.store(LifecycleState::FAULT);
+    reason.store("camera mutex unavailable");
+    return false;
+  }
   xSemaphoreTake(camLock, portMAX_DELAY);
-  bool ok = initSensor();
-  if (ok) sleepSensor();   // detected; sleeps until a viewer asks
+  const bool ok = initSensor();
+  if (ok) sleepSensor(); // detection sleeps until a viewer asks
   xSemaphoreGive(camLock);
   return ok;
 }
 
-void startServer() {
-  if (!camLock || server) return;
-  httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-  cfg.server_port = 80;
-  cfg.ctrl_port = 32768;
-  cfg.max_open_sockets = 4;
-  if (httpd_start(&server, &cfg) == ESP_OK) {
-    httpd_uri_t index = {"/", HTTP_GET, handleIndex, nullptr};
-    httpd_uri_t capture = {"/capture", HTTP_GET, handleCapture, nullptr};
-    httpd_uri_t off = {"/off", HTTP_GET, handleOff, nullptr};
-    httpd_uri_t offPost = {"/off", HTTP_POST, handleOff, nullptr};
-    httpd_register_uri_handler(server, &index);
-    httpd_register_uri_handler(server, &capture);
-    httpd_register_uri_handler(server, &off);
-    httpd_register_uri_handler(server, &offPost);
-  } else server = nullptr;
-  httpd_config_t scfg = HTTPD_DEFAULT_CONFIG();
-  scfg.server_port = 81;
-  scfg.ctrl_port = 32769;
-  scfg.max_open_sockets = 2;
-  if (httpd_start(&streamServer, &scfg) == ESP_OK) {
-    httpd_uri_t stream = {"/stream", HTTP_GET, handleStream, nullptr};
-    httpd_register_uri_handler(streamServer, &stream);
-  } else streamServer = nullptr;
+bool reset() {
+  if (!camLock) {
+    if (!begun || mutexRetryBusy.test_and_set()) return false;
+    if (!camLock && uint32_t(millis() - mutexFailedAt) >= INIT_RETRY_MS) {
+      mutexFailedAt = millis();
+      camLock = xSemaphoreCreateMutex();
+    }
+    mutexRetryBusy.clear();
+  }
+  if (!camLock || xSemaphoreTake(camLock, 0) != pdTRUE) return false;
+  if (borrowed) { xSemaphoreGive(camLock); return false; }
+  if (isOnline) sleepSensor();
+  failures = 0;
+  // Preserve the last failure timestamp even across repeated resets.
+  const bool cooling = failed && uint32_t(millis() - failedAt) < INIT_RETRY_MS;
+  state.store(cooling ? LifecycleState::BACKOFF : LifecycleState::OFF);
+  reason.store(cooling ? "reset; retry cooling down" : "off");
+  xSemaphoreGive(camLock);
+  return true;
 }
 
-bool online() { return isOnline; }
-bool detected() { return strcmp(name, "none") != 0; }
-uint32_t framesServed() { return served; }
-const char *sensorName() { return name; }
-const char *health() {
-  static char b[64];
-  if (isOnline) snprintf(b, sizeof(b), "on");
-  else if (initFails >= INIT_MAX_FAILS) snprintf(b, sizeof(b), "FAILED %d starts, off until reboot", initFails);
-  else if (initFails) snprintf(b, sizeof(b), "off, %d failed start(s)", initFails);
-  else snprintf(b, sizeof(b), "off");
-  return b;
+void startServer() {
+  if (!begun || (server && streamServer)) return;
+  if (serverAttempted && uint32_t(millis() - serverAttemptAt) < INIT_RETRY_MS) return;
+  serverAttempted = true;
+  serverAttemptAt = millis();
+  if (!server) {
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    cfg.server_port = 80;
+    cfg.ctrl_port = 32768;
+    cfg.max_open_sockets = 4;
+    if (httpd_start(&server, &cfg) == ESP_OK) {
+      httpd_uri_t index = {"/", HTTP_GET, handleIndex, nullptr};
+      httpd_uri_t capture = {"/capture", HTTP_GET, handleCapture, nullptr};
+      httpd_uri_t off = {"/off", HTTP_GET, handleOff, nullptr};
+      httpd_uri_t offPost = {"/off", HTTP_POST, handleOff, nullptr};
+      httpd_uri_t healthRoute = {"/health", HTTP_GET, handleHealth, nullptr};
+      httpd_uri_t resetRoute = {"/reset", HTTP_POST, handleReset, nullptr};
+      httpd_register_uri_handler(server, &index);
+      httpd_register_uri_handler(server, &capture);
+      httpd_register_uri_handler(server, &off);
+      httpd_register_uri_handler(server, &offPost);
+      httpd_register_uri_handler(server, &healthRoute);
+      httpd_register_uri_handler(server, &resetRoute);
+    } else server = nullptr;
+  }
+  if (!streamServer) {
+    httpd_config_t scfg = HTTPD_DEFAULT_CONFIG();
+    scfg.server_port = 81;
+    scfg.ctrl_port = 32769;
+    scfg.max_open_sockets = 2;
+    if (httpd_start(&streamServer, &scfg) == ESP_OK) {
+      httpd_uri_t stream = {"/stream", HTTP_GET, handleStream, nullptr};
+      httpd_register_uri_handler(streamServer, &stream);
+    } else streamServer = nullptr;
+  }
 }
+
+LifecycleState lifecycleState() { return state.load(); }
+bool online() { return isOnline.load(); }
+bool detected() { return strcmp(name.load(), "none") != 0; }
+uint32_t framesServed() { return served.load(); }
+const char *sensorName() { return name.load(); }
+const char *health() { return reason.load(); }
 }  // namespace camera
 
 #else
 namespace camera {
+LifecycleState lifecycleState() { return LifecycleState::OFF; }
+bool reset() { return false; }
 bool begin() { return false; }
 void startServer() {}
 void service() {}
@@ -232,7 +323,7 @@ const char *health() { return "none"; }
 namespace camera {
 bool boot() {
   const bool ok = begin();
-  if (ok) startServer();
+  startServer();
   return ok;
 }
 }  // namespace camera

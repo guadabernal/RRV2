@@ -1,6 +1,6 @@
 # T19a – Implement recoverable camera lifecycle
 
-Status: ready | Lane: camera | Branch: task/T19a
+Status: review | Lane: camera | Branch: task/T19a
 Depends on: T02g
 Original task: 19
 
@@ -70,12 +70,26 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T19a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
-- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+- REQ-T19a-1 | target owner: contracts (integrator-approved exact scope on existing T03b) | path: `host/tests/foundation/test_firmware_lifecycle_seams.py` | D042 migration for real-camera startup characterization. Current `sensor-fail` pins absence of HTTP, contradicting required recoverable control availability. Add explicit legacy/new modes selected by the camera-owned public header's `RRV2_CAMERA_LIFECYCLE_VERSION` macro (absent means legacy; T19a will define 1 as its production lifecycle API version). Harness prints a version marker separately from SDK events; Python selects exact expected events, rejects unknown versions, and retains every legacy assertion. Version 1 boot still allocates one mutex, attempts detection, cleans failed initialization, and sleeps a successfully detected sensor before server startup; then always attempts port 80 and port 81, including sensor failure. Successful port 80 registration preserves `/`, `/capture`, `/off` GET, `/off` POST, then adds `/health` GET and `/reset` POST in that order. Version 1 failed server startup still records both server attempts without routes; disabled builds still produce zero SDK events. Preserve boot bool/detected/online/frame assertions and the separate fake-app ordering test unchanged. | acceptance: exact legacy sequences pass current main for all six camera/no-camera and success/sensor-fail/server-fail combinations; exact version 1 sequences exercise actual changed production source once T19a lands; no test-only startup suppression. T19a-owned tests supply cooldown/reset/resource fault coverage. | dependency impact: migration landed, implementation resumed; no new prerequisite card requested. | resolution commit: `5cd0f24029b7e2b97daa4d58dd94d00b2c68d52c` (T03b on main).
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T19a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Done: Implemented OFF/INITIALIZING/READY/CAPTURING/BACKOFF/FAULT, independent control/stream startup, demand-driven sensor retries (30 seconds; five minutes after three start/heap failures), explicit reset preserving minimum retry spacing, heap admission, idempotent boot/server creation, mutex allocation retry, and atomic legacy health reads. The new reset rejects a borrowed frame; delivery returns it on all send results. Actual production source is exercised by owned fake SDK tests with ASan/UBSan. Added lifecycle documentation and T19a-D1/D2/D3 decision proposals. All required author product checks pass; submitted for integrator review, not marked done.
+- Next: Integrator reviews `93daf766ea6206826cfd3c24dd6ee40ca7d40054`, rebases onto current main, reruns the exact gate and synchronized plan validator, then merges if accepted. T19b remains the owner of the public generation-stamped health/lease API and bounded drain behavior.
+- Gotchas: No hardware, physical camera recovery, thermal or real fleet results claimed. Application loop never initializes the sensor on recovery; vendor driver call duration on boot/HTTP tasks is not a hard deadline. Legacy `/off` now fails busy while a frame is borrowed; later T19b owns full drain semantics. `lifecycleState()`/legacy health fields are individual atomic observations, not a coherent snapshot. Shared fixtures were untouched here; REQ-T19a-1 resolved on main `5cd0f24029b7e2b97daa4d58dd94d00b2c68d52c`. Optional follow-up for QUESTIONS: HTTP route-registration return codes retain inherited unchecked behavior; future hardening could add atomic registration failure cleanup and retry.
+- Branch state: `task/T19a`, `/Users/gbernal/dev/RRV2-T19a`; original assignment base `a5b7961a114f1ae17f1eada0c41ab23607c16d18`, resumed/rebased base main `728010dc2346aca3f51cedd950d17124874e0b34`; implementation commit `93daf766ea6206826cfd3c24dd6ee40ca7d40054`. No intended dirty/untracked files after this handoff commit; ignored venv/build outputs only. No unresolved requests. Author QUIESCENT after committing this handoff.
+
+### Author verification
+
+- Created isolated Python 3.12.13 environment with `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv`; installed current requirements using `/Users/gbernal/.local/bin/uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **629 passed, 16 warnings**, 111.04 seconds. Log `/tmp/rrv2-t19a-pytest.log` is transient, not a task artifact.
+- Focused actual-camera run of owned lifecycle tests plus shared `test_firmware_lifecycle_seams.py`: **39 passed**. Owned native harness is compiled with `-fsanitize=address,undefined -fno-omit-frame-pointer -std=c++11 -Wall -Wextra -Werror`. Initial harness compilation exposed a fake variable named `gets` colliding with libc; renamed it `frameGets`, then all final checks passed.
+- Confirmed private header absent using `test ! -e include/robot_local.h`; never read or copied secrets. Set `RRV2_OTA_PASSWORD=rrv2-build-check-only` and `PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'`.
+- `pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`: **all 12 SUCCESS**, 72.210 seconds, build only. Transient log `/tmp/rrv2-t19a-firmware.log`.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **30 passed**, 29.015 seconds.
+- `scripts/agent/check-ownership.sh T19a`: **PASS**, seven changed paths within main Owns. `git diff --check`: **PASS**.
+- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: expected branch-local **ERROR: ROADMAP/card metadata mismatch: T19a** because this rebased branch retains base ROADMAP blocked status while its author card advances. This is not reported as a pass; integrator runs the validator on synchronized main per AGENTS. No ownership/dependency amendment or missing product check is hidden.
+
+## Integrator request resolution
+
+- Shared compatibility request resolved on main `5cd0f24029b7e2b97daa4d58dd94d00b2c68d52c` (T03b). Author was explicitly quiescent; branch rebased onto coordination `728010d`. Resume assigned implementation, exercise the new feature-specific adapter paths, and replace stale handoff next/state notes before review.
