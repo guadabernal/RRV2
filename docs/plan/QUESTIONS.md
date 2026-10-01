@@ -15,3 +15,7 @@ The integrator collects questions here without interrupting runnable work. No ha
 - Failed submissions receive one correction attempt; a second failed review blocks the card with evidence.
 - Runtime supports three child workers alongside the integrator (four active agent slots total); after the foundation schedule up to three distinct eligible lanes, within the requested maximum of four workers.
 - Physical inventory, radio, stopping distance, and thermal outcomes remain pending human evidence.
+
+## Implementation follow-ups assigned to existing cards
+
+- Q004 (software delivery, assigned T09a; not human-blocked): T06a retains diagnostics through local snapshot/replay APIs only; operator delivery is still required. T09a must connect bounded diagnostic replay to the existing redacted LOG channel (or approved equivalent), preserving original boot/session/event/loss identity and reserving control capacity. Current-session HEALTH cannot silently relabel historical records. No new card is needed; T06b host diagnostics and T09b pressure handling must retain these records as ordinary bounded log data.

@@ -55,6 +55,7 @@ Acceptance criteria:
 - Test partial send/EAGAIN, urgent ACK, full sensor queue, state coalescing, and reconnect cleanup with byte-exact decoding.
 - Assert bounded bytes/records and visible acquisition gaps even when transmission sequencing stays contiguous.
 - No arbitrary byte removal or replay of stale motor commands.
+- Deliver bounded retained T06a diagnostics to the host through the existing redacted LOG channel (or an already approved equivalent preserving original identity), with event/loss identifiers, original boot/session, source/reason/detail/code and bounded metrics. Test reconnect replay, overflow reporting and slow links without recursive diagnostic logging or starvation of reserved control capacity. Current transport envelope identity must not replace historical event identity.
 - Run the full tests and firmware build matrix from AGENTS.md; record commands, results, and any environmental blockers. A blocked check is not a pass.
 - `scripts/agent/check-ownership.sh T09a` succeeds; handoff and task-scoped decision notes are committed.
 

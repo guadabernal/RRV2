@@ -214,3 +214,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D097 (T03b-D3): Disk configurations remain staged/read-only with epoch zero; source evidence cannot establish physical readiness or device activation. ToF slots follow fixed variant-specific A/B/C identities and evidence keys are namespaced.
 - D098 (T03b-D4): Legacy migration yields an explicitly incomplete immutable draft and missing-calibration diagnostics, preserving camera discovery routing through the existing Profile adapter without inventing physical parameters.
 - D099 (T03b-D5; REQ-T06a-1/REQ-T19a-1): Add shared SDK and version-selected camera characterization adapters before feature activation. All old assertions remain meaningful; recovery version1 has exact additional startup/route expectations, and network diagnostics source is linked when present.
+
+- D100 (T06a early integration review): Assign bounded retained-diagnostic delivery to existing T09a queue acceptance; local ring creation alone is not operator visibility. Existing redacted LOG can preserve historical identity explicitly without misusing a current-session HEALTH envelope or adding a scaffolding card.
