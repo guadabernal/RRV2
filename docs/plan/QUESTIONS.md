@@ -19,3 +19,5 @@ The integrator collects questions here without interrupting runnable work. No ha
 ## Implementation follow-ups assigned to existing cards
 
 - Q004 (software delivery, assigned T09a; not human-blocked): T06a retains diagnostics through local snapshot/replay APIs only; operator delivery is still required. T09a must connect bounded diagnostic replay to the existing redacted LOG channel (or approved equivalent), preserving original boot/session/event/loss identity and reserving control capacity. Current-session HEALTH cannot silently relabel historical records. No new card is needed; T06b host diagnostics and T09b pressure handling must retain these records as ordinary bounded log data.
+
+- Q005 (optional camera hardening, T19a review): Existing HTTP URI-registration return values are not checked; start failure retries are covered, but a partial route-registration allocation failure could leave a server missing handlers. A future camera-owned change may add cleanup/retry, with exact shared SDK fixture approval if needed. This does not claim vendor-driver or physical allocation-failure validation.

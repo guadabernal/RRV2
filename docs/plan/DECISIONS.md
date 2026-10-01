@@ -216,3 +216,9 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D099 (T03b-D5; REQ-T06a-1/REQ-T19a-1): Add shared SDK and version-selected camera characterization adapters before feature activation. All old assertions remain meaningful; recovery version1 has exact additional startup/route expectations, and network diagnostics source is linked when present.
 
 - D100 (T06a early integration review): Assign bounded retained-diagnostic delivery to existing T09a queue acceptance; local ring creation alone is not operator visibility. Existing redacted LOG can preserve historical identity explicitly without misusing a current-session HEALTH envelope or adding a scaffolding card.
+
+## Accepted T19a decisions (source0a6631de7c04aaf75722f9cc70691e2da4142fb6; merge29d9eac18f2a87b5f9df1b9790f82170c66492ee)
+
+- D101 (T19a-D1): Recover the camera on capture demand after30s, extending to5min after three consecutive start/heap failures; reset retains minimum spacing. Sensor recovery never initializes from the fleet loop.
+- D102 (T19a-D2): Start control/stream HTTP independently of sensor detection through camera::boot, preserve detection return semantics, and retry only missing servers at bounded intervals. Explicit lifecycle version1 selects the previously accepted exact startup characterization.
+- D103 (T19a-D3): Internal frame borrowing guards reset/off and returns frames on send errors; legacy health fields are individually atomic. Coherent generation-stamped public leases and bounded off/drain remain T19b, not claimed here.

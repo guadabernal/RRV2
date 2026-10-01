@@ -1,6 +1,6 @@
 # T19b – Protect camera buffer ownership during shutdown
 
-Status: todo | Lane: camera | Branch: task/T19b
+Status: ready | Lane: camera | Branch: task/T19b
 Depends on: T19a
 Original task: 19
 

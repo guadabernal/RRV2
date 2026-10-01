@@ -1,6 +1,6 @@
 # T19a – Implement recoverable camera lifecycle
 
-Status: review | Lane: camera | Branch: task/T19a
+Status: done | Lane: camera | Branch: task/T19a
 Depends on: T02g
 Original task: 19
 
@@ -93,3 +93,9 @@ Session boundary:
 ## Integrator request resolution
 
 - Shared compatibility request resolved on main `5cd0f24029b7e2b97daa4d58dd94d00b2c68d52c` (T03b). Author was explicitly quiescent; branch rebased onto coordination `728010d`. Resume assigned implementation, exercise the new feature-specific adapter paths, and replace stale handoff next/state notes before review.
+
+## Integrator acceptance
+
+- Accepted source `0a6631de7c04aaf75722f9cc70691e2da4142fb6`; tested main `6d348e866702deb2bbfeefe41f855a4c48172cab`; merge `29d9eac18f2a87b5f9df1b9790f82170c66492ee`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T19a.json`. Physical evidence remains pending where applicable.
