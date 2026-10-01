@@ -61,17 +61,64 @@ metrics. Thermal limits remain unmeasured configuration/evidence, not guarantees
 
 T20b host `create_camera_worker(config,request:CaptureClient)->CameraWorker`;
 `update_address(identity:Identity|LegacyIdentity,url:str)->Result[None]`,
-`subscribe(robot_id:U64)->Subscription[Jpeg]`, `health(robot_id:U64)->CameraHealth`,
-`async close()->None`. `CaptureClient` is
-`async capture(url:str,deadline_ns:MonoNs,max_bytes:U32)->Result[Jpeg]`;
-`Jpeg(identity,frame_id:U64,received_ns:MonoNs,width:U16,height:U16,
-content:bytes)` immutable bounded complete JPEG. Exactly one capture task per
-robot; one cached frame and one latest-only slot per subscriber (configured
-client cap). Slow consumers replace whole frames/count loss, never create another
-robot request. Request errors/backoff/retry preserve worker responsiveness and
-address generation fencing. Registry updates current address on authenticated
-session replacement; obsolete cleanup cannot revert it. URL is discovery state,
-not physical identity. Host fanout starts only when explicitly activated.
+`subscribe(robot_id:U64)->Subscription[Jpeg]`,
+`health(robot_id:U64)->HostCameraHealth`, `async close()->None`.
+`CaptureClient` is
+`async capture(identity:Identity|LegacyIdentity,url:str,deadline_ns:MonoNs,max_bytes:U32)->Result[Jpeg]`;
+`Jpeg(identity:Identity|LegacyIdentity,frame_id:U64,received_ns:MonoNs,
+width:U16,height:U16,content:bytes)` is immutable, bounded, complete JPEG data.
+The collaborator receives the immutable identity copied from the current
+host-authenticated registry association for that request and returns that exact
+association in `Jpeg.identity`. Use `LegacyIdentity` when the available public
+registry evidence does not expose a negotiated boot identity. Never derive boot,
+robot or session identity from a URL, HTTP header, frame counter or uptime.
+This metadata records **host association only**: it does not authenticate the
+HTTP content or prove that an unauthenticated HTTP responder is that robot.
+
+Exactly one capture task per robot; one cached frame and one latest-only slot per
+subscriber (configured client cap). Slow consumers replace whole frames/count
+loss, never create another robot request. Request errors/backoff/retry preserve
+worker responsiveness. Registry updates supply the current address on
+authenticated session replacement; URL is replaceable discovery state, not
+physical identity. Capture uses a detached identity/address/generation binding.
+Each admitted registry/address replacement allocates a nonzero, monotonically
+increasing host-local generation, including replacements whose wire session ID,
+identity value or URL repeats. Generations never wrap or get reused; exhaustion
+fails closed. Cancel/retire the previous bounded capture before admitting its
+replacement so an old request cannot create parallel robot capture work.
+Before publishing a completion or updating current health, require the exact
+current identity, address and host connection/address generation to match the
+request binding. Disconnect and replacement fence all earlier completions and
+cached/subscriber frames. A stale disconnect callback must consult the current
+registry association and cannot clear, revert or retire its replacement. Wire
+session equality alone is not that proof. Host fanout starts only when explicitly
+activated; this contract adds no automatic runtime registration or HTTP activity.
+
+`HostCameraHealth` is a distinct camera-owner-local immutable bounded snapshot:
+`HostCameraHealth(identity:Identity|LegacyIdentity|None,generation:U64,
+state:HostCameraState,inflight:bool,subscribers:U16,frames:U64,failures:U64,
+dropped:U64,last_frame_ns:MonoNs|None,next_retry_ns:MonoNs|None,
+last_reason:Code|None)`.
+`HostCameraState` = idle|capturing|backoff|offline|closed. Its counters describe
+host observations (published complete frames, failed capture attempts and locally
+discarded/replaced frames), saturate at U64 maximum, and never wrap. Subscriber
+and retained-frame counts must stay within configured memory/client limits;
+health retains no unbounded history, JPEG bytes, URLs or exception text.
+All times are host monotonic nanoseconds; `last_frame_ns` is the latest published
+frame's host receipt time, never claimed device acquisition time. Unknown frame
+time and absent retry deadline are `None`, not zero or guessed device values.
+`last_reason` is a bounded shared `Code` or `None`, never an inferred physical
+failure cause. An unknown robot returns offline, generation 0, identity `None`,
+inflight false, zero subscribers/counters, absent times and `not_ready` reason.
+Generation 0 is reserved for that missing association; known generations remain
+host-local and confer no boot continuity. Host health never claims native
+`detected`, `powered`, sensor state, device-clock time or thermal safety.
+
+The native `CameraHealth`, `FrameLease`, their identities/timestamps and all other
+method signatures above remain unchanged. T20b owns implementation and actual
+caller tests: exact capture identity propagation, bounded complete loopback HTTP
+JPEGs, replacement and repeated-session fencing, stale disconnects, local-only
+health, and default-inert explicit activation through existing runtime ports.
 
 T02g must preserve legacy HTTP/stream endpoints and add the owner-local boot seam;
 future health/frame APIs live in camera-owned files. No default camera capability

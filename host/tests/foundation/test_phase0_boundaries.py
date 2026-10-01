@@ -162,6 +162,30 @@ def test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims():
                     assert re.search(r'^Status: done \| Lane: network \|',
                                      providers[0].read_text(), re.MULTILINE)
                     expected = "contracts"
+                # REQ-T05a-1: the exact planned receipt provider is serialized
+                # after T21c and before the next host transport owner, T07b.
+                elif (path.name == "T21d-maintain-shared-fixtures-and-migration-assertions.md"
+                        and lane == "contracts" and owned == "host/rrv2/transport/server.py"):
+                    dependencies = re.search(r'^Depends on: (.*)$', text, re.MULTILINE)
+                    assert dependencies and "T21c" in dependencies.group(1).split(", ")
+                    prerequisites = list(path.parent.glob("T21c-*.md"))
+                    assert len(prerequisites) == 1
+                    # Planned metadata is valid before T21c/T21d complete. Only
+                    # the previous network provider must already be done.
+                    assert re.search(r'^Status: [a-z-]+ \| Lane: contracts \|',
+                                     prerequisites[0].read_text(), re.MULTILINE)
+                    providers = list(path.parent.glob("T06b-*.md"))
+                    assert len(providers) == 1
+                    assert re.search(r'^Status: done \| Lane: network \|',
+                                     providers[0].read_text(), re.MULTILINE)
+                    successors = list(path.parent.glob("T07b-*.md"))
+                    assert len(successors) == 1
+                    successor = successors[0].read_text()
+                    assert re.search(r'^Status: [a-z-]+ \| Lane: network \|',
+                                     successor, re.MULTILINE)
+                    dependencies = re.search(r'^Depends on: (.*)$', successor, re.MULTILINE)
+                    assert dependencies and "T21d" in dependencies.group(1).split(", ")
+                    expected = "contracts"
                 assert lane == expected, f"{path.name}: {owned} belongs to {expected}"
             if owned.startswith("host/fleet_"):
                 assert owned == "host/fleet_protocol.py" and lane == "contracts"
@@ -192,6 +216,59 @@ def test_negotiated_query_exception_is_exact(tmp_path, monkeypatch, case):
             f"Status: {provider} | Lane: network | Branch: task/T06b\n\nOwns (may edit):\n\n")
     monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
     if case == "approved":
+        test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()
+    else:
+        with pytest.raises(AssertionError):
+            test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()
+
+
+
+@pytest.mark.parametrize("case", [
+    "approved_planned", "approved_reviewed_prerequisite", "other_card", "other_lane",
+    "other_file", "directory", "missing_dependency", "dependency_substring",
+    "unfinished_provider", "missing_provider", "wrong_provider_lane", "duplicate_provider",
+    "missing_prerequisite", "wrong_prerequisite_lane", "duplicate_prerequisite",
+    "missing_successor", "wrong_successor_lane", "duplicate_successor",
+    "missing_serialization", "serialization_substring", "legacy_shim", "control_grant",
+    "additional_grant",
+])
+def test_planned_receipt_exception_requires_exact_serialization(tmp_path, monkeypatch, case):
+    cards = tmp_path / "docs/plan/tasks"
+    cards.mkdir(parents=True)
+    name = "T21d-maintain-shared-fixtures-and-migration-assertions.md"
+    lane, owned, dependency = "contracts", ["host/rrv2/transport/server.py"], "T21c"
+    if case == "other_card": name = "T21e-example.md"
+    elif case == "other_lane": lane = "mapping"
+    elif case == "other_file": owned = ["host/rrv2/transport/diagnostics.py"]
+    elif case == "directory": owned = ["host/rrv2/transport/**"]
+    elif case == "missing_dependency": dependency = "T21b"
+    elif case == "dependency_substring": dependency = "T21c-extra"
+    elif case == "legacy_shim": owned = ["host/fleet_server.py"]
+    elif case == "control_grant": owned = ["host/rrv2/control/mission.py"]
+    elif case == "additional_grant": owned.append("host/rrv2/control/mission.py")
+
+    def card(filename, status, lane, dependencies="none", paths=()):
+        (cards / filename).write_text(
+            f"Status: {status} | Lane: {lane} | Branch: task/{filename.split('-')[0]}\n"
+            f"Depends on: {dependencies}\n\nOwns (may edit):\n"
+            + "".join(f"- `{path}`\n" for path in paths) + "\n")
+
+    card(name, "todo", lane, dependency, owned)
+    if case != "missing_provider":
+        card("T06b-example.md", "review" if case == "unfinished_provider" else "done",
+             "mapping" if case == "wrong_provider_lane" else "network")
+    if case == "duplicate_provider": card("T06b-duplicate.md", "done", "network")
+    if case != "missing_prerequisite":
+        card("T21c-example.md", "review" if case == "approved_reviewed_prerequisite" else "todo",
+             "mapping" if case == "wrong_prerequisite_lane" else "contracts")
+    if case == "duplicate_prerequisite": card("T21c-duplicate.md", "todo", "contracts")
+    if case != "missing_successor":
+        serial = "T07a" if case == "missing_serialization" else (
+            "T07a, T21d-extra" if case == "serialization_substring" else "T07a, T21d")
+        card("T07b-example.md", "todo", "mapping" if case == "wrong_successor_lane" else "network", serial)
+    if case == "duplicate_successor": card("T07b-duplicate.md", "todo", "network", "T07a, T21d")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    if case.startswith("approved_"):
         test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()
     else:
         with pytest.raises(AssertionError):
