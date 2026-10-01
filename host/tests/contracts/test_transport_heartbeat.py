@@ -190,3 +190,32 @@ def test_deadline_fixture_preserves_exact_old_new_and_rejects_unknown_marker():
     for value in (-1,2,True,None,'1'):
         with pytest.raises(AssertionError,match='unknown host deadline'):
             fixture.deadline_expectations(SimpleNamespace(HOST_DEADLINES_VERSION=value))
+
+
+@pytest.mark.parametrize('marker', [None, '0', '1', '-1', '2', 'unknown', '"1"'])
+def test_native_hello_expectation_versions_are_exact(tmp_path, marker):
+    source = tmp_path/'expectation.cpp'
+    extra = KEEPALIVE_CAPABILITY if marker == '1' else 0
+    source.write_text('''#include "protocol/contracts.h"
+int main() {
+#include "heartbeat_expectations.h"
+  static_assert((7 | keepaliveCapability) == EXPECTED_BASE, "base");
+  static_assert((7 | keepaliveCapability | fleet_contract::UPGRADE_CAPABILITY) ==
+                (EXPECTED_BASE | fleet_contract::UPGRADE_CAPABILITY), "upgrade");
+  static_assert((7 | keepaliveCapability | fleet_contract::UPGRADE_CAPABILITY |
+                fleet_contract::CAMERA_CAPABILITY) == (EXPECTED_BASE |
+                fleet_contract::UPGRADE_CAPABILITY | fleet_contract::CAMERA_CAPABILITY), "camera");
+}
+''')
+    command = [shutil.which('clang++') or shutil.which('g++'), '-std=c++11',
+        '-Wall', '-Wextra', '-Werror', '-I', str(ROOT/'include'), '-I',
+        str(ROOT/'host/tests/fixtures/wire'), f'-DEXPECTED_BASE={7 | extra}']
+    if marker is not None:
+        command.append(f'-DRRV2_NETWORK_KEEPALIVE_VERSION={marker}')
+    result = subprocess.run(command+[str(source), '-o', str(tmp_path/'expectation')],
+                            capture_output=True, text=True)
+    if marker in (None, '0', '1'):
+        assert result.returncode == 0, result.stderr
+        subprocess.run([str(tmp_path/'expectation')], check=True)
+    else:
+        assert result.returncode != 0

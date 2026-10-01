@@ -313,6 +313,9 @@ def test_actual_host_configured_authority_caller(tmp_path,monkeypatch,case):
 def test_actual_legacy_ack_fault_does_not_kill_live_transport(tmp_path):
     from test_negotiated_runtime import P,Writer
     import fleet_protocol as wire
+    from test_host_transport_migration import (host_deadlines_version, assert_ack_fault_held,
+        assert_ack_fault_stop, assert_ack_peer_idle)
+    version=host_deadlines_version()
     async def run():
         server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
         r,w=asyncio.StreamReader(),Writer()
@@ -325,36 +328,42 @@ def test_actual_legacy_ack_fault_does_not_kill_live_transport(tmp_path):
             s=server.sessions[wire.robot_key(1)]
             await until(lambda:s.ready)
             async def admitted_drain():
-                try:await gate.wait()
-                except asyncio.CancelledError:await gate.wait()
+                if version == 1:
+                    await gate.wait()  # five-second write remains cancellation-responsive
+                else:
+                    # Original fixture admits the legacy short-timeout cancellation.
+                    try:await gate.wait()
+                    except asyncio.CancelledError:await gate.wait()
             w.drain=admitted_drain
             operation=asyncio.create_task(server._send(s,wire.CONFIG,purpose='delayed profile'))
             await until(lambda:len(w.frames)==2)
-            command=w.frames[-1];sent=s.pending[command.seq][1]
+            command=w.frames[-1];sent=s.pending[command.seq][1];initial_seq=s.tx_seq
             seq=2;started=time.monotonic()
             while time.monotonic()-started<3:
                 seq+=1;r.feed_data(P.frame(2,seq,bytes(20)).encode())
                 seq+=1;r.feed_data(P.frame(7,seq,wire.IMU_DATA.pack(seq,0,0,0,1,0,0,0,0,0,0,3)).encode())
                 await asyncio.sleep(.05)
-            assert s.control.acknowledgment_fault and s.status=='fault'
-            assert s.connected and not w.closed and server.sessions[s.key] is s
-            assert s.pending[command.seq][1]==sent and s.last_state_at>started and s.last_imu_at>started
-            stops=[f for f in w.frames if f.kind==5 and f.payload[0]==wire.STOP]
-            assert len(stops)==1 and len(s.pending)==2
+            assert server.sessions[s.key] is s
+            assert_ack_fault_held(version,s,w,command,sent,started=started,initial_seq=initial_seq)
             gate.set();await operation
             await until(lambda:s.controller.done())
+            stop=assert_ack_fault_stop(s,w,command,sent)
             seq+=1;r.feed_data(P.ack(seq,command.seq).encode())
             await until(lambda:command.seq not in s.pending)
+            assert set(s.pending)=={stop.seq} and s.pending[stop.seq][0]==wire.STOP
+            assert s.control.acknowledgment_fault
             assert not s.speed_mode and s.status=='fault' and s.resume_explore is None
-            seq+=1;r.feed_data(P.ack(seq,stops[0].seq).encode())
+            final_ack_at=time.monotonic()
+            seq+=1;r.feed_data(P.ack(seq,stop.seq).encode())
             await until(lambda:not s.pending)
             await asyncio.sleep(.12)
             assert len(w.frames)==3 and s.connected and not w.closed
+            assert server.sessions[s.key] is s and s.control.acknowledgment_fault
+            assert s.status=='fault' and not s.speed_mode and s.resume_explore is None
             with pytest.raises(ValueError,match='acknowledgment fault'):
                 server.control._can_move(server._control_handle(s))
             # Transport's independent silence policy remains effective.
-            async with asyncio.timeout(3):
-                while not w.closed:await asyncio.sleep(.01)
+            await assert_ack_peer_idle(version,w,started=final_ack_at)
         finally:
             gate.set();r.feed_eof();await task;await server.close()
     asyncio.run(run())

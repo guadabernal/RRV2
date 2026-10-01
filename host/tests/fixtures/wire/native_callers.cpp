@@ -124,12 +124,13 @@ int main(int argc,char**argv){
   }
   app::setup();poll();assert(enabled&&sockets==1&&sock>=0);
   auto hello=frames();assert(hello.size()==1&&hello[0].version==1&&hello[0].kind==1&&hello[0].size==84);
+#include "heartbeat_expectations.h"
   const uint32_t advertised=fleet::get(hello[0].payload,4);
 #if RRV2_PROTOCOL_MODE
-  assert(advertised==(7|fleet_contract::UPGRADE_CAPABILITY|(CAMERA_OV?fleet_contract::CAMERA_CAPABILITY:0)));
+  assert(advertised==(7|keepaliveCapability|fleet_contract::UPGRADE_CAPABILITY|(CAMERA_OV?fleet_contract::CAMERA_CAPABILITY:0)));
   assert(policy.receive_capacity()==4130);
 #else
-  assert(advertised==7&&policy.receive_capacity()==76);
+  assert(advertised==(7|keepaliveCapability)&&policy.receive_capacity()==76);
 #endif
   feed(command(0,1));poll();feed(command(2,2));poll();assert(configs==0&&drives==0);
   if(scenario=="legacy"||scenario=="required"){

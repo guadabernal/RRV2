@@ -509,3 +509,122 @@ def test_stalled_upgrade_branches_with_deterministic_time(version, close_at, mut
             with pytest.raises(AssertionError):
                 await operation
     asyncio.run(run())
+
+
+# M5: only the delayed legacy CONFIG/ACK characterization uses these helpers.
+def assert_ack_fault_held(version, session, writer, command, sent, *, started, initial_seq):
+    assert type(version) is int and version in (0, 1)
+    assert session.control.acknowledgment_fault is True and session.status == 'fault'
+    assert session.connected and not writer.closed
+    assert session.pending[command.seq][1] == sent
+    assert session.last_state_at > started and session.last_imu_at > started
+    stops = [f for f in writer.frames if f.kind == 5 and f.payload[0] == wire.STOP]
+    if version == 0:
+        assert len(stops) == 1 and len(session.pending) == 2
+    else:
+        assert not stops and len(writer.frames) == 2
+        assert set(session.pending) == {command.seq}
+        assert session.tx_seq == initial_seq == command.seq
+        assert not session.controller.done()
+    return stops
+
+
+def assert_ack_fault_stop(session, writer, command, sent):
+    stops = [f for f in writer.frames if f.kind == 5 and f.payload[0] == wire.STOP]
+    assert len(writer.frames) == 3 and len(stops) == 1
+    stop = stops[0]
+    assert stop.seq > command.seq and set(session.pending) == {command.seq, stop.seq}
+    assert session.pending[command.seq][1] == sent
+    assert session.pending[stop.seq][0] == wire.STOP
+    assert session.control.acknowledgment_fault is True and session.status == 'fault'
+    assert not session.speed_mode and session.resume_explore is None
+    return stop
+
+
+async def assert_ack_peer_idle(version, writer, *, started, clock=time.monotonic, sleep=asyncio.sleep):
+    assert type(version) is int and version in (0, 1)
+    if version == 0:
+        # Preserve the original local three-second silence bound verbatim.
+        async with asyncio.timeout(3):
+            while not writer.closed:
+                await sleep(.01)
+        return
+    while clock() - started < 3:
+        assert not writer.closed, 'peer closed before three seconds'
+        await sleep(min(.01, 3 - (clock() - started)))
+    assert 3 <= clock() - started < 10 and not writer.closed
+    while not writer.closed:
+        remaining = 12 - (clock() - started)
+        assert remaining > 0, 'peer silence did not close within twelve seconds'
+        await sleep(min(.01, remaining))
+    assert 10 <= clock() - started <= 12
+
+
+def ack_fault_fixture(version):
+    command = SimpleNamespace(seq=2, kind=5, payload=bytes([wire.CONFIG]))
+    stop = SimpleNamespace(seq=3, kind=5, payload=bytes([wire.STOP]))
+    writer = SimpleNamespace(closed=False, frames=[SimpleNamespace(kind=1), command])
+    session = SimpleNamespace(control=SimpleNamespace(acknowledgment_fault=True), status='fault',
+        connected=True, pending={2:(wire.CONFIG, 100, '')}, last_state_at=102, last_imu_at=102,
+        tx_seq=2, controller=SimpleNamespace(done=lambda: False), speed_mode=False, resume_explore=None)
+    if version == 0:
+        writer.frames.append(stop); session.pending[3] = (wire.STOP, 103, ''); session.tx_seq = 3
+    return session, writer, command, stop
+
+
+@pytest.mark.parametrize('version', [0, 1])
+def test_ack_fault_expectations_both_branches(version):
+    s,w,command,stop = ack_fault_fixture(version)
+    assert_ack_fault_held(version,s,w,command,100,started=101,initial_seq=2)
+    if version == 1:
+        w.frames.append(stop); s.pending[3] = (wire.STOP,103,''); s.tx_seq = 3
+    assert assert_ack_fault_stop(s,w,command,100) is stop
+
+
+@pytest.mark.parametrize('case', ['early_write', 'early_pending', 'early_sequence', 'cleared_fault',
+    'status', 'closed', 'completed', 'timestamp', 'stale_state', 'stale_imu'])
+def test_held_ack_fault_rejects_incorrect_serialized_effects(case):
+    s,w,command,stop = ack_fault_fixture(1)
+    if case == 'early_write': w.frames.append(stop)
+    elif case == 'early_pending': s.pending[3] = (wire.STOP,103,'')
+    elif case == 'early_sequence': s.tx_seq = 3
+    elif case == 'cleared_fault': s.control.acknowledgment_fault = False
+    elif case == 'status': s.status = 'idle'
+    elif case == 'closed': w.closed = True
+    elif case == 'completed': s.controller = SimpleNamespace(done=lambda: True)
+    elif case == 'timestamp': s.pending[2] = (wire.CONFIG,102,'')
+    elif case == 'stale_state': s.last_state_at = 101
+    else: s.last_imu_at = 101
+    with pytest.raises(AssertionError):
+        assert_ack_fault_held(1,s,w,command,100,started=101,initial_seq=2)
+
+
+@pytest.mark.parametrize('case', ['duplicate', 'missing_pending', 'wrong_pending', 'timestamp',
+                                  'cleared_fault', 'resumed', 'speed'])
+def test_released_ack_fault_rejects_incorrect_stop_or_motion(case):
+    s,w,command,stop = ack_fault_fixture(0)
+    if case == 'duplicate': w.frames.append(stop)
+    elif case == 'missing_pending': del s.pending[3]
+    elif case == 'wrong_pending': s.pending[3] = (wire.CONFIG,103,'')
+    elif case == 'timestamp': s.pending[2] = (wire.CONFIG,102,'')
+    elif case == 'cleared_fault': s.control.acknowledgment_fault = False
+    elif case == 'resumed': s.resume_explore = object()
+    else: s.speed_mode = True
+    with pytest.raises(AssertionError): assert_ack_fault_stop(s,w,command,100)
+
+
+@pytest.mark.parametrize('version,close_at,valid', [(0,2,True),(1,10.01,True),
+    (1,0,False),(1,2.9,False),(1,3,False),(1,9.9,False),(1,12.1,False),(1,float('inf'),False)])
+def test_ack_idle_expectations_with_deterministic_clock(version, close_at, valid):
+    async def run():
+        now = [0.0]
+        class TimedWriter:
+            @property
+            def closed(self): return now[0] >= close_at
+        async def sleep(delay): now[0] = round(now[0]+delay, 8)
+        operation = assert_ack_peer_idle(version,TimedWriter(),started=0,
+            clock=lambda:now[0],sleep=sleep)
+        if valid: await operation
+        else:
+            with pytest.raises(AssertionError): await operation
+    asyncio.run(run())
