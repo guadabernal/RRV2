@@ -441,15 +441,25 @@ T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T
 |---|---|---|---|
 | T21d | M4 | done | Exact REQ-T07b-6 deadline/serialized receipt assertions only; T07b blocked and quiescent until accepted provider. |
 
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
 | T21d | M5 | done | Exact REQ-T07b-7 HELLO/legacy ACK fixture migration; T07b and T05b quiescent pending accepted provider. |
 
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
 | T21d | M6 | done | Exact REQ-T08a-1 additive public SDK disconnect fake; T08a quiescent, T05b concurrent in disjoint owned files. |
 
 Exact serialized exception: T05b may migrate only the two requested pending-reset branches and strict declaration expectation tests in mapping/test_time_frames.py (REQ-T05b-3). T12b→T07b→T05b prevents concurrent ownership; no other mapping work is granted.
 
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
 | T21d | M7 | done | Exact REQ-T08b-1 recovery hooks/retained-generation query/shared reconnect fixture; T08b quiescent, T11b concurrent in disjoint sensor paths. |
 | T21d | M8 | done | Exact REQ-T11b-1/-2 snapshot/USB/app/shared fixtures plus REQ-T08b-2 absent-map repair; both requesters quiescent. |
 
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
 | T21d | M9 | done | Exact REQ-T11b-4 existing IMU SDK hold/intLevel fake and signature/call tests; T11b quiescent, T08b disjoint. |
 
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
 | T21d | M10 | in-progress | Exact REQ-T11b-5 side-effect-free LED duty accessor and fixtures; T11b quiescent, T09a disjoint. |
