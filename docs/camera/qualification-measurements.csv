@@ -1,0 +1,1 @@
+run_id,case_id,operator,utc_ns,elapsed_s,instrument_id,calibration_evidence,ambient_c,camera_c,board_c,supply_v,current_a,device_free_heap_bytes,device_min_heap_bytes,device_free_psram_bytes,device_reset_marker,measurement_uncertainty,evidence_file,evidence_sha256,notes

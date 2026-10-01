@@ -1,6 +1,6 @@
 # T20c – Prepare camera thermal and recovery qualification
 
-Status: ready | Lane: camera | Branch: task/T20c
+Status: review | Lane: camera | Branch: task/T20c
 Depends on: T20b
 Original task: 20
 
@@ -72,7 +72,15 @@ Session boundary:
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Physical outcomes remain unvalidated; tooling and procedures only.
-- Branch state: `task/T20c` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Done: Added bounded `scripts/camera/qualify.py` interrupt/sustain/matrix commands using existing public camera HTTP/JPEG validation. Reports distinguish reached client abort, missed injection, valid fresh recovery, bounded-window failure, stale IDs and incomplete runs. Added a 96-case pending physical matrix generator, human-operated procedure and header-only external measurement CSV. All 31 focused tests pass; three scenarios each confirm 100 actual partial-response EOFs against a loopback fake (immediate recovery, persistent failure, retry recovery). Additional coverage includes cancellation, output failure/non-overwrite, stale partial-body freshness floor, invalid inputs, 1/2 fps fake-clock pacing and no automatic external requests. Isolated Python 3.12.13 environment installed with `UV_PROJECT_ENVIRONMENT=host/.venv uv sync --locked --python 3.12 --all-groups`; Node 26.5.0 available. Final exact full host suite: 1427 passed, 16 warnings in 188.07 s. All 12 dummy-credential firmware builds passed in 78.796 s. Coordination 30, ownership 6 paths and diff checks passed.
+- Next: Integrator review/rebase/independent gates/merge. Author acceptance/checks are complete and the author is QUIESCENT after this final handoff commit. No outstanding requests; physical evidence remains pending human collection.
+- Gotchas: Physical measurements and all 96 matrix cases remain pending human evidence. Client abort is not proof of physical SDK/buffer interruption; HTTP recovery does not establish cause, thermal safety or physical qualification. Frame IDs never prove reboot/authentication. The HTTP API has no numeric temperature/current/device-heap telemetry; reports preserve nulls and separate host RSS high-water from device memory. Planned size/quality/buffer alternatives require human-applied build/config evidence; the tool never configures them. No reset/off/sensor/motion/upload, OS network change, private header/secret read/copy or hardware operation. Plan validation reports only expected author T20c ROADMAP/card mismatch. No outside requests or optional prerequisite.
+- Branch state: `task/T20c` at `/Users/gbernal/dev/RRV2-T20c`, base main `c29bf516a81b85a49569da6a2509e1a2f9ec01de`; last implementation commit `41a12dd76fe3fa08f5859cb141abfd14da5043e2`; final HEAD is the commit containing this review handoff. Intended changes are owned script, exact test, two camera docs, own inbox and card only. All test/build sessions exited; no process remains touching this worktree. Clean tracked/untracked state after this handoff commit; logs `/tmp/T20c-pytest.log` and `/tmp/T20c-builds.log`. Ignored isolated environment/build artifacts remain local.
+
+### Exact author checks
+
+- `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups` — Python 3.12.13, all 50 locked dependencies installed; `node --version` — v26.5.0.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` — 1427 passed, 16 warnings, exit 0. Focused `host/tests/camera/test_qualification_tools.py` — 31 passed, including 300 confirmed fake partial-response disconnects across three100-cycle scenarios.
+- `test ! -e include/robot_local.h` passed. With `RRV2_OTA_PASSWORD=rrv2-build-check-only` and the three exact non-operational `PLATFORMIO_BUILD_FLAGS` from AGENTS.md: `host/.venv/bin/pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest` — 12 succeeded, exit 0. Builds only; no upload or hardware observation.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m unittest discover -s scripts/agent -p 'test_*.py'` — 30 passed. `scripts/agent/check-ownership.sh T20c` — 6 paths allowed. `git diff --check` — passed.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python scripts/agent/validate-plan.py` — expected author-tree result only: `ROADMAP/card metadata mismatch: T20c`. Integrator validates the synchronized ledger; this task does not edit ROADMAP.
