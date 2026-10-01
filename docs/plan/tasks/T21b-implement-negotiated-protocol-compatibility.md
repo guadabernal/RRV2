@@ -1,6 +1,6 @@
 # T21b – Implement negotiated protocol compatibility
 
-Status: blocked | Lane: contracts | Branch: task/T21b
+Status: in-progress | Lane: contracts | Branch: task/T21b
 Depends on: T04a, T06b
 Original task: 21
 
@@ -148,3 +148,5 @@ Integrator provider amendment: REQ-T04b-2 request ed491d4f4f000ca13c53964d2c034f
 - Gotchas: The affected existing shared typed-delivery fixture now fails by timing out before health delivery: its fake selects version2 but exposes no active_identity completion evidence, so new strict routing correctly returns STALE. Its pinned estimator-first order also needs the explicitly approved control-first migration. No shared test has been edited without grant. Native production control declaration remains absent/zero until T04b implements and declares its owner support. Control is responsible for fencing its own callback mutations and enforcing raw freshness/activation correlation.
 - Branch state: `task/T21b`, `/Users/gbernal/dev/RRV2-T21b`; base main `3a59ef046a16f1703a4110bad7fae0dc28964521`; last implementation/request commit `01f033c99b96071fa34cadb12ec7f36d0147a1b7`. All intended changes committed, no dirty/untracked intended files after this handoff; both focused sessions exited, no active T21b test/build. Author QUIESCENT for exact amendment/rebase, status blocked on REQ5.
 - Checks: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -x -p no:cacheprovider --disable-warnings host/tests/contracts/test_config_state_routing.py host/tests/contracts/test_native_negotiated_callers.py host/tests/contracts/test_negotiated_runtime.py host/tests/contracts/test_config_publication.py`: **57 passed**,12.54s; `/tmp/rrv2-t21b-reachability.log`. Same pytest flags targeting `host/tests/foundation/test_host_policy_binding.py::test_typed_delivery_routes_owners_and_detached_estimate`: known required fixture failure,3.45s; `/tmp/rrv2-t21b-routing-fixture.log`. Ownership28/diff pass. Prior907/full builds are the previous checkpoint only; final gates must repeat after this provider change and fixture amendment.
+
+Integrator resume: REQ-T21b-5 exact fixture ownership and acceptance granted at maincdbca2a; clean rebase completed. Record that resolution in request, implement only its precise active-identity/STATE sequence migration, then run all final gates. REQ-T04b-2 provider code is retained; consumer resolution still requires merge to main.
