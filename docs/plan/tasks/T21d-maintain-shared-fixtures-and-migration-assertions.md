@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -189,9 +189,13 @@ Approved after requester quiescence0f8e173 (request5c2757c) and provider quiesce
 
 ## Maintenance M2 — REQ-T05a-4 ACK-timeout characterization
 
-M2 status: assigned; initial and M1 accepted baselines remain done and archived. Requester T05a is explicitly quiescent at00945f80c735200567a2422a86e4684984cad706, sourceb6e0325d329f17a52a91a79fcfbcf1a0867e556f. Its full1533pass/1failure is the exact historical required-close assertion; no submitted independent gate failure. No new card or source ownership grant.
+M2 status: in-progress; initial and M1 accepted baselines remain done and archived. Requester T05a is explicitly quiescent at00945f80c735200567a2422a86e4684984cad706, sourceb6e0325d329f17a52a91a79fcfbcf1a0867e556f. Its full1533pass/1failure is the exact historical required-close assertion; no submitted independent gate failure. No new card or source ownership grant.
 
 - Scope is only `host/tests/foundation/test_host_control_extraction.py`, its exact `test_controller_legacy_period_freshness_and_ack_deadlines` pending_age1.501 connection/fault expectations, and a small independently tested assertion adapter within existing contracts/foundation test ownership. Card/inbox handoff also owned. Do not edit production, wire/schema/runtime, other deadlines, controller behavior, or unrelated tests.
 - Preserve the original closed-link assertion when the real ControlState dataclass lacks acknowledgment_fault. Presence of that actual production field selects the implemented behavior, never its current value: require writer remains open, boolean latch true, control/goal fault status and exact command acknowledgment timeout reason. Validate declaration/default expectations rather than a permissive getattr fallback. No production test-only marker, environment switch, skip/xfail or exception waiver.
 - Keep exact .05s cadence, .35/.351s freshness,1.5/1.501s ACK edges, exactly one expected STOP and every other extraction assertion. Independently exercise old/new adapter branches with local fake values, including failures for closed new link, missing/false latch or missing fault/reason. Provider must pass against real current main legacy controller; T05a then proves the new branch with its real owned behavior. No importing unmerged source.
 - Full host suite/all12 builds/ownership/coordination and committed review handoff. Root independently rebases/retests/merges before resolving REQ-T05a-4. No firmware product changes, so no additional protocol opt-in acceptance is claimed or required beyond the all12 matrix. M1 opt-in proof retains its own exact source provenance.
+
+### M2 serialized resumption
+
+- Root reattached fully merged retained branch, fast-forwarded to main `9252fcda88f526a7d1fb266e60d55afa63ae9479` and reserved contracts; T05a/T07b explicitly quiescent. Worktree `/Users/gbernal/dev/RRV2-T21d`. Fresh environment required; only assigned M2 fixture scope may change. No implementation yet.
