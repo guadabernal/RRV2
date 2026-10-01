@@ -1,6 +1,6 @@
 # T09b – Implement host writer and subscription backpressure
 
-Status: review | Lane: network | Branch: task/T09b
+Status: done | Lane: network | Branch: task/T09b
 Depends on: T09a
 Original task: 9
 
@@ -212,3 +212,9 @@ REQ3 resolved by accepted M15 merge5f0368bb758cdc787540411832ef6850cff5e675, roo
 - Next: Integrator independently reviews/rebases/gates this REVIEW branch, merges if accepted, then marks done and releases the worktree/lane. No author implementation remains pending. Do not edit/amend/run commands after this handoff until reassigned.
 - Gotchas: Cooperative subscription scheduling is not arbitrary synchronous CPU/disk isolation. Typed mapping and Recorder writes remain inline by accepted M14/Q015 scope; bounded mapper execution and asynchronous durability remain the existing T13b/T15a owner obligations. Queue admission never means persisted data or motion authority. Logical entry/turn/context budgets bound network-retained work, not total CPython RSS or external caller stacks. Host receipt time remains distinct from acquisition freshness. Optional latest HEALTH may coalesce, while every critical control event remains inline. Current revision/reset/session fences intentionally discard obsolete pending optional work.
 - Branch state: `/Users/gbernal/dev/RRV2-T09b`, `task/T09b`; accepted base main36bd78ffeea3b3b11d1e659d2b22e7753dcefbaf. Final tested source HEAD40030d9b498eb3d18455daffc4acb400b66bda43; queue integration commitd18117bf4ff1d1641199c388b6b9157eb6fc2c9d; final implementation/test commit24bc8294159fca81826eecbeccadc2929410f7f8. This final review commit changes only own card/inbox. Before committing, intended dirty files are only those two documents; no untracked files. All three gate sessions exited0; no task-owned test/build/listener processes remain. Final clean review HEAD is reported after commit. Author explicitly QUIESCENT after final report, with no further commands until root reassignment.
+
+## Integrator acceptance
+
+- Accepted source `5d504012ecef28cb603cfad46774682e9b779d14`; tested main `8e38de188fecde88d3b9a8af70aebf8915251831`; merge `c8b0125dd63e0a32817f1e0b34c40f89ea1d3526`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T09b.json`. Physical evidence remains pending where applicable.

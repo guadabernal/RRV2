@@ -1,6 +1,6 @@
 # T10a – Prepare radio settings and conference diagnostic tooling
 
-Status: todo | Lane: network | Branch: task/T10a
+Status: ready | Lane: network | Branch: task/T10a
 Depends on: T09b
 Original task: 10
 
