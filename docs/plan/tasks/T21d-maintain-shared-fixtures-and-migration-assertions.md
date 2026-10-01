@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -411,3 +411,7 @@ Mandatory acceptance:
 - Public generation query returns only exact registry-current retained-object ownership, including normal connected=False/closing/failed cleanup. Stale/replaced/unregistered/retired cannot see successor/old evidence. Test normal offline event once and old awaited cleanup suppressed after replacement without suppressing legitimate current disconnect. Runtime reads no private transport state.
 - Document the approved irreversible retirement phase: predecessor cleanup runs once and finishes before successor publication, to prevent wire-identity-keyed authority retirement from affecting successor. Network T08b alone implements bounded task/admission serialization and races; provider cannot claim it implemented. Proof/preparation failures leave old intact; later retirement failure never resurrects or publishes around unfinished cleanup.
 - Strict fixture migration independently exercises old/new/rejected selectors and rejects alias carry/automatic re-drive under1; preserve all unrelated shared assertions. Full host suite/all12/coordination/ownership and clean final review handoff required. No hardware claim or new scaffolding card.
+
+## M7 integrator start
+
+- Existing fully merged branch reattached and fast-forwarded to main `3b7f58d071405e5884d58bb2ea85fc0ab5710ee0`; contracts lease reserved. M6 evidence archived. Only exact M7 supplemental scope authorized; requester T08b quiescent, T11a independent. Implement required provider minimum, full host/all12/coordination/ownership and committed review; no worker commands after final QUIESCENCE.
