@@ -11,19 +11,50 @@
 #include <new>
 #include <type_traits>
 #include <initializer_list>
+#include <atomic>
 namespace control {
 namespace {
 using namespace configuration;
-static_assert(sizeof(Engine)+sizeof(NvsStorage)+sizeof(DocumentValidation)+kValidationBudget+4096<=kInternalBudget, "configuration total memory budget");
+static_assert(sizeof(Engine)+sizeof(NvsStorage)+sizeof(DocumentValidation)+kValidationBudget+4096+64<=kInternalBudget, "configuration total memory budget");
 NvsStorage storage;
+Engine *engine = nullptr;
+// Only this cache is cross-task. Engine, NVS and the parser remain loop-owned.
+// Lock order is cache -> motor; readers never acquire the motor lock.
+struct CommittedRevision {
+  // Byte atomic_flag lowers to a retry loop on Xtensa; a full-word strong
+  // compare/exchange lowers to one S32C1I attempt, with no software retry.
+  std::atomic<uint32_t> lock{0};
+  bool tryAcquire() {
+    uint32_t expected = 0;
+    return lock.compare_exchange_strong(expected, 1, std::memory_order_acquire,
+                                       std::memory_order_relaxed);
+  }
+  void release() { lock.store(0, std::memory_order_release); }
+  protocol::Revision revision = {};
+  bool present = false;
+} committedRevision;
+static_assert(__atomic_always_lock_free(sizeof(uint32_t), nullptr), "word CAS must be lock-free");
+static_assert(sizeof(CommittedRevision) <= 64, "committed revision cache bound");
 struct MotorPublication : Publication {
-  bool enter() override { return enterConfiguration(); }
+  bool enter() override {
+    if (!committedRevision.tryAcquire()) return false;
+    if (enterConfiguration()) return true;
+    committedRevision.release();
+    return false; // Failed entry preserves the previous committed proof.
+  }
   bool publish(const Snapshot *snapshot) override { return publishConfiguration(snapshot); }
-  void leave() override { leaveConfiguration(); }
+  void leave() override {
+    // publish(candidate) precedes durable selection. Only the final Engine
+    // state after commit/recovery/rollback may become a reader-visible proof.
+    const auto *active = engine ? engine->active() : nullptr;
+    committedRevision.revision = active ? active->revision : protocol::Revision{};
+    committedRevision.present = active != nullptr;
+    leaveConfiguration();
+    committedRevision.release();
+  }
 } publication;
 std::aligned_storage<sizeof(DocumentValidation),alignof(DocumentValidation)>::type validationMemory;
 std::aligned_storage<sizeof(Engine),alignof(Engine)>::type engineMemory;
-Engine *engine = nullptr;
 bool recovered = false;
 uint64_t acquisition = 0;
 Arbiter arbiter;
@@ -148,6 +179,15 @@ protocol::Result dispatchFeature(const protocol::FeatureRequest &request, protoc
   if(request.kind!=protocol::RequestKind::config)return dispatchMotorAuthority(request,out);
   if(!engine || !recovered)return {protocol::Code::not_ready};
   return engine->request(request.config,out);
+}
+bool configurationMatches(const protocol::Revision &expected) {
+  if (!committedRevision.tryAcquire()) return false;
+  const bool matches = committedRevision.present &&
+    committedRevision.revision.config_epoch == expected.config_epoch &&
+    committedRevision.revision.calibration_revision == expected.calibration_revision &&
+    protocol::equal(committedRevision.revision.active_hash, expected.active_hash);
+  committedRevision.release();
+  return matches;
 }
 const configuration::Snapshot *activeConfiguration() { return engine?engine->active():nullptr; }
 protocol::Result readLocalConfig(configuration::LocalConfig &out) {

@@ -69,6 +69,14 @@ copy. Unconfigured state, unavailable evidence, invalid arguments, insufficient
 capacity or bounded-publication contention returns false with **all metadata and
 backing bytes unchanged**. Sufficient capacity alone confers no readiness. No
 mutable grid view, driver access, motor effect or allocator is part of this query.
+Before the non-failing detached snapshot copy, the owner must obtain
+`control::configurationMatches(snapshot_revision)`; false leaves all output
+unchanged. This bounded public query closes the active-configuration change
+window before loop reconciliation. Its successful check is the snapshot's
+linearization point: a later activation does not rewrite the detached returned
+revision or confer future motion permission. All existing boot, generation,
+acquisition age, odometry and applied-sensor proof checks remain required.
+
 A ready local map does not prove bounded host acquisition age, global alignment,
 motion authority or physical calibration.
 
