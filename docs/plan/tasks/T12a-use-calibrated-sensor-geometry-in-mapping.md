@@ -1,6 +1,6 @@
 # T12a – Use calibrated sensor geometry in mapping
 
-Status: blocked | Lane: mapping | Branch: task/T12a
+Status: in-progress | Lane: mapping | Branch: task/T12a
 Depends on: T02g, T03b
 Original task: 12
 
@@ -78,3 +78,7 @@ Optional follow-up for QUESTIONS: retire explicitly labelled legacy-unverified r
 - Branch state: `task/T12a`, `/Users/gbernal/dev/RRV2-T12a`, base main `6c2d9b5fecd7a93164e984d781f75c22ff5f591b`; implementation `2b9d1baa6b2e551ecc312003207195d7856ae7af`, followed by this committed dependency handoff. Intended clean tree, no untracked intended files or author processes after commit. Outstanding REQ1 only. Author QUIESCENT; blocked, not review.
 
 Validation commands/evidence: isolated `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv` (Python3.12.13), followed by uv pip install into that environment from both repository requirement files. Exact `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` produced the REQ1-only failure above; log `/tmp/rrv2-t12a-pytest.log`. Same flags for `host/tests/mapping/test_geometry.py`: 61 passed in 0.58s. `pio run` with all12 AGENTS environments and exact dummy credentials after private-header absence check:12 SUCCESS, log `/tmp/rrv2-t12a-build.log`. `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`:30 passed in30.932s. `scripts/agent/check-ownership.sh T12a` and `git diff --check` passed; synchronized plan validation deferred to integrator as noted. No secrets read/copied, uploads or physical tests.
+
+## Provider resolution and resume
+
+REQ-T12a-1 is resolved by independently verified T21b merge c32478e195de7fb4cda435ebf146d08635930c08. Exact shared ownership characterization now recognizes its serialized transport query grant and preserves generic lane/shim rejection;931 tests/all12+2opt-in builds passed. Clean rebase onto main e4d5fba completed. Repeat full author gates and submit review; no additional implementation change is presumed.
