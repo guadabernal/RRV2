@@ -132,3 +132,7 @@ Q013 records required actual configured acquisition/stopped proof before T13a/T1
 
 
 M8 focused234passed31.58s before final LED correction. Root found ranging commanded-duty byte lacked coherent worker capture; D276 approves public3-output overload while preserving2-output ABI/confirmed-vs-commanded semantics. Worker implementing within existingpaths, then source/fullgates. Root also reviewed new busy_power branch correction and explicit legacy32/newcoalesced35 IMU expectations; no submittedgate underway.
+
+## M8 frozen-source review before final acceptance
+
+Authord27636cc64766165cabab9ee4b563689d3968434 focused234passed31.40s; fullhost17896/build75359/coord31446 launched, all12 defaultbuilds alreadypass77.561s. Root productionreview found no additional blocker after ordinal/map/duty fixes. Read-only worker_t19a (T11b remainsblocked) found3 concrete future-consumer fixtureissues: syntheticrealheaderdeclaration mustundef before absent/0/1 test selection (reproduced0/-Werror collision whenrealheader1); sharedSparkfake needs publicsetIntegrationTime withduplicateadapterinjectionsremoved; acquisitiontest must markall sensorsnotready BEFOREworkerSTART advances/acquires. Author informed to correctcoherently then rerunfullgates; nofinalreview or independentfailurequota. ReviewerQUIESCENT/noprocesses/noedits. Originalactivefullrun results must berecordedhonestly; d27636c is not acceptedfinalsource.
