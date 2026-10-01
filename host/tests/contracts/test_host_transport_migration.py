@@ -377,3 +377,135 @@ def test_reset_revalidates_proof_and_all_commit_shapes_before_publication(fleet,
     assert (s.odom, s.map, s.trajectory, list(s.trajectory)) == before
     assert s.estimation.unknown and s._map_query_generation is generation
     assert events == ['prepare-estimation', 'prepare-mapping']
+
+
+# M4: exact shared characterizations for the already-approved deadline marker.
+def host_deadlines_version(module=None):
+    if module is None:
+        import rrv2.transport.server as module
+    version = getattr(module, 'HOST_DEADLINES_VERSION', 0)
+    assert type(version) is int and version in (0, 1), 'unknown host deadline policy'
+    return version
+
+
+def assert_blocked_assignments(version, seen, frames, tasks, *, initial_seq, tx_seq, identity):
+    assert type(version) is int and version in (0, 1)
+    expected_count = 3 if version == 0 else 1
+    assert len(seen) == len(frames) == expected_count
+    assert [meta.command_seq for meta in seen] == [frame.seq for frame in frames]
+    assert len({meta.command_seq for meta in seen}) == expected_count
+    if version == 1:
+        assert tx_seq == initial_seq + 1 == seen[0].command_seq
+        assert all(not task.done() for task in tasks)
+    assert all(meta.identity == identity for meta in seen)
+    assert all((frame.robot_id, frame.boot_id, frame.session_id) ==
+               (identity.robot_id, identity.boot_id, identity.session_id) for frame in frames)
+
+
+async def assert_stalled_upgrade(version, writer, session, identity, until, *, started,
+                                 clock=time.monotonic, sleep=asyncio.sleep):
+    assert type(version) is int and version in (0, 1)
+    if version == 0:
+        await until(lambda: writer.closed)  # exact original shared three-second bound
+        assert identity() is None
+        return
+    def held():
+        assert not session.ready and session._protocol_deferred
+        assert identity() is None
+    held()
+    while clock() - started < 3:
+        await sleep(3 - (clock() - started))
+    assert 3 <= clock() - started < 5
+    assert not writer.closed
+    held()
+    # A local absolute bound only; do not relax the shared until helper.
+    while not writer.closed:
+        held()
+        remaining = 7 - (clock() - started)
+        assert remaining > 0, 'stalled upgrade did not close within seven seconds'
+        await sleep(min(.01, remaining))
+    assert 5 <= clock() - started <= 7
+    held()
+
+
+@pytest.mark.parametrize('value', [None, False, True, -1, 2, 1.0, '1', object()])
+def test_deadline_migration_rejects_unknown_or_noninteger_markers(value):
+    with pytest.raises(AssertionError, match='unknown host deadline policy'):
+        host_deadlines_version(SimpleNamespace(HOST_DEADLINES_VERSION=value))
+
+
+def test_deadline_migration_absent_zero_and_one_select_exact_branches():
+    assert host_deadlines_version(SimpleNamespace()) == 0
+    assert host_deadlines_version(SimpleNamespace(HOST_DEADLINES_VERSION=0)) == 0
+    assert host_deadlines_version(SimpleNamespace(HOST_DEADLINES_VERSION=1)) == 1
+
+
+@pytest.mark.parametrize('version', [0, 1])
+def test_blocked_assignment_assertions_both_policies(version):
+    from rrv2.protocol.types import Identity
+    from rrv2.protocol.features import RequestMeta
+    identity = Identity(1, 99, 10)
+    count = 3 if version == 0 else 1
+    seen = [RequestMeta(identity, seq) for seq in range(5, 5 + count)]
+    frames = [SimpleNamespace(seq=meta.command_seq, robot_id=1, boot_id=99, session_id=10) for meta in seen]
+    tasks = [SimpleNamespace(done=lambda: False) for _ in range(3)]
+    assert_blocked_assignments(version, seen, frames, tasks, initial_seq=4,
+                               tx_seq=4+count, identity=identity)
+
+
+@pytest.mark.parametrize('case', ['extra_receipt', 'extra_write', 'reserved', 'completed', 'failed',
+                                  'wrong_identity', 'wrong_frame_identity', 'wrong_sequence', 'missing_write'])
+def test_serialized_blocked_assertion_rejects_early_or_incorrect_effects(case):
+    from rrv2.protocol.types import Identity
+    from rrv2.protocol.features import RequestMeta
+    identity = Identity(1, 99, 10)
+    seen = [RequestMeta(identity, 5)]
+    frames = [SimpleNamespace(seq=5, robot_id=1, boot_id=99, session_id=10)]
+    tasks = [SimpleNamespace(done=lambda: False) for _ in range(3)]
+    tx_seq = 5
+    if case == 'extra_receipt': seen.append(RequestMeta(identity, 6))
+    elif case == 'extra_write': frames.append(SimpleNamespace(seq=6, robot_id=1, boot_id=99, session_id=10))
+    elif case == 'reserved': tx_seq = 6
+    elif case in ('completed', 'failed'): tasks[1] = SimpleNamespace(done=lambda: True)
+    elif case == 'wrong_identity': seen[0] = RequestMeta(Identity(1, 99, 11), 5)
+    elif case == 'wrong_frame_identity': frames[0].session_id = 11
+    elif case == 'wrong_sequence': frames[0].seq = 6
+    elif case == 'missing_write': frames.clear()
+    with pytest.raises(AssertionError):
+        assert_blocked_assignments(1, seen, frames, tasks, initial_seq=4, tx_seq=tx_seq, identity=identity)
+
+
+@pytest.mark.parametrize('version,close_at,mutation,valid', [
+    (0, .2, None, True), (1, 5.01, None, True),
+    (0, 5.01, None, False), (1, .2, None, False), (1, 4, None, False),
+    (1, 7.1, None, False), (1, 5.01, 'ready', False),
+    (1, 5.01, 'barrier', False), (1, 5.01, 'identity', False),
+])
+def test_stalled_upgrade_branches_with_deterministic_time(version, close_at, mutation, valid):
+    async def run():
+        now = [0.0]
+        session = SimpleNamespace(ready=False, _protocol_deferred=True)
+        class TimedWriter:
+            @property
+            def closed(self):
+                return now[0] >= close_at
+        async def sleep(delay):
+            now[0] = round(now[0] + delay, 8)
+            if now[0] >= 3:
+                if mutation == 'ready': session.ready = True
+                elif mutation == 'barrier': session._protocol_deferred = False
+        async def original_until(predicate):
+            while not predicate():
+                assert now[0] < 3, 'original until exhausted'
+                await sleep(.01)
+        def identity():
+            return object() if mutation == 'identity' and now[0] >= 3 else None
+        operation = assert_stalled_upgrade(version, TimedWriter(), session, identity,
+            original_until, started=0, clock=lambda: now[0], sleep=sleep)
+        if valid:
+            await operation
+            assert now[0] == (.2 if version == 0 else 5.01)
+        else:
+            with pytest.raises(AssertionError):
+                await operation
+    asyncio.run(run())

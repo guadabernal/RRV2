@@ -166,18 +166,35 @@ def test_assigned_write_failure_or_cancellation_fences_captured_connection(tmp_p
 
 
 def test_concurrent_assigned_requests_get_actual_distinct_sequences(tmp_path):
+    from test_host_transport_migration import host_deadlines_version, assert_blocked_assignments
+    version = host_deadlines_version()
     async def run():
         server,r,w,t,s=await opened(tmp_path)
         seen=[]
+        tasks=[]
+        initial_seq, first_frame = s.tx_seq, len(w.frames)
         try:
             send=server.control.feature_sender(V.identity)
             w.gate=asyncio.Event()
             tasks=[asyncio.create_task(send(request(),assigned=lambda m:seen.append(m) or Ok(None))) for _ in range(3)]
-            await until(lambda:len(seen)==3)
-            assert [m.command_seq for m in seen]==[f.seq for f in w.frames[-3:]]
-            assert len({m.command_seq for m in seen})==3
-            w.gate.set();assert await asyncio.gather(*tasks)==[Ok(None)]*3
-        finally:await close(server,r,w,t)
+            await until(lambda:len(seen)==(3 if version==0 else 1))
+            await asyncio.sleep(0)  # all contenders get a turn while the first drain stays blocked
+            assert_blocked_assignments(version, seen, w.frames[first_frame:], tasks,
+                initial_seq=initial_seq, tx_seq=s.tx_seq, identity=V.identity)
+            assert not w.closed
+            w.gate.set()
+            assert await asyncio.wait_for(asyncio.gather(*tasks),3)==[Ok(None)]*3
+            assert [m.command_seq for m in seen]==[f.seq for f in w.frames[first_frame:]]
+            assert [m.command_seq for m in seen]==list(range(initial_seq+1,initial_seq+4))
+            assert all(m.identity==V.identity for m in seen)
+            assert all((f.robot_id,f.boot_id,f.session_id)==(V.robot_id,V.boot_id,V.session_id)
+                       for f in w.frames[first_frame:])
+        finally:
+            w.gate.set()
+            for operation in tasks:
+                if not operation.done():operation.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
+            await close(server,r,w,t)
     asyncio.run(run())
 
 
