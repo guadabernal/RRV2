@@ -94,3 +94,7 @@ T08b requestfd8c318b8abd54f482a553ed7a2c1c491620b67d is BLOCKED/QUIESCENT, no pr
 ## T11a accepted review
 
 Pure fixed-storage desired-velocity kernel, no runtime activation.31 actual sanitizer/host-oracle tests across5seeds cover obstacles/boxed-in/reverse limits/floor verdicts/stale-stop/restart/invalid inputs. Host floor reduction remains upstream; native inputs never imply freshness provenance or physical safety. T11b acquisition is next control prerequisite. T21d M7 wrong predecessor boot/kind was identified in root review and corrected with actual public-freshness tests before submission.
+
+## Current assignment after T11a acceptance
+
+T11a acceptanceffccc113ca844c1de89a5d5e556461e38d25f3f8 committed, tree removed/lease released. T11b helper-created from that main and assigned worker_t19a, existing ../RRV2-T11b task/T11b. No startup repetition. T21d M7 source92036ab active/full tests; T08b blocked/quiescent pending accepted provider. Continue acquisition and recovery; no rootgate running.
