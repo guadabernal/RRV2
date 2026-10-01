@@ -57,3 +57,11 @@ They describe the coherent control-owned encoder/output acquisition; they are no
 an additional physical sensor in SensorSnapshot's three-ToF/one-IMU limit. The
 protocol/host routes them to estimation and mapping as specified in gate-adapters.md.
 This type clarification does not activate v2 or manufacture acquisition metadata.
+
+REQ-T02j-3 stream identity clarification: Sample stamps use exactly `state`,
+`imu`, or `tof:0` / `tof:1` / `tof:2`. A ToF label must match sensor_id and the
+fixed 0=A, 1=B, 2=C slot mapping; configuration array order cannot change it.
+STATE and IMU use sensor_id=0 in their respective separate stream namespaces.
+Thus equal per-sensor acquisition IDs on different ToFs remain distinct under
+(robot, boot, stream, acquisition_id). This labels metadata only; it changes no
+wire field, clock policy or existing legacy sampling behavior.

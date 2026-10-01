@@ -7,7 +7,7 @@ Re-read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card 
 - plan/setup is merged. Eleven cards done: T01a, T02a, T02b, T02c, T02d, T02e, T02f, T03a, T21a, T02h, T02i. Each was independently reviewed, rebased, fully tested and built for all12 environments, ownership checked, merged and annotated; clean worktree removed and lease released afterward. Task branches remain for provenance.
 - Latest accepted source T02i a13a7d3b2a38ad62d6e3f9a36b1ea2c7ae41ec72: **352 host tests passed**,16 warnings; all12 firmware builds. Gate logs are docs/plan/integration/<TaskID>.json.
 - T01a used one failed-review documentation correction and passed. Other accepted cards had no failed submitted-review cycle. Resolved ownership requests: T02a production source filter; T03a jsonschema dependency. No unresolved requests.
-- Canonical decisions through D069. Q001–Q003 physical inventory/current hardware/GUI qualification remain pending, not software blockers.
+- Canonical decisions through D070. Q001–Q003 physical inventory/current hardware/GUI qualification remain pending, not software blockers.
 - Plan now has66 cards/15 foundation. T21a audit revealed missing owner-local runtime hooks; integrator split them into T02h firmware lifecycle, T02i host config/lifecycle, T02j protocol/feature adapters before existing T02g. Post-gate lane counts/zero overlap proof unchanged.
 
 ## Active sequence
@@ -32,3 +32,5 @@ Repository launch/ownership/release tools are authoritative. Optional temporary 
 - /tmp/rrv2-finish-card.py ID: ONLY after acceptance review+quiescence+passed gate on unchanged main. Merges--no-ff, marks done, copies gate JSON, updates readiness, validates. Leaves docs coordination edits uncommitted. Add accepted decisions/review evidence then commit, remove clean worktree without force, release lease while merged branch remains.
 
 Fresh worktrees use /Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv and declared host requirements. Never use/copy root private files or another worktree environment. Coordination tests23 pass; fixture normalization allows live main statuses.
+
+T02j early review additionally found ToF stream collisions and covariance underflow validation. Worker corrected covariance and Python/native set_version offer parity in committed draft71de670, then QUIESCENT for REQ-T02j-3 stream clarification. No submitted review/failure; full/native gates remain pending. Main now clarifies canonical stream labels; rebase/resume worker after this commit.

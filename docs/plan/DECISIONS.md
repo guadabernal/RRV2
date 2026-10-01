@@ -152,3 +152,5 @@ Source: `a13a7d3b2a38ad62d6e3f9a36b1ea2c7ae41ec72`, proposals T02i-D1–D4 (shar
 
 - D068 (REQ-T02j-1/2, requesta6a3e0108a98dbe36d3acd412072aa5e63a2c4a5): Narrow T02j to shared two-language values and split host/native policy executors into serial T02k/T02l before T02g. The 900–1400-line combined scope exceeds a coherent session; every original caller-reachability and compatibility criterion remains required cumulatively.
 - D069 (REQ-T02j-1): Common values extend Python protocol/types.py and native protocol/types.h; feature values use protocol/features modules. Clarify STATE as Sample.kind with sensor0 in its separate stream and exact legacy STATE payload, consistent with existing gate routing; no new physical sensor or live behavior is implied.
+
+- D070 (REQ-T02j-3, request71de67099e0dc343f05409727ce3eb3b727a4c3e): Fix Sample stream labels to state/imu/tof:0/tof:1/tof:2 with matching sensor slots. Distinct per-sensor acquisition counters otherwise collide in observation/replay keys; this clarification changes no wire layout or running behavior.

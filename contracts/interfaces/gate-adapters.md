@@ -252,3 +252,9 @@ narrow T02k/T02l ownership allocation. Gate fakes must prove config/authority/re
 reaches exactly one owner, rejected authentication reaches none, async completion
 is session-fenced, and exact sample metadata survives encode/decode without
 changing the legacy path. Declaration-only unreachable callbacks do not pass.
+
+Canonical Sample Stamp.stream labels (REQ-T02j-3) are `state`, `imu`, and
+`tof:0` / `tof:1` / `tof:2`, with kind/sensor_id agreement and the fixed A/B/C
+slot mapping from sensors.md. Parsers derive the label from the validated kind
+and sensor index; they never merge distinct ToF acquisition sequences into a
+single `tof` stream or guess identity from configuration array order.
