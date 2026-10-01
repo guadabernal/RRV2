@@ -5,6 +5,7 @@ Depends on: T21c
 Original task: 21
 
 Owns (may edit):
+- `include/protocol/features.h`
 - `host/rrv2/protocol/contracts.py`
 - `host/rrv2/protocol/session.py`
 - `include/protocol/contracts.h`
@@ -58,7 +59,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
-- Maintenance M1: resolve REQ-T07b-1/-2 recorded in the authoritative blocked T07b card. Its exact request, mandatory tests and approved direction below are additional acceptance, not permission to weaken original tests.
+- Maintenance M1: resolve REQ-T07b-1/-2 and REQ-T05a-3 recorded in the authoritative blocked T07b card. Its exact request, mandatory tests and approved direction below are additional acceptance, not permission to weaken original tests.
 - Resolve REQ-T12b-1 (requesta127725) from the main T12b card: frozen inert shared ResetBarrier and Record with exact identity/Stamp/revision/payload validation; snapshot returns None before observations or after reset. No timestamp/carry hook or fabricated boot continuity. Existing no-proof configured-origin reset must fail before map/query/odom mutation; preserve unconfigured legacy reset and staging configuration cancellation assertions.
 - Document trusted owner-supplied synchronous validate_reset callback (absent fails NOT_READY), current revision/barrier issuance validation and single-use consumption by estimator. Structural ResetBarrier grants no authority; T05a owns proof/issuance and stopped transition, T12b owns atomic reset/activation state. Clarify reset without a fresh sample cannot return an invented Estimate; Result[Estimate | None] is truthful. No speculative runtime success hook or private control proof.
 - Provide optional bind_record_sink callback through existing session construction, current captured identity/connection fences and stable immutable envelope serialization to existing synchronous JSONL Recorder.write. Success means successful write/flush only, not fsync durability or nonblocking delivery. Preserve original unknown Stamp fields and bytes as hex; redact decoded data at owner. Existing owners without binding method remain unchanged. Actual fake-owner/current/stale/disconnected/malformed/failed-writer JSONL tests must pass independently; T12b actual caller coverage follows its merge.
@@ -117,3 +118,13 @@ Maintenance status: assigned (initial accepted Status above remains done).
 - Test default characterization absent/0 versus marker1 (HELLO5s, drain5s) and unknown marker rejection; retain every identity/replay/teardown assertion. Shared policy tests cover legacy/v2 capability-off and on, malformed/replayed/wrong identity, empty canonical fields, late/lost ACK, reused-ID connection, held-authority no mutation, config-only peers and supported/required selection. Do not require unmerged T05a/T07b behavior for provider checks.
 - Explicitly resolve old-host/new-native idle expiry: an old host cannot emit this heartbeat. Document/test actual10s T07a expiry compatibility instead of claiming sustained idle interoperability. Do not silently weaken peer/motion deadlines, invent proof of host activity from outbound telemetry, or change legacy first-WELCOME behavior. Consumer actual native integration after this provider must remain an explicit unresolved acceptance of T07b until implemented.
 - Full author suite/all12/ownership plus actual opt-in Plusmode1/CAMmode2 builds; integrator independently repeats gates. Append handoff and decisions with M1 provenance, never overwrite initial acceptance. No physical evidence claim.
+
+### M1 amendment — REQ-T05a-3 selected control reply context
+
+Approved after provider quiescence1dd6f20 and requester quiescence4713dce; request3f95df1 is copied to the main T05a card. Exact additional implementation permission is include/protocol/features.h; device_policy.h and requested contract/test paths were already owned.
+
+- Append default-zero native-only uint64_t selected_features to FeatureRequest. Decoded/direct requests carry zero absent trusted policy dispatch. No RequestMeta/wire payload/callback signature change; make no binary-layout ABI claim. Existing size/ownership bounds remain tested.
+- After active/current-identity/permission/freshness checks, native NegotiatedState::dispatch copies the request and overwrites selected_features from its own selected_.supported before the existing control callback. Never trust caller-supplied context or mutate input. Rejected/stale calls do not leak a previous request's context. Context is not authority, freshness, readiness or stopped proof.
+- Document in contracts/interfaces/control.md and types.md that zero context permits only non-optional replies; an owner may emit HEALTH only when bit3 is selected. Keep STOP admission independent of optional features. No private control lookalike, guessed mask from previous grant, global session state or unconditional HEALTH is acceptable.
+- Provider tests in existing test_native_negotiated_callers.py/native_callers.cpp must pass independently with synthetic owner: actual masks0/3/15 STOP before any grant gives ACK only for0/3 and correlated ACK+HEALTH for15, keeps each connection alive and retains STOP effects. Test forged input mask overwritten, direct decoded zero, denied calls, separate policy instances/session replacement, unchanged frozen payload bytes/default/legacy paths. T05a later supplies real owner tests; do not import unmerged control source.
+- Incorporate this into M1's full host/all12/ownership/real opt-in gates, then submit review. Original accepted provider baseline and current heartbeat acceptance remain required. No new card or broader app change.

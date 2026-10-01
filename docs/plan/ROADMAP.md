@@ -417,4 +417,4 @@ Initial done rows preserve independently accepted dependency baselines. These su
 
 | Existing card | Maintenance | Status | Request / exclusion |
 |---|---|---|---|
-| T21d | M1 | in-progress | REQ-T07b-1/-2; T07b blocked/quiescent, including transport exception. T05a/control and T20c/camera own disjoint files and may continue. T12b retained/quiescent. |
+| T21d | M1 | in-progress | REQ-T07b-1/-2 and REQ-T05a-3; T07b and T05a blocked/quiescent, including transport exception. T12b/mapping and T16a/navigation own disjoint files and may continue. T20c accepted/removed. |
