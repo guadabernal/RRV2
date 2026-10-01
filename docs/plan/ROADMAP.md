@@ -289,7 +289,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
-| T07b | network | in-progress | `task/T07b` | T07a, T21d, T05a, T12b |
+| T07b | network | blocked | `task/T07b` | T07a, T21d, T05a, T12b |
 | T08a | network | todo | `task/T08a` | T07b |
 | T08b | network | todo | `task/T08b` | T08a |
 | T09a | network | todo | `task/T09a` | T08b |
@@ -440,3 +440,5 @@ T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
 | T21d | M4 | done | Exact REQ-T07b-6 deadline/serialized receipt assertions only; T07b blocked and quiescent until accepted provider. |
+
+| T21d | M5 | in-progress | Exact REQ-T07b-7 HELLO/legacy ACK fixture migration; T07b and T05b quiescent pending accepted provider. |
