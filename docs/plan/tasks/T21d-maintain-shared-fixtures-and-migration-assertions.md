@@ -98,6 +98,8 @@ Session boundary:
 
 ## Blocked / Requests
 
+- Active M17: REQ-T21d-M17-1 below requests the exact native context-size characterization update; no outside-path edit made.
+
 - None at setup. Format new requests as `REQ-T21d-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
@@ -968,3 +970,37 @@ No other historical Owns applies. The five network fixture builders are T10a-own
 Acceptance incorporates all REQ1 requirements: frozen bounded copied RadioConfig types/enums/finite binary64 requested power/IPv4/BSSID semantics, active-only immutable value+revision publication from actual canonical validation and recovery; staged/rejected candidates never leak, false leaves output unchanged, preserved memory assertions. Absent optional field retains existing behavior. Actual C++11 -Wextra/-Werror four-argument brace call sites and {} must compile unchanged: a minimal constructor is allowed if trailing aggregate field warning/default-initializer rules require it. Document value initialization/layout; no global warning suppression or broad caller migration. No SDK types/pointers/secrets in contract.
 
 Test valid field parity, static/DHCP and optional hints, fractional TX/max-modem, invalid enums/NaN/ranges/subnet/canonical absence; actual active commit, rejected/staged unchanged projection, recovery/fallback exact revision; requested settings never imply SDK readback or physical evidence. Shared fake models exact pinned public PS/bandwidth/TX get/set signatures/returns plus copied BSSID/IP and five-argument begin delegation; test deterministic return/readback failure and old instrumentation compatibility independently of unfinished T10a. Existing fixture assertions unchanged. Pass exact fullhost/all12/Plusmode1/CAMmode2/coordination/ownership, resource evidence, then review/quiescence.
+
+### M17 serialized startup
+
+Root reattached fully merged retained branch and fast-forwarded to main 242f39ec8bd99d545815b2bbcbf696f5f112177f. Contracts lease reserved; no other control/sensor task active. T13a estimation-owned final gates are disjoint; T10a requester remains blocked/quiescent. Exact eleven M17 provider paths plus own card/inbox only; no historical wider grant or new card. All new acceptance and full gates required.
+
+### M17 implementation checkpoint
+
+- Done: All eleven assigned provider paths implemented plus own inbox/card, with no network/application/schema/timer changes. Frozen names and C++11 compatibility documented; actual canonical active publication, failed/staged isolation and requested-vs-applied distinction tested. Exact shared fake/header emissions preserve all old assertions/instrumentation. No outside-path request.
+- Done: Expanded compatibility/provider200passed66.14s (`/tmp/T21d-M17-final-focused.log`); final49-provider cases passed13.96s (`/tmp/T21d-M17-final-provider.log`), including last binary64 precision and absent-canonical-radio tests. Earlier draft17pass2fail corrected only new fixture document name (4609→within4608 bytes) and abort's zero-hash envelope; no product cap/validator change. Fresh isolated locked project environment installed successfully (`/tmp/T21d-M17-setup.log`).
+- Next: Freeze source, exact fullhost/all12/Plus1/CAM2/coordination/ownership/resource checks, then complete REVIEW handoff. No physical radio operation/evidence.
+- Gotchas: Values are requested settings only; network owns actual SDK application/readback and its five fixture emissions after provider acceptance. Existing loop-only readPolicyConfig and M16 synchronization remain unchanged; general Q008 timer projection stays excluded.
+- Branch state: Existing task/T21d base242f39ec8bd99d545815b2bbcbf696f5f112177f/startup402af81. In-progress; source freeze pending this implementation commit, full gates not yet complete.
+
+
+### REQ-T21d-M17-1 — measured detached context budget
+
+- Target owner: integrator/contracts, same existing M17 assignment; pending exact main amendment.
+- Exact requested path/change: `host/tests/foundation/native_session_policy.cpp`, only `static_assert(sizeof(ProtocolContext) <= 160, "small detached policy context")` to bound168. No Python fixture, source list, other static assertion or product change requested.
+- Reason/evidence: Required copied optional RadioConfig enlarges the old128-byte ProtocolContext to168 bytes on both host and actual Xtensa compiler after natural field ordering. RadioConfig is32 bytes, PolicyConfig96; no packed/unaligned double, pointer, heap storage, lost field or alternate hidden model. Initial implementation measured176 bytes and makeContext560; owned refinement d5e920b removed constructor temporaries and natural padding, reducing makeContext to480 bytes and preserving the existing512-byte all-helper stack bound. Values64, Snapshot4728, Engine12688 on target; all existing control memory assertions remain unchanged.
+- Acceptance: Compile/run the existing five native policy/storage modes unchanged, retain no-allocation checks, all ownership/identity assertions, action9216/reply8704/policy96 and callback512 budgets. Full host/all12/Plus1/CAM2/coordination/ownership gates must pass after the exact amendment. Current independently passing50 focused tests include all49 new provider tests and the unchanged callback-stack test; no unfinished T10a import.
+- Dependency impact: No new card, production seam, lane or dependency. Existing M17 remains blocked only for this exact fixture bound; T10a consumption still waits accepted M17. Resume only after root main grant/rebase, record resolution SHA.
+
+### M17 blocked checkpoint handoff
+
+- Done: Implemented all eleven granted provider paths at d34fbc5, then owned compact-layout/constructor refinement at d5e920b. C++11 old four-brace/empty calls and requested-radio semantics retained. Current refined50 focused tests pass8.24s (`/tmp/T21d-M17-refined-focused.log`); exact stack report `/tmp/T21d-M17-refined-stack.log` shows makeContext480 and maximum480, all static. Host/target sizes are recorded in `/tmp/T21d-M17-refined-host-sizes.log` and `/tmp/T21d-M17-refined-target-sizes.log`.
+- Done: Historical first full run on d34fbc5 completed2756passed,5setup errors,1failure,16warnings375.92s (`/tmp/T21d-M17-pytest.log`). Five setup errors are the160-byte context assertion; one failure was560-byte makeContext, now corrected with passing unchanged stack test. This is author development, not a submitted independent-gate failure. No assertion was skipped or weakened.
+- Done: Before refinement, all12 builds passed93.024s (`/tmp/T21d-M17-builds.log`), actual Plusmode1 passed8.427s (`/tmp/T21d-M17-plus-mode1.log`) and CAMmode2 passed9.811s (`/tmp/T21d-M17-cam-mode2.log`). These are d34fbc5 evidence only, not final-refinement build claims. Private build header was absent and all credentials non-operational. Coordination30 passed26.200s (`/tmp/T21d-M17-coordination.log`); initial ownership13 passed and diff clean. Local plan validator reports the known supplemental T05a dependency-status mismatch, requiring integrator synchronization; no false pass.
+- Next: Root grant/rebase the one exact bound request; author apply only160→168, rerun exact fullhost/all12/Plus1/CAM2/coordination/ownership/diff and final target resource evidence, then submit complete REVIEW. Do not repeat startup or edit outside scope while blocked.
+- Gotchas: Existing product control budgets remain unchanged. Requested radio is not applied/readback/physical RF proof. The five network header emissions remain T10a-owned. Pre-refinement target logs and size probe are historical only; final sizes/frame evidence above supersede them, full final gates remain pending.
+- Branch state: task/T21d, base242f39ec8bd99d545815b2bbcbf696f5f112177f/startup402af81, last implementation d5e920b. This checkpoint commits only card/inbox after that source. REQ-T21d-M17-1 unresolved; blocked, not review. No author test/build process remains; all intended changes committed before explicit QUIESCENT and no subsequent author commands until resumption.
+
+### M17 exact measured-budget amendment
+
+REQ-T21d-M17-1 approved after author quiescence at d184ecc7cc4f2f27aded5658ac882942fac84aab. Add exactly `host/tests/foundation/native_session_policy.cpp` to this maintenance scope, solely changing its ProtocolContext static size bound160→168. Natural aligned Radio32/Policy96/Context168 and unchanged maximum callback480≤512 justify the eight-byte assertion increase; no packed storage or erased fields. All other size, no-allocation, identity and runtime assertions remain unchanged. M17 now has twelve exact provider paths plus own card/inbox; no mapping overlap. Final fullhost/all12/Plus1/CAM2 and resource checks remain required after rebase.
