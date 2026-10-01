@@ -9,6 +9,8 @@ Owns (may edit):
 - `include/network/**`
 - `host/tests/network/test_reconnect_policy.py`
 - `host/tests/network/reconnect_harness.cpp`
+- `host/tests/network/diagnostics_harness.cpp`
+- `host/tests/network/liveness_harness.cpp`
 - `docs/plan/tasks/T08a-implement-firmware-reconnect-state-machines.md`
 - `docs/plan/decisions/T08a/DECISIONS.md`
 
@@ -77,3 +79,9 @@ Session boundary:
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
 - Branch state: `task/T08a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+
+## Integrator pre-assignment compatibility audit
+
+- Read-only owner audit found exact historical fixed2s retry assertions in diagnostics_harness.cpp:126,145,203,227,231–232 and liveness_harness.cpp:115,197. These two existing network-owned harnesses are additionally granted only for retry timing assertions/setup required by this card. Preserve diagnostics causes/identities/STOP counts, all liveness and motion deadlines, and session/boot invariants. New retry policy must independently prove exact seeded distribution/cap/reset/attempt ownership; do not replace assertions with unchecked sleeps or remove reconnect evidence.
+- Shared foundation native_network_binding.cpp:194,226,234,258,261 advances2s before later work, but a first bounded retry may already satisfy these scenarios. Reproduce against actual chosen policy before requesting any contracts migration; these paths remain read-only. Existing test_native_network_binding.py SDK supplies deterministic esp_random, WiFi state/events, begin and setAutoReconnect(bool); no SDK blocker or wire identity change was demonstrated.
+- This amendment grants ownership for future assignment only. T07b must first be independently accepted; no T08a implementation has started and no new prerequisite card is created.

@@ -70,3 +70,7 @@ REQ7 is narrow shared expectation migration: native HELLO exact masks select abs
 ### Frozen23f71ac independent host review (worker_t19a, read-only)
 
 Reviewer is QUIESCENT, no edits/tests/builds. Source-derived cases sent to T07b author for post-M5 reproduction: authenticated valid frame at9s followed by3s response drain may falsely hit10s idle because accept refreshes receipt only after awaited processing; separate validated receipt from response completion. Also mixed disposition send→awaited delivery/effect→later preconstructed send can be overtaken after preparation release. Real current NegotiatedPolicy emits single actions; public Disposition permits up to8 without order restriction. Evaluate exact support, preserve inline ordering and bounded cleanup, avoid speculative provider expansion. Author must reproduce actual defect and add owned regression on resume. No independent submission quota consumed; stale ToF28-byte comment also pending correction.
+
+### T08a scheduling preparation
+
+Read-only worker_t03b audit complete/QUIESCENT. Root granted exact network diagnostics_harness.cpp/liveness_harness.cpp retry assertions/setup to inactive T08a; shared foundation2s assumptions remain read-only and only require a provider request if actual chosen policy fails. No demonstrated SDK or identity blocker. D243 latest canonical decision. T08a remains unstarted until accepted T07b.
