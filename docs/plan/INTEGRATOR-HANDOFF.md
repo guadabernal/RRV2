@@ -142,3 +142,7 @@ Authord27636cc64766165cabab9ee4b563689d3968434 focused234passed31.40s; fullhost1
 ## M8 consumers resumed
 
 Acceptance f3445ca626f20b273292ef817bdd91e92bc4ea03 committed; T21d tree removed and contracts lease released, branch retained. T08b rebased to d940b4c18fdf3587d7e38cca00167873b27b1e70; one inspected card-only conflict preserves full main card and all original product/test/inbox bytes. T11b rebased to0a1bed2f2c058a614600caa1c1908375e56626bc; two inspected card-only conflicts preserve full main card/amendments and unchanged original inbox. Ownership4/1 clean. Both workers explicitly resumed via followup_task: worker_t06a T08b and worker_t19a T11b ACTIVE in retained trees, no startup repetition. Root edits ROADMAP only while active, no card mirroring until quiescence. No other ready card; contracts worker available for concrete requests. No gate running.
+
+## M9 narrow SDK fixture request
+
+T11b BLOCKED/QUIESCENT328945508090437dae6b577c5f88950217a3c219, incomplete9-path WIP preserved. Main mirrors complete request/handoff. Existing public imu::hold/intLevel absent from shared fixture causes linker errors; additive exact two-file T21d M9 grant above. T08b active,24 focused pass/fullhost/all12 running. No rootgate. Next reattach fullymergedT21d/ff-onlymain, reservecontractslease/localstartup, dispatch worker_t03b M9; no new card. T21d-M8.json/T21d-opt-in-M8.json archives preserve accepted proof. Canonical D283.

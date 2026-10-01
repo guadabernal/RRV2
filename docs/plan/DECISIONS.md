@@ -520,3 +520,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D280 (M8-D4): Strict legacy/worker fixture branches advance actual parked task stacks explicitly, preserving byte/power/demand assertions and forbidding forced bus-owner replacement while a call remains live. Synthetic fixture proof is separate from actual consumer proof.
 - D281 (M8-D5): Absent optional maps do not alias mutable owners. Continue rejecting shared present maps and every required-owner alias; no change to candidate replacement policy.
 - D282 (M8-D6): Native snapshots use four detached slots and bounded caller backing with truthful local acquisition IDs, driver observation time and applied generation. Optional Stamp/calibration requires genuine proof; unavailable typed configuration remains NOT_READY under Q013.
+
+- D283 (REQ-T11b-4): Complete only the existing public IMURST SDK fake collaborators through T21d M9; additive observable hold calls and configured INT readback preserve legacy fixtures without claiming real reset, task ownership or acquisition proof.

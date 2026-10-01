@@ -500,3 +500,11 @@ T08b BLOCKED/QUIESCENTc690460 pending this accepted provider. T11b remains block
 ### M8 independent acceptance
 
 Accepted merge `230ec364523f0816a40a5f973f86c886813d03d3`; source `ae63fe22ee2f57e7afc08dd88df45433591c1fbb`; tested main `413efb3fcf2f935600bb4b89fda3bef104c2f519`. Independent exact2158 tests/16warnings340.43s, all12 firmware builds, ownership11 and clean stable refs. Actual Plusmode1/CAMmode2 builds7.32s/7.21s passed on the same source/main. Clean rebase preserved all11 submitted files byte-identical author6663b164685132dbda0a653c34a49ec937e053d6. Prior M7 gate and M1 opt-in proofs archived; current T21d.json and T21d-opt-in.json are M8. No submitted correction quota consumed. REQ-T08b-2 and REQ-T11b-1/-2 provider work resolved; actual consumer acceptance remains required. Physical evidence and Q013 configured acquisition proof remain pending.
+
+## Supplemental M9 — existing IMURST SDK collaborators (assigned)
+
+Resolve exact REQ-T11b-4 from authoritative T11b card/checkpoint328945508090437dae6b577c5f88950217a3c219. T11b blocked/quiescent; T08b may continue in disjoint network files. Initial/M1–M8 remain done. This is a narrow existing-card fixture correction, no new card or production behavior.
+
+Exact scope: host/tests/foundation/test_sensor_extraction.py only additive HARNESS imu::hold(int) and imu::intLevel() collaborators plus minimal observable fake state; host/tests/contracts/test_acquisition_provider.py only independent compile/link/public-signature/call tests for these methods; own card/inbox. No other historical Owns path is granted.
+
+Mandatory acceptance: match existing public header signatures, record hold0/1/-1 observably and return configurable deterministic INT level default1 without GPIO/reset/task/sample/time effects. No generic worker-only restriction: legacy callers remain valid; actual bus ownership is consumer acceptance. Preserve source lists and every existing byte/topology/power/demand/recovery assertion. Provider must pass independently on accepted main, with no unmerged sensor source or fabricated acquisition proof. Run focused tests, exact full host/all12/coordination/ownership; commit complete handoff and explicit no-process QUIESCENCE. Actual T11b IMURST/readback/thread behavior remains unvalidated until that card's acceptance.
