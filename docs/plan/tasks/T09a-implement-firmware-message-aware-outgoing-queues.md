@@ -1,6 +1,6 @@
 # T09a – Implement firmware message-aware outgoing queues
 
-Status: blocked | Lane: network | Branch: task/T09a
+Status: in-progress | Lane: network | Branch: task/T09a
 Depends on: T08b
 Original task: 9
 
@@ -146,3 +146,7 @@ Provider resolved at accepted main merge `f1858adf1be860215305c5fddcc2db520ec3f9
 Checkpoint48f223147290618fb686cce13c6f51a64af61c30 explicitly BLOCKED/QUIESCENT; clean/no processes. All eight failures and existing assertions reviewed, no submitted independent-gate correction consumed. REQ-T09a-2 assigned existing contracts T21d M12 exact two paths; wait for accepted provider SHA before final resumption.
 
 REQ-T09a-3 approved: only diagnostics_harness.cpp queue scenario latest-only2026-byte/four-drop assertions and first-drop/high-water/disconnect preservation; only liveness_harness.cpp progress setup pinning one positive byte before existing six3000ms steps. Keep exact5000ms-live/5001ms-stall and all other identity/STOP/timing assertions. Any selector uses exact0/1 semantics with malformed rejection. No other scenario, production-policy or shared fixture grant. Resolution is this committed main amendment (record SHA on resume). Same-lane predecessor cards are done; added exact paths create no cross-lane overlap. T09a remains blocked pending REQ2 and explicit rebase/resumption.
+
+## Integrator limited resumption for resolved REQ3
+
+REQ-T09a-3 resolved by main amendment `b5d858b9a02616c00bb95f457c3da5d6d5aa8ef9`; exact two fixture scenarios are granted. Author may now complete only this independent owned migration and focused regressions after root rebase. REQ-T09a-2 remains unresolved: do not edit shared paths or claim a passing complete suite/review; wait for accepted M12 before final full verification. This partial assignment does not waive any request or acceptance and keeps network lane reserved. Root will explicitly quiesce before any subsequent rebase/main-card amendment.
