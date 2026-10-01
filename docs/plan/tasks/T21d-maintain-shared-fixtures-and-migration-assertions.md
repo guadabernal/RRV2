@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: in-progress | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -362,7 +362,7 @@ M5 status: done; original and M1–M4 accepted baselines remain done.
 
 ## Maintenance M6 — REQ-T08a-1 additive SDK disconnect adapter
 
-M6 status: in-progress; original and M1–M5 acceptance remain done.
+M6 status: review; original and M1–M5 acceptance remain done.
 
 - Exact editable scope is only `host/tests/foundation/test_native_network_binding.py`, its shared WIFI string addition of public `bool disconnect(bool wifioff=false, bool eraseap=false)` compatible with pinned Arduino2.0.17, and an independent compile/signature/unchanged-fake characterization in `host/tests/contracts/test_reconnect_sdk.py`; this card and inbox. No other historical Owns path is assigned. No production, protocol, native_network_binding.cpp assertion, timeout, existing behavior expectation, or unrelated fake API change.
 - Consume exact REQ-T08a-1 checkpointd7ceb341ff2b1bc652b4d0295d23dd9a6159afcc mirrored to main. Add public fake method returning bool and permitting owner-local instrumentation of false/false cancellation. Keep all prior consumers unchanged. Independently compile both explicit false/false and default-argument signature; fake supports software checks only, never claims actual driver cancellation. T08a supplies actual-source cancellation/order/no-erase/no-radio-off and retry ownership regressions.
@@ -372,3 +372,13 @@ M6 status: in-progress; original and M1–M5 acceptance remain done.
 ### M6 serialized startup
 
 - Retained fully merged branch reattached/fast-forwarded to main `2a2f286f5f3fe769cc0826f31d2a919ebf3633c6`; contracts lease reserved. Root mechanically verified both historical Owns sets have no intersection with active T05b or quiescent T08a. Only M6 exact SDK/test/card/inbox scope assigned. Fresh isolated locked environment required.
+
+### M6 final author handoff
+
+- Done: Added exactly one public `bool disconnect(bool wifioff=false, bool eraseap=false)` method to the shared WIFI fake. It returns true without changing state/RSSI/callbacks. Independent native tests pin the bool member signature, compile/exercise default, one-argument and explicit false/false calls, and verify unchanged connected/offline fake state with no implicit callback. A locally instrumented copy observes all false/false flags and returns failure, without altering the shared baseline. No production, unrelated SDK, previous assertion or other fixture changed.
+- Done: Fresh isolated Python3.12.13 environment created with `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups`;50 locked packages including the editable project installed. Focused `host/tests/contracts/test_reconnect_sdk.py host/tests/foundation/test_native_network_binding.py`:24 passed5.59s (`/tmp/T21d-M6-focused.log`). Exact full `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **1904 passed,16 warnings in325.11s**, `/tmp/T21d-M6-pytest.log`. No test/build failure or waived test in M6.
+- Done: Confirmed private include/robot_local.h absent without reading/copying secrets. All12 AGENTS dummy environments passed75.512s (`/tmp/T21d-M6-builds.log`) using `host/.venv/bin/pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest` with exact non-operational AGENTS OTA/build flags. No upload, hardware or new opt-in firmware claim.
+- Done: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m unittest discover -s scripts/agent -p 'test_*.py'`:30 passed31.094s (`/tmp/T21d-M6-coordination.log`). Ownership4 exact paths and base diff check pass. Task-local plan validator reports only expected supplemental-status `Done task has unfinished dependency: T05a` (`/tmp/T21d-M6-plan.log`); integrator validates synchronized main. All focused/full/build/coordination processes have exited.
+- Next: Integrator review/rebase/independent full gate and M6 merge, then resolve incoming REQ-T08a-1 at accepted main SHA before explicit consumer resumption. No outgoing request or author blocker; earlier accepted baselines and proof archives remain unchanged.
+- Gotchas: This inert fake establishes source/signature compatibility only. It does not prove actual SDK cancellation, physical radio behavior or retry ordering. T08a owns real-source cancel-before-retry, flag safety and bounded single-owner lifecycle tests. T05b stayed independent in disjoint files; no other worktree was edited.
+- Branch state: `task/T21d`, `/Users/gbernal/dev/RRV2-T21d`; base main **2a2f286f5f3fe769cc0826f31d2a919ebf3633c6**, startup **f618d5978f930e68a95b688995e87af56fa50407**, last implementation **a01fccaf754b570d996c26d437b88bd812ebbc91**. This handoff-only commit follows the tested source. Clean after commit, no intended untracked files or active task test/build processes. **M6 REVIEW / QUIESCENT**; no further author writes until reassigned.
