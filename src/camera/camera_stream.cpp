@@ -37,6 +37,16 @@ bool hasFrameTime = false, offPending = false, drainTimedOut = false;
 uint64_t offStartedUs = 0;
 protocol::Optional<protocol::Code> lastCode{};
 
+DeliveryConfig deliveryConfig{2, 2000, false, false};
+DeliveryStats deliveryStats{0, 0, 0, 0, 0, 500, false};
+std::atomic<uint32_t> deliveryIntervalMs{500};
+bool deliveryAttempted = false, seenDeliveryFrame = false;
+uint64_t deliveryStartedUs = 0, lastDeliveryFrameUs = 0;
+uint8_t pressureStreak = 0, healthyStreak = 0;
+constexpr uint64_t MAX_FRAME_AGE_US = 1000000;
+constexpr uint16_t SEND_WAIT_SECONDS = 2;
+void increment(uint64_t& value) { if (value != UINT64_MAX) ++value; }
+
 // A tiny publication epoch surrounds metadata copies only, never SDK calls or sleeps.
 // Atomic words avoid the C++ data race inherent in seqlocks over plain struct fields.
 static_assert(std::is_trivially_copyable<CameraHealth>::value, "snapshot is a value");
@@ -79,7 +89,6 @@ void failure(const char *why) {
   publishHealth();
 }
 
-constexpr uint32_t STREAM_FRAME_MS = 100;   // cap the stream at 10 fps: heat and Wi-Fi load
 constexpr int XCLK_HZ = 10000000;           // 10 MHz sensor clock runs far cooler than 20
 
 bool initSensor() {
@@ -105,9 +114,9 @@ bool initSensor() {
   c.pixel_format = PIXFORMAT_JPEG;
   c.frame_size = FRAMESIZE_VGA;
   c.jpeg_quality = 12;
-  c.fb_count = psramFound() ? 2 : 1;
+  c.fb_count = psramFound() && !deliveryConfig.single_buffer ? 2 : 1;
   c.fb_location = psramFound() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
-  c.grab_mode = CAMERA_GRAB_LATEST;
+  c.grab_mode = deliveryConfig.single_buffer ? CAMERA_GRAB_WHEN_EMPTY : CAMERA_GRAB_LATEST;
   if (esp_camera_init(&c) != ESP_OK) {
     esp_camera_deinit();          // release whatever the failed start allocated
     failure("sensor start failed; retry cooling down");
@@ -251,22 +260,157 @@ void returnFrame(uint64_t id, bool delivered) {
   xSemaphoreGive(camLock);
 }
 
-const char PAGE[] =
-  "<!doctype html><title>RRV2 camera</title>"
-  "<body style='margin:0;background:#111;color:#ddd;font:15px sans-serif'>"
-  "<div style='padding:10px;display:flex;gap:10px;align-items:center'>"
-  "<button id=play style='font-size:16px;padding:6px 18px'>&#9654; Play</button>"
-  "<button id=pause style='font-size:16px;padding:6px 18px'>&#10074;&#10074; Pause</button>"
-  "<span id=st>paused, sensor off</span>"
-  "<a href='/capture' style='color:#9cf;margin-left:auto'>single frame</a></div>"
-  "<img id=v style='width:100%;max-width:960px;display:block;min-height:200px;background:#222'>"
-  "<script>"
-  "var v=document.getElementById('v'),st=document.getElementById('st');"
-  "function play(){v.src='http://'+location.hostname+':81/stream?t='+Date.now();st.textContent='streaming (10 fps, sensor on)';}"
-  "function pause(){v.src='';v.removeAttribute('src');fetch('/off').then(function(){st.textContent='paused, shutdown requested';});}"
-  "document.getElementById('play').onclick=play;document.getElementById('pause').onclick=pause;"
-  "window.addEventListener('pagehide',function(){navigator.sendBeacon&&navigator.sendBeacon('/off');});"
-  "</script></body>";
+struct DeliveryAttempt { uint64_t started, deadline; };
+protocol::Result beginDelivery(DeliveryAttempt& attempt) {
+  using protocol::Code;
+  if (!camLock) return Code::not_ready;
+  if (xSemaphoreTake(camLock, 0) != pdTRUE) return Code::busy;
+  const uint64_t now = nowUs();
+  if (deliveryStats.active || (deliveryAttempted && now - deliveryStartedUs < uint64_t(deliveryStats.interval_ms) * 1000)) {
+    increment(deliveryStats.rate_limited);
+    xSemaphoreGive(camLock);
+    return Code::busy;
+  }
+  deliveryStats.active = true;
+  attempt = {now, now + uint64_t(deliveryConfig.request_timeout_ms) * 1000};
+  xSemaphoreGive(camLock);
+  return Code::ok;
+}
+
+void endDelivery(const DeliveryAttempt& attempt, bool ok, bool consumeRate = true) {
+  xSemaphoreTake(camLock, portMAX_DELAY);
+  if (consumeRate) { deliveryAttempted = true; deliveryStartedUs = attempt.started; }
+  if (ok) increment(deliveryStats.completed); else increment(deliveryStats.failed);
+  if (nowUs() >= attempt.deadline) increment(deliveryStats.late_requests);
+  const bool pressure = !ok || nowUs() - attempt.started >= 400000;
+  if (pressure) {
+    healthyStreak = 0;
+    if (pressureStreak < 3) ++pressureStreak;
+    if (pressureStreak == 3) deliveryStats.interval_ms = 1000;
+  } else {
+    pressureStreak = 0;
+    if (healthyStreak < 5) ++healthyStreak;
+    if (healthyStreak == 5) deliveryStats.interval_ms = 1000 / deliveryConfig.max_fps;
+  }
+  deliveryIntervalMs.store(deliveryStats.interval_ms);
+  deliveryStats.active = false;
+  if (deliveryConfig.on_demand && !offPending) {
+    offPending = true; offStartedUs = nowUs(); drainTimedOut = false;
+  }
+  finishOff();
+  xSemaphoreGive(camLock);
+}
+
+protocol::Result freshDeliveryFrame(const DeliveryAttempt& attempt, FrameLease& frame, uint64_t expectedGeneration = 0) {
+  // At most one stale-buffer discard; never retry after an HTTP body starts.
+  for (unsigned i = 0; i < 2; ++i) {
+    const auto result = captureFor(attempt.deadline, frame, expectedGeneration);
+    if (!result.ok()) return result;
+    expectedGeneration = frame.generation; // an off/reset between attempts cannot reinitialize
+    xSemaphoreTake(camLock, portMAX_DELAY);
+    const bool fresh = nowUs() - frame.acquired_us <= MAX_FRAME_AGE_US &&
+                       (!seenDeliveryFrame || frame.acquired_us > lastDeliveryFrameUs);
+    if (fresh) { seenDeliveryFrame = true; lastDeliveryFrameUs = frame.acquired_us; }
+    else increment(deliveryStats.stale_dropped);
+    xSemaphoreGive(camLock);
+    if (fresh) return protocol::Code::ok;
+    returnFrame(frame.id, false);
+  }
+  return protocol::Code::stale;
+}
+
+esp_err_t rejectDelivery(httpd_req_t *req, protocol::Code code) {
+  if (code == protocol::Code::busy) {
+    httpd_resp_set_status(req, "429 Too Many Requests");
+    httpd_resp_set_hdr(req, "Retry-After", "1");
+    httpd_resp_send(req, "camera delivery busy; retry later", HTTPD_RESP_USE_STRLEN);
+  } else httpd_resp_send_500(req);
+  return ESP_FAIL;
+}
+
+void frameHeaders(httpd_req_t *req, const FrameLease& frame, const DeliveryAttempt& attempt, char values[6][32]) {
+  // HTTPD borrows values until send; the caller retains all six buffers through body completion.
+  char *value = values[0];
+  snprintf(value, 32, "%llu", (unsigned long long)frame.acquisition_id);
+  httpd_resp_set_hdr(req, "X-Camera-Frame-Id", value);
+  value = values[1];
+  snprintf(value, 32, "%llu", (unsigned long long)frame.generation);
+  httpd_resp_set_hdr(req, "X-Camera-Generation", value);
+  value = values[2];
+  snprintf(value, 32, "%llu", (unsigned long long)frame.acquired_us);
+  httpd_resp_set_hdr(req, "X-Camera-Acquired-Us", value);
+  value = values[3];
+  snprintf(value, 32, "%llu", (unsigned long long)attempt.deadline);
+  httpd_resp_set_hdr(req, "X-Camera-Deadline-Us", value);
+  value = values[4];
+  snprintf(value, 32, "%u", unsigned(deliveryIntervalMs.load()));
+  httpd_resp_set_hdr(req, "X-Camera-Interval-Ms", value);
+  value = values[5];
+  snprintf(value, 32, "%u", unsigned((attempt.deadline - attempt.started) / 1000));
+  httpd_resp_set_hdr(req, "X-Camera-Timeout-Ms", value);
+}
+
+const char PAGE[] = R"PAGE(<!doctype html><title>RRV2 camera</title>
+<body style="margin:0;background:#111;color:#ddd;font:15px sans-serif">
+<div style="padding:10px;display:flex;gap:10px;align-items:center">
+<button id="play">Play</button><button id="pause">Pause</button>
+<span id="st">paused</span><a href="/capture" style="color:#9cf;margin-left:auto">single frame</a></div>
+<img id="v" style="width:100%;max-width:960px;display:block;min-height:200px;background:#222">
+<script>
+'use strict';
+const v=document.getElementById('v'), st=document.getElementById('st');
+let epoch=0, running=false, timer=0, controller=null, shown=null, failures=0, previous=null;
+const MAX_BYTES=262144;
+function stop(){running=false; ++epoch; clearTimeout(timer); if(controller) controller.abort();}
+function pause(){stop(); st.textContent='paused, shutdown requested'; fetch('/off').catch(()=>{});}
+function play(){stop(); running=true; failures=0; previous=null; poll(epoch);}
+function integer(headers,name){const s=headers.get(name); if(!s || !/^[0-9]{1,20}$/.test(s)) throw Error('metadata'); const n=BigInt(s); if(n>18446744073709551615n) throw Error('metadata'); return n;}
+async function poll(token){
+  const started=performance.now(), abort=new AbortController(); controller=abort;
+  let timeout=setTimeout(()=>abort.abort(),5000), candidate=null, interval=500, retry=false;
+  const cancelled=new Promise((_,reject)=>abort.signal.addEventListener('abort',()=>reject(Error('deadline')),{once:true}));
+  try{
+    await Promise.race([cancelled,(async()=>{
+      const r=await fetch('/capture',{cache:'no-store',signal:abort.signal});
+      if(!r.ok) throw Error('HTTP '+r.status);
+      if(r.headers.get('Content-Type')!=='image/jpeg') throw Error('type');
+      const id=integer(r.headers,'X-Camera-Frame-Id'), generation=integer(r.headers,'X-Camera-Generation');
+      const acquired=integer(r.headers,'X-Camera-Acquired-Us'), deadline=integer(r.headers,'X-Camera-Deadline-Us');
+      interval=Number(integer(r.headers,'X-Camera-Interval-Ms'));
+      const budget=Number(integer(r.headers,'X-Camera-Timeout-Ms'));
+      if(!id || !generation || acquired>=deadline || ![500,1000].includes(interval) || budget<500 || budget>5000) throw Error('metadata');
+      if(performance.now()-started>=budget) throw Error('deadline');
+      if(previous && previous.generation===generation && (id<=previous.id || acquired<=previous.acquired)) throw Error('stale');
+      clearTimeout(timeout); timeout=setTimeout(()=>abort.abort(),Math.max(0,budget-(performance.now()-started)));
+      const length=Number(r.headers.get('Content-Length'));
+      if(!Number.isInteger(length) || length<4 || length>MAX_BYTES || !r.body) throw Error('size');
+      const bytes=new Uint8Array(length), reader=r.body.getReader(); let used=0;
+      try{
+        for(;;){const part=await reader.read(); if(part.done) break;
+          if(used+part.value.length>length) throw Error('oversize'); bytes.set(part.value,used); used+=part.value.length;}
+      }finally{reader.cancel().catch(()=>{});}
+      if(used!==length || bytes[0]!==255 || bytes[1]!==216 || bytes[used-2]!==255 || bytes[used-1]!==217) throw Error('incomplete JPEG');
+      if(abort.signal.aborted || token!==epoch) throw Error('cancelled');
+      const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'})); candidate=url;
+      const decoded=new Image(); decoded.src=url; await decoded.decode();
+      if(abort.signal.aborted || token!==epoch || performance.now()-started>=budget) throw Error('cancelled');
+      v.src=url; if(shown) URL.revokeObjectURL(shown); shown=url; candidate=null;
+      previous={id,generation,acquired}; failures=0; st.textContent='playing, up to '+(1000/interval)+' fps';
+    })()]);
+  }catch(error){
+    abort.abort();
+    if(token===epoch && running){failures=Math.min(5,failures+1); retry=true;
+      st.textContent=failures===5?'camera unavailable; probing every 30 seconds':'capture failed; retrying';
+      interval=failures===5?30000:Math.min(4000,500*Math.pow(2,failures));}
+  }finally{
+    clearTimeout(timeout); if(candidate) URL.revokeObjectURL(candidate);
+    if(controller===abort) controller=null;
+  }
+  if(token===epoch && running) timer=setTimeout(()=>poll(token),retry?interval:Math.max(0,interval-(performance.now()-started)));
+}
+document.getElementById('play').onclick=play; document.getElementById('pause').onclick=pause;
+window.addEventListener('pagehide',()=>{stop(); if(shown) URL.revokeObjectURL(shown); navigator.sendBeacon&&navigator.sendBeacon('/off');});
+</script></body>)PAGE";
 
 // Pause is a bounded queued drain, so it also works during a network send.
 esp_err_t handleOff(httpd_req_t *req) {
@@ -291,14 +435,27 @@ esp_err_t handleIndex(httpd_req_t *req) {
 }
 
 esp_err_t handleCapture(httpd_req_t *req) {
+  DeliveryAttempt attempt{};
+  const auto admission = beginDelivery(attempt);
+  if (!admission.ok()) return rejectDelivery(req, admission.code);
   FrameLease frame{};
-  if (!capture(nowUs() + MAX_CAPTURE_US, frame).ok()) { httpd_resp_send_500(req); return ESP_FAIL; }
+  const auto captured = freshDeliveryFrame(attempt, frame);
+  if (!captured.ok()) {
+    // Sensor backoff has its own budget: delivery admission must not delay its exact recovery boundary.
+    endDelivery(attempt, false, captured.code != protocol::Code::not_ready && captured.code != protocol::Code::busy);
+    return rejectDelivery(req, captured.code);
+  }
   httpd_resp_set_type(req, "image/jpeg");
   httpd_resp_set_hdr(req, "Content-Disposition", "inline; filename=capture.jpg");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  esp_err_t r = httpd_resp_send(req, (const char *)frame.jpeg.data, frame.jpeg.size);
-  returnFrame(frame.id, r == ESP_OK);
-  return r;
+  char headerValues[6][32];
+  frameHeaders(req, frame, attempt, headerValues);
+  const esp_err_t sent = nowUs() < attempt.deadline ?
+      httpd_resp_send(req, (const char *)frame.jpeg.data, frame.jpeg.size) : ESP_FAIL;
+  const bool ok = sent == ESP_OK; // A complete late send cannot be retracted; lateness is counted separately.
+  returnFrame(frame.id, ok);
+  endDelivery(attempt, ok);
+  return ok ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t handleStream(httpd_req_t *req) {
@@ -308,18 +465,27 @@ esp_err_t handleStream(httpd_req_t *req) {
   char part[64];
   uint64_t streamGeneration = 0;
   for (;;) {
-    uint32_t t0 = millis();
+    DeliveryAttempt attempt{};
+    const auto admission = beginDelivery(attempt);
+    if (!admission.ok()) return ESP_FAIL;
     FrameLease frame{};
-    if (!captureFor(nowUs() + MAX_CAPTURE_US, frame, streamGeneration).ok()) return ESP_FAIL;
+    const auto captured = freshDeliveryFrame(attempt, frame, streamGeneration);
+    if (!captured.ok()) {
+      endDelivery(attempt, false, captured.code != protocol::Code::not_ready && captured.code != protocol::Code::busy);
+      return ESP_FAIL;
+    }
     streamGeneration = frame.generation;
     int n = snprintf(part, sizeof(part), "Content-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n", (unsigned)frame.jpeg.size);
-    esp_err_t r = httpd_resp_send_chunk(req, BOUNDARY, strlen(BOUNDARY));
-    if (r == ESP_OK) r = httpd_resp_send_chunk(req, part, n);
-    if (r == ESP_OK) r = httpd_resp_send_chunk(req, (const char *)frame.jpeg.data, frame.jpeg.size);
-    returnFrame(frame.id, r == ESP_OK);
-    if (r != ESP_OK) return r;   // client went away
-    uint32_t spent = millis() - t0;
-    if (spent < STREAM_FRAME_MS) vTaskDelay(pdMS_TO_TICKS(STREAM_FRAME_MS - spent));
+    esp_err_t r = nowUs() < attempt.deadline ? httpd_resp_send_chunk(req, BOUNDARY, strlen(BOUNDARY)) : ESP_FAIL;
+    if (r == ESP_OK && nowUs() < attempt.deadline) r = httpd_resp_send_chunk(req, part, n); else r = ESP_FAIL;
+    if (r == ESP_OK && nowUs() < attempt.deadline) r = httpd_resp_send_chunk(req, (const char *)frame.jpeg.data, frame.jpeg.size); else r = ESP_FAIL;
+    const bool ok = r == ESP_OK;
+    returnFrame(frame.id, ok);
+    endDelivery(attempt, ok);
+    if (!ok || nowUs() >= attempt.deadline) return ESP_FAIL;
+    const uint64_t spent = nowUs() - attempt.started;
+    const uint64_t interval = uint64_t(deliveryIntervalMs.load()) * 1000;
+    if (spent < interval) vTaskDelay(pdMS_TO_TICKS((interval - spent + 999) / 1000));
   }
 }
 }  // namespace
@@ -387,6 +553,7 @@ void startServer() {
     cfg.server_port = 80;
     cfg.ctrl_port = 32768;
     cfg.max_open_sockets = 4;
+    cfg.send_wait_timeout = SEND_WAIT_SECONDS;
     if (httpd_start(&server, &cfg) == ESP_OK) {
       httpd_uri_t index = {"/", HTTP_GET, handleIndex, nullptr};
       httpd_uri_t capture = {"/capture", HTTP_GET, handleCapture, nullptr};
@@ -407,11 +574,36 @@ void startServer() {
     scfg.server_port = 81;
     scfg.ctrl_port = 32769;
     scfg.max_open_sockets = 2;
+    scfg.send_wait_timeout = SEND_WAIT_SECONDS;
     if (httpd_start(&streamServer, &scfg) == ESP_OK) {
       httpd_uri_t stream = {"/stream", HTTP_GET, handleStream, nullptr};
       httpd_register_uri_handler(streamServer, &stream);
     } else streamServer = nullptr;
   }
+}
+
+protocol::Result configureDelivery(const DeliveryConfig& config) {
+  using protocol::Code;
+  if ((config.max_fps != 1 && config.max_fps != 2) || config.request_timeout_ms < 500 ||
+      config.request_timeout_ms > 5000 || (config.on_demand && !config.single_buffer)) return Code::invalid;
+  if (!camLock) return Code::not_ready;
+  if (xSemaphoreTake(camLock, 0) != pdTRUE) return Code::busy;
+  if (isOnline || borrowed || offPending || deliveryStats.active) {
+    xSemaphoreGive(camLock); return Code::busy;
+  }
+  deliveryConfig = config;
+  pressureStreak = healthyStreak = 0;
+  deliveryStats.interval_ms = 1000 / config.max_fps;
+  deliveryIntervalMs.store(deliveryStats.interval_ms);
+  xSemaphoreGive(camLock);
+  return Code::ok;
+}
+protocol::Result deliverySnapshot(DeliveryStats& out) {
+  if (!camLock) return protocol::Code::not_ready;
+  if (xSemaphoreTake(camLock, 0) != pdTRUE) return protocol::Code::busy;
+  out = deliveryStats;
+  xSemaphoreGive(camLock);
+  return protocol::Code::ok;
 }
 
 CameraHealth snapshot() {
@@ -458,6 +650,8 @@ const char *health() { return reason.load(); }
 
 #else
 namespace camera {
+protocol::Result configureDelivery(const DeliveryConfig&) { return protocol::Code::unsupported; }
+protocol::Result deliverySnapshot(DeliveryStats&) { return protocol::Code::unsupported; }
 CameraHealth snapshot() { CameraHealth h{}; h.state = State::absent; return h; }
 protocol::Result capture(uint64_t, FrameLease&) { return protocol::Code::unsupported; }
 protocol::Result release(uint64_t) { return protocol::Code::unsupported; }
