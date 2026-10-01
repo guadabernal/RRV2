@@ -10,13 +10,13 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 
 ## Immediate continuation
 
-T21d M3 accepted mergea368dc59bf6d1c9ab6f3a6becaaf1251169cd076, source7617822a9909c3077ac690cb15ba0a33518792cc, testedmain3a3ac5fcf4d60834d35b1951251114d5a84802c0. Independent1769 tests/16warnings184.98s/all12/ownership16, stable clean refs; gate41999 completed0. Current T21d.json is M3; initial/M1/M2 proof archives retained. No root gate running. Complete acceptance, remove/release T21d, then assign existing T12b M1 immediately. Count stays35/67 because supplemental owner work.
+T21d M3 accepted mergea368dc59bf6d1c9ab6f3a6becaaf1251169cd076, source7617822a9909c3077ac690cb15ba0a33518792cc, testedmain3a3ac5fcf4d60834d35b1951251114d5a84802c0. Independent1769 tests/16warnings184.98s/all12/ownership16, stable clean refs; gate41999 completed0. Current T21d.json is M3; initial/M1/M2 proof archives retained. No root gate running. Acceptance committedf9fdadc; T21d tree removed/lease released. T12b M1 assigned immediately, metadata basea7f559b6175ae1bbc6edb9e2d0c674657ade23a4, startup25674369501f8fe25a90f8e999b687cd7ecfa1c7 in RRV2-T12b, mapping lease reserved. Count stays35/67 because supplemental owner work.
 
 T07b retainedQUIESCENT9aac6513 and T05b retainedQUIESCENT85f12c8b have no product changes. REQ-T07b-4 and T05b-1 resolvedM3; shared portions REQ-T07b-5/T05b-2 resolved. T12b M1 must supply real legacy gap/control quality before T07b resumes; T07b must supply native current-session query before T05b resumes. All resolutions/metadata are on main.
 
 | Worker | Next task | State |
 |---|---|---|
-| task_worker_t19a | T12b M1 | QUIESCENT, assign existing fully merged mapping card/tree after metadata and lease setup. Read M1 acceptance and exact M3 ports; no broader T05b implementation. |
+| task_worker_t19a | T12b M1 | ACTIVE T12b M1 in RRV2-T12b from a7f559b; read M1/exactM3 ports, no broader T05b implementation. |
 | task_worker_t06a | T07b | BLOCKED/QUIESCENT retained tree9aac6513; wait T12b M1 accepted SHA. |
 | task_worker_t03b | none | M3 accepted; free after tree cleanup/release. |
 
