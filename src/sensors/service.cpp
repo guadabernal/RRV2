@@ -285,7 +285,7 @@ static void reconcileApplication(){
     auto &a=application;
     if(a.terminal==Code::busy){
       const int64_t now=esp_timer_get_time();
-      if(now<=0||uint64_t(now)>=a.deadline)a.terminal=Code::timeout;
+      if(now<=0||uint64_t(now)<a.deadline-5000000||uint64_t(now)>=a.deadline)a.terminal=Code::timeout;
       else if(mutationSerial.load()!=a.mutation||!control::validateReset(a.barrier).ok())a.terminal=Code::stale;
       else {protocol::Revision revision={};
         if(!control::readRevision(revision)||!sameRevision(revision,a.config.local.revision))a.terminal=Code::stale;
@@ -309,9 +309,13 @@ protocol::Result configure(const ConfigSnapshot &config,const protocol::ResetBar
   const bool same=a.state&&sameBarrier(a.barrier,barrier)&&control::configuration::equal(a.config.local,config.local);
   if(a.state&&!same&&(!a.observed||a.state!=3))return {Code::busy};
   if(same&&a.terminal!=Code::busy){
-    if(a.terminal==Code::ok){TryGuard publication(publicationLock);if(!publication.held)return {Code::busy};
-      if(invalidPublication.load()||publishedGeneration!=a.generation||!calibratedRevision.present||
-         !sameRevision(calibratedRevision.value,a.config.local.revision))a.terminal=Code::stale;
+    if(a.terminal==Code::ok){
+      protocol::Revision current={};
+      if(!control::readRevision(current)||!sameRevision(current,a.config.local.revision))a.terminal=Code::stale;
+      else {TryGuard publication(publicationLock);if(!publication.held)return {Code::busy};
+        if(invalidPublication.load()||publishedGeneration!=a.generation||!calibratedRevision.present||
+           !sameRevision(calibratedRevision.value,a.config.local.revision))a.terminal=Code::stale;
+      }
     }
     a.observed=true;return {a.terminal};
   }
@@ -637,7 +641,8 @@ uint32_t busHz(){return busCache.load();}
 uint32_t sequence(){return sequenceCache.load();}
 const imu::Sample &lastImu(){return imuLast;}
 size_t buildRangingPayload(uint8_t *p,const VL53L5CX_ResultsData &d,uint32_t seq,uint8_t state,uint8_t transition){return buildPayload(reported,p,d,seq,state,transition);}
-// No applied canonical revision or captured wire identity exists yet. Never
-// manufacture a valid typed stamp from a delayed wrapping legacy sequence.
+// Local applied calibration does not supply a captured fleet binding for a
+// delayed legacy delivery. Never manufacture a typed stamp from its wrapping
+// sequence or attach the session that happens to exist at serialization.
 bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp &){return false;}
 } // namespace sensors

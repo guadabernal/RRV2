@@ -41,7 +41,9 @@ bool snapshot(SensorSnapshot &out);
 // Loop-only copied projection. configure reserves one request/result, returning
 // BUSY while worker apply/readback is pending. Identical polls are idempotent.
 // Ok means applied calibration published under the STILL-HELD caller barrier;
-// caller prepares its grid, calls control::finishReset exactly once, then makes
+// Applied proof covers LocalConfig geometry and ToF resolution/rate only; it
+// does not claim unrelated JSON policies or IMU stream settings were applied.
+// The caller prepares its grid, calls control::finishReset exactly once, then makes
 // its no-fail grid swap. This API never consumes the barrier on success.
 // Pending failure/5s abandonment is reconciled by the ordinary loop pump using
 // captured-barrier finishReset cleanup. No hard preemption of a live driver call.
