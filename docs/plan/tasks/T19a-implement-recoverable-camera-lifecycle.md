@@ -1,6 +1,6 @@
 # T19a – Implement recoverable camera lifecycle
 
-Status: blocked | Lane: camera | Branch: task/T19a
+Status: in-progress | Lane: camera | Branch: task/T19a
 Depends on: T02g
 Original task: 19
 
@@ -78,3 +78,7 @@ Session boundary:
 - Next: Integrator assigns exact fixture migration to contracts, lands it, rebases this branch, and records resolution SHA; then resume T19a implementation and full checks.
 - Gotchas: Shared test cannot be edited here or bypassed. No implementation/tests/builds run yet; no physical claims. Author QUIESCENT pending shared migration.
 - Branch state: `task/T19a` in `/Users/gbernal/dev/RRV2-T19a`, base main `a5b7961a114f1ae17f1eada0c41ab23607c16d18`; last coordination commit `a54c019`; no implementation commit, no intended dirty/untracked files after this request commit. Outstanding REQ-T19a-1.
+
+## Integrator request resolution
+
+- Shared compatibility request resolved on main `5cd0f24029b7e2b97daa4d58dd94d00b2c68d52c` (T03b). Author was explicitly quiescent; branch rebased onto coordination `728010d`. Resume assigned implementation, exercise the new feature-specific adapter paths, and replace stale handoff next/state notes before review.
