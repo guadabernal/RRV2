@@ -104,3 +104,6 @@ Root approved public snapshot unknown-displacement clarification in D224/main9be
 ### M3 boundary fixture amendment
 
 Author checkpoint5b9f27b7a7f632fd040ed9c44db4b7d3c3a394b5, implementationb066ddafa51807eb82dd6f39b655c91b13864f10, QUIESCENT:1743pass/1metadatafail, all12/coord30/ownership15 passed. Main now preserves full card/inbox checkpoint and approves exact REQ-T21d-M3-2 ownership characterization in test_phase0_boundaries.py. Need rebase retained provider preserving all product/tests, resolve doc-only conflicts from complete main checkpoint+approval, then resume author for exact fixture+full gates. No independent submitted gate yet; no quota consumed.
+
+
+M3 resumed after boundary approval17ad98834f3b4f2d257397b1b53999f93fbbb086. Rebased HEAD73d694e4723177a5925acb943b9c3ff92e480eff; all host/contracts/inbox byte-identical to quiescent5b9f27b, only copied doc history/approval/status changed. task_worker_t03b ACTIVE to implement exact metadata fixture and rerun full gates. No other lane runnable until this provider and T12b M1; retained requesters remain quiescent. No root gate running.
