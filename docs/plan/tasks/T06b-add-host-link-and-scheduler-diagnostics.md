@@ -7,6 +7,8 @@ Original task: 6
 Owns (may edit):
 - `host/rrv2/transport/**`
 - `host/rrv2/registry/**`
+- `include/network/fleet_network.h`
+- `src/network/fleet_network.cpp`
 - `host/tests/network/test_host_diagnostics.py`
 - `docs/network/**`
 - `docs/plan/tasks/T06b-add-host-link-and-scheduler-diagnostics.md`
@@ -53,6 +55,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Provide REQ-T21b-1 generic policy-selection seams using current main types only: optional keyword-only ConnectionServer policy_factory(None preserves dynamically resolved legacy factory), plus six-argument fleetBegin configurePolicy(SessionPolicy&) callback after feature binding and before any startup; old overloads use nullptr, false disables startup. Test independent host factories, native callback/rejection and unchanged defaults. This seam must pass independently before T21b consumes it; no T21b-only method calls or negotiated behavior in this card.
 - Add deterministic clock-based tests for gap/latency counters, reconnect epochs, and metric reset behavior.
 - Test a stalled peer does not suppress other robots diagnostics.
 - Provide a read-only host-interface diagnostic procedure without router reconfiguration.
@@ -67,6 +70,8 @@ Session boundary:
 - Dependencies must be `done` on main, not merely implemented on another worktree. One active card per lane; Phase 0 admits only one active card total.
 
 ## Blocked / Requests
+
+- Integrator assigns network-owned portion of REQ-T21b-1 (request983ca9f): exact native paths above and existing transport owner implement inert generic selection. T21b owns policy/options/runtime consumer; this card compiles and merges independently against existing main SessionPolicy.
 
 - None at setup. Format new requests as `REQ-T06b-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
