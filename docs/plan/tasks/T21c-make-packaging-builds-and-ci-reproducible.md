@@ -16,6 +16,9 @@ Owns (may edit):
 - `src/main.cpp`
 - `host/rrv2/__init__.py`
 - `host/tests/contracts/test_packaging.py`
+- `host/tests/foundation/native_network_binding.cpp`
+- `host/rrv2/config/schema.py`
+- `docs/development.md`
 - `docs/plan/tasks/T21c-make-packaging-builds-and-ci-reproducible.md`
 - `docs/plan/decisions/T21c/DECISIONS.md`
 
@@ -49,6 +52,8 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Resolve REQ-T07a-1 (request310aaa1) in exact native_network_binding.cpp: explicit RRV2_NETWORK_DEADLINES_VERSION marker, absent selects exact original timing, version1 selects5s no-progress/independent configured handshake edges (fixture4567ms), unknown versions reject. Preserve every other identity/drain/storage/reconnect/policy assertion and all22 scenarios; pass independently on current main before T07a activation.
+- Installed wheel must resolve bundled authoritative offline config schemas without a repository checkout; schema.py is granted only resource discovery for packaging, not validation/schema semantic changes. Test installed schema validation and headless CLI outside the source tree. Document clean locked environment commands, Node/native compiler prerequisites and supported Python/Tk constraints in docs/development.md.
 - Provision and pin the Node.js test runner for T20a embedded-page fault tests (locally validated v26.5.0), expose it on PATH in clean environments/CI, and record its version. It is a test-tool prerequisite, not a product runtime dependency; missing Node must fail clearly without skipping tests.
 - Add clean-environment import/CLI smoke tests and document supported Python/Tk versions.
 - CI supplies non-operational credentials and runs loopback tests and the full build matrix without uploads.

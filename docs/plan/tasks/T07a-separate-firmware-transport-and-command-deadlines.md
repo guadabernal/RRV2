@@ -9,6 +9,7 @@ Owns (may edit):
 - `include/network/**`
 - `host/tests/network/test_firmware_liveness.py`
 - `host/tests/network/liveness_harness.cpp`
+- `host/tests/network/diagnostics_harness.cpp`
 - `docs/plan/tasks/T07a-separate-firmware-transport-and-command-deadlines.md`
 - `docs/plan/decisions/T07a/DECISIONS.md`
 
@@ -53,6 +54,8 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- REQ-T07a-1 grants only deadline compatibility branches in prior diagnostics_harness.cpp; preserve all other27 scenarios/assertions. Shared native_network_binding.cpp compatibility must land independently through T21c before activation. The explicit version marker retains exact legacy/new expectations and rejects unknown versions.
+- Use bounded network-owned settings: defaults5s connect, independent5s handshake,5s no-send-progress and10s peer silence; honor existing active connect_timeout_ms projection. Document which settings are actually applied; JSON write_timeout_ms is not implicitly peer death, and unprojected JSON fields must not be claimed active.
 - Add fake-clock tests for progress during a long transfer, 3 s latency spikes, and genuine 5-10 s silence thresholds.
 - Any valid inbound packet counts as link activity without renewing motor authority.
 - Test independent handshake timing, timer wraparound, and supplementary TCP keepalive setup.
