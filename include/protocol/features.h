@@ -10,6 +10,19 @@
 #include "protocol/contracts.h"
 #endif
 namespace protocol {
+// Protocol-only projection; the control/config owner retains full resolved fields.
+enum class ConfigReadiness : uint8_t { unconfigured, validated, staged, active, mismatch, failed };
+struct PolicyConfig {
+  uint64_t robot_id;
+  Revision revision;
+  ConfigReadiness readiness;
+  uint32_t connect_timeout_ms;
+};
+inline bool valid(const PolicyConfig &v) {
+  return v.robot_id && v.readiness <= ConfigReadiness::failed &&
+    v.connect_timeout_ms >= 100 && v.connect_timeout_ms <= 60000 &&
+    (v.readiness != ConfigReadiness::active || (v.revision.config_epoch && v.revision.calibration_revision && !zero(v.revision.active_hash)));
+}
 struct RequestMeta { Identity identity; uint32_t command_seq; };
 inline bool valid(const RequestMeta &v) { return valid(v.identity); }
 enum class ConfigAction : uint8_t { begin, chunk, commit, abort };
@@ -180,6 +193,7 @@ inline Result unsupported(const FeatureRequest &, FeatureReplyBuffer &) { return
 inline Result unsupported(const WireReservation &, FeatureReplyBuffer &) { return {Code::unsupported}; }
 inline Result unsupported(const FeatureEvent &) { return {Code::unsupported}; }
 inline Result unsupported(StateSample &) { return {Code::unsupported}; }
+inline bool absent(PolicyConfig &) { return false; }
 inline bool absent(Revision &) { return false; }
 inline bool absent(uint8_t, uint8_t, uint32_t, SampleStamp &) { return false; }
 struct FeatureHooks {
@@ -189,6 +203,7 @@ struct FeatureHooks {
   bool (*read_revision)(Revision &) = absent;
   Result (*capture_state)(StateSample &) = unsupported;
   bool (*sample_stamp)(uint8_t, uint8_t, uint32_t, SampleStamp &) = absent;
+  bool (*read_config)(PolicyConfig &) = absent;
 };
-inline bool valid(const FeatureHooks &v) { return v.control && v.navigation && v.received && v.read_revision && v.capture_state && v.sample_stamp; }
+inline bool valid(const FeatureHooks &v) { return v.control && v.navigation && v.received && v.read_revision && v.capture_state && v.sample_stamp && v.read_config; }
 } // namespace protocol
