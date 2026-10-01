@@ -284,3 +284,7 @@ M13 scope accepted at main `a83b0cd` and assigned; its seven provider paths excl
 ### Integrator pending-provider checkpoint
 
 Author e33dc9064178ba0786eaa5230554a964820337ae explicitly BLOCKED/QUIESCENT, clean/no processes.52 new actual-source tests plus99 prior passed, all12/+2 current builds and coordination30 passed. Await accepted M13; root will rebase/resume for exact shared seam adaptation and full acceptance. Initial done dependency remains accepted; no current full-host claim.
+
+### Integrator REQ6 provider accepted
+
+REQ-T11b-6 resolved by accepted M13 mergec2fce47794092a5a0cf29d8e1f3b4d46a47e7e97: root2433tests/all12/ownership10 stableclean. Main now supplies sensorFleetFake alias, strict external-control guard and future-complete value-aware provider tests. Retained e33dc906 remains quiescent; root will rebase and explicitly resume only owned newtest adaptation plus final exact fullhost/all12/Plusmode1/CAMmode2/coordination/ownership. InitialM1 independent evidence remains historical until this final integrated run. No provider import, assertion waiver or expanded scope needed.

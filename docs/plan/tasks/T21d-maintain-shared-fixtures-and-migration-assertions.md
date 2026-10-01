@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -702,3 +702,13 @@ Root will rebase retained tree onto this amendment (including accepted T09a), th
 - Next: Integrator mirror/rebase/independent final-source host/all12/ownership gate and merge if accepted; then resolve T11b REQ6/T13a REQ2 with accepted provider SHA and resume their actual consumer integration. No unresolved author request or product blocker. Do not claim configured sensor/grid or physical acceptance from synthetic fixture tests.
 - Gotchas: Type completeness is detected from actual public headers, not a future-owner version guess. Default grid evidence is deliberately unavailable and mutating operations trap; sufficient capacity must not manufacture readiness. Successful sensor settings leave the genuine barrier held for the one existing consumer finalizer. All author setup/focused/full/build/coordination processes have exited; final process inspection found no pytest/PIO author process. No further source changes after the frozen gate; only this final card/inbox evidence follows.
 - Branch state: `/Users/gbernal/dev/RRV2-T21d`, `task/T21d`; tested rebase base **d031cba07cf36e02b74cb2e41eb352dc541473da**, root resume HEAD842ae04e9854c112840f08ab0aaa371fa20eb72e; original startup2c9549906fe76d1f0435eca3b25a6e80763580f9 on a83b0cda19a7e2b208491a74c53e794245aceec9. Last implementation **c624f8636fddc58625bcbe666a96b8269b38d79c**. This final handoff commits all intended remaining card/inbox changes; no intended dirty/untracked files or active author processes remain. **M13 REVIEW / QUIESCENT** after final commit, exact review SHA reported separately. No further commands, edits or amendments until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `bdf441adefecff31f363cacde22056b934032cb8`; tested main `665e25cbe2b49661325fbcd0422e84ca7e1c0f87`; merge `c2fce47794092a5a0cf29d8e1f3b4d46a47e7e97`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M13 independent acceptance
+
+Accepted mergec2fce47794092a5a0cf29d8e1f3b4d46a47e7e97, sourcebdf441adefecff31f363cacde22056b934032cb8/testedmain665e25cbe2b49661325fbcd0422e84ca7e1c0f87. Rootgate52541:2433passed16warnings323.27s/all12/ownership10, stableclean. Clean7commit rebase preserved all10 submitted files byte-identical01c6294. Exact eight provider paths only; prior loop/worker IMU assertion retains its semantics under the approved fake alias. Fixture/docs only, no new opt-in or configured production proof claimed. CurrentT21d.json=M13; M12 archived. REQ-T11b-6 andREQ-T13a-2 provider resolved, consumer configured integration remains unaccepted. No submitted correction quota used.

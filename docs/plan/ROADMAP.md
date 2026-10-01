@@ -478,4 +478,4 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M13 | review | Exact REQ-T13a-2/REQ-T11b-6 native docs and shared fixture support; both requesters quiescent, network disjoint. |
+| T21d | M13 | done | Exact REQ-T13a-2/REQ-T11b-6 native docs and shared fixture support; both requesters quiescent, network disjoint. |

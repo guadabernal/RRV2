@@ -5,13 +5,13 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-42 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b, T11a, T08b, T11b and T09a. T21d supplemental M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11 and M12 are also independently accepted. Canonical decisions through D309; QUESTIONS Q001–Q014. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+42 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b, T11a, T08b, T11b and T09a. T21d supplemental M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11 and M12 are also independently accepted. Canonical decisions through D312; QUESTIONS Q001–Q014. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-42/67 accepted plus T21d M1–M12. Latest T09a merge8fae71ba0dbf85343039732610fe18af4b24a5ab/acceptance794ab29: root2369tests385.16s/all12/ownership11/actualPlusmode1 12.72s/CAMmode2 15.16s, stableclean. Removed/released. D001–D309/Q001–Q014. No rootgate running; main may advance until next rootgate.
+42/67 accepted plus T21d M1–M13. Latest T09a merge8fae71ba0dbf85343039732610fe18af4b24a5ab/acceptance794ab29: root2369tests385.16s/all12/ownership11/actualPlusmode1 12.72s/CAMmode2 15.16s, stableclean. Removed/released. D001–D312/Q001–Q014. No rootgate running; main may advance until next rootgate.
 
 - worker_t03b ACTIVE T21d M13, sourcec624f8636fddc58625bcbe666a96b8269b38d79c on main amendmentd031cba07cf36e02b74cb2e41eb352dc541473da. Exact8providerpaths/card/inbox; granted last oldalias assertion changed only fleet==nullptr→sensorFleetFake==nullptr. Rootrebase842ae04 preserved8source/inbox bytes fromcheckpoint2de7ff2 through2inspectedcard-onlyconflicts. Corrected focused210passed48.60s/all12 75.661s/coord30 31.467s/ownership10; fullhostauthor44328 ~50%clean. Logs /tmp/T21d-M13-final-{pytest,builds,coordination}.log. Awaitreview/quiescence, rootinspect/rebase/fullgate; fixture-only no new opt-ins. Earlier2415pass/2aliaserrors remains historical, not submitted failure.
 - worker_t19a ACTIVE limited T13a pure grid/odometry/ray/aging kernel at ../RRV2-T13a/task/T13a rootresume fc1d78416aff459491a0d7d31b47c574aacf5f5c on main164123848d844b523c72bba760ba3e41ed171acb. Two inspectedcard-onlyconflicts preserved fullrequests/rootgrant, inboxbyteidentical. Exact local_grid.h/cpp andtest_local_grid.py/grid_harness.cpp/card/inbox only; service.h/cpp remaininert, no marker or unacceptedprovider imports. Fullconfiguredintegration still awaitsM13/M1. Haveworkercheckpoint/quiesce kernel before switching backtoM1 fullintegration afterM13accepted.
@@ -100,3 +100,9 @@ T13a author may implement only actual pure grid/odometry/ray kernel and owned te
 ## M13 submitted for independent gate
 
 Author01c6294fc7b1a967a4d42c6fd47f9bb5eb150350 explicitly REVIEW/QUIESCENT clean/no processes, testedsourcec624f863 onbased031cba.2433host342.24s/210focused/all12 75.661s/coord30/ownership10. Root reviewed8exactproviderfiles and fullhandoff/inbox with no remaining known blocker. Mirrorinitialdone/suppreview now; rootrebase, verifybyteidentity then fullgate. Holdmainfixed during gate/merge; fixture-only nooptins. T13a purekernel remainsactive, serviceinert.
+
+## M13 accepted, next startup/resumption
+
+M13 accepted mergec2fce47794092a5a0cf29d8e1f3b4d46a47e7e97, root2433tests323.27s/all12/ownership10 stableclean, sourcebdf441adefecff31f363cacde22056b934032cb8/main665e25c; all10submittedfilesbyteidentical. Fixtureonly/nooptins. D310–312. Finish called once; remove/release cleanT21d after this commit then helperstartT09b immediately. worker_t06a has concrete request prep; M14 remains unassigned until its committed request.
+
+T13a kernel author41focused3.79s inclsanitizers/8host-odomseeds/16geometrycombinations, now16samplehistory/stickycurrentcountdiscontinuity, preparing clean checkpoint. Wait explicitquiescence, mirrorfullcard/request2providerresolution with aboveSHA, then rootrebase/resume retainedT11bM1 e33dc906 for acceptedguard/alias adaptation andfinalgates. T11b maincard already recordsREQ6resolution; supplemental status remainsblocked until explicitassignment. Rootnoactivegate afterM13acceptance.
