@@ -1,6 +1,6 @@
 # T08a – Implement firmware reconnect state machines
 
-Status: blocked | Lane: network | Branch: task/T08a
+Status: in-progress | Lane: network | Branch: task/T08a
 Depends on: T07b
 Original task: 8
 
@@ -114,3 +114,7 @@ Session boundary:
 ## Provider/ownership resolutions
 
 - Accepted T21d M6 merge `5d1d9bd5e52043e348e1bd978ffa8bbda16ac36f` resolves REQ-T08a-1 with additive public SDK disconnect signature and independent default/explicit/instrumented-failure checks. Main2a2f286f5f3fe769cc0826f31d2a919ebf3633c6 resolves REQ-T08a-2 exact network query fixture ownership. Both requests resolved; resume only after integrator rebase/assignment. Actual bounded radio cancellation and retry behavior remain this card, not a fake-derived hardware claim.
+
+## Integrator accepted-provider resumption
+
+- Rebased retained request-only branch onto main `44e6edcd7de31ac164cbf9ea53578ae19e1ce312`. Both inspected card-only conflicts restored complete authoritative main card, preserving requests, exact Owns and accepted provider resolutions. Decision inbox is byte-identical to d7ceb341; no product/test implementation existed. REQ1 resolved by M6 merge5d1d9bd5e52043e348e1bd978ffa8bbda16ac36f and REQ2 by exact grant2a2f286f5f3fe769cc0826f31d2a919ebf3633c6. Resume actual assigned reconnect implementation, fixed total SDK-bootstrap window and unchanged current-session query semantics. Full host/all12/2opt-in/coordination/ownership remain mandatory; no gate waived.

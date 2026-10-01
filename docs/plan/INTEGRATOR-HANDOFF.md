@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-36 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a and T07b. T21d supplemental M1, M2, M3, M4 and M5 are also independently accepted. Canonical decisions through D251; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+36 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a and T07b. T21d supplemental M1, M2, M3, M4, M5 and M6 are also independently accepted. Canonical decisions through D251; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -79,3 +79,7 @@ Exact existing network diagnostics_harness.cpp/liveness_harness.cpp retry assert
 
 After T08a ownership amendment, main boundary suite91passed2.53s using a new isolated ignored `host/.venv-fleet/integrator` environment installed by `UV_PROJECT_ENVIRONMENT=host/.venv-fleet/integrator /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups`. Main's pre-existing host/.venv is Python3.9: accidental initial boundary invocation there produced11 environment failures/80passes (unsupported union/StrEnum). It was left unchanged; no source/test fixes. All prior independent gates used their task-local Python3.12 environments, unaffected. For root-only future checks use the new integrator environment; task gates retain the exact AGENTS command in their own locked environments.
 
+
+## Current resumption override
+
+M6 acceptance committed44e6edc, tree removed and contracts lease released. T08a rebased onto44e6edc and explicitly resumed in its retained worktree after two inspected card-only conflicts; decision inbox unchanged fromd7ceb341, no product existed. Both requests resolved. worker_t06a owns actual network implementation; worker_t19a continues T05b final audit/gates (owned demand suite23passed; earlier focused344passed/one delayed_drain STATE wait failure passed immediately in isolation, retained for full regression review). worker_t03b quiescent/unassigned. No root gate currently running. After explicit QUIESCENCE no worker edits/amends or commands are permitted during integration; M6 handoff-only amendment invalidated a gate and required full restart.
