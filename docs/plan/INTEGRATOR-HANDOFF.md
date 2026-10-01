@@ -84,3 +84,7 @@ Read-only worker_t03b audit complete/QUIESCENT. Root granted exact network diagn
 ### Root-only metadata check environment
 
 After T08a ownership amendment, main boundary suite91passed2.53s using a new isolated ignored `host/.venv-fleet/integrator` environment installed by `UV_PROJECT_ENVIRONMENT=host/.venv-fleet/integrator /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups`. Main's pre-existing host/.venv is Python3.9: accidental initial boundary invocation there produced11 environment failures/80passes (unsupported union/StrEnum). It was left unchanged; no source/test fixes. All prior independent gates used their task-local Python3.12 environments, unaffected. For root-only future checks use the new integrator environment; task gates retain the exact AGENTS command in their own locked environments.
+
+## Latest scheduler checkpoint — T08a request provider
+
+T08a BLOCKED/QUIESCENT d7ceb341ff2b1bc652b4d0295d23dd9a6159afcc, request-only, no product/tests. Complete card/inbox mirrored to main. REQ2 exact native query retry fixture scope granted; REQ1 assigned T21d M6 additive SDK WIFI disconnect fake only with independent owned signature test. T21d previous branch fully merged/tree absent/lease absent; reattach/ff-only/reserve and dispatch worker_t03b after assignment commit. T21d-M5.json archives preceding proof. T05b ACTIVE untouched disjoint paths. D249 latest decision. After accepted M6 resolve REQ1 and rebase/resume retained T08a; no new card.

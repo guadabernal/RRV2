@@ -290,7 +290,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
 | T07b | network | done | `task/T07b` | T07a, T21d, T05a, T12b |
-| T08a | network | in-progress | `task/T08a` | T07b |
+| T08a | network | blocked | `task/T08a` | T07b |
 | T08b | network | todo | `task/T08b` | T08a |
 | T09a | network | todo | `task/T09a` | T08b |
 | T09b | network | todo | `task/T09b` | T09a |
@@ -442,3 +442,5 @@ T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T
 | T21d | M4 | done | Exact REQ-T07b-6 deadline/serialized receipt assertions only; T07b blocked and quiescent until accepted provider. |
 
 | T21d | M5 | done | Exact REQ-T07b-7 HELLO/legacy ACK fixture migration; T07b and T05b quiescent pending accepted provider. |
+
+| T21d | M6 | in-progress | Exact REQ-T08a-1 additive public SDK disconnect fake; T08a quiescent, T05b concurrent in disjoint owned files. |

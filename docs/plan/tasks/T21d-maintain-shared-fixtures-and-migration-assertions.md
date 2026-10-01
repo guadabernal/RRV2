@@ -359,3 +359,12 @@ M5 status: done; original and M1–M4 accepted baselines remain done.
 ### M5 acceptance summary
 
 - Accepted merge `72270ec9bd961fec08e4cd2f2bb974c5296afa93`, source `f95199f9e1867664ea51e63c902df0c26005fe79`, tested main `62b553912e9d9fa38b316b4c50a2a354158a6bee`: independent1867 tests/16warnings189.85s, all12 builds, ownership8, stable clean refs. Current T21d.json is M5; T21d-M4.json archives preceding proof. Exact fixture-only migration, no new product/native opt-in claim. REQ-T07b-7 resolved.
+
+## Maintenance M6 — REQ-T08a-1 additive SDK disconnect adapter
+
+M6 status: in-progress; original and M1–M5 acceptance remain done.
+
+- Exact editable scope is only `host/tests/foundation/test_native_network_binding.py`, its shared WIFI string addition of public `bool disconnect(bool wifioff=false, bool eraseap=false)` compatible with pinned Arduino2.0.17, and an independent compile/signature/unchanged-fake characterization in `host/tests/contracts/test_reconnect_sdk.py`; this card and inbox. No other historical Owns path is assigned. No production, protocol, native_network_binding.cpp assertion, timeout, existing behavior expectation, or unrelated fake API change.
+- Consume exact REQ-T08a-1 checkpointd7ceb341ff2b1bc652b4d0295d23dd9a6159afcc mirrored to main. Add public fake method returning bool and permitting owner-local instrumentation of false/false cancellation. Keep all prior consumers unchanged. Independently compile both explicit false/false and default-argument signature; fake supports software checks only, never claims actual driver cancellation. T08a supplies actual-source cancellation/order/no-erase/no-radio-off and retry ownership regressions.
+- Pinned real SDK source package3.20017.241212+sha.dcc1105b: WiFiSTA.cpp:347–367 disconnect supports false/false via esp_wifi_disconnect, begin223–281 cannot prove matching-config old attempt cancellation. One-time SDK bootstrap interpretation belongs T08a; provider does not implement radio retries.
+- Full host/all12/coordination/ownership, clean committed handoff/decisions and explicit REVIEW/QUIESCENT before root independent rebase/gate. No new card or native opt-in product claim. T08a remains blocked until merge; T05b may continue because neither exact nor historical Owns intersects its assigned source/test paths. Root verified retained previous T21d branch fully merged and no active contracts lease/tree before startup.

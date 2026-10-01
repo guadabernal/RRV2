@@ -1,6 +1,6 @@
 # T08a – Implement firmware reconnect state machines
 
-Status: ready | Lane: network | Branch: task/T08a
+Status: blocked | Lane: network | Branch: task/T08a
 Depends on: T07b
 Original task: 8
 
@@ -11,6 +11,7 @@ Owns (may edit):
 - `host/tests/network/reconnect_harness.cpp`
 - `host/tests/network/diagnostics_harness.cpp`
 - `host/tests/network/liveness_harness.cpp`
+- `host/tests/network/test_host_heartbeat_native.py`
 - `docs/plan/tasks/T08a-implement-firmware-reconnect-state-machines.md`
 - `docs/plan/decisions/T08a/DECISIONS.md`
 
@@ -78,10 +79,34 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T08a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T08a` from main `1ce9448141a7df9e52203bc3da0113f35b3b906b` at `/Users/gbernal/dev/RRV2-T08a`. Start commit contains coordination only; no implementation yet.
 
 ## Integrator pre-assignment compatibility audit
 
 - Read-only owner audit found exact historical fixed2s retry assertions in diagnostics_harness.cpp:126,145,203,227,231–232 and liveness_harness.cpp:115,197. These two existing network-owned harnesses are additionally granted only for retry timing assertions/setup required by this card. Preserve diagnostics causes/identities/STOP counts, all liveness and motion deadlines, and session/boot invariants. New retry policy must independently prove exact seeded distribution/cap/reset/attempt ownership; do not replace assertions with unchecked sleeps or remove reconnect evidence.
 - Shared foundation native_network_binding.cpp:194,226,234,258,261 advances2s before later work, but a first bounded retry may already satisfy these scenarios. Reproduce against actual chosen policy before requesting any contracts migration; these paths remain read-only. Existing test_native_network_binding.py SDK supplies deterministic esp_random, WiFi state/events, begin and setAutoReconnect(bool); no SDK blocker or wire identity change was demonstrated.
 - This amendment grants ownership for future assignment only. T07b must first be independently accepted; no T08a implementation has started and no new prerequisite card is created.
+
+
+## Concrete pre-implementation requests
+
+- **REQ-T08a-1 — additive public SDK disconnect adapter** | Target: existing contracts owner T21d via integrator amendment. Exact path: `host/tests/foundation/test_native_network_binding.py`, only its shared `WIFI` fake string; add public `bool disconnect(bool wifioff=false, bool eraseap=false)` compatible with pinned Arduino2.0.17. Production will call only `WiFi.disconnect(false,false)` to cancel an expired radio association/IP attempt before scheduling/restarting the next one; this neither disables the radio nor erases saved AP configuration. Do not change production SDK, protocol, global expectations, existing assertion coverage, or unrelated fake APIs.
+  - Concrete evidence: compiled a temporary minimal TU using this exact shared `WIFI` string with `<stdint.h>` and `void expired_attempt() { WiFi.disconnect(false,false); }`. `clang++ -std=c++11 -fsyntax-only` failed with exactly `error: no member named 'disconnect' in 'Wifi'` (exit1). No private fallback or foreign edit was introduced. Installed pinned `WiFiSTA.cpp:347–367` implements this method via `esp_wifi_disconnect`; `begin` at223–281 does not cancel a matching-config ongoing attempt and can fail its connect while an old attempt remains. Thus simply calling begin again cannot prove bounded cancellation/nonoverlap.
+  - Proposed provider acceptance: additive fake compiles the actual public signature, returns bool, and permits owner-local instrumentation of disconnect(false,false) without changing old baseline behavior/assertions. Existing native shared/full tests and all builds must pass independently before consumer resumes. T08a owned actual-source tests will assert expired-attempt cancel precedes the next app begin, no erase/radio-off flags, no cancellation on TCP-only failure, no app attempt overlap, and unchanged STOP/session/diagnostic semantics. Resolution: **pending**, blocks dependent radio implementation/full regression.
+
+- **REQ-T08a-2 — exact existing native reconnect/query test migration grant** | Target: integrator grants T08a only reconnect identity setup/assertions in `host/tests/network/test_host_heartbeat_native.py`, scenario `query`/adjacent `query-exhaustion` retry setup around lines69–77. Its SDK deliberately fixes esp_random=101; current assertion requires the immediately next reconnect to reuse the same session ID. T08a acceptance instead requires a changed reconnect session ID, including an immediate random collision; boot remains stable.
+  - Proposed correction: test the real reconnect obtains a different nonzero session ID and a greater generation under the fixed RNG, while preserving the public query's repeated-wire-ID protection with an isolated repeated-ID scenario. One possible faithful case is a third actual reconnect: fixed RNG101, previous101→fallback102, then RNG101 is different from immediately prior102 but repeats the first wire identity, with a strictly greater generation. Explicit isolated collision injection is also acceptable if needed; never change the production query to infer connection generation from wire IDs. Preserve all active-v2 gates, false-output immutability, retirement, side-effect absence and exhaustion checks; existing heartbeat behavior is untouched. No test path is edited until the exact grant lands. Resolution: **pending**, blocks changed session-generation behavior/full regression; no new card required.
+
+## Request checkpoint handoff — BLOCKED / QUIESCENT
+
+- Done: Verified helper-created task/T08a worktree; read current AGENTS/ROADMAP/card, network source/interfaces/source map/boundaries/decisions/integration and actual installed pinned SDK read-only. Created isolated Python3.12.13 environment and locked editable project/dependencies using `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups` (PASS). No production or test implementation has started.
+- Done: Found the pinned Arduino2.0.17 / IDF4.4.7 source nuance: WiFiGeneric.cpp:1036,1077–1094 contains one unconditional first_connect bootstrap subattempt, even with recurring auto-reconnect disabled. Integrator approved one **application-owned recurring** radio schedule, with at most that SDK bootstrap subattempt contained in the same bounded association/IP attempt window. This is not permission to run two recurring owners or claim setAutoReconnect(false) suppresses bootstrap.
+- Next: Integrator routes additive SDK fake to existing contracts owner, grants exact native query test scope, records accepted provider SHA, then explicitly resumes this same worktree. Implement independent bounded equal-jitter capped-exponential WiFi/TCP retry state; fixed total radio attempt window never extended by SDK events; cancel old radio attempt before next application begin; reset only on the appropriate successful layer; close old socket before new TCP attempt; keep boot stable and immediately previous session IDs distinct. Add deterministic seeded bounds/distribution/cap/reset/wrap/AP-missing/IP-restored/TCP-refused/ownership/identity tests using actual native source, with documented one-time SDK bootstrap modeling. Then full host/all12/2opt-in/coordination/ownership and review handoff.
+- Gotchas: The shared fixed2s TCP timing assumptions have **not** produced a demonstrated failure and no amendment is requested for them. Existing owned diagnostics/liveness retry assertions may change only within granted timing/setup scope. Current-session query signature and semantics remain unchanged for concurrent T05b. No speculative SDK expansion, radio setting/partition change, wire field, hardware operation, credentials access/copy or new task card. No full tests/builds are claimed from this request-only checkpoint.
+- Checks: Request checkpoint ownership passed2 owned documentation paths; `git diff --check` passed. The minimal SDK compile failure is deliberate prerequisite evidence, not a submitted full-gate failure. Full host/firmware/coordination gates remain pending implementation.
+- Branch state: existing `/Users/gbernal/dev/RRV2-T08a`, `task/T08a`, base `1ce9448141a7df9e52203bc3da0113f35b3b906b`; helper start `3319c888c250af9121fa1e1340e3ef2150fda6d9`. This request/decision/handoff commit has only the two owned documentation paths. No implementation commit, no dirty/untracked intended files after commit, no running task-owned process. REQ-T08a-1/-2 pending. **BLOCKED / QUIESCENT** for exact owner amendments.
+
+## Integrator exact request approval
+
+- REQ-T08a-2: grants only query/query-exhaustion reconnect setup and identity assertions in test_host_heartbeat_native.py. Require adjacent reconnect session IDs differ under RNG collision, while a third actual reconnect or isolated forced collision still proves repeated wire identity has a strictly newer independent generation. Preserve every query gate/false-output/retirement/exhaustion and heartbeat assertion. Resolution is this main ownership amendment; consume after provider rebase.
+- REQ-T08a-1 routes to T21d M6 additive shared SDK fake only. T08a remains blocked/quiescent until accepted provider SHA and explicit resumption. T05b continues in disjoint control/sensor paths; public native query unchanged.
