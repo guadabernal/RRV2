@@ -45,3 +45,7 @@ Fresh worktree: `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv 
 Exact host: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`. Main's original Python3.9 host/.venv is untouched; root metadata environment is ignored host/.venv-fleet/integrator Python3.12. All12 PIO environments/dummy flags are in AGENTS/gate helper. Never upload.30 coordination tests; run them when scripts change. Validate plan/diff each integration. Use checked subprocess calls so a failed validator cannot be followed by an accidental commit/rebase. Dependency changes require regenerating the overlap count table as well as Mermaid/status metadata.
 
 Send concise progress about every60seconds; waits at most55seconds. Keep main/current SHAs and source evidence in cards; do not claim omitted gates or physical proof. Preserve queued user steering and continue after compaction.
+
+## Latest T09b checkpoint supersedes active author note
+
+T09b abed8adcec25a34cbd85fe53bf96a5ba5978efa8 BLOCKED/QUIESCENT, tests c36be52827a399bb5491fe02f5a638d0b3710254.290network48.83s, ownership9/diff/planpass; exactREQ4two-countmigrationcomplete. REQ3stillawaitsM15. Root mirrored fullcard/blockedledger; noauthorprocesses. Worker06 now boundedread-onlyT13a lifecycleaudit only, noedits. M15authorfullhoststillrunning/all12+coordpassed, source77dc82ff67e04c15894ddf3afcf32d1dc60fc1d4 exact4fixturelines. Rootreviewverifieddiff. T13a99native tests/firstPlusbuild, auditingfullstack/static<=32KiB beforefinalgates.

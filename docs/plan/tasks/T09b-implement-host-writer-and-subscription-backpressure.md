@@ -1,6 +1,6 @@
 # T09b – Implement host writer and subscription backpressure
 
-Status: in-progress | Lane: network | Branch: task/T09b
+Status: blocked | Lane: network | Branch: task/T09b
 Depends on: T09a
 Original task: 9
 
@@ -165,11 +165,11 @@ Dependency impact: final T09b full-suite/review submission remains blocked until
 
 ## REQ-T09b-4 — narrow former network writer-capacity assertion grant
 
-Status: unresolved; target integrator for exact T09b ownership amendment (or existing contracts owner if preferred). Exact path `host/tests/network/test_host_liveness.py`, only `test_bounded_contenders_cancel_before_reservation_and_replacement`.
+Status: resolved by exact ownership approval main342d5bafb4654563e774f24309d95f119145b36c; implemented c36be52827a399bb5491fe02f5a638d0b3710254. Exact path `host/tests/network/test_host_liveness.py`, only `test_bounded_contenders_cancel_before_reservation_and_replacement`.
 
 The scenario creates20 ordinary typed authority requests behind one blocked writer. It waits for12 rejected tasks and8 ordinary contenders. T09b's required STOP reserve admits at most7 ordinary contenders and keeps one of the total8 for priority STOP, so expected counts become13 rejected and7 contenders. Preserve all current BUSY results, no pre-reservation assignment/sequence mutation, cancellation, stale replacement/old writer close/successor untouched and freshness assertions. No global MAX_WRITERS increase, issued-correlation eviction, delay/deadline change or policy identity change. The actual owned runtime STOP test proves the eighth admission slot remains available for STOP and sequence/active bytes stay immutable; ACK backlog separately preserves7 ordinary+1 STOP within8 total. Root may grant only this exact assertion migration after quiescence; this request grants no current edit permission.
 
-Evidence: initial network run **255 passed/1 failed in45.31s**, `/tmp/T09b-network1.log`; same exact failure in full report above. Dependency impact: final T09b checks wait for main ownership amendment or accepted provider fixture migration, then author performs granted correction. Resolution SHA: pending.
+Evidence: initial network run **255 passed/1 failed in45.31s**, `/tmp/T09b-network1.log`; same exact failure in full report above. Dependency impact: final T09b checks wait for main ownership amendment or accepted provider fixture migration, then author performs granted correction. Resolution SHA: 342d5bafb4654563e774f24309d95f119145b36c (scope grant); c36be52827a399bb5491fe02f5a638d0b3710254 (two-count migration).
 
 ## Full integration request checkpoint — 2026-10-01
 
@@ -183,3 +183,16 @@ Evidence: initial network run **255 passed/1 failed in45.31s**, `/tmp/T09b-netwo
 ## Integrator exact fixture routing
 
 Checkpoint5b7dcd367fc19e3f6687ea8a53671c54ae1b010b explicitly BLOCKED/QUIESCENT; sourcefe26887/41focused/coord30/ownership8. REQ3 assigned existing contracts T21d M15, exactly four shared test setups with explicit submit_consumer=None and unchanged assertions. REQ4 approved: T09b owns only the two numeric expected-count changes in test_bounded_contenders_cancel_before_reservation_and_replacement (12→13 rejected;8→7 ordinary contenders) within test_host_liveness.py; no other scenario/assertion edits. Historical T07b→T09b same-lane sequencing prevents concurrent edits. Record this approval commit as REQ4 resolution after root rebase. Root may explicitly resume owned completion while disjoint M15 proceeds; shared REQ3/fullhost acceptance still awaits accepted provider SHA. No newcard, sourcefallback or submitted gate failure quota.
+
+### Root independent completion resumption
+
+REQ4 exact two-count migration approved by main342d5ba; record resolution and apply only granted scenario. REQ3 still awaits accepted M15, which owns only four disjoint shared fixture setups. Resume remaining owned integration/edge tests and granted fixture now; do not import unmerged M15 or claim fullhost acceptance before provider lands. Quiesce with coherent checkpoint for final rebase/fullchecks.
+
+
+## Owned completion checkpoint pending M15 — 2026-10-01
+
+- Done: Read root-rebased card/grant and accepted contract context. REQ4 resolved by main342d5bafb4654563e774f24309d95f119145b36c; changed only12→13 rejected requests and8→7 ordinary contenders in the exact granted test_host_liveness scenario. No other previous-network assertion or scenario changed. Added23 owned integration cases for malformed/oversized/noncanonical/group-mismatched closed values, no hidden callback admission, exact byte accounting and atomic oversized latest rejection, context cap and independent subscribers, retirement/replacement/closed writer/cancelled queue fences, eager task-factory delayed arming, cross-topic FIFO after latest coalescing, and actual mapping A/B/C shared FIFO with original ordinals/receipts and immediate safety observations. No production/shared/provider files changed during this resumption.
+- Done: Locked isolated environment refresh succeeded (uv sync --locked --python3.12 --all-groups:51 resolved/50 checked). `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/network/test_backpressure.py host/tests/network/test_host_liveness.py` passed88 tests in20.23s (`/tmp/T09b-owned-edges.log`), before the last two FIFO tests. Exact final owned network selection `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/network` passed **290 tests in48.83s** (`/tmp/T09b-resume-network.log`). No development failures in this resumption. Ownership passed9 paths against main; git diff --check and validate-plan (67 cards/DAG/metadata/ownership) passed. Fullhost and all12 intentionally await accepted M15 rather than repeat known unresolved shared absence fixtures; prior historical failed audit remains documented, not acceptance.
+- Next: Root accepts M15, records REQ3 merge SHA, rebases this clean checkpoint and explicitly resumes final exact-source fullhost/all12/coordination/ownership checks. All other requests are resolved. Remaining review is source audit plus final required gates; no new card, provider scope or feature design proposed.
+- Gotchas: Context+payload limits are network retained-object accounting; no arbitrary synchronous CPU/disk isolation, typed mapping worker, persistence success or physical result is claimed. Eager tasks still cannot invoke delivery before runtime arms its captured guard. Mapping FIFO across all sensor slots follows actual owner ordinal validation; no stream counter or acquisition metadata is rewritten. Both critical HEALTH control calls remain inline even when optional health snapshots coalesce. Do not widen the two-count test grant.
+- Branch state: Existing `/Users/gbernal/dev/RRV2-T09b`, `task/T09b`; base main342d5bafb4654563e774f24309d95f119145b36c, root resumptiona109eff7d062d824eb149023970c2753bd4542ae. Rebased integration source692d1c89577e6c5aee5124680c29c8ac8813872f (byte-identical formerfe26887); latest test implementationc36be52827a399bb5491fe02f5a638d0b3710254. This final handoff commit changes only own card/inbox. REQ3 remains unresolved pending accepted M15; REQ4 grant and implementation recorded above. Intended precommit dirty files only own card/inbox; no untracked files or active test/build/listener processes. Final checkpoint SHA is reported separately. Author explicitly QUIESCENT after final report, no further commands/edits until root reassignment; task is blocked pending provider, not review.
