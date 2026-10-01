@@ -10,13 +10,13 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 
 ## Immediate continuation
 
-T12b M1 accepted merge22d8a4f2d123b02367b34d87701017e7bb45a6f1, source690848bb1458daa49c1152ec908d95bed8309740, testedmaincdaab48780eafa9c332116a5fb129da07365cd4c. Independent1804 tests/16warnings188.64s/all12/ownership8, stable clean refs; gate57849 completed0. Current T12b.json is M1; initial proof archived. No root gate running. Acceptance coordination pending commit, then remove/release T12b.
+T12b M1 accepted merge22d8a4f2d123b02367b34d87701017e7bb45a6f1, source690848bb1458daa49c1152ec908d95bed8309740, testedmaincdaab48780eafa9c332116a5fb129da07365cd4c. Independent1804 tests/16warnings188.64s/all12/ownership8, stable clean refs; gate57849 completed0. Current T12b.json is M1; initial proof archived. No root gate running. Acceptance coordination213dbb7 committed; tree removed/lease released.
 
-Next immediately rebase retained request-only T07b (QUIESCENT9aac6513) onto current main, preserving full authoritative card/inbox and all resolutions, then resume task_worker_t06a. REQ1/2/3/4/5 all resolved. The branch has no product changes. T05b remains blocked/quiescent85f12c8 until T07b current-session native query independently lands. Do not new-task either retained branch.
+T12b acceptance committed213dbb7, tree removed and lease released. Retained request-only T07b rebased cleanly onto213dbb7 after one inspected card-only conflict; complete authoritative main card retained all request history/resolutions/dependencies/Owns, inbox identical, no product work to lose. Resumption commitb42a9ef sets localin-progress. Root publishes ROADMAP in-progress then resumes task_worker_t06a. REQ1/2/3/4/5 all resolved. T05b remains blocked/quiescent85f12c8 until T07b current-session native query independently lands.
 
 | Worker | Next task | State |
 |---|---|---|
-| task_worker_t06a | T07b | QUIESCENT; root rebase/resume next. |
+| task_worker_t06a | T07b | ACTIVE on resumedb42a9ef/base213dbb7; host resilience and exact native query. |
 | task_worker_t19a | T05b | QUIESCENT after T12b acceptance; wait accepted T07b query. |
 | task_worker_t03b | none | QUIESCENT; available for independent bounded work. |
 

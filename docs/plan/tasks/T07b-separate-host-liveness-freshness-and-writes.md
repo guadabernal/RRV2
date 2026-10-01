@@ -1,6 +1,6 @@
 # T07b – Separate host liveness freshness and writes
 
-Status: blocked | Lane: network | Branch: task/T07b
+Status: in-progress | Lane: network | Branch: task/T07b
 Depends on: T07a, T21d, T05a, T12b
 Original task: 7
 
@@ -140,3 +140,7 @@ Q011 is optional and deferred: current shared contract plus `host/tests/contract
 - Accepted T21d M3 merge `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076` resolves REQ-T07b-4 and the composition/contracts part of REQ-T07b-5. Existing T12b M1 actual gap/control quality remains pending; this retained network branch stays blocked until that accepted SHA. Native query for T05b remains T07b implementation.
 
 - Accepted T12b M1 merge `22d8a4f2d123b02367b34d87701017e7bb45a6f1` resolves the remaining actual estimator/control portion of REQ-T07b-5. All five requests are resolved by the recorded provider merges. Resume this retained branch after integrator rebase; implement actual host/native resilience and current-session query, with full gates. No further provider prerequisite is known.
+
+## Integrator resumption after final provider
+
+- Root rebased retained request-only branch onto main `213dbb71eb4b056ba5a2f6ab1c957c34ffaf845b`. The one documentation conflict was resolved from the complete main card, preserving every request, metadata amendment and accepted resolution; inbox already identical. No product changes existed or were lost. REQ1/2/3/4/5 are resolved; actual host/native behavior plus exact current-session query is assigned now. T05b remains quiescent until this query lands. Refresh this worktree's locked environment; full host/all12/ownership and changed native opt-in builds required before submission.
