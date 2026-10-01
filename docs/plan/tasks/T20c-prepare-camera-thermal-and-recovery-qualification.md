@@ -1,6 +1,6 @@
 # T20c – Prepare camera thermal and recovery qualification
 
-Status: review | Lane: camera | Branch: task/T20c
+Status: done | Lane: camera | Branch: task/T20c
 Depends on: T20b
 Original task: 20
 
@@ -84,3 +84,9 @@ Session boundary:
 - `test ! -e include/robot_local.h` passed. With `RRV2_OTA_PASSWORD=rrv2-build-check-only` and the three exact non-operational `PLATFORMIO_BUILD_FLAGS` from AGENTS.md: `host/.venv/bin/pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest` — 12 succeeded, exit 0. Builds only; no upload or hardware observation.
 - `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m unittest discover -s scripts/agent -p 'test_*.py'` — 30 passed. `scripts/agent/check-ownership.sh T20c` — 6 paths allowed. `git diff --check` — passed.
 - `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python scripts/agent/validate-plan.py` — expected author-tree result only: `ROADMAP/card metadata mismatch: T20c`. Integrator validates the synchronized ledger; this task does not edit ROADMAP.
+
+## Integrator acceptance
+
+- Accepted source `ba43099110e7f310d29ff6b3ae1f413d5d83722e`; tested main `da41acf5698bcb7a6cefad8b7746379cd441ceca`; merge `3806e4bf0d49decdd58e7275bb5f5e234c47d66d`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T20c.json`. Physical evidence remains pending where applicable.
