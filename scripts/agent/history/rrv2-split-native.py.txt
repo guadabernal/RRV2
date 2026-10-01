@@ -1,0 +1,62 @@
+from pathlib import Path
+root=Path('/Users/gbernal/dev/RRV2')
+p=root/'docs/plan/tasks/T02l-bind-firmware-session-policy-adapters.md'
+old=p.read_text()
+new=old.replace('# T02l – Bind firmware session policy adapters','# T02m – Bind firmware network and feature policy callers').replace('Status: ready | Lane: foundation | Branch: task/T02l','Status: todo | Lane: foundation | Branch: task/T02m').replace('Depends on: T02k','Depends on: T02l').replace('docs/plan/tasks/T02l-bind-firmware-session-policy-adapters.md','docs/plan/tasks/T02m-bind-firmware-network-and-feature-policy-callers.md').replace('docs/plan/decisions/T02l/','docs/plan/decisions/T02m/').replace('check-ownership.sh T02l','check-ownership.sh T02m')
+new=new.replace('Implement header-only C++ SessionPolicy/CredentialHooks and bounded ordered actions per gate-adapters.md using T02j records. Bind','Use T02l header-only SessionPolicy/CredentialHooks and bounded owned actions; refine only the existing policy seam if required by real callers. Bind')
+new=new.replace('- None at creation. This card is the approved serial split of REQ-T02j-2; request exact paths/owner/interface/acceptance/dependency impact before expanding scope.','- Created by REQ-T02l-1 serial split. All original native caller acceptance remains here; policy/storage prerequisite is T02l. No unresolved request at creation.')
+new=new.replace('- Goal:', '- Goal:')
+(root/'docs/plan/tasks/T02m-bind-firmware-network-and-feature-policy-callers.md').write_text(new)
+start=old.index('Owns (may edit):')
+end=old.index('\nReads (context only):',start)
+old=old[:start]+'''Owns (may edit):
+- `include/protocol/session.h`
+- `include/protocol/features.h`
+- `contracts/interfaces/types.md`
+- `contracts/interfaces/gate-adapters.md`
+- `host/tests/foundation/**`
+- `docs/plan/SOURCE-MAP.md`
+- `docs/plan/tasks/T02l-bind-firmware-session-policy-adapters.md`
+- `docs/plan/decisions/T02l/DECISIONS.md`
+'''+old[end:]
+old=old.replace('# T02l – Bind firmware session policy adapters','# T02l – Define native session policy and owned action storage').replace('- contracts/**','- contracts/** except the two exact interface documents in Owns')
+a=old.index('Goal:');b=old.index('\nBaseline findings',a)
+old=old[:a]+'''Goal: Define the inert header-only native SessionPolicy and fixed-capacity deep-owned action/reply storage before the real caller binding. Verify these independently without changing running firmware; T02m must prove actual network/application reachability before T02g. Keep credentials private and establish the explicit bounded configuration projection needed by native policy.
+'''+old[b:]
+a=old.index('Acceptance criteria:');b=old.index('\nTags:',a)
+old=old[:a]+'''Acceptance criteria:
+- Implement header-only C++ SessionPolicy/CredentialHooks/ProtocolContext using T02j records and gate-adapters.md. Expose selected receive capacity/header/decode/encode, begin/received/tick/close, version selection, feature binding and typed dispatch/event/measurement operations. Defaults remain v1, RX76, command lengths37/39/50, empty legacy dispositions and unsupported typed operations. No runtime caller changes or negotiation activation.
+- Provide fixed-capacity deep-owned storage for <=8 actions/replies and <=4096 full encoded bytes; copy/rebase every borrowed Frame payload, Sample stream/payload, reservation path/zone and diagnostic metric view. Forbid unsafe container copy/move; reject invalid/oversize admission atomically and clear sensitive storage on release. Test producer poisoning/reuse, all union alternatives, exact bounds, allocation traps and object/stack budgets.
+- Define protocol::PolicyConfig in the shared native feature header as a bounded protocol-only projection: robot_id, Revision, ConfigReadiness and connect_timeout_ms (100..60000). ProtocolContext.config is optional by-value PolicyConfig; this is not a full device configuration or activation proof. ConfigReadiness names mirror types.md; active requires nonzero matching robot/revision/hash, unknown remains absent. Add a read_config callback to native FeatureHooks (default false, output unchanged); existing read_revision retains its exact role. T02m binds this to a control-owned inert readPolicyConfig output callback. No defaults or readiness are invented from schema validity.
+- Document this explicit projection in types.md and gate-adapters.md, including that full resolved device fields remain owned by configuration/control and future expansion uses contracts. Context connect budget takes the validated projection's value when present, otherwise an explicitly labelled 5000ms policy fallback; this never changes legacy runtime deadlines. Credential layout selection remains protocol-owned so future codecs need no network edits.
+- Native fake-hook/unit tests demonstrate credential privacy, selected-version rejection, context/config validation, unsupported defaults, unchanged v1 encoding and atomic borrowed-output failure semantics. Preserve all existing extraction characterizations. No statement of actual network binding is valid until T02m real-caller tests pass.
+- Update SOURCE-MAP and task handoff/decision notes. Run the exact full host pytest, all twelve firmware builds and scripts/agent/check-ownership.sh T02l; report precise results and request resolution SHA. No physical validation claims.
+'''+old[b:]
+old=old.replace('This card is the approved serial split of REQ-T02j-2;', 'This card was narrowed by REQ-T02l-1; cumulative native caller criteria move intact to T02m;')
+p.write_text(old)
+p=root/'docs/plan/tasks/T02g-seal-phase-0-boundaries-and-verify-compatibility.md'
+s=p.read_text().replace('Depends on: T02l','Depends on: T02m').replace('T02h/T02i/T02j/T02k/T02l concrete','T02h/T02i/T02j/T02k/T02l/T02m concrete')
+p.write_text(s)
+p=root/'docs/plan/ROADMAP.md';s=p.read_text()
+s=s.replace('preserved in 66 session-sized','preserved in 67 session-sized')
+s=s.replace('T02k → T02l → T02g','T02k → T02l → T02m → T02g')
+s=s.replace('| T02l | Bind firmware protocol policies, ordered writes and feature callbacks. |','| T02l | Define native session policy and bounded owned action storage. |\n| T02m | Bind firmware protocol policies, ordered writes and feature callbacks. |')
+s=s.replace('T02l["T02l: Bind firmware session policy adapters"]','T02l["T02l: Define native policy and owned action storage"]\n    T02m["T02m: Bind firmware network and feature policy callers"]')
+s=s.replace('  T02l --> T02g','  T02l --> T02m\n  T02m --> T02g')
+s=s.replace('| T02g | foundation | todo | `task/T02g` | T02l |','| T02m | foundation | todo | `task/T02m` | T02l |\n| T02g | foundation | todo | `task/T02g` | T02m |')
+s=s.replace('[T02l](tasks/T02l-bind-firmware-session-policy-adapters.md) |','[T02l](tasks/T02l-bind-firmware-session-policy-adapters.md), [T02m](tasks/T02m-bind-firmware-network-and-feature-policy-callers.md) |')
+s+='''
+## Native ownership/executor sizing amendment — 2026-09-30
+
+REQ-T02l-1 separates independently testable header policy/deep-owned buffers (T02l) from real firmware network/application binding (T02m), then T02g. All cumulative native criteria remain required. Foundation now has16 cards; total67, with unchanged post-gate counts and all21 zero-overlap lane pairs. The explicit bounded native PolicyConfig projection carries protocol input only, never full configuration readiness or physical validation by inference.
+'''
+p.write_text(s)
+p=root/'docs/plan/DECISIONS.md'
+with p.open('a') as f: f.write('''
+- D078 (REQ-T02l-1, requestc028726): Split native policy and deep-owned storage from actual partial-write/application binding into serial T02l → T02m → T02g. Two independent ownership/executor proofs exceed the combined 600–780-line review surface; every original caller criterion remains required before the gate.
+- D079 (REQ-T02l-1): Define shared native PolicyConfig as an optional by-value protocol projection (robot, revision/hash, readiness, connect budget) with an inert read_config hook. It is not a full parsed configuration or activation proof; this avoids inventing a private domain snapshot or retaining a host JSON tree in firmware.
+''')
+p=root/'docs/plan/INTEGRATOR-HANDOFF.md';s=p.read_text().replace('Canonical decisions through D077.','Canonical decisions through D079.').replace('Plan now has66 cards/15 foundation.','Plan now has67 cards/16 foundation.')
+s=s.replace('Fresh task_worker_t02l implements the native policy, then T02g;', 'Fresh task_worker_t02l is quiescent on REQ-T02l-1 (c028726), narrowing to native policy/owned storage before new T02m real caller binding, then T02g;')
+s=s.replace('Both binding cards preserve v1 defaults', 'Host binding and native policy/caller cards preserve v1 defaults')
+p.write_text(s)

@@ -66,6 +66,10 @@ Composition paths (`src/main.cpp`, `src/app/**`, `host/rrv2/runtime/**`) are sha
 
 Retain review/check output in the task Handoff Notes or its owned documentation, not unowned generated files. Lane ownership remains exclusive until this cleanup finishes. Integration scheduling can interleave eligible cards from different lanes; dependency order always wins.
 
+## Repository integration helpers
+
+The former temporary tools now live in [scripts/agent/README.md](../../scripts/agent/README.md). Use `python3 scripts/agent/rrv2-plan-status.py` for readiness/status; after explicit author quiescence and rebase, run `python3 scripts/agent/rrv2-integration-gate.py ../RRV2-<ID> <ID>`. After acceptance review and successful checks, `python3 scripts/agent/rrv2-finish-card.py <ID> --reviewed --quiescent` performs one guarded merge and leaves coordination edits for review/commit. It does not replace the steps above. Exact successful commands, clean trees, current main/source SHAs, and ownership are verified; ref changes invalidate the gate. After committing accepted decisions/handoff, remove the clean worktree and release its lane normally. Historical migration scripts are non-runnable archival snapshots only.
+
 ## Status semantics
 
 | Status | Meaning |

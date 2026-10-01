@@ -10,7 +10,7 @@ This setup commit creates planning and coordination files only. A card existing 
 
 The user's latest instruction supersedes older per-card sizing/split paragraphs: do not create more scaffolding splits or prerequisite cards. Implement the smallest coherent change that meets every assigned acceptance criterion. Record optional follow-ups in your card for the integrator to collect in docs/plan/QUESTIONS.md. Required acceptance is never waived; use a committed handoff to continue the same card across sessions if necessary, and request exact owner/contract amendments for required outside-path work.
 
-After T02g, prioritize network resilience (T06–T09), camera recovery (T19–T20), and standalone teleop (T18, with its control prerequisites). Advance mapping/navigation only as required to unblock those goals before scheduling their remaining work. Dependencies and exclusive ownership still apply. The integrator must move the temporary integration helpers into scripts/agent and document them immediately after T02g merges, before parallel scheduling.
+After T02g, prioritize network resilience (T06–T09), camera recovery (T19–T20), and standalone teleop (T18, with its control prerequisites). Advance mapping/navigation only as required to unblock those goals before scheduling their remaining work. Dependencies and exclusive ownership still apply. The integration helpers are committed under scripts/agent; the integrator uses the commands documented in scripts/agent/README.md and INTEGRATOR-HANDOFF.md.
 
 ## Worktree and ownership
 
