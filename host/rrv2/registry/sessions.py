@@ -42,6 +42,8 @@ SessionT = TypeVar("SessionT", bound=TransportSession)
 
 class RobotRegistry(Generic[SessionT]):
     def __init__(self, max_robots: int):
+        if type(max_robots) is not int or not 1 <= max_robots <= 16:
+            raise ValueError("max_robots must be an integer from 1 to 16")
         self.max_robots = max_robots
         self.sessions: dict[str, SessionT] = {}
 

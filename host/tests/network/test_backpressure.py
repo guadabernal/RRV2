@@ -1,4 +1,4 @@
-"""Actual isolated primitives; runtime integration deliberately remains pending."""
+"""Bounded primitives and real runtime writer/subscription integration."""
 import asyncio
 from dataclasses import FrozenInstanceError, replace
 import time
@@ -419,4 +419,299 @@ def test_configured_number_of_independent_primitive_consumers(count):
         release.set(); await task
         for box in boxes: box.close()
         assert all(box.snapshot().retained_bytes == 0 for box in boxes)
+    run(scenario())
+
+
+# Real runtime callers below; kernel tests above are not fleet capacity evidence.
+from test_host_liveness import legacy, finish, Peer, Writer, until, STATE
+import fleet_protocol as wire
+from rrv2.runtime.server import FleetServer, DEMO_TOKEN
+from rrv2.transport.consumers import ConsumerQueues
+
+
+class DeliverySchedule:
+    """Pause cooperative delivery only; socket/control tasks still run normally."""
+    class Handle:
+        def __init__(self, callback, args):
+            self.callback, self.args, self.cancelled = callback, args, False
+        def cancel(self): self.cancelled = True
+    def __init__(self): self.pending = []
+    def __call__(self, callback, *args):
+        handle = self.Handle(callback, args)
+        self.pending.append(handle)
+        return handle
+    async def flush(self, consumer=None):
+        while True:
+            selected = next((h for h in self.pending if consumer is None or h.args[0][-1] == consumer), None)
+            if selected is None: break
+            self.pending.remove(selected)
+            if not selected.cancelled:
+                selected.callback(*selected.args)
+                for _ in range(8): await asyncio.sleep(0)
+
+
+def pause_consumers(server, **kwargs):
+    schedule = DeliverySchedule()
+    server.transport.consumers = ConsumerQueues(server.transport._consumer_current,
+        max_connections=server.registry.max_robots, schedule=schedule, **kwargs)
+    return schedule
+
+
+@pytest.mark.parametrize('capacity', [4,8,16])
+def test_actual_fleet_admits_capacity_rejects_extra_and_each_robot_progresses(tmp_path, capacity):
+    async def scenario():
+        server = FleetServer(DEMO_TOKEN, capture_dir=tmp_path, max_robots=capacity)
+        peers = []
+        extra_task = None
+        try:
+            for robot in range(1,capacity+1): peers.append(await legacy(server,robot))
+            assert sum(s.connected for s in server.sessions.values()) == capacity
+            reader, writer = asyncio.StreamReader(), Writer()
+            extra_task = asyncio.create_task(server._accept(reader,writer))
+            reader.feed_data(Peer(robot_id=capacity+1).hello(DEMO_TOKEN.encode()).encode())
+            await extra_task
+            assert writer.closed and not writer.frames
+            assert sum(s.connected for s in server.sessions.values()) == capacity
+            # One bounded stalled writer doesn't own other robots' admission.
+            peers[0][1].gate = asyncio.Event()
+            blocked = asyncio.create_task(server._send(peers[0][3],wire.SENSORS,1))
+            await until(lambda:len(peers[0][1].frames)==2)
+            for index,(r,w,t,s) in enumerate(peers):
+                r.feed_data(Peer(robot_id=index+1).frame(wire.STATE,3,STATE).encode())
+            await until(lambda:all(s.state for r,w,t,s in peers))
+            await asyncio.gather(*(server._send(s,wire.STOP) for r,w,t,s in peers[1:]))
+            assert not blocked.done() and all(w.frames[-1].payload[0]==wire.STOP for r,w,t,s in peers[1:])
+            peers[0][1].gate.set(); await blocked
+        finally:
+            if peers and peers[0][1].gate: peers[0][1].gate.set()
+            await finish(server,*peers)
+    run(scenario())
+
+
+def test_runtime_stop_overtakes_only_unreserved_work_and_reserves_ack_budget(tmp_path):
+    async def scenario():
+        server = FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        peer = await legacy(server); r,w,t,s = peer
+        jobs=[]
+        try:
+            w.gate=asyncio.Event()
+            jobs.append(asyncio.create_task(server._send(s,wire.SENSORS,1)))
+            await until(lambda:len(w.frames)==2)
+            original=w.frames[-1].encode()
+            jobs.extend(asyncio.create_task(server._send(s,wire.SENSORS,1)) for _ in range(6))
+            await until(lambda:server.transport._slots[id(s)].contenders==7)
+            before=(s.tx_seq,dict(s.pending),len(w.frames))
+            with pytest.raises(ConnectionError,match='admission full'):
+                await server._send(s,wire.SENSORS,1)
+            assert before==(s.tx_seq,dict(s.pending),len(w.frames))
+            jobs.append(asyncio.create_task(server._send(s,wire.STOP)))
+            await until(lambda:server.transport._slots[id(s)].contenders==8)
+            assert len(w.frames)==2 and w.frames[-1].encode()==original
+            w.gate.set()
+            outcomes=await asyncio.gather(*jobs,return_exceptions=True)
+            assert w.frames[2].payload[0]==wire.STOP
+            # Seven ordinary correlations total cannot consume STOP's eighth.
+            assert len(s.pending)==7 and sum(isinstance(x,ConnectionError) for x in outcomes)==1
+            prior=dict(s.pending); await server._send(s,wire.STOP)
+            assert len(s.pending)==8 and all(s.pending[k]==v for k,v in prior.items())
+            before=(s.tx_seq,dict(s.pending),len(w.frames))
+            with pytest.raises(ConnectionError,match='acknowledgment backlog'): await server._send(s,wire.STOP)
+            assert before==(s.tx_seq,dict(s.pending),len(w.frames)) and s.connected and not w.closed
+            assert [frame.seq for frame in w.frames]==list(range(1,len(w.frames)+1))
+            # Normal correlation completion releases capacity without eviction.
+            first=next(iter(prior));r.feed_data(Peer().ack(3,first).encode())
+            await until(lambda:first not in s.pending)
+            await server._send(s,wire.STOP)
+            assert len(s.pending)==8
+        finally:
+            if w.gate:w.gate.set()
+            await asyncio.gather(*jobs,return_exceptions=True)
+            await finish(server,peer)
+    run(scenario())
+
+
+def test_runtime_subscriber_queues_coalesce_per_consumer_and_cancel_without_cross_loss(tmp_path):
+    async def scenario():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        schedule=pause_consumers(server,max_items=2)
+        peer=await legacy(server);r,w,t,s=peer
+        one=[];two=[]
+        cancel=server._services.subscribe('one',('tof','state'),one.append)
+        server._services.subscribe('two',('tof','state'),two.append)
+        try:
+            receipt=time.monotonic_ns()-1_000_000
+            for i in range(4):
+                server._publish_optional(s,'tof',{'sensor':i%3,'acquisition_id':i},received_ns=receipt+i)
+            snap=server.transport.consumers.snapshot(s)
+            assert snap.contexts==2 and snap.queued==4 and snap.active==0
+            assert snap.dropped==4 and snap.oldest_age_ns>=1_000_000
+            assert 4*2048<snap.retained_bytes<4*(2048+1024)
+            assert not one and not two
+            await schedule.flush(2)
+            assert [e.data['acquisition_id'] for e in two]==[2,3] and not one
+            cancel();await schedule.flush()
+            assert not one and server.transport.consumers.snapshot(s).contexts==0
+            assert server.transport.consumers.snapshot(s).failed==2
+            # Continuous subscription churn leaves no retained empty contexts.
+            for i in range(30):
+                stop=server._services.subscribe('churn',('state',),lambda e:None)
+                server._publish_optional(s,'state',{'i':i},received_ns=receipt)
+                await schedule.flush();stop()
+            assert server.transport.consumers.snapshot(s).contexts==0 and s.connected
+        finally:await finish(server,peer)
+    run(scenario())
+
+
+def test_actual_deferred_mapping_keeps_safety_inline_and_original_pose(tmp_path):
+    async def scenario():
+        from rrv2.mapping.live_map import LiveMap,MapConfig
+        from rrv2.simulation.robot import SimRobot
+        from rrv2.config import Profile
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        schedule=pause_consumers(server)
+        a=await legacy(server); b=await legacy(server,2);r,w,t,s=a
+        s.capabilities|=wire.TOF_SENSOR
+        s.mapping.map=LiveMap(MapConfig(match=False))
+        s.map.add_pose(50,0,0,0);s.map.add_pose(150,.1,0,0)
+        s.odom.previous=(0,0,0)
+        sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
+        try:
+            packet=wire.Packet(wire.TOF,1,s.session_id,3,100,bytes([0])+sim._tof())
+            data=await server._receive_tof(s,packet,1)
+            server._record_received(s,packet,data)
+            assert s.tofs[0]==data and s.last_tof_at==1 and s.map.frames==0
+            assert server.transport.consumers.snapshot(s).queued==1
+            b[0].feed_data(Peer(robot_id=2).frame(wire.STATE,3,STATE).encode())
+            await until(lambda:bool(b[3].state))
+            await server._send(s,wire.STOP)
+            r.feed_data(Peer().ack(3,s.tx_seq).encode())
+            await until(lambda:not s.pending)
+            s.map.add_pose(200,10,10,1)
+            await schedule.flush('mapping')
+            assert s.map.frames==1 and s.last_tof_at==1 and s.connected and b[3].connected
+        finally:await finish(server,a,b)
+    run(scenario())
+
+
+def test_delayed_policy_forwards_original_receipt_to_runtime_subscription(tmp_path):
+    async def scenario():
+        from rrv2.protocol.session import SessionPolicy
+        class Delayed(SessionPolicy):
+            async def received(self,context,packet):
+                if packet.kind==wire.STATE:
+                    entered.set();await release.wait()
+                return super().received(context,packet)
+        entered,release=asyncio.Event(),asyncio.Event()
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        from rrv2.transport import ConnectionServer
+        server.transport=ConnectionServer(server.token,server.registry,server.transport.hooks,policy_factory=Delayed)
+        schedule=pause_consumers(server)
+        peer=await legacy(server);r,w,t,s=peer;seen=[]
+        server._services.subscribe('receipt',('state',),seen.append)
+        try:
+            before=time.monotonic_ns()
+            r.feed_data(Peer().frame(wire.STATE,3,STATE).encode())
+            await entered.wait();arrival_upper=time.monotonic_ns()
+            await asyncio.sleep(.03);release.set()
+            await until(lambda:bool(s.state))
+            assert not seen
+            await schedule.flush()
+            assert len(seen)==1 and before<=seen[0].received_ns<=arrival_upper
+            assert abs(int(s.last_state_at*1e9)-seen[0].received_ns)<=256
+            assert server.transport.consumers.snapshot(s).contexts==0
+        finally:release.set();await finish(server,peer)
+    run(scenario())
+
+
+@pytest.mark.parametrize('active', [False,True])
+def test_retirement_releases_queued_guards_with_charge_and_pins_active(tmp_path,active):
+    async def scenario():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        schedule=pause_consumers(server)
+        peer=await legacy(server);r,w,t,s=peer
+        seen=[];original_cancel=server._services.subscribe('accounting',('tof',),seen.append)
+        queues=server.transport.consumers
+        try:
+            for i in range(2):server._publish_optional(s,'tof',{'i':i},received_ns=time.monotonic_ns())
+            context=next(iter(queues._contexts.values()))
+            assert len(context.callbacks)==2 and queues.snapshot(s).queued==2
+            if not active:
+                handle=schedule.pending.pop();handle.callback(*handle.args)
+                # The task exists, but its initial suspension precedes receive.
+                assert context.task is not None and queues.snapshot(s).active==0
+                queues.retire(s)
+                assert not context.callbacks and queues.snapshot(s).retained_bytes==0
+                await queues.quiesce(s)
+                assert not seen and queues.snapshot(s).contexts==0
+            else:
+                # Public synchronous listener retires its connection while active.
+                def listener(event):
+                    snap=queues.snapshot(s)
+                    assert snap.active==1 and snap.queued==1
+                    queues.retire(s)
+                    after=queues.snapshot(s)
+                    assert after.active==1 and after.queued==0 and after.retained_bytes>2048
+                    assert len(context.callbacks)==1
+                    seen.append(event)
+                # Keep the production guard and replace only its listener collaborator.
+                # Recreate subscription/queue so it captures this real listener.
+                queues.retire(s);await queues.quiesce(s);original_cancel()
+                cancel=server._services.subscribe('active',('tof',),listener)
+                server._publish_optional(s,'tof',{'i':2},received_ns=time.monotonic_ns())
+                server._publish_optional(s,'tof',{'i':3},received_ns=time.monotonic_ns())
+                context=next(c for k,c in queues._contexts.items() if k[-1]==2)
+                await schedule.flush(2)
+                assert len(seen)==1 and queues.snapshot(s).contexts==0
+                cancel()
+        finally:await finish(server,peer)
+    run(scenario())
+
+
+def test_actual_health_coalescing_never_defers_critical_control(tmp_path):
+    async def scenario():
+        from test_host_liveness import controlled, V
+        from rrv2.protocol.features import Event,Metric
+        from rrv2.protocol.features import Disposition,Action
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        peer,policy=await controlled(server)
+        schedule=pause_consumers(server);r,w,t,s=peer
+        calls=[];seen=[]
+        async def control(event):calls.append(event);return Ok(None)
+        server.control.receive_feature=control
+        server._services.subscribe('health',('health',),seen.append)
+        events=tuple(Event(V.identity,i,100+i,200+i,None,5,9,0,None,0,
+            tuple(Metric(k,v) for k,v in ((11,2),(12,3),(13,200),(14,4),(15,1),(16,0)))) for i in (1,2))
+        received=policy.received
+        def batch(context,frame):
+            if frame.kind==wire.LOG:return Disposition('active',tuple(Action('deliver',event=e) for e in events),False)
+            return received(context,frame)
+        policy.received=batch
+        try:
+            r.feed_data(V.frame(wire.LOG,8,b'health delivery').encode())
+            await until(lambda:len(calls)==2)
+            assert calls==list(events) and not seen
+            snap=server.transport.consumers.snapshot(s)
+            assert snap.queued==1 and snap.replaced==1 and snap.dropped==1
+            await schedule.flush()
+            assert len(seen)==1 and seen[0].data['event_id']==2 and seen[0].received_ns==202
+            assert seen[0].data['identity']==dict(robot_id=1,boot_id=99,session_id=10)
+            assert s.connected and not w.closed
+        finally:await finish(server,peer)
+    run(scenario())
+
+
+def test_real_pending_optional_delivery_is_invalidated_by_reset(tmp_path):
+    async def scenario():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        schedule=pause_consumers(server);peer=await legacy(server);r,w,t,s=peer
+        seen=[];server._services.subscribe('reset',('state','reset'),seen.append)
+        try:
+            server._publish_optional(s,'state',{'left_count':0},received_ns=1)
+            assert server.transport.consumers.snapshot(s).queued==1 and not seen
+            await server.reset_map(s.key)
+            assert [e.topic for e in seen]==['reset']
+            await schedule.flush()
+            assert [e.topic for e in seen]==['reset']
+            assert server.transport.consumers.snapshot(s).failed==1 and s.connected
+        finally:await finish(server,peer)
     run(scenario())

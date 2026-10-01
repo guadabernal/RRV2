@@ -40,7 +40,7 @@ class Message:
         if self.acquisition_id is not None:
             uint(self.acquisition_id, 64)
         allowed = {Traffic.LATEST: ('state', 'health'),
-                   Traffic.SAMPLE: ('imu', 'tof:0', 'tof:1', 'tof:2', 'camera'),
+                   Traffic.SAMPLE: ('imu', 'tof', 'tof:0', 'tof:1', 'tof:2', 'camera'),
                    Traffic.BEST_EFFORT: ('log', 'replay')}
         if self.traffic in allowed and self.topic not in allowed[self.traffic]:
             raise ValueError('topic cannot use this loss policy')
@@ -100,11 +100,12 @@ class Mailbox:
     payload budget); aggregate counters are retained without per-topic growth.
     """
     def __init__(self, max_items, max_bytes, *, control_items=0, control_bytes=0,
-                 clock=time.monotonic_ns):
+                 clock=time.monotonic_ns, control_first=True):
         _budget(max_items, max_bytes, control_items, control_bytes)
         self.max_items, self.max_bytes = max_items, max_bytes
         self.control_items, self.control_bytes = control_items, control_bytes
         self._clock = clock
+        self._control_first = control_first
         self._pending = []
         self._active = None
         self._closed = False
@@ -124,12 +125,17 @@ class Mailbox:
         self._dropped += 1
         self._loss.append(Discard(q.message.topic, q.message.acquisition_id, reason))
 
-    def offer(self, message):
+    def offer(self, message, *, charged_bytes=None, received_ns=None):
         if type(message) is not Message:
             return Submit(False, 0, 0, Code.INVALID)
         if self._closed:
             return Submit(False, 0, 0, Code.CLOSED)
-        q = Queued(message, self._clock(), message.charge)
+        cost = message.charge if charged_bytes is None else charged_bytes
+        if type(cost) is not int or cost < message.charge:
+            return Submit(False, 0, 0, Code.INVALID)
+        at = self._clock() if received_ns is None else received_ns
+        uint(at, 64)
+        q = Queued(message, at, cost)
         # Plan evictions before mutation: an oversized replacement must not
         # destroy the last deliverable snapshot or any complete sample.
         survivors = list(self._pending)
@@ -173,7 +179,7 @@ class Mailbox:
                     return Error(Code.TIMEOUT)
                 if self._pending:
                     index = next((i for i, q in enumerate(self._pending)
-                                  if q.message.traffic == Traffic.CONTROL), 0)
+                                  if self._control_first and q.message.traffic == Traffic.CONTROL), 0)
                     self._active = self._pending.pop(index)
                     return Ok(self._active)
                 self._changed.clear()
@@ -184,6 +190,10 @@ class Mailbox:
                     return Error(Code.TIMEOUT)
         finally:
             self._waiting = False
+
+    def retained_messages(self):
+        """Bounded immutable handles for a separately charged callback adapter."""
+        return tuple(q.message for q in self._pending) + ((self._active.message,) if self._active else ())
 
     def complete(self, q):
         if self._active is not q or q is None:

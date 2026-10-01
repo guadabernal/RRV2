@@ -14,11 +14,13 @@ import fleet_protocol as wire
 from rrv2.registry import RobotRegistry, TransportSession
 from rrv2.transport.diagnostics import create_diagnostics
 from . import recovery
+from .backpressure import AdmissionRejected
+from .consumers import ConsumerQueues
 from .liveness import Freshness, Link, Slot, AdmissionError
 from rrv2.protocol import session as protocol
 from rrv2.protocol.contracts import Frame, HEADER, decode_frame
 from rrv2.protocol.feature_wire import MEASUREMENT, MOTION
-from rrv2.protocol.features import Disposition, FeatureHooks, FeatureReplyBuffer, RequestMeta
+from rrv2.protocol.features import Disposition, FeatureHooks, FeatureReplyBuffer, RequestMeta, MotionRequest
 from rrv2.protocol.types import Code, Error, Ok, LegacyIdentity, Identity
 
 
@@ -68,9 +70,10 @@ class ConnectionServer:
         self._generation = 0
         self._admissions = {}
         self._retiring = {}
+        self.consumers = ConsumerQueues(self._consumer_current, max_connections=registry.max_robots)
 
     async def start(self, bind: str = "0.0.0.0", port: int = 7447, accept=None):
-        self.listener = await asyncio.start_server(accept or self.accept, bind, port, limit=8192, backlog=8)
+        self.listener = await asyncio.start_server(accept or self.accept, bind, port, limit=8192, backlog=max(8, self.registry.max_robots*2))
         try:
             self.port = self.listener.sockets[0].getsockname()[1]
             self.address = f"{bind}:{self.port}"
@@ -128,7 +131,7 @@ class ConnectionServer:
 
     @asynccontextmanager
     async def command_slot(self, s: TransportSession, *, command_op=None):
-        """FIFO, at most eight admitted/waiting callers per captured connection.
+        """Bounded priority admission, at most eight callers per connection.
 
         Waiting and admitted operation each have a bounded write budget. An
         owning task may recurse through inline effects; another task must wait
@@ -144,17 +147,27 @@ class ConnectionServer:
         if slot.owner is task:
             yield
             return
-        if slot.contenders >= MAX_WRITERS:
+        priority = (command_op == wire.STOP and type(command_op) is int) or slot.preparing is task
+        if slot.contenders >= MAX_WRITERS or not priority and slot.ordinary >= MAX_WRITERS-1:
             raise AdmissionError('writer admission full')
         slot.contenders += 1
+        slot.ordinary += not priority
         acquired = False
+        turn = None
         try:
             try:
                 async with asyncio.timeout(self._network_seconds(s, 'write_timeout_ms', WRITE_SECONDS)):
                     while True:
-                        await slot.lock.acquire()
+                        turn = slot.admission.enter(priority=priority, payload_bytes=4130,
+                            deadline_ns=time.monotonic_ns()+int(self._network_seconds(s, 'write_timeout_ms', WRITE_SECONDS)*1e9))
+                        try:
+                            await turn.__aenter__()
+                        except AdmissionRejected as exc:
+                            turn = None
+                            raise AdmissionError('writer admission '+exc.code.value) from None
                         if slot.callback_blocked:
-                            slot.lock.release()
+                            await turn.__aexit__(None, None, None)
+                            turn = None
                             raise AdmissionError('policy batch has later reserved sends')
                         if slot.preparing in (None, task):
                             acquired = True
@@ -163,7 +176,8 @@ class ConnectionServer:
                         # A reader has constructed a disposition while the old
                         # writer drained. Let it take the next reservation before
                         # a queued sender can construct another frame.
-                        slot.lock.release()
+                        await turn.__aexit__(None, None, None)
+                        turn = None
                         slot.changed.clear()
                         await slot.changed.wait()
             except TimeoutError:
@@ -181,10 +195,12 @@ class ConnectionServer:
             raise
         finally:
             slot.contenders -= 1
+            slot.ordinary -= not priority
             if acquired:
                 slot.owner = None
                 self._release_preparation(s, slot)
-                slot.lock.release()
+            if turn is not None:
+                await turn.__aexit__(None, None, None)
             if not slot.contenders and not slot.readers and slot.preparing is None and self._slots.get(id(s)) is slot:
                 self._slots.pop(id(s), None)
 
@@ -382,9 +398,23 @@ class ConnectionServer:
     def begin_command(self, s: TransportSession, *, command_op=None):
         if not s.connected or getattr(s, '_transport_retiring', False) and not self._teardown_writer(s):
             raise ConnectionError("robot disconnected")
-        if len(s.pending) >= 8:
-            raise ConnectionError("command acknowledgment backlog")
+        limit = 8 if command_op is None or command_op == wire.STOP else 7
+        if len(s.pending) >= limit:
+            raise AdmissionError("command acknowledgment backlog")
         s.tx_seq = (s.tx_seq + 1) & 0xFFFFFFFF
+
+    def _consumer_current(self, s, generation):
+        binding = self._policies.get(id(s))
+        return (not self.closing and not getattr(s, '_transport_retiring', False)
+                and binding is not None and self.current(s, binding[1])
+                and not s.writer.is_closing() and self.connection_generation(s) == Ok(generation))
+
+    def submit_consumer(self, s, *, topic, received_ns, value, deliver):
+        generation = self.connection_generation(s)
+        if type(generation) is not Ok or not self._consumer_current(s, generation.value):
+            from rrv2.protocol.types import Submit
+            return Submit(False, 0, 1, Code.STALE)
+        return self.consumers.submit(s, generation.value, topic, received_ns, value, deliver)
 
     def _credentials(self):
         def authenticate(frame):
@@ -520,6 +550,8 @@ class ConnectionServer:
                 self.diagnostics.end_write(observation.value, failed=failed)
 
     async def write_command(self, s: TransportSession, packet: wire.Packet):
+        if type(packet.payload) is not bytes or len(packet.payload) > 4096:
+            raise AdmissionError('invalid command byte budget')
         async with self.command_slot(s):
             binding = self._policies.get(id(s))
             await self._write_frame(s, Frame(packet.kind, packet.robot_id, packet.session_id,
@@ -597,7 +629,8 @@ class ConnectionServer:
             return Error(Code.STALE)
         policy = binding[0]
         try:
-            async with self.command_slot(s):
+            priority_op = wire.STOP if type(value) is MotionRequest and value.opcode == 'stop' else None
+            async with self.command_slot(s, command_op=priority_op):
                 result = await self._policy_call(policy.encode_event if completion else policy.encode_request, value)
                 if not self.current(s, identity):
                     return Error(Code.STALE)
@@ -748,8 +781,8 @@ class ConnectionServer:
             s.writer.close()
         return disposition.dispatch_legacy and not binding[2]
 
-    async def dispatch(self, s: TransportSession, packet: wire.Packet):
-        now = time.monotonic()
+    async def dispatch(self, s: TransportSession, packet: wire.Packet, *, received_ns=None):
+        now = time.monotonic() if received_ns is None else received_ns / 1e9
         handler = self.hooks.packet_handlers.get(packet.kind)
         if handler is None:
             raise wire.WireError("unexpected device packet type")
@@ -768,6 +801,7 @@ class ConnectionServer:
             # The receive task signals only after every inline domain callback
             # has unwound. It can then join this cleanup without a circular wait.
             await s._transport_receive_done.wait()
+            await self.consumers.quiesce(s)
             maintenance = s._transport_maintenance
             if maintenance is not None:
                 maintenance.cancel()
@@ -793,6 +827,7 @@ class ConnectionServer:
 
     def _cleanup_once(self, s):
         s._transport_retiring = True
+        self.consumers.retire(s)
         if s._transport_cleanup is None:
             cleanup = asyncio.create_task(self._cleanup_session(s))
             s._transport_cleanup = cleanup
@@ -833,7 +868,7 @@ class ConnectionServer:
         maintenance = None
         published = False
         admission_key = None
-        if self.closing or len(self.handlers) + len(self._retiring) >= 8:
+        if self.closing or len(self.handlers) + len(self._retiring) >= max(8, self.registry.max_robots*2):
             writer.close()
             return
         self.handlers.add(task)
@@ -941,7 +976,7 @@ class ConnectionServer:
                     raise wire.WireError('invalid fleet token')
                 try:
                     if await self._policy_step(s, policy.received, packet, receipt=(packet, received_ns)):
-                        await self.dispatch(s, packet)
+                        await self.dispatch(s, packet, received_ns=received_ns)
                 except Exception:
                     self._reject_frame(packet, receipt)
                     raise
@@ -984,6 +1019,7 @@ class ConnectionServer:
         if self.closing:
             return
         self.closing = True
+        self.consumers.close()
         try:
             await self.diagnostics.stop_probe()
             if self.listener:
@@ -996,6 +1032,7 @@ class ConnectionServer:
                 await asyncio.gather(*list(self.handlers), return_exceptions=True)
             if self._retiring:
                 await asyncio.gather(*list(self._retiring.values()), return_exceptions=True)
+            await self.consumers.aclose()
             result = self.hooks.closed()
             if inspect.isawaitable(result):
                 await result
