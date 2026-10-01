@@ -1,6 +1,6 @@
 # T07a – Separate firmware transport and command deadlines
 
-Status: in-progress | Lane: network | Branch: task/T07a
+Status: blocked | Lane: network | Branch: task/T07a
 Depends on: T06b, T21b
 Original task: 7
 
@@ -71,12 +71,11 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T07a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
-- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+- REQ-T07a-1 | target owner: integrator/contracts | required exact paths: `host/tests/foundation/native_network_binding.cpp` and `host/tests/network/diagnostics_harness.cpp` | pending. These existing characterizations assert the original 1000 ms connect, 2000 ms WELCOME and 1500 ms total queue-age cutoffs that T07a explicitly replaces. Grant only their deadline compatibility branches; preserve all other ordering, identity, bounded-storage, diagnostics, reconnect and policy-budget assertions. Proposed network-owned marker `RRV2_NETWORK_DEADLINES_VERSION=1`: absent selects exact legacy constants; version 1 selects explicit 5000 ms no-progress / 5000 ms independent handshake / configured connect edges, with unknown versions rejected. The foundation fake already returns a 4567 ms PolicyConfig connect budget, so its new handshake assertion uses exactly 4567 ms; its deferred negotiation keeps that existing exact budget. Diagnostics harness uses fallback 5000 ms, checks alive at the edge and disconnected one millisecond later, and retains 2000 ms reconnect delay relative to the new failure instant. Compatibility must pass main independently before behavior activation, preserving all 22 binding and 27 diagnostics scenarios. No production shared contract change or dependency cycle; this is compatibility within the same assigned T07a card. Resolution commit: pending.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T07a` from main `c42e71f333e4f273f14e2d35c5c9a750475b9c47` at `/Users/gbernal/dev/RRV2-T07a`. Start commit contains coordination only; no implementation yet.
+- Done: Read task/context and inspected actual firmware timers plus shared characterization impacts. Confirmed current send timeout is total queue age, TCP and WELCOME share the same start instant, and no peer-liveness timer exists. Created isolated Python 3.12.13 `host/.venv` and installed both declared requirements files (24 packages). No implementation edits yet.
+- Next: Resolve REQ-T07a-1 exact fixture grant, then implement bounded timers and fake-clock acceptance in this same card. Proposed defaults are 5000 ms connect/independent handshake/no-send-progress and 10000 ms peer silence; discuss projection semantics before changing any shared configuration contract.
+- Gotchas: JSON examples use 1000 ms write timeout, while native PolicyConfig currently exposes only connect_timeout_ms; do not silently claim active write/idle configuration projection. Any valid inbound activity must remain separate from motion leases/freshness. Partial bytes and rejected legacy authentication/replay must not refresh the peer timer. No secrets read, no hardware action.
+- Branch state: `task/T07a` in `/Users/gbernal/dev/RRV2-T07a`, base main `c42e71f333e4f273f14e2d35c5c9a750475b9c47`; last implementation commit: none (start coordination `71693ae359021731eab31374fc876e5d5066117e`). Request-only checkpoint; full pytest/build/coordination gates not yet run. Only own card intended changes; ignored isolated environment created. REQ-T07a-1 pending. Author will explicitly report quiescence with checkpoint SHA before metadata amendment.
