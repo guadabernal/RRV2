@@ -125,7 +125,7 @@ inline bool fleetCurrentSession(protocol::Identity &id,uint64_t &generation) {
  if(!remoteConnected)return false;id=remoteIdentity;generation=remoteGeneration;return true;
 }''')
     sdk.TIMER='#pragma once\n#include <stdint.h>\nextern int64_t clockUs;\ninline int64_t esp_timer_get_time(){return clockUs;}\n'
-    source=sdk.HARNESS.replace('int main(int argc,char **argv)', 'int legacy_main(int argc,char **argv)')
+    source='#include \"sensors/demand.h\"\n'+sdk.HARNESS.replace('int main(int argc,char **argv)', 'int legacy_main(int argc,char **argv)')
     source+='''
 bool remoteConnected=true;protocol::Identity remoteIdentity={1,2,3};uint64_t remoteGeneration=1;
 int64_t clockUs=100000;
@@ -348,4 +348,168 @@ def test_old_expiry_task_cannot_retire_recreated_same_session_owner(tmp_path):
         await asyncio.sleep(0);await asyncio.sleep(0)
         assert server.control.demands.peers[s.key] is new and new.entries and s.sensors_on
         server.control.demands.retire(server._control_handle(s));await server.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('case',['transient','replace','close'])
+def test_expiry_reconciles_temporary_failure_with_bounded_captured_retries(tmp_path,case):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);s=robot(server);off=[]
+        async def send(handle,op,*args,**kwargs):
+            if op==wire.SENSORS and args==(0,):
+                off.append(handle.control)
+                if case!='transient' or len(off)==1:raise ConnectionError('temporary admission full')
+        server._send=send
+        assert await server.control.set_demand(s.key,1,'mapping',70)==Ok(None)
+        peer=server.control.demands.peers[s.key]
+        await asyncio.sleep(.45)
+        if case=='transient':
+            assert len(off)==2 and not s.sensors_on and not server.control.demands.peers
+            assert peer.task.done()
+        else:
+            assert 2<=len(off)<=5 and s.sensors_on and peer.uncertain and not peer.entries
+            assert not peer.task.done() and len(server.control.demands.peers)==1
+            count=len(off)
+            if case=='replace':
+                successor=robot(server)
+                await asyncio.sleep(.15)
+                assert len(off)==count and not successor.sensors_on and not successor.writer.frames
+                assert peer.task.done() and not server.control.demands.peers
+            else:
+                await server.close();await until(lambda:peer.task.done())
+                assert len(off)==count
+                assert peer.task.done() and not server.control.demands.peers
+        await server.close()
+    asyncio.run(run())
+
+
+def test_desired_configuration_rate_is_not_applied_acquisition_evidence(tmp_path):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);s=robot(server)
+        s.bind_config(config_tests.candidate_for(1))
+        assert s.config_snapshot.resolved['policy']['streams']['tof_hz']>0
+        assert await server.control.set_demand(s.key,1,'mapping',100,min_rate_hz=1)==Error(Code.NOT_READY)
+        assert not s.writer.frames and not server.control.demands.peers
+        await server.close()
+    asyncio.run(run())
+
+
+def test_actual_host_correlated_takeover_preserves_independent_acquisition(tmp_path,monkeypatch):
+    from rrv2.config import runtime as config_runtime
+    from rrv2.protocol import feature_wire,config_transaction
+    from rrv2.protocol.features import SampleStamp,ConfigResult,CommandResult,RequestMeta,Event,Metric
+    from rrv2.protocol.types import Revision
+    candidate=config_tests.candidate_for(1)
+    monkeypatch.setattr(config_runtime,'snapshot_for',lambda _:candidate)
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',271))
+        r,w,t=await connect(server);s=await finish_upgrade(server,r,w,features=271)
+        seq=7;acquisition=0;event_id=0
+        revision=Revision(1,candidate.revision.calibration_revision,candidate.revision.active_hash)
+        async def state(active=False):
+            nonlocal seq,acquisition
+            seq+=1;acquisition+=1
+            payload=feature_wire.encode_measurement(2,bytes(20),SampleStamp(acquisition,100000+acquisition*1000,
+                revision if active else Revision(0,0,bytes(32))))
+            r.feed_data(V.frame(2,seq,payload).encode())
+            await until(lambda:server.control.configurations.raw_state(V.identity) is not None
+                and server.control.configurations.raw_state(V.identity).acquisition_id==acquisition)
+        async def ack(command):
+            nonlocal seq
+            seq+=1;kind,payload=feature_wire.encode_event(CommandResult(RequestMeta(V.identity,command),0))
+            r.feed_data(V.frame(kind,seq,payload).encode());await asyncio.sleep(.001)
+        async def health(command,reason,owner,epoch):
+            nonlocal seq,event_id
+            seq+=1;event_id+=1
+            event=Event(V.identity,event_id,100000,None,None,5,reason,0,None,0,
+                tuple(Metric(i,value) for i,value in ((11,owner),(12,epoch),(13,400000),(14,command),(15,1),(16,0))))
+            kind,payload=feature_wire.encode_event(event);r.feed_data(V.frame(kind,seq,payload).encode());await asyncio.sleep(.001)
+        def command(kind,payload):return ServiceCommand(s.key,kind,1,payload)
+        async def next_frame(task,kind,count):
+            await until(lambda:len(w.frames)>count or task.done())
+            assert not task.done() and not w.closed and w.frames[-1].kind==kind
+            return w.frames[-1]
+        try:
+            await state()
+            assert await server.control.service_command(command('configure',{'action':'begin'}))==Ok(None)
+            seq+=1;result=ConfigResult(RequestMeta(V.identity,seq),1,0,revision,candidate.revision.active_hash)
+            r.feed_data(V.frame(9,seq,config_transaction.encode_result(result)).encode())
+            await state(True);await until(lambda:s.config_snapshot.readiness=='active')
+            assert await server.control.set_demand(s.key,1,'mapping',5000)==Ok(None)
+            demand_frame=w.frames[-1];assert decode_request(demand_frame,V.identity,lambda _:True).demand
+            await ack(demand_frame.seq)
+            count=len(w.frames)
+            first=asyncio.create_task(server.control.service_command(command('acquire',{'owner_id':7,'mode':'waypoint'})))
+            frame=await next_frame(first,10,count);await ack(frame.seq);assert not first.done()
+            await health(frame.seq,9,7,1);assert (await first).value.epoch==1
+            await state(True);count=len(w.frames)
+            takeover=asyncio.create_task(server.control.service_command(command('acquire',{'owner_id':8,'mode':'manual','takeover':True})))
+            stop=await next_frame(takeover,5,count);await ack(stop.seq);assert not takeover.done()
+            assert len(w.frames)==count+1  # ordinary ACK cannot issue the replacement grant
+            await health(stop.seq,2,0,0)
+            frame=await next_frame(takeover,10,count+1);await ack(frame.seq);assert not takeover.done()
+            await health(frame.seq,9,8,2);assert (await takeover).value.epoch==2
+            assert s.sensors_on and set(server.control.demands.peers[s.key].entries)=={1}
+            assert sum(f.kind==5 and f.payload[0]==wire.SENSORS for f in w.frames)==1
+            assert not w.closed and s.connected
+        finally:
+            r.feed_eof();await t;await server.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('opcode,blocked',[(wire.WELCOME,False),(wire.SENSORS,False),(wire.STOP,True),(wire.DRIVE,True),(wire.DRIVE_SPEED,True),(wire.CONFIG,True)])
+def test_reset_distinguishes_nonmotion_startup_and_acquisition_from_pending_control(tmp_path,opcode,blocked):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);s=robot(server)
+        s.pending[1]=(opcode,time.monotonic(),'synthetic pending command')
+        before=(s.odom,s.map,s.trajectory,s.goal,s.explorer,s.sensors_on,list(s.writer.frames))
+        if blocked:
+            with pytest.raises(ValueError,match='idle control'):await server.reset_map(s.key)
+            assert (s.odom,s.map,s.trajectory,s.goal,s.explorer,s.sensors_on,list(s.writer.frames))==before
+        else:
+            await server.reset_map(s.key)
+            assert s.odom is not before[0] and not s.goal and not s.explorer
+        s.pending.clear();await server.close()
+    asyncio.run(run())
+
+
+def test_typed_expiry_retries_then_reclaims_after_success(tmp_path):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',257))
+        r,w,t=await connect(server);s=await finish_upgrade(server,r,w,features=257)
+        sender=server.control.feature_sender(V.identity);off=[]
+        async def temporary(request,*,assigned):
+            if not request.demand:
+                off.append(request)
+                if len(off)==1:return Error(Code.BUSY)
+            return await sender(request,assigned=assigned)
+        server.control.bind_features(lambda identity:temporary)
+        try:
+            assert await server.control.set_demand(s.key,1,'mapping',70)==Ok(None)
+            peer=server.control.demands.peers[s.key]
+            await asyncio.sleep(.4)
+            assert len(off)==2 and not peer.uncertain and peer.task.done()
+            assert not s.sensors_on and not server.control.demands.peers
+            count=len(w.frames);await asyncio.sleep(.15)
+            assert len(w.frames)==count and len(off)==2 and not w.closed
+        finally:
+            r.feed_eof();await t;await server.close()
+    asyncio.run(run())
+
+
+def test_new_successful_short_demand_does_not_inherit_failed_off_backoff(tmp_path):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);s=robot(server);off=[];fail=True
+        async def send(handle,op,*args,**kwargs):
+            if op==wire.SENSORS and args==(0,):
+                off.append(time.monotonic())
+                if fail:raise ConnectionError('temporary full')
+        server._send=send
+        assert await server.control.set_demand(s.key,1,'mapping',20)==Ok(None)
+        await until(lambda:len(off)>=4)  # old book now has a400ms retry delay
+        fail=False
+        assert await server.control.set_demand(s.key,2,'mapping',20)==Ok(None)
+        await asyncio.sleep(.15)
+        assert not s.sensors_on and not server.control.demands.peers
+        await server.close()
     asyncio.run(run())

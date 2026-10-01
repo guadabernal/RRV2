@@ -1,4 +1,5 @@
 #include "sensors/service.h"
+#include "sensors/demand.h"
 #include "fleet_network.h"
 #include "esp32-hal-i2c.h"
 

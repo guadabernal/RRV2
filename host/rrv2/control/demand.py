@@ -80,6 +80,7 @@ class Demands:
             result = await self.owner.feature_sender(identity)(request, assigned=assigned)
             if isinstance(result, Error):
                 return result
+            peer.uncertain = False
         else:
             if not s.ready or not s.control.sensors_control:
                 return Error(Code.NOT_READY)
@@ -103,12 +104,10 @@ class Demands:
                 or type(min_rate_hz) is not int or not 0 <= min_rate_hz <= 65535):
             return Error(Code.INVALID)
         if min_rate_hz:
-            snapshot = s.config_snapshot
-            if snapshot is None:
-                return Error(Code.NOT_READY)  # legacy Profile declares no acquisition rate
-            rate = snapshot.resolved['policy']['streams']['tof_hz']
-            if min_rate_hz > rate:
-                return Error(Code.INVALID)
+            # Desired/staged policy is not evidence that acquisition applied it.
+            # This host API has no applied-rate receipt; zero asks for collection
+            # at the existing rate without inventing a throughput guarantee.
+            return Error(Code.NOT_READY)
         peer = self.peer(s)
         if peer is None:
             return Error(Code.FULL)
@@ -175,21 +174,31 @@ class Demands:
         return True
 
     async def run(self, peer):
+        retry_at, delay = 0., .05
         try:
             while self.current(peer) and (peer.entries or peer.uncertain):
                 await asyncio.sleep(.05)
                 if peer.busy:
                     continue
+                if not peer.uncertain:
+                    retry_at, delay = 0., .05
                 before = len(peer.entries)
                 self.expire(peer)
-                if len(peer.entries) != before or peer.uncertain:
+                if (len(peer.entries) != before or peer.uncertain) and time.monotonic() >= retry_at:
                     peer.busy = True
                     try:
-                        await self.project(peer)
+                        result = await self.project(peer)
+                        if isinstance(result, Error):
+                            peer.uncertain = True
+                    except (OSError, ValueError, TimeoutError):
+                        peer.uncertain = True
                     finally:
                         peer.busy = False
-        except (OSError, ValueError, TimeoutError):
-            pass  # native TTL still bounds typed demand; transport owns failure
+                    if peer.uncertain:
+                        retry_at = time.monotonic() + delay
+                        delay = min(1., delay * 2)
+                    else:
+                        retry_at, delay = 0., .05
         finally:
             if not self.current(peer) or not (peer.entries or peer.uncertain):
                 self.retire(peer.handle, peer)

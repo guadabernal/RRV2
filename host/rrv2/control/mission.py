@@ -493,7 +493,8 @@ class MissionControl:
     async def reset_map(self, key: str):
         """Start mapping from zero: new map, odometry origin at the robot's current position and heading."""
         s = self.sessions[key]
-        if (not s.connected or s.control.motion_preflight or s.control.explorer or s.pending
+        pending_motion = any(value[0] not in (wire.WELCOME, wire.SENSORS) for value in s.pending.values())
+        if (not s.connected or s.control.motion_preflight or s.control.explorer or pending_motion
                 or s.control.goal and s.control.goal.status in ('moving','stopping')):
             raise ValueError('reset requires an idle control state')
         s.reset()
