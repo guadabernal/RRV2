@@ -2,7 +2,6 @@
 import importlib.util
 import json
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -137,9 +136,8 @@ def test_projection_rejection_unchanged(projection_binary, tmp_path, change):
 @pytest.fixture(scope='module')
 def application_binary(tmp_path_factory):
     sdk = module('application_sdk', 'host/tests/foundation/test_sensor_extraction.py')
-    # Independent owned harness supplies explicit control collaborators. Shared
-    # legacy fixtures still require the separately requested additive provider.
-    sdk.HARNESS = re.sub(r'\bfleet(?=\s*(?:=|->))', 'fakeSensorFleet', sdk.HARNESS)
+    # Accepted SDK external mode requires the four explicit control definitions
+    # below. The canonical sensorFleetFake alias needs no local source rewrite.
     sdk.HARNESS = sdk.HARNESS.replace('int main(', 'int historical_main(')
     sdk.HARNESS = sdk.HARNESS.replace('std::cout<<scenario<<" passed\\n";', 'std::cout<<scenario<<" passed\\n";return 0;')
     sdk.SPARK = sdk.SPARK.replace('struct SparkFun_VL53L5CX {', 'extern void checkDriver(); extern bool holdConfig,failConfig; extern int failReadbackSlot,failSetterSlot,wrongReadbackSlot;\nstruct SparkFun_VL53L5CX {')
@@ -166,7 +164,7 @@ namespace control {
     empty = build / 'empty.cpp'
     empty.write_text('')
     return sdk.compile_native(build, 'application', source, str(empty),
-                              ['-fsanitize=address,undefined', '-fno-omit-frame-pointer'])
+                              ['-DRRV2_SENSOR_TEST_EXTERNAL_CONTROL=1', '-fsanitize=address,undefined', '-fno-omit-frame-pointer'])
 
 
 APPLICATION_MAIN = r'''
@@ -335,7 +333,7 @@ extern Esp ESP;
     sdk.NETWORK += '\n#include "protocol/features.h"\nstruct FleetSpeedConfig {int8_t motorSign[2],encSign[2];float kff,kp,ki;uint8_t minPwm;};\n'
     sdk.SPARK = sdk.SPARK.replace('struct SparkFun_VL53L5CX {', 'extern bool integratedHold;\nstruct SparkFun_VL53L5CX {')
     sdk.SPARK = sdk.SPARK.replace('frequency=v; return true;', 'assert(fake::current());while(integratedHold)fake::yield();frequency=v;return true;')
-    source = re.sub(r'\bfleet(?=\s*(?:=|->))', 'fakeSensorFleet', sdk.HARNESS)
+    source = sdk.HARNESS
     source = source.replace('int main(', 'int historical_main(')
     source = source.replace('std::cout<<scenario<<" passed\\n";', 'std::cout<<scenario<<" passed\\n";return 0;')
     source += INTEGRATED_MAIN
@@ -345,7 +343,7 @@ extern Esp ESP;
         extra += ['-lcrypto']
     # Both namespaces consume the same declared board facts and public APIs.
     return sdk.compile_native(build, 'integrated', source, 'src/sensors/service.cpp',
-                              ['-DRRV2_HAS_MOTORS=1', '-DRRV2_HAS_ENCODERS=1', '-fsanitize=address,undefined',
+                              ['-DRRV2_SENSOR_TEST_EXTERNAL_CONTROL=1', '-DRRV2_HAS_MOTORS=1', '-DRRV2_HAS_ENCODERS=1', '-fsanitize=address,undefined',
                                '-fno-omit-frame-pointer', *extra])
 
 
