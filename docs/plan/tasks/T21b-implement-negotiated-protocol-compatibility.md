@@ -15,6 +15,8 @@ Owns (may edit):
 - `host/tests/fixtures/wire/**`
 - `docs/FLEET_PROTOCOL.md`
 - `host/rrv2/runtime/server.py`
+- `src/app/runtime.cpp`
+- `host/tests/foundation/test_firmware_lifecycle_seams.py`
 - `docs/plan/tasks/T21b-implement-negotiated-protocol-compatibility.md`
 - `docs/plan/decisions/T21b/DECISIONS.md`
 
@@ -46,6 +48,8 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Resolve REQ-T21b-2 in exact app runtime path: explicit RRV2_PROTOCOL_MODE 0/default legacy, 1/prefer_v2, 2/require_v2; reject invalid modes. Only opt-in builds allocate fixed NegotiatedState and configure before truthful upgrade/camera advertisement. Shipped supported/required feature masks stay zero. Test actual default/opted-in app paths and configuration rejection, all12 default builds plus real Plus mode1 and CAM mode2 builds.
+- Resolve REQ-T20a-2 through only additive shared camera SDK fake send_wait_timeout, CAMERA_GRAB_WHEN_EMPTY=0 and unused httpd_resp_set_status stub; preserve every existing startup/route/detection/sleep/default-buffer assertion. Prove compatibility passes independently before T20a activation.
 - Resolve REQ-T21b-1 after the independently passing T06b generic policy-selection seams land: explicit instance-local FleetServer protocol_options selects protocol-owned policies, default None preserves legacy behavior; actual host/native opted-in caller tests prove truthful capability advertisement and no replay of held legacy CONFIG/sensor/exploration effects after upgrade. No global policy mutation or tests-only selection.
 - Add old-host/new-device and new-host/old-device compatibility matrices in codec tests.
 - Test unknown capabilities, wraparound, malformed floats, replay, expired commands, and unsupported versions.

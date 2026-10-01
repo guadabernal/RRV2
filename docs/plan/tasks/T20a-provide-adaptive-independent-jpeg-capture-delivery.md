@@ -8,6 +8,7 @@ Owns (may edit):
 - `src/camera/**`
 - `include/camera/**`
 - `host/tests/camera/test_capture_delivery.py`
+- `host/tests/camera/test_lifecycle.py`
 - `docs/camera/**`
 - `docs/plan/tasks/T20a-provide-adaptive-independent-jpeg-capture-delivery.md`
 - `docs/plan/decisions/T20a/DECISIONS.md`
@@ -53,6 +54,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- REQ-T20a-1 grants only additive prior test_lifecycle.py SDK send_wait_timeout, CAMERA_GRAB_WHEN_EMPTY and httpd_resp_set_status support; preserve every old assertion, scenario, frame byte and default PSRAM buffer count. Shared SDK compatibility REQ-T20a-2 must land through T21b before this card is integrated.
 - Test interrupted bodies, invalid JPEG/oversize payloads, slow clients, rate adaptation, and fresh next-frame recovery.
 - Evaluate single-buffer/on-demand settings without promising thermal improvement from delivery rate alone.
 - Bound retries and preserve camera/fleet failure isolation.
