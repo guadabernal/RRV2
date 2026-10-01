@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -333,3 +333,7 @@ M5 status: in-progress; original and M1–M4 accepted baselines remain done.
 - Consume exact REQ-T07b-7 committed23f71aceed3627898bf3d01b5f9f656b67b34b25 and mirrored in authoritative main T07b card, including every preservation and negative-test requirement. Native absent/0 RRV2_NETWORK_KEEPALIVE_VERSION means exact old HELLO mask;1 adds only shared KEEPALIVE_CAPABILITY; unknown fails. Test absent/0/1/invalid independently, preserving upgrade/camera bits and identity/token/length/receive-capacity/STOP/mode assertions. T07b supplies truthful marker1 after provider acceptance; do not import unmerged source.
 - Exact-int HOST_DEADLINES_VERSION absent/0 retains old control assertions;1 requires no pre-drain STOP reservation/write and only original CONFIG pending at3s while ACK fault/live STATE/IMU remain independent. Use responsive fake drain for1; release then exactly one correlated STOP, original sent timestamp unchanged, late ACKs retire only their own entries, fault remains/no motion resume and exactly original three frames. After final ACK require survival at3s and bounded10s idle expiry within12s. Unknown/non-int declarations reject. Independently test early reservation/write, duplicate STOP, fault reset, early close and unbounded survival failures. No global until, motion/negotiation limits or invented timestamps changed.
 - Both old/new expectation branches must pass independent tests on current main. Full host/all12/coordination/ownership and explicit REVIEW/QUIESCENT required; root independently rebases/retests before merge. T07b/T05b remain BLOCKED/QUIESCENT throughout; initial T21d completion does not resolve this request. No new card, hardware claim or product workaround.
+
+### M5 serialized startup
+
+- Root reattached fully merged task/T21d, fast-forwarded to main `ec943f9de739806ad5834bbce46d688a9400086d`, reserved contracts with all overlapping authors QUIESCENT. Only exact M5 scope assigned; fresh isolated locked environment required. No implementation in this startup commit.
