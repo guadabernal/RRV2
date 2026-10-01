@@ -54,3 +54,10 @@ its own bounded storage before suspending. A FeatureReplyBuffer or Disposition
 struct copy does not extend pointee lifetime. SOURCE-MAP documents this explicitly
 for later bindings. Native Result retains bounded UTF-8 redacted detail and no
 allocation; default handlers leave output parameters untouched.
+
+## Request provenance resolution (2026-09-30)
+
+T02j-D1 split/common namespace proposal was resolved by integrator D068/D069 at
+main `0be4a8f41f87e19e709f91821ff668b5c2ef7262`. T02j-D2 stream-label proposal
+was resolved by D070 at main `5732e0118dc2c66bfae818102f2ab0e2892ce685`.
+Proposals D3–D5 describe this implementation and await integration acceptance.
