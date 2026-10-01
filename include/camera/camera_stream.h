@@ -5,7 +5,7 @@
 // "/reset" clears recoverable faults. The MJPEG stream
 // (multipart/x-mixed-replace) is on port 81, "/stream", on its own server so
 // the control endpoints stay responsive while a viewer is connected. Runs in the HTTP server's
-// own task. The sensor runs at 10 MHz, the stream is capped at 10 fps, and the
+// own task. The sensor runs at 10 MHz, delivery starts at 2 fps (adaptive to 1), and the
 // sensor is powered down after 30 s without a request (heat).
 #include <stdint.h>
 #include "protocol/types.h"
@@ -40,6 +40,21 @@ protocol::Result capture(uint64_t deadline_us, FrameLease& out);
 protocol::Result release(uint64_t lease_id);
 // Accepted means queued, not powered off. Coalesced requests do not extend the drain deadline.
 protocol::Submit requestOff();
+
+// Owner-local compiled delivery policy, not an activated fleet configuration.
+struct DeliveryConfig {
+  uint8_t max_fps;                  // exactly 1 or 2
+  uint32_t request_timeout_ms;      // 500..5000, checked around SDK calls
+  bool single_buffer, on_demand;    // on_demand requires single_buffer
+};
+struct DeliveryStats {
+  uint64_t completed, failed, rate_limited, stale_dropped, late_requests;
+  uint32_t interval_ms;
+  bool active;
+};
+// Apply only with driver off, no borrowed frame/drain or active HTTP delivery.
+protocol::Result configureDelivery(const DeliveryConfig& config);
+protocol::Result deliverySnapshot(DeliveryStats& out);
 
 enum class LifecycleState : uint8_t { OFF, INITIALIZING, READY, CAPTURING, BACKOFF, FAULT };
 LifecycleState lifecycleState();
