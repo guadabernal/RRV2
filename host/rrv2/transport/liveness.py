@@ -24,6 +24,8 @@ class Link:
     last_imu_ns: int | None = None
     last_tof_ns: list = field(default_factory=lambda: [None, None, None])
     heartbeat: asyncio.Task | None = None
+    reason: int = 5
+    negotiation_deadline_ns: int | None = None
 
 
 @dataclass
@@ -31,6 +33,11 @@ class Slot:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     owner: asyncio.Task | None = None
     contenders: int = 0
+    preparing: asyncio.Task | None = None
+    changed: asyncio.Event = field(default_factory=asyncio.Event)
+    retain: int = 0
+    readers: int = 0
+
 
 
 class AdmissionError(ConnectionError):
