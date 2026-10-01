@@ -17,7 +17,7 @@ from . import recovery
 from .liveness import Freshness, Link, Slot, AdmissionError
 from rrv2.protocol import session as protocol
 from rrv2.protocol.contracts import Frame, HEADER, decode_frame
-from rrv2.protocol.feature_wire import MEASUREMENT
+from rrv2.protocol.feature_wire import MEASUREMENT, MOTION
 from rrv2.protocol.features import Disposition, FeatureHooks, FeatureReplyBuffer, RequestMeta
 from rrv2.protocol.types import Code, Error, Ok, LegacyIdentity, Identity
 
@@ -448,15 +448,19 @@ class ConnectionServer:
 
     @staticmethod
     def _safe_teardown_stop(frame):
-        if (frame.version != 1 or frame.kind != wire.COMMAND
-                or len(frame.payload) != wire.COMMAND_DATA.size):
+        if frame.kind != wire.COMMAND:
             return False
-        expected = wire.COMMAND_DATA.pack(wire.STOP, 0, 0, 300, bytes(32))
-        return frame.payload[:-32] + bytes(32) == expected
+        if frame.version == 1 and len(frame.payload) == wire.COMMAND_DATA.size:
+            expected = wire.COMMAND_DATA.pack(wire.STOP, 0, 0, 300, bytes(32))
+            return frame.payload[:-32] + bytes(32) == expected
+        if frame.version == 2 and len(frame.payload) == MOTION.size:
+            expected = MOTION.pack(wire.STOP, bytes(32), 0, 0, 0, 0, bytes(32))
+            return frame.payload[:1] + bytes(32) + frame.payload[33:] == expected
+        return False
 
     async def _write_frame(self, s, frame, *, fence=None, budget=4130, assigned=None):
         if getattr(s, '_transport_retiring', False) and not (
-                self._teardown_writer(s) and assigned is None and self._safe_teardown_stop(frame)):
+                self._teardown_writer(s) and assigned is None and frame.version == 1 and self._safe_teardown_stop(frame)):
             raise wire.WireError('retired write rejected')
         binding = self._policies.get(id(s))
         policy = binding[0] if binding else self._new_policy(self._credentials())
@@ -464,11 +468,17 @@ class ConnectionServer:
         if type(raw) is not bytes or len(raw) > budget:
             raise wire.WireError('invalid encoded frame')
         if getattr(s, '_transport_retiring', False):
-            if not (self._teardown_writer(s) and assigned is None and self._safe_teardown_stop(frame)):
+            if not (self._teardown_writer(s) and assigned is None and frame.version == 1 and self._safe_teardown_stop(frame)):
                 raise wire.WireError('stale feature completion')
             encoded = decode_frame(raw, allow_v2=True)
+            expected = frame
+            if encoded.version == 2:
+                identity = binding[1] if binding else None
+                if type(identity) is not Identity or policy.version != 2:
+                    raise wire.WireError('unsafe teardown version')
+                expected = replace(frame, version=2, boot_id=identity.boot_id)
             if (not self._safe_teardown_stop(encoded) or not self._credentials().authenticate(encoded)
-                    or replace(encoded, payload=frame.payload) != frame):
+                    or replace(encoded, payload=expected.payload) != expected):
                 raise wire.WireError('unsafe teardown encoding')
         if fence is not None and not self.current(s, fence):
             raise wire.WireError('stale feature completion')
