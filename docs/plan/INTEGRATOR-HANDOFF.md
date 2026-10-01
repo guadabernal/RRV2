@@ -4,15 +4,15 @@ Re-read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card 
 
 ## Accepted state
 
-- plan/setup is merged. Twelve cards done: T01a, T02a, T02b, T02c, T02d, T02e, T02f, T03a, T21a, T02h, T02i, T02j. Each was independently reviewed, rebased, fully tested and built for all12 environments, ownership checked, merged and annotated; clean worktree removed and lease released afterward. Task branches remain for provenance.
-- Latest accepted source T02j e28c9fef4150d5d16e0fd7d235ce9653daa8717f: **409 host tests passed**,16 warnings; all12 firmware builds. Gate logs are docs/plan/integration/<TaskID>.json.
+- plan/setup is merged. Thirteen cards done: T01a, T02a, T02b, T02c, T02d, T02e, T02f, T03a, T21a, T02h, T02i, T02j, T02k. Each was independently reviewed, rebased, fully tested and built for all12 environments, ownership checked, merged and annotated; clean worktree removed and lease released afterward. Task branches remain for provenance.
+- Latest accepted source T02k 2fbd496b10e3027ea363327adda44892a317dde8: **438 host tests passed**,16 warnings; all12 firmware builds. Gate logs are docs/plan/integration/<TaskID>.json.
 - T01a used one failed-review documentation correction and passed. Other accepted cards had no failed submitted-review cycle. Resolved ownership requests: T02a production source filter; T03a jsonschema dependency. No unresolved requests.
-- Canonical decisions through D073. Q001–Q003 physical inventory/current hardware/GUI qualification remain pending, not software blockers.
+- Canonical decisions through D077. Q001–Q003 physical inventory/current hardware/GUI qualification remain pending, not software blockers.
 - Plan now has66 cards/15 foundation. T21a audit revealed missing owner-local runtime hooks; integrator split them into T02h firmware lifecycle, T02i host config/lifecycle, T02j protocol/feature adapters before existing T02g. Post-gate lane counts/zero overlap proof unchanged.
 
 ## Active sequence
 
-T02j is accepted, clean worktree removed and lane released. Active assignment T02k at /Users/gbernal/dev/RRV2-T02k on task/T02k, base12c9d006e2e55cf11b92ebb39bba30ceddf0040e. Fresh task_worker_t02k implements host policy; then T02l native policy and T02g. No T02k review submission/failure yet. No submitted-review failures for T02i/T02j. All T02j requests resolved: type/split0be4a8f, stream5732e01; native output lifetime clarification273a539. No parallel lanes until T02g. Afterward first ready contractsT03b/networkT06a/cameraT19a; runtime allows3 child workers plus integrator, within user maximum4 workers. Use distinct dependency-ready lanes and one merge at a time.
+T02k is accepted; clean worktree removal and lane release precede the next assignment. T02l is ready next, then T02g; no parallel lanes before the gate. No failed submitted-review cycle for T02k. All T02j requests resolved: type/split0be4a8f, stream5732e01; native output lifetime clarification273a539. T02k has no unresolved requests. After T02g first ready contractsT03b/networkT06a/cameraT19a; runtime allows3 child workers plus integrator, within user maximum4 workers. Use distinct dependency-ready lanes and one merge at a time.
 
 Review submitted card/decisions/diff, obtain explicit author quiescence, publish ROADMAP review, rebase onto main, independently run exact host/all12build/ownership gate. Main must not advance between testing and merge. Return a failing submission once; second failure blocks with evidence, continue other runnable lanes. Collect human questions in QUESTIONS.md. Only integrator updates main card after quiescence/merge.
 

@@ -162,3 +162,12 @@ Source: `e28c9fef4150d5d16e0fd7d235ce9653daa8717f`, proposals T02j-D3–D5; prer
 - D071: Share bounded immutable host values and fixed-width native tagged values across protocol feature owners, with explicit pre-session BootIdentity. Keep vocabulary inert and validate metadata consistency without inventing acquisition time, configuration readiness or authority.
 - D072: Limit reply/action publication to eight values and4096 full encoded bytes, including envelope/metadata, with no partial publication on validation failure. Exponent-scaled covariance checks and paired exact-oracle cases preserve extreme finite/singular behavior.
 - D073: Native record copies retain borrowed pointees; returned views require caller or owner-retained backing through immediate synchronous copy/encoding, and bounded owned copies before deferral, queueing or drain. Gate contract and T02l acceptance explicitly require this lifetime; redacted native errors use bounded UTF-8 detail without allocation.
+
+## T02k accepted decisions — 2026-09-30
+
+Source: `2fbd496b10e3027ea363327adda44892a317dde8`, proposals T02k-D1–D4.
+
+- D074: Protocol owns selected framing and transition decisions; transport authenticates and executes bounded ordered actions with drain barriers. Pending negotiation reads retain partial bytes across policy ticks; inert v1 defaults preserve existing deadlines and wire behavior.
+- D075: Hold controller creation and successful WELCOME/CONFIG effects without changing Session dataclass shape. Private handshake evidence permits fresh stopped telemetry while ordinary motion readiness stays gated; resume applies held effects once.
+- D076: Route immutable typed values through narrow domain callbacks and preserve health robot/boot/session and source-clock correlation. Captured-session outbound callbacks fence after asynchronous encoding immediately before writes; invalid results stop/close and stale work is never retargeted.
+- D077: Move the legacy transport characterization's read injection to the selected reader seam while retaining its inputs, timeout/order/state assertions. Real-reader tests add fragmentation, negotiation, identity and cleanup coverage; no behavioral assertion was waived.

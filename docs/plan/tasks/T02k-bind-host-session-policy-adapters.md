@@ -1,6 +1,6 @@
 # T02k – Bind host session policy adapters
 
-Status: review | Lane: foundation | Branch: task/T02k
+Status: done | Lane: foundation | Branch: task/T02k
 Depends on: T02j
 Original task: 2
 
@@ -80,3 +80,12 @@ Session boundary:
 - Next: Integrator independently review, rebase onto current main, rerun the exact full host suite/all twelve firmware builds/ownership and synchronized plan checks, then merge if accepted. T02l remains a separate assigned serial foundation card; this author does not start it or merge main.
 - Gotchas: Default policy remains v1 and typed owner defaults return unsupported/None. Negotiation fakes are seam proofs, not active negotiation. Deferred WELCOME keeps ordinary readiness false; private handshake evidence allows STATE to supply stopped context, and motion preflight remains gated. Policy encode observes all outgoing templates to retain sequence state and may translate or safely reject them after future selection. Health retains robot/boot/session and optional source clocks. Python values are deeply immutable; native lifetime binding remains T02l. No physical calibration, radio, stopping-distance, thermal or fleet validation is claimed.
 - Branch state: `/Users/gbernal/dev/RRV2-T02k`, `task/T02k`, base main `12c9d006e2e55cf11b92ebb39bba30ceddf0040e`. Last implementation commit **`9b433d30c0e2a76badf2efe5b3c688b54f199fb4`**; this review/handoff is the following commit. All intended changes committed; no dirty/untracked intended files remain after the handoff commit (isolated `.venv`/PlatformIO generated outputs are ignored). Author is **QUIESCENT** for integrator review/rebase/merge.
+
+## Integrator acceptance
+
+- Accepted source commit: `2fbd496b10e3027ea363327adda44892a317dde8`; tested against main `379339a75efef9a4fee6a566eb18a6d541cffab9`; merge `a9f6b9000533a2388088fbe998e78f8dc14e48a1`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02k.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Review evidence: independently confirmed 438 host tests/16 warnings, all12 builds, 23 coordination tests and synchronized 66-card validator. Reviewed actual policy execution, authentication, held ACK ordering, source identity, typed owner routing and last-await session fencing. An additional malformed-outbound-result spot check returned FAILED and closed the writer. No failed submitted-review cycle or unresolved request.

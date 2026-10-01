@@ -1,6 +1,6 @@
 # T02l – Bind firmware session policy adapters
 
-Status: todo | Lane: foundation | Branch: task/T02l
+Status: ready | Lane: foundation | Branch: task/T02l
 Depends on: T02k
 Original task: 2
 
