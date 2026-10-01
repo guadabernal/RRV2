@@ -126,7 +126,7 @@ Provider REQ-T12b-1 resolved65a9718; rebased to current accepted main1756396. Re
 
 ## Maintenance M1 — REQ-T07b-5 legacy gap recovery
 
-M1 status: ready; original accepted baseline remains done.
+M1 status: in-progress; original accepted baseline remains done.
 
 - Implement the exact sticky legacy localization-gap owner behavior recorded in REQ-T07b-5 after T21d M3 composition provider independently lands. Temporary control paths above are granted solely for explicit localization-quality input, current-generation active/admission/post-await mission gating, no-auto-resume carry, and safe explicit stopped reset restoration. No unrelated authority/control changes, no protocol/runtime/shared-fixture edits.
 - Keep direct Odometry.update strict and typed500ms behavior unchanged. Recognize only forward legacy intervals over2s and below the half-range ordering limit; preserve pose and skip missing displacement/yaw. Latch unknown until explicit stopped new-origin reset and actual new anchor. Fresh raw STATE/IMU/ToF, heartbeat/config refresh/reconnect cannot clear it. Unknown localization suppresses map projection, located records and pose-dependent motion; raw telemetry and link stay available. Generic malformed/jump/rollback errors still reject.
@@ -136,3 +136,8 @@ M1 status: ready; original accepted baseline remains done.
 ### M1 provider resolution
 
 - Required T21d M3 provider independently accepted at `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076`. Read its exact optional owner ports and real runtime tests, then implement only the assigned M1 gap recovery and exact control-quality consumers. No remaining provider blocker identified; serialized root assignment follows.
+
+### M1 assignment clarification
+
+- M3 provider merge a368dc59bf6d1c9ab6f3a6becaaf1251169cd076 resolves the required composition seam. Implement actual owner algorithms and exact quality gating, not an inert scaffold. Shared runtime/fixtures remain read-only; request exact changes if a real contract mismatch remains.
+- Keep invalid-localization reset stopped/current/fresh-zero-output-gated. Broader reset-during-any-motion behavior remains T05b; exact old shared characterizations still apply until its real async set_demand lands. Actual new-anchor restoration cannot be inferred from reset callback success. Preserve original accepted typed time/frame behavior.
