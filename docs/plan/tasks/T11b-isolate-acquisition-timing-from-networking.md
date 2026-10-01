@@ -5,6 +5,12 @@ Depends on: T11a
 Original task: 11
 
 Owns (may edit):
+- `include/control/configuration.h`
+- `include/control/config_validation.h`
+- `src/control/config_validation.cpp`
+- `include/control/service.h`
+- `src/control/service.cpp`
+- `host/tests/control/test_acquisition_configuration.py`
 - `host/tests/control/test_sensor_policy.py`
 - `src/sensors/**`
 - `include/sensors/**`
@@ -215,3 +221,15 @@ Provider resolved at accepted main merge `8fd0d4411345293d59f20d7f38c4263f7ae026
 ### Independent final gate
 
 Root gate41434:2312 passed,16 warnings391.60s; all12 firmware environments and ownership12 passed with stable clean refs. All12 submitted paths byte-identical after rebase from author6dac48e. Additional actual Plus rrv2 mode1 and CAM rrv2_cam mode2 passed7.33s/7.26s; provenance in integration/T11b-opt-in.json. No submitted correction quota used. Q013 configured acquisition/control-stopped proof and all physical evidence remain pending; explorer activation is T11c.
+
+## Supplemental M1 — configured acquisition projection/application (in-progress)
+
+Resolve REQ-T13a-1, request checkpoint6a0be0abca1bbed1fc63a2e51ef993d50f94451d, and Q013 through this accepted control/sensor owner. Initial T11b acceptance remains done. T13a requester is blocked/quiescent; no other control author is assigned. Existing contracts M12 and network fixture migration have disjoint ownership.
+
+Exact scope only: include/control/configuration.h, include/control/config_validation.h, src/control/config_validation.cpp, include/control/service.h, src/control/service.cpp, include/sensors/snapshot.h, src/sensors/service.cpp, new host/tests/control/test_acquisition_configuration.py with embedded actual-source harness, this card/inbox. No other historical Owns grant; especially no USB commands/IMU drivers/motor policy/shared fixtures/protocol/schema/app wiring.
+
+Implement the minimum complete bounded LocalConfig projection and asynchronous applied acquisition proof specified in the authoritative REQ-T13a-1. Include exact validated binary64 drive/ToF geometry, slot model/rate/grid budget/freshness without a new schema; output unchanged on failure. Reject unsupported fractional/zero rate or unavailable required slots explicitly; no silent rounding/calibration default. Loop-owned public readLocalConfig validates current active canonical projection; copied concrete sensors::ConfigSnapshot must match it. One bounded reserved config request/result permits identical idempotent polling, BUSY while pending, exact Ok only after actual all-slot successful readback and fresh control proof; terminal errors remain distinguishable and a different live request cannot overwrite results.
+
+Every control parser/engine/arbiter access stays on main loop. Worker handles only copied settings and bounded readback completion with local request/generation identity. Loop rechecks exact active config/original real stopped barrier/current sensor generation before publishing calibrated revision under a tiny sensor-owned lock; no lock spans I2C or logging. STOP/config replacement while pending, invalidating USB/recovery and failed readback fence all late success and incompatible snapshots. After legitimate finishReset consumes the barrier, retain already-committed evidence only while actual applied generation/current config remain valid; do not require an eternally live old barrier. Failed/abandoned pending work must have bounded retirement/retry using legitimate loop authority, never a stranded reset barrier or late proof. Preserve independent demand and current unconfigured acquisition/USB behavior. No forged connected Stamp from boot identity.
+
+Acceptance: actual-source tests cover positive configured application/readback, malformed/unavailable/forged/stale inputs fail unchanged, heterogeneous slots/geometry/settings, unsupported rate/missing slot, idempotency/capacity/terminal result, delayed worker, STOP/config replacement during held driver call, USB/recovery invalidation, readback failure, unchanged-generation publication and late completion rejection. Assert control ports only on loop, driver only worker, no driver under proof/publication lock. Keep all existing safety/reset/acquisition tests. Record exact static memory/build budgets; no physical calibration claim. Fullhost/all12/actualPlusmode1+CAMmode2/coord/ownership/clean handoff and independent gate required. Shared contract semantics are approved in main requester; REQ2 documentation/fixture maintenance follows existing contracts owner. Request exact missing shared fake collaborators only on concrete evidence; no consumer-specific production fallback.
