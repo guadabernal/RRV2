@@ -1,6 +1,6 @@
 # T09b – Implement host writer and subscription backpressure
 
-Status: blocked | Lane: network | Branch: task/T09b
+Status: in-progress | Lane: network | Branch: task/T09b
 Depends on: T09a
 Original task: 9
 
@@ -119,3 +119,9 @@ Dependency impact: mandatory before claiming actual deferred legacy ToF integrat
 Checkpoint2f3f2d0e66c7881b88969148667deb0817285446 explicitly BLOCKED/QUIESCENT, request-only/ownership2/clean/no processes. Route REQ1 and the narrow REQ2 owner-boundary provider through existing contracts T21d M14 with an explicit temporary mapping exception, not requester ownership. Mapping T12a/T12b are done; T13a is quiescent and owns no host mapping implementation in its current limited assignment. Add T12a prerequisite to T21d to serialize the historical overlap; T12b and successors already depend on T21d. No new card, broad algorithm/worker change or schema/wire change.
 
 M14 owns the exact mapping admission/application boundary and its tests only, preserving synchronous receive_frame compatibility. The actual network queues/priority/scale evidence remain T09b after provider acceptance. Cooperative backpressure is not arbitrary synchronous CPU/disk isolation; do not claim future submap/storage behavior. Requester remains quiescent during exact transport keyword compatibility changes; root may separately grant independent new owned queue work after those scopes are fixed.
+
+## Integrator limited independent queue implementation
+
+M14 exact scope approved at d80e8733ea9832201006a45257b5b87d6981f6ce, assigned to contracts. T09b may resume only independent network-owned queue/priority/subscription algorithms in new host/rrv2/transport/backpressure.py and host/tests/network/test_backpressure.py plus own card/inbox after root rebase. These are actual reusable parts of T09b, not another card or provider substitute. Do not edit transport/server.py, liveness.py, registry, runtime, mapping or shared providers while M14 is active. No marker or app wiring yet.
+
+Keep reservations/active frames immutable, bound queued plus in-flight items and bytes, preserve cancellation/replacement/rejected-admission semantics and deterministic queue age/loss; tests should exercise real cooperative scheduling/backpressure and priority algorithms without asserting unimplemented integration. Only approved droppable classes coalesce. M14 owns closed public delivery values/actual signature compatibility; do not import unmerged provider code or guess its ABI. Requests remain unresolved until accepted provider SHA, so no full acceptance/review claim. Commit a clean coherent checkpoint and explicitly quiesce for eventual rebase/integration. Final fullhost/all12/ownership required after actual runtime integration.
