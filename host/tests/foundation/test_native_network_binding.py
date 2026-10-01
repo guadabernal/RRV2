@@ -38,6 +38,7 @@ struct Wifi { int state=WL_CONNECTED;
  int status() { return state; } int RSSI() { return -40; }
  void persistent(bool) {} void mode(int) {} void setHostname(const char*) {}
  void setSleep(int) {} void setAutoReconnect(bool) {} void begin(const char*,const char*) {}
+ bool disconnect(bool wifioff=false, bool eraseap=false) { (void)wifioff; (void)eraseap; return true; }
  void setTxPower(wifi_power_t) {}
 };
 extern Wifi WiFi;
