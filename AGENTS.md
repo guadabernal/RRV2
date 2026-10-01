@@ -39,6 +39,14 @@ Run from your worktree root. Worktrees do not copy ignored virtual environments:
 
 The full host suite also executes the embedded camera page JavaScript with Node.js once T20a lands. Install Node.js on PATH; the validated local test runner is **v26.5.0** (`node --version`). This is a test prerequisite, not a robot or host runtime dependency. Tests must report a missing runner as an environment failure, never silently skip browser-logic checks. T21c owns reproducible CI provisioning of this runner.
 
+After T21c packaging, the preferred clean-worktree setup installs the project itself and the locked declared dependencies:
+
+```bash
+UV_PROJECT_ENVIRONMENT=host/.venv uv sync --locked --python 3.12 --all-groups
+```
+
+If using the exported requirements instead, also install the local project into that same environment with `uv pip install --python host/.venv/bin/python --no-deps -e .`. The exports omit the project itself. Without that install, standalone CLI subprocess tests cannot import `rrv2` even when pytest's own import path works; this is incomplete environment setup, not a product failure. Never copy another worktree's environment.
+
 Exact full host regression command (baseline: **66 passed**, 324 existing dependency warnings):
 
 ```bash
