@@ -1,6 +1,6 @@
 # T02m – Bind firmware network and feature policy callers
 
-Status: in-progress | Lane: foundation | Branch: task/T02m
+Status: review | Lane: foundation | Branch: task/T02m
 Depends on: T02l
 Original task: 2
 
@@ -73,7 +73,14 @@ Session boundary:
 
 ## Handoff Notes
 
-- Done: Integrator created bounded serial prerequisite; no implementation started.
-- Next: Wait for dependencies done on main and exclusive assignment, then implement this card only.
-- Gotchas: Preserve default v1 behavior; typed scaffolding is not feature activation or physical validation.
-- Branch state: Created `task/T02m` from main `c53aab35bcc8b2427a70ae3088648c4b25775e79` at `/Users/gbernal/dev/RRV2-T02m`. Start commit contains coordination only; no implementation yet.
+- Done: Bound actual firmware SessionPolicy begin/receive/tick/close, selected framing/encoding and ordered actions. Default RX admission remains76/TX8192 with original Guard/token/replay STOP/error ACK behavior, coalescing/drop rules and callback arguments. Static owned actions survive producer reuse and drain barriers; failures stop/close and clear retained data. One network-assigned sequence stream covers policy sends, measurements/completions and legacy ACK/log frames.
+- Done: Added inert control service plus navigation/sensor feature seams and actual runtime binding, preserving the original four-callback fleetBegin ABI. Config/authority/motion route only to control; reservations to navigation. Revision/config/coherent STATE/exact ToF+IMU stamp callbacks and typed completion emission are reachable. Missing metadata is never fabricated. Outbound completion checks robot/boot/session; local boot identity persists across reconnects independently of wire version.
+- Done: Explicit disposition mode preserves the default2000ms WELCOME timeout while permitting future policy-owned bounded negotiation deadlines. Tick executes during pending writes without allowing an empty tick to resume work across a barrier. Motor/config/typed-control callbacks invalidate stale stopped evidence. No negotiation, configuration persistence, authority algorithm, acquisition metadata or physical behavior is activated by defaults.
+- Tests: Created isolated Python3.12.13 environment with `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv` and installed declared requirements using `/Users/gbernal/.local/bin/uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`.
+- Tests: Exact `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` on final implementation: **467 passed,16 warnings in89.54s**. Includes22 new real-network scenarios/checks with real default and replacement header policies, ASan/UBSan, static object/stack budgets and allocator-symbol checks; existing extraction assertions are retained. Earlier native instrumentation caught and fixed a completion stack temporary and callback-name shadowing before submission.
+- Tests: Confirmed `test ! -e include/robot_local.h` succeeds; no private header or fleet configuration read/copied. Exported exactly the AGENTS non-operational `RRV2_OTA_PASSWORD` and `PLATFORMIO_BUILD_FLAGS`, then ran `pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`: **all12 succeeded**, final rerun29.841s. Build only; no upload or physical operation.
+- Checks: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **23 passed**. `scripts/agent/check-ownership.sh T02m`: **PASS,16 changed paths within main Owns**, basec53aab3. `git diff --check` and committed implementation diff check pass. `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py` reports the expected **ROADMAP/card metadata mismatch:T02m** because this branch-local card is ahead of its inherited ROADMAP; not reported as passed and ROADMAP was not edited.
+- Decisions/source map: T02m-D1–D4 are appended to the task inbox; SOURCE-MAP records implemented native callers, ownership and software-only evidence.
+- Requests: None outstanding. T02l prerequisite/resolution is already on base main; no ownership/acceptance/dependency amendment was needed.
+- Exact branch state: Worktree `/Users/gbernal/dev/RRV2-T02m`, branch `task/T02m`; base main`c53aab35bcc8b2427a70ae3088648c4b25775e79`; startup`62d719c`; last implementation commit`4ab3fd720fb0b170ed9909d0c1642dd0f8b51212`. This review handoff is its direct child. All intended changes committed; no dirty or untracked intended files. Ignored `.pio`/`host/.venv` remain worktree-local build/test outputs.
+- Next: **QUIESCENT after submission**. Integrator independently reviews, rebases onto current main, reruns full tests/all12 builds/ownership, merges, and alone marks done/cleans the lane. Worker does not merge/push/reset main or edit another worktree. No physical calibration, radio/thermal, stopping-distance or multi-robot validation is claimed.
