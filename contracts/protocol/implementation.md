@@ -28,7 +28,13 @@ permits legacy telemetry to establish stopped evidence. Once the offer ACK is
 received, only the v2 selection is accepted at the next complete frame boundary.
 The final confirmation establishes the selected connection identity. It never
 replays held legacy CONFIG, sensor or exploration callbacks after upgrading.
-Typed owners must separately establish usable configuration and authority.
+The existing `resume_start` action releases runtime deferral only when
+`ConnectionServer.negotiated_identity(session)` proves this exact current, live,
+confirmed v2 connection. It discards held ACK/sensor/exploration continuations,
+leaves readiness false and starts no legacy controller. Later control-owner
+readiness is visible; selection preference and diagnostic retention are never
+completion evidence. Typed owners separately establish usable configuration and
+authority. The publication adapter is specified in [config-transaction.md](config-transaction.md).
 
 The device permits ordinary v1 for an old host in prefer mode. Require mode
 allows only WELCOME/STOP before upgrading and closes at its bounded connection
@@ -67,3 +73,26 @@ Existing network OwnedDisposition/OwnedReplies make their required copies before
 producer reuse, enqueue or any drain barrier. Decode leaves its output unchanged
 on failure; encode clears written and validates capacity/fields before writing.
 Caller output must not overlap its input record, payload or scratch storage.
+
+## Production selection
+
+Host callers pass `FleetServer(..., protocol_options=PolicyOptions("prefer_v2"))`
+or `require_v2`; `None` retains the original default factory and v1 behavior.
+Each connection receives its own policy from that server's local factory. No
+process-global protocol setting or credential exposure is introduced.
+
+Native application builds select `RRV2_PROTOCOL_MODE`:0 (the default) preserves
+the five-argument fleetBegin call;1 chooses prefer_v2;2 requires v2. Other values
+are compile errors. Opt-in builds alone allocate static negotiation storage and
+use the startup-only configuration callback. Successful configuration advertises
+HELLO bit31 and, when CAMERA_OV is compiled, camera bit4; failed configuration
+advertises neither and starts no networking. Both shipped supported/required
+feature masks remain zero until their owning implementations explicitly opt in.
+The public six-argument fleetBegin callback also supports programmatic selection
+using caller-owned storage and truthfully chosen owner feature masks.
+
+`host/tests/fixtures/wire/peers.py` provides version-aware synthetic envelopes and
+an in-memory writer. The native caller fixture compiles actual app/network/policy
+sources with fake SDK and domain owners, checking legacy modes, required-version
+failure, partial writes/reads, both drain barriers, timeout, wrong boot, replay and
+failed configuration. Fixtures never claim physical readiness.

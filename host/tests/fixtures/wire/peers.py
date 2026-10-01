@@ -25,3 +25,25 @@ class Peer:
         if self.version!=1:raise ValueError('use typed v2 request codec')
         return self.frame(5,seq,legacy.COMMAND_DATA.pack(opcode,0,0,0,token))
     def offer(self,seq,supported=1,required=0):return self.frame(8,seq,Offer(2,2,supported,required).encode())
+
+class Writer:
+    """In-memory asyncio writer with an explicit bounded-test drain barrier."""
+    def __init__(self):
+        self.frames=[];self.closed=False;self.gate=None;self.trace=[]
+    def get_extra_info(self,name):return self if name=='socket' else ('127.0.0.1',1234)
+    def setsockopt(self,*args):pass
+    def write(self,data):
+        from rrv2.protocol.contracts import decode_frame
+        self.frames.append(decode_frame(data,allow_v2=True));self.trace.append('write')
+    async def drain(self):
+        self.trace.append('drain')
+        if self.gate:await self.gate.wait()
+        self.trace.append('drained')
+    def close(self):self.closed=True
+    def is_closing(self):return self.closed
+    async def wait_closed(self):pass
+
+async def until(predicate):
+    import asyncio
+    async with asyncio.timeout(3):
+        while not predicate():await asyncio.sleep(.001)

@@ -34,7 +34,10 @@ from rrv2.runtime.session import Session
 from rrv2.runtime.services import Services, redact
 from rrv2.runtime.map_queries import bind_queries
 from rrv2.mapping.query import MapInput
-from rrv2.protocol.types import LegacyIdentity
+from rrv2.protocol.types import LegacyIdentity, Identity
+from rrv2.protocol.negotiation import PolicyOptions
+from rrv2.protocol.session import create_policy
+from rrv2.config.snapshot import ConfigSnapshot
 from rrv2.config import runtime as config_runtime
 from rrv2.protocol.types import Code, Error, Ok
 from rrv2.protocol.features import (FeatureHooks, Sample, CommandResult, ConfigResult,
@@ -45,11 +48,15 @@ from rrv2.api.client import ClientAPI, ClientProfile, ClientRobot, MapReader
 
 class FleetServer:
     def __init__(self, token: str, profiles: dict[str, Profile] | None = None,
-                 capture_dir: Path = ROOT / "data", max_robots: int = 4):
+                 capture_dir: Path = ROOT / "data", max_robots: int = 4, *, protocol_options=None):
         if not re.fullmatch(r"[0-9a-fA-F]{32}", token):
             raise ValueError("RRV2_FLEET_TOKEN must be exactly 32 hex characters")
         if not 1 <= max_robots <= 4:
             raise ValueError("max_robots must be between 1 and 4")
+        if protocol_options is not None and type(protocol_options) is not PolicyOptions:
+            raise ValueError('invalid protocol options')
+        self._protocol_options = protocol_options
+        self._config_publication = False
         self.profiles = profiles or {}
         self.registry = RobotRegistry[Session](max_robots)
         self.recorder = Recorder(capture_dir)
@@ -67,7 +74,9 @@ class FleetServer:
                              wire.IMU: self._receive_imu, wire.ACK: self._receive_ack,
                              wire.LOG: self._receive_log},
             received=self._record_received, stop=self.stop, closed=self._closed,
-            context=self._protocol_context, effect=self._protocol_effect, features=self._feature_hooks))
+            context=self._protocol_context, effect=self._protocol_effect, features=self._feature_hooks),
+            policy_factory=(None if protocol_options is None else
+                            lambda credentials: create_policy(credentials, protocol_options)))
         self.control.bind_features(self._feature_sender)
 
     async def start(self, bind: str = "0.0.0.0", port: int = 7447):
@@ -191,6 +200,17 @@ class FleetServer:
                 await asyncio.gather(s.controller, return_exceptions=True)
                 s.controller = None
         elif effect == 'resume_start' and getattr(s, '_protocol_deferred', False):
+            identity = self.transport.negotiated_identity(s)
+            if identity is not None:
+                # Release the negotiation barrier, never replay legacy startup.
+                s._protocol_acks = []
+                s.resume_explore = s.explore_faulted = None
+                s.resume_sensors = False
+                s.ready = False
+                s._protocol_deferred = False
+                return
+            if self._protocol_options is not None and self._protocol_options.mode != 'legacy':
+                return  # preference/obsolete callbacks are not completion evidence
             s._protocol_deferred = False
             self.control.start_controller(self._control_handle(s), lambda: self._controller(s))
             pending, s._protocol_acks = getattr(s, '_protocol_acks', []), []
@@ -385,19 +405,43 @@ class FleetServer:
             s.mapping.reset(s.profile.calibrated)
             self._services.publish('reset', s.key, lambda: dict(session_id=s.session_id))
 
-        def activate_config():
-            if self._services._publishing:
+        def activate_config(snapshot=None, identity=None):
+            if self._services._publishing or self._config_publication:
                 return Error(Code.BUSY)
-            snapshot = config_runtime.snapshot_for(s.profile)
+            active = snapshot is not None
+            if not active and identity is not None:
+                return Error(Code.INVALID)
+            if active:
+                if (type(snapshot) is not ConfigSnapshot or snapshot.robot_id != s.robot_id
+                        or snapshot.readiness != 'active' or not snapshot.revision.config_epoch
+                        or type(identity) is not Identity):
+                    return Error(Code.INVALID)
+                if self.transport.negotiated_identity(s) != identity or not self.transport.current(s, identity):
+                    return Error(Code.STALE)
+            else:
+                snapshot = config_runtime.snapshot_for(s.profile)
             if self.sessions.get(s.key) is not s:
                 return Error(Code.STALE)
-            if not self.control.config_stopped(self._control_handle(s)):
+            handle = self._control_handle(s)
+            stopped = (self.control.protocol_stopped(handle) and handle.capabilities & 3 == 3
+                       and not handle.pending and not handle.control.resume_explore
+                       and not handle.control.explore_faulted) if active else self.control.config_stopped(handle)
+            if not stopped:
                 return Error(Code.NOT_READY)
-            s.bind_config(snapshot)
-            self._services.publish('config', s.key, lambda: dict(
-                readiness=snapshot.readiness if snapshot else 'unconfigured',
-                hash=snapshot.revision.active_hash.hex() if snapshot else None))
-            return Ok(None)
+            self._config_publication = True
+            try:
+                try:
+                    s.bind_config(snapshot)  # both owner preparations precede any commit
+                except Exception:
+                    if active:
+                        return Error(Code.FAILED)
+                    raise  # unchanged no-argument compatibility behavior
+                self._services.publish('config', s.key, lambda: dict(
+                    readiness=snapshot.readiness if snapshot else 'unconfigured',
+                    hash=snapshot.revision.active_hash.hex() if snapshot else None))
+                return Ok(None)
+            finally:
+                self._config_publication = False
 
         def disconnected():
             s.connected = s.ready = False

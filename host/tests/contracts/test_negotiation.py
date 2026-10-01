@@ -44,7 +44,7 @@ def upgrade(p):
     send(p,p.received(context(),V.offer(5,p.options.supported,p.options.required)))
     assert send(p,p.tick(context(identity=V.identity)))[0].kind==8
     d=p.received(context(identity=V.identity),V.ack(6,4))
-    assert d.mode=='active' and not d.actions and not d.dispatch_legacy
+    assert d.mode=='active' and [a.kind for a in d.actions]==['resume_start'] and not d.dispatch_legacy
     return p
 
 @pytest.mark.parametrize('mode',['legacy','prefer_v2','require_v2'])

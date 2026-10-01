@@ -152,3 +152,36 @@ Native sanitizer-backed decode/re-encode tests cover all subtype/result values,
 limits, short/trailing records, unauthorized/incompatible input, current identity
 fences, repeated wire values and conflict/failure RESULTs. These are codec
 conformance proofs only, not a claim that a retry was executed idempotently.
+
+## Host active snapshot publication adapter
+
+The existing runtime-provided `ControlHandle.activate_config(snapshot=None,
+identity=None)` callback preserves the no-argument source-reload path and its
+legacy stopped/readiness barrier. The typed path accepts the exact immutable
+`ConfigSnapshot` with readiness `active`, nonzero config epoch and this robot ID,
+plus the current authenticated, fully negotiated `Identity`. Identity without a
+snapshot is invalid. A configured protocol preference, staging value, ACK or
+obsolete session cannot authorize publication.
+
+The typed path requires fresh stopped evidence from `protocol_stopped`, both
+motor/encoder capabilities, no pending command or held exploration continuation,
+and the exact current live registry/policy binding. It deliberately does not
+require legacy `Session.ready`: activation can occur while negotiation has left
+the session disarmed. Publication itself never sets readiness or starts motion.
+
+The callback runs synchronously without an await. It rejects reentrancy, including
+service publication callbacks, with BUSY. Existing `Session.bind_config` first
+performs pure estimator/mapper preparations; only after both succeed do their
+non-failing pointer-swap commits publish the identical snapshot to all three
+owners. Preparation failure returns FAILED without partial mutation; invalid,
+obsolete and not-stopped inputs return INVALID, STALE and NOT_READY respectively.
+The no-argument path retains its prior preparation exception behavior. Owner
+preparation must remain pure and its returned commit must not fail or reenter.
+A delayed control completion holds the original callback/identity and therefore
+cannot publish to a replacement session, even if a wire session number repeats.
+
+Control/T04b owns candidate/result/transaction/hash/epoch correlation, including
+matching an authenticated durable RESULT before constructing the active snapshot,
+reset fencing, persistence and the later activation/arming decision. This adapter
+is an atomic host input publication boundary; it does not prove device durability
+or grant authority merely because a snapshot was bound.

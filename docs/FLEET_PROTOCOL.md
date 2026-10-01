@@ -171,3 +171,20 @@ there is no heuristic downgrade/resynchronization. Default codecs still select v
 [serial gate adapters](../contracts/interfaces/gate-adapters.md) distinguish
 in-process future interfaces from wire payloads and existing extraction adapters.
 Live negotiation, transaction activation and policy changes remain later cards.
+
+## Explicit opt-in v2 implementation
+
+Default host and firmware behavior remains v1. Programmatic host applications
+may pass `protocol_options=PolicyOptions("prefer_v2")` (or `"require_v2"`) to
+`FleetServer`, importing PolicyOptions from `rrv2.protocol.negotiation`. Firmware
+builds use `-DRRV2_PROTOCOL_MODE=1` for prefer_v2 or `=2` for require_v2; omitted/0
+retains legacy mode. Shipped opt-in firmware advertises negotiation but zero owner
+feature bits until configuration/authority/measurement implementations are chosen.
+
+Upgrade uses authenticated WELCOME, STOP and fresh stopped evidence before the
+version offer, with bounded time and ordered drain barriers. Prefer mode supports
+an old peer; once an upgrade starts, failures close instead of silently falling
+back. Success leaves host control disarmed, drops held legacy startup effects,
+and requires separate owner configuration/authority validation. See
+[implementation and memory/API rules](../contracts/protocol/implementation.md)
+and the [frozen wire specification](../contracts/protocol/fleet-v2.md).

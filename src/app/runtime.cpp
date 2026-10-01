@@ -12,7 +12,31 @@
 #include "camera_stream.h"
 #include "protocol/usb.h"
 
+#ifndef RRV2_PROTOCOL_MODE
+#define RRV2_PROTOCOL_MODE 0
+#endif
+#if RRV2_PROTOCOL_MODE < 0 || RRV2_PROTOCOL_MODE > 2
+#error "RRV2_PROTOCOL_MODE must be 0, 1 or 2"
+#endif
+#if RRV2_PROTOCOL_MODE
+#include "protocol/session.h"
+#endif
+
 namespace app {
+#if RRV2_PROTOCOL_MODE
+static protocol::NegotiatedState protocolState;
+static bool configureProtocol(protocol::SessionPolicy &policy) {
+  protocol::PolicyOptions options;
+  options.mode = RRV2_PROTOCOL_MODE == 1 ? protocol::NegotiationMode::prefer_v2 : protocol::NegotiationMode::require_v2;
+  // Owner features are not advertised before their implementations are selected.
+  if (!policy.configure(options, protocolState)) return false;
+  fleetSetCapability(fleet_contract::UPGRADE_CAPABILITY, true);
+#if CAMERA_OV
+  fleetSetCapability(fleet_contract::CAMERA_CAPABILITY, true);
+#endif
+  return true;
+}
+#endif
 static protocol::Result captureState(protocol::StateSample &out) {
   return {control::captureState(out) ? protocol::Code::ok : protocol::Code::unsupported};
 }
@@ -35,7 +59,11 @@ void setup() {
   Serial.setTxTimeoutMs(10);
   control::bindFeatureEmitter(fleetEmitFeature);
   navigation::bindFeatureEmitter(fleetEmitFeature);
+#if RRV2_PROTOCOL_MODE
+  fleetBegin(control::driveBoth, control::stopAllMotors, control::driveSpeed, control::configureSpeed, featureHooks(), configureProtocol);
+#else
   fleetBegin(control::driveBoth, control::stopAllMotors, control::driveSpeed, control::configureSpeed, featureHooks());
+#endif
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 3000) delay(10);  // native CDC: wait briefly for the host, never forever
 

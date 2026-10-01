@@ -136,6 +136,9 @@ class SessionPolicy:
     def encode_measurement(self, kind, legacy_payload, stamp):
         return unsupported()
 
+    def active_identity(self):
+        return None
+
     def close(self):
         pass
 

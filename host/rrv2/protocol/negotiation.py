@@ -204,7 +204,7 @@ class NegotiatedPolicy(SessionPolicy):
                 seq, result = wire.ACK_DATA.unpack(frame.payload)
                 require(seq == self.expected and result == 0)
                 self.phase = 'active'
-                return self._result()  # held legacy CONFIG/resume effects are never replayed
+                return self._result((Action('resume_start'),))  # runtime releases only the negotiation barrier
             require(self.phase == 'active' and frame.version == 2 and frame.boot_id == self.identity.boot_id)
             if frame.kind == 6:
                 require(len(frame.payload) <= 1024); frame.payload.decode('utf-8')
@@ -247,6 +247,9 @@ class NegotiatedPolicy(SessionPolicy):
             return self._result()
         except ValueError:
             return self._fail()
+
+    def active_identity(self):
+        return self.identity if self.phase == 'active' else None
 
     def _outgoing(self, value, event=False):
         try:

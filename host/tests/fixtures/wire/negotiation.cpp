@@ -47,6 +47,11 @@ int main(){
   static_assert(sizeof(SessionPolicy)<=96,"legacy policy budget");
   static_assert(sizeof(NegotiatedState)<=12288,"explicit opt-in state budget");
   active();
+  PolicyOptions options;options.mode=NegotiationMode::prefer_v2;
+  assert(!policy.configure(options,second));
+  SessionPolicy another({auth,seal});assert(!another.configure(options,storage));
+  auto copied=policy;assert(copied.tick(ctx).mode==Mode::closed);
+  copied.close();assert(policy.version()==2&&policy.tick(ctx).mode==Mode::active);
   // No current-state evidence -> expired and no owner invocation.
   FeatureRequest r={};r.kind=RequestKind::motion;r.motion.meta={{1,99,10},4};r.motion.opcode=MotionOpcode::drive;r.motion.owner_id=1;r.motion.authority_epoch=1;
   r.motion.config_epoch=1;r.motion.observed_state_id=10;r.motion.active_hash=revision().active_hash;r.motion.left=5;r.motion.lease_ms=300;
@@ -63,6 +68,13 @@ int main(){
   // STOP does not need an observation/lease, even after expiry.
   r.motion.opcode=MotionOpcode::stop;r.motion.left=0;r.motion.lease_ms=0;assert(feature_wire::encodeRequest(r,kind,payload,sizeof(payload),n));
   d=policy.received(ctx,frame(kind,7,payload,n,2));assert(calls==2);
+  // Fixed cache eviction and acquisition replay do not manufacture freshness.
+  active();stamp={10,ctx.now_us,revision()};
+  for(uint64_t id=10;id<=18;++id){stamp.acquisition_id=id;assert(policy.encode_measurement(2,{stateBytes,20},stamp,sample).ok());}
+  assert(policy.encode_measurement(2,{stateBytes,20},stamp,sample).code==Code::stale);
+  r.motion.opcode=MotionOpcode::drive;r.motion.left=5;r.motion.lease_ms=300;
+  FeatureReplyBuffer replies;assert(policy.dispatch(r,replies).code==Code::stale);
+  r.motion.observed_state_id=18;assert(policy.dispatch(r,replies).ok());
   // One deadline remains active through the final ACK drain barrier.
   setup();d=offer();execute(d);fleet_contract::Offer o;o.min_version=o.max_version=2;o.supported=7;fleet_contract::encodeOffer(o,payload,20);
   d=policy.received(ctx,frame(8,3,payload,20,2));assert(d.mode==Mode::negotiating);ctx.now_us=5001000;assert(policy.tick(ctx).mode==Mode::closed);
