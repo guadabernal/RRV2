@@ -30,6 +30,7 @@ uint8_t tx[8192], rx[protocol::kMaximumReceiveCapacity];
 protocol::FeatureHooks features;
 protocol::Result (*controlFeature)(const protocol::FeatureRequest &, protocol::FeatureReplyBuffer &) = protocol::unsupported;
 uint64_t bootId = 0;
+uint64_t connectionSerial = 0, connectionGeneration = 0;
 bool authenticated = false, stopped = true, deferred = false;
 protocol::OwnedDisposition actions;
 protocol::OwnedReplies replies;
@@ -62,7 +63,7 @@ protocol::SessionPolicy policy({authenticate, seal});
 uint32_t capabilities() {
   return (RRV2_HAS_MOTORS ? fleet::MOTORS : 0) |
     (RRV2_HAS_ENCODERS ? fleet::ENCODERS : 0) |
-    (RRV2_HAS_TOF ? fleet::TOF_SENSOR : 0) | extraCaps;
+    (RRV2_HAS_TOF ? fleet::TOF_SENSOR : 0) | fleet_contract::KEEPALIVE_CAPABILITY | extraCaps;
 }
 bool context(protocol::ProtocolContext &out) {
   protocol::IdentityValue id = {}; id.kind = protocol::IdentityKind::connected;
@@ -121,6 +122,7 @@ protocol::Result dispatchControl(const protocol::FeatureRequest &request, protoc
 }
 void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
                 uint8_t source = 0, uint8_t reason = 5, int32_t code = 0) {
+  connectionGeneration = 0; // retire before callbacks can query a captured peer
   if (sock >= 0 || guard.welcomed) diagnostics::record(detail, source, reason, code);
   flushNow = false;
   if (stopMotors && (sock >= 0 || guard.welcomed)) applyStop();
@@ -196,6 +198,11 @@ void legacyHello() {
 }
 void legacyReceive(const uint8_t *raw, size_t size) {
   const uint8_t *p = raw + fleet::HEADER_SIZE;
+  // Recognize only the shared canonical layout after initial welcome. Guard
+  // still authenticates identity/token and consumes the fresh sequence below.
+  fleet_contract::Frame heartbeatFrame;
+  const bool heartbeat = guard.welcomed && (capabilities() & fleet_contract::KEEPALIVE_CAPABILITY) &&
+    policy.decode({raw, size}, heartbeatFrame).ok() && protocol::canonicalHeartbeat(heartbeatFrame);
   fleet::Result status = guard.check(raw, p, size - fleet::HEADER_SIZE, millis(),
     RRV2_FLEET_TOKEN, RRV2_HAS_MOTORS && !updating);
   if (status == fleet::OK) {
@@ -208,7 +215,7 @@ void legacyReceive(const uint8_t *raw, size_t size) {
       FleetSpeedConfig fc = {{c.motorSign[0], c.motorSign[1]}, {c.encSign[0], c.encSign[1]}, c.kff, c.kp, c.ki, c.minPwm};
       if (configureCb) { configureCb(fc); stopped = false; }
     } else if (p[0] == fleet::SENSORS) sensorsWanted = p[1] != 0;
-    else applyStop();
+    else if (!heartbeat) applyStop();
   } else {
     diagnostics::record(status == fleet::UNAUTHORIZED ? diagnostics::Detail::authentication_rejected : diagnostics::Detail::policy_rejected, 0, 4);
     applyStop();
@@ -325,6 +332,10 @@ wifi_power_t txPowerFor(int dbm) {   // the largest driver step that does not ex
 }
 
 void connected() {
+  if (connectionSerial == UINT64_MAX) {
+    disconnect(diagnostics::Detail::policy_rejected, 0, 4); return;
+  }
+  connectionGeneration = ++connectionSerial;
   connecting = false;
   handshakeAt = lastPeerAt = millis(); observedRx = false;
   guard.session = esp_random();
@@ -556,6 +567,15 @@ void fleetSetCapability(uint32_t bit, bool on) { if (on) extraCaps |= bit; else 
 bool fleetOwnsMotors() { return guard.welcomed; }
 uint32_t fleetDroppedFrames() { return droppedFrames; }
 bool fleetSensorsWanted() { return guard.welcomed && sensorsWanted; }
+bool fleetCurrentSession(protocol::Identity &identity, uint64_t &generation) {
+  if (!enabled || updating || sock < 0 || connecting || !authenticated || deferred ||
+      sessionMode != protocol::Mode::active || policy.version() != 2 || !connectionGeneration)
+    return false;
+  const protocol::Identity current = {guard.id, bootId, guard.session};
+  if (!protocol::valid(current)) return false;
+  identity = current; generation = connectionGeneration;
+  return true;
+}
 bool fleetUpdating() { return updating; }
 void fleetStopSession() { disconnect(); }
 const char *fleetRobotId() { return idText; }

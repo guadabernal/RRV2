@@ -1,0 +1,37 @@
+"""Bounded loop-owned transport state; receive times are not acquisition times."""
+import asyncio
+from dataclasses import dataclass, field
+from rrv2.protocol.types import Identity, LegacyIdentity
+
+
+@dataclass(frozen=True, slots=True)
+class Freshness:
+    identity: Identity | LegacyIdentity
+    generation: int
+    observed_ns: int
+    last_rx_ns: int
+    last_state_ns: int | None
+    last_imu_ns: int | None
+    last_tof_ns: tuple[int | None, int | None, int | None]
+    # These timestamps deliberately make no acquisition freshness/pose claim.
+
+
+@dataclass
+class Link:
+    generation: int
+    last_rx_ns: int
+    last_state_ns: int | None = None
+    last_imu_ns: int | None = None
+    last_tof_ns: list = field(default_factory=lambda: [None, None, None])
+    heartbeat: asyncio.Task | None = None
+
+
+@dataclass
+class Slot:
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    owner: asyncio.Task | None = None
+    contenders: int = 0
+
+
+class AdmissionError(ConnectionError):
+    """No reservation occurred; a bounded queue was full or its waiter expired."""

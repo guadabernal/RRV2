@@ -1,8 +1,4 @@
-"""Behavior-preserving TCP adapter; no control, estimation or mapping imports.
-
-Callbacks run inline at the original application invocation points. They are not
-background subscriptions, new recovery policy or a concurrent snapshot API.
-"""
+"""TCP liveness and bounded per-connection writes, independent of motion validity."""
 from __future__ import annotations
 
 import asyncio
@@ -17,10 +13,19 @@ from typing import Awaitable, Callable, Mapping
 import fleet_protocol as wire
 from rrv2.registry import RobotRegistry, TransportSession
 from rrv2.transport.diagnostics import create_diagnostics
+from .liveness import Freshness, Link, Slot, AdmissionError
 from rrv2.protocol import session as protocol
 from rrv2.protocol.contracts import Frame, HEADER
 from rrv2.protocol.features import Disposition, FeatureHooks, FeatureReplyBuffer, RequestMeta
 from rrv2.protocol.types import Code, Error, Ok, LegacyIdentity, Identity
+
+
+HOST_DEADLINES_VERSION = 1
+HELLO_SECONDS = 5.0
+WRITE_SECONDS = 5.0
+IDLE_SECONDS = 10.0
+HEARTBEAT_SECONDS = 1.0
+MAX_WRITERS = 8
 
 
 @dataclass
@@ -53,6 +58,9 @@ class ConnectionServer:
         self._policy_factory = policy_factory
         self.diagnostics = create_diagnostics()
         self._diagnostic_epochs = {}
+        self._slots = {}
+        self._links = {}
+        self._generation = 0
 
     async def start(self, bind: str = "0.0.0.0", port: int = 7447, accept=None):
         self.listener = await asyncio.start_server(accept or self.accept, bind, port, limit=8192, backlog=8)
@@ -94,14 +102,131 @@ class ConnectionServer:
                 observed_ns=receipt[2] if receipt is not None else None,
                 measurement_epoch=receipt[1] if receipt is not None else None)
 
+    def _network_seconds(self, s, field, maximum):
+        _, config = self.hooks.context(s) if self.hooks.context else (False, None)
+        return min(maximum, config.resolved['policy']['network'][field] / 1000) if config else maximum
+
+    def _slot_current(self, s, binding):
+        # Unbound legacy adapters remain usable, but never target a replacement.
+        return (s.connected and self.registry.sessions.get(s.key, s) is s
+                and self._policies.get(id(s)) is binding
+                and not (binding is not None and binding[2]))
+
     @asynccontextmanager
     async def command_slot(self, s: TransportSession):
-        """Whole-command admission boundary; T07b supplies bounded serialization.
+        """FIFO, at most eight admitted/waiting callers per captured connection.
 
-        No reservation occurs here in the compatibility provider. Callers retain
-        the slot from before begin_command until write_command exits.
+        Waiting and admitted operation each have a bounded write budget. An
+        owning task may recurse through inline effects; another task must wait
+        before any sequence/correlation mutation. There is no background queue.
         """
-        yield
+        binding = self._policies.get(id(s))
+        if not self._slot_current(s, binding):
+            raise ConnectionError('robot disconnected' if not s.connected else 'stale connection')
+        slot = self._slots.setdefault(id(s), Slot())
+        task = asyncio.current_task()
+        if slot.owner is task:
+            yield
+            return
+        if slot.contenders >= MAX_WRITERS:
+            raise AdmissionError('writer admission full')
+        slot.contenders += 1
+        acquired = False
+        try:
+            try:
+                async with asyncio.timeout(self._network_seconds(s, 'write_timeout_ms', WRITE_SECONDS)):
+                    await slot.lock.acquire()
+                    acquired = True
+            except TimeoutError:
+                raise AdmissionError('writer admission expired') from None
+            if not self._slot_current(s, binding):
+                raise ConnectionError('robot disconnected' if not s.connected else 'stale connection')
+            slot.owner = task
+            async with asyncio.timeout(self._network_seconds(s, 'write_timeout_ms', WRITE_SECONDS)):
+                yield
+        finally:
+            slot.contenders -= 1
+            if acquired:
+                slot.owner = None
+                slot.lock.release()
+            if not slot.contenders and self._slots.get(id(s)) is slot:
+                self._slots.pop(id(s), None)
+
+    def freshness(self, s):
+        """Detached host receipt clocks for this exact current connection only."""
+        binding, link = self._policies.get(id(s)), self._links.get(id(s))
+        if binding is None or link is None or not self.current(s, binding[1]):
+            return Error(Code.STALE)
+        return Ok(Freshness(binding[1], link.generation, time.monotonic_ns(), link.last_rx_ns,
+                            link.last_state_ns, link.last_imu_ns, tuple(link.last_tof_ns)))
+
+    def _accepted_activity(self, s, frame, received_ns):
+        link = self._links.get(id(s))
+        binding = self._policies.get(id(s))
+        if link is None or binding is None or not self.current(s, binding[1]):
+            return
+        link.last_rx_ns = max(link.last_rx_ns, received_ns)
+        if frame.kind == wire.STATE:
+            link.last_state_ns = received_ns
+        elif frame.kind == wire.IMU:
+            link.last_imu_ns = received_ns
+        elif frame.kind == wire.TOF:
+            # Selected typed measurements carry a 28-byte stamp before payload.
+            offset = 28 if frame.version == 2 else 0
+            if len(frame.payload) > offset and frame.payload[offset] < 3:
+                link.last_tof_ns[frame.payload[offset]] = received_ns
+
+    async def _heartbeat(self, s):
+        binding = self._policies[id(s)]
+        identity = binding[1]
+        reserved = False
+        try:
+            async with self.command_slot(s):
+                if not self.current(s, identity):
+                    return
+                seq = (s.tx_seq + 1) & 0xffffffff
+                result = await self._policy_call(binding[0].heartbeat, self._context(s, identity), seq)
+                if isinstance(result, Error) and result.code in (Code.UNSUPPORTED, Code.NOT_READY, Code.BUSY):
+                    return
+                frame = self._value(result)
+                reserved = True
+                if not self.current(s, identity):
+                    raise ConnectionError('stale heartbeat')
+                if type(frame) is not Frame or frame.seq != seq:
+                    raise wire.WireError('invalid heartbeat')
+                s.tx_seq = seq
+                await self._write_frame(s, frame, fence=identity)
+        except asyncio.CancelledError:
+            if reserved:
+                s.writer.close()
+            raise
+        except AdmissionError:
+            pass  # no reservation; next cadence may try once, never catch up
+        except Exception:
+            await self._failed(s)
+
+    async def _maintain(self, s):
+        link = self._links[id(s)]
+        try:
+            while not self.closing:
+                await asyncio.sleep(self._network_seconds(s, 'heartbeat_ms', HEARTBEAT_SECONDS))
+                binding = self._policies.get(id(s))
+                if binding is None or not self.current(s, binding[1]):
+                    return
+                idle = self._network_seconds(s, 'transport_idle_ms', IDLE_SECONDS)
+                if time.monotonic_ns() - link.last_rx_ns >= idle * 1e9:
+                    binding[2] = True
+                    s.writer.close()
+                    return
+                # One task/exchange and no waiting heartbeat behind application
+                # traffic. Shared policy separately bounds pending/retired ACKs.
+                slot = self._slots.get(id(s))
+                if (link.heartbeat is None or link.heartbeat.done()) and not (slot and slot.contenders):
+                    link.heartbeat = asyncio.create_task(self._heartbeat(s))
+        finally:
+            if link.heartbeat is not None:
+                link.heartbeat.cancel()
+                await asyncio.gather(link.heartbeat, return_exceptions=True)
 
     def begin_command(self, s: TransportSession):
         if not s.connected:
@@ -141,7 +266,7 @@ class ConnectionServer:
                                         config.resolved['policy']['network']['connect_timeout_ms'] if config else 5000,
                                         config, s.capabilities)
 
-    async def read_frame(self, reader, policy, timeout=2.0, on_timeout=None):
+    async def read_frame(self, reader, policy, timeout=HELLO_SECONDS, on_timeout=None):
         async def read():
             prefix = await reader.readexactly(26)
             size = self._value(await self._policy_call(policy.header_size, prefix))
@@ -199,7 +324,9 @@ class ConnectionServer:
             s.writer.write(raw)
             if isinstance(observation, Ok):
                 self.diagnostics.handed(observation.value)
-            await asyncio.wait_for(s.writer.drain(), .2)
+            await asyncio.wait_for(s.writer.drain(), self._network_seconds(s, 'write_timeout_ms', WRITE_SECONDS))
+            if fence is not None and not self.current(s, fence):
+                raise ConnectionError('stale write completion')
             failed = False
             return len(raw)
         finally:
@@ -207,8 +334,10 @@ class ConnectionServer:
                 self.diagnostics.end_write(observation.value, failed=failed)
 
     async def write_command(self, s: TransportSession, packet: wire.Packet):
-        await self._write_frame(s, Frame(packet.kind, packet.robot_id, packet.session_id,
-                                       packet.seq, packet.uptime_ms, packet.payload))
+        async with self.command_slot(s):
+            binding = self._policies.get(id(s))
+            await self._write_frame(s, Frame(packet.kind, packet.robot_id, packet.session_id,
+                packet.seq, packet.uptime_ms, packet.payload), fence=binding[1] if binding else None)
 
     def current(self, s, identity):
         binding = self._policies.get(id(s))
@@ -270,24 +399,25 @@ class ConnectionServer:
             return Error(Code.STALE)
         policy = binding[0]
         try:
-            result = await self._policy_call(policy.encode_event if completion else policy.encode_request, value)
-            if not self.current(s, identity):
-                return Error(Code.STALE)
-            if isinstance(result, Error):
-                return result
-            frame = self._value(result)
-            if type(frame) is not Frame:
-                raise wire.WireError('invalid outgoing frame')
-            if (frame.robot_id, frame.session_id, frame.boot_id) != (identity.robot_id, identity.session_id, getattr(identity, 'boot_id', 0)):
-                return Error(Code.STALE)
-            if not wire.newer(frame.seq, s.tx_seq):
-                return Error(Code.STALE)
-            s.tx_seq = frame.seq
-            reserved = True
-            written = await self._write_frame(s, frame, fence=identity,
-                                             assigned=register if assigned is not None else None)
-            if type(written) is Error:
-                return written
+            async with self.command_slot(s):
+                result = await self._policy_call(policy.encode_event if completion else policy.encode_request, value)
+                if not self.current(s, identity):
+                    return Error(Code.STALE)
+                if isinstance(result, Error):
+                    return result
+                frame = self._value(result)
+                if type(frame) is not Frame:
+                    raise wire.WireError('invalid outgoing frame')
+                if (frame.robot_id, frame.session_id, frame.boot_id) != (identity.robot_id, identity.session_id, getattr(identity, 'boot_id', 0)):
+                    return Error(Code.STALE)
+                if not wire.newer(frame.seq, s.tx_seq):
+                    return Error(Code.STALE)
+                s.tx_seq = frame.seq
+                reserved = True
+                written = await self._write_frame(s, frame, fence=identity,
+                                                 assigned=register if assigned is not None else None)
+                if type(written) is Error:
+                    return written
         except asyncio.CancelledError:
             if reserved and assigned is not None:
                 try:
@@ -299,6 +429,8 @@ class ConnectionServer:
                 finally:
                     s.writer.close()  # captured connection only, never its successor
             raise
+        except AdmissionError:
+            return Error(Code.BUSY)
         except Exception:
             if not self.current(s, identity):
                 if did_assign:
@@ -309,9 +441,12 @@ class ConnectionServer:
         return Ok(None)
 
     async def _failed(self, s):
-        self._policies[id(s)][2] = True
+        binding = self._policies.get(id(s))
+        was_current = binding is not None and self.current(s, binding[1])
+        if binding is not None:
+            binding[2] = True
         try:
-            if self.hooks.effect:
+            if was_current and self.hooks.effect:
                 await self.hooks.effect(s, 'stop')
         except Exception:
             pass  # Closing is mandatory even when the best-effort control STOP fails.
@@ -330,17 +465,18 @@ class ConnectionServer:
                 if not self.current(s, binding[1]):
                     raise wire.WireError('stale protocol action')
                 if action.kind == 'send':
-                    frame = action.frame
-                    if frame.robot_id != s.robot_id or frame.session_id != s.session_id:
-                        raise wire.WireError('outgoing identity changed')
-                    if not wire.newer(frame.seq, s.tx_seq):
-                        raise wire.WireError('outgoing sequence reused')
-                    s.tx_seq = frame.seq
-                    if frame.version == 1 and frame.kind == wire.COMMAND and frame.payload and frame.payload[0] <= wire.SENSORS:
-                        if len(s.pending) >= 8:
-                            raise wire.WireError('command acknowledgment backlog')
-                        s.pending[frame.seq] = (frame.payload[0], time.monotonic(), 'protocol')
-                    used_bytes += await self._write_frame(s, frame, fence=binding[1], budget=4096 - used_bytes)
+                    async with self.command_slot(s):
+                        frame = action.frame
+                        if frame.robot_id != s.robot_id or frame.session_id != s.session_id:
+                            raise wire.WireError('outgoing identity changed')
+                        if not wire.newer(frame.seq, s.tx_seq):
+                            raise wire.WireError('outgoing sequence reused')
+                        s.tx_seq = frame.seq
+                        if frame.version == 1 and frame.kind == wire.COMMAND and frame.payload and frame.payload[0] <= wire.SENSORS:
+                            if len(s.pending) >= 8:
+                                raise wire.WireError('command acknowledgment backlog')
+                            s.pending[frame.seq] = (frame.payload[0], time.monotonic(), 'protocol')
+                        used_bytes += await self._write_frame(s, frame, fence=binding[1], budget=4096 - used_bytes)
                 elif action.kind == 'set_version':
                     used_bytes += action.encoded_bytes
                     if used_bytes > 4096:
@@ -386,6 +522,7 @@ class ConnectionServer:
         task = asyncio.current_task()
         s = None
         policy = None
+        maintenance = None
         if self.closing or len(self.handlers) >= 8:
             writer.close()
             return
@@ -393,7 +530,7 @@ class ConnectionServer:
         try:
             credentials = self._credentials()
             policy = self._new_policy(credentials)
-            first = await self.read_frame(reader, policy)
+            first = await self.read_frame(reader, policy, HELLO_SECONDS)
             if first.kind != wire.HELLO or len(first.payload) != wire.HELLO_DATA.size:
                 raise wire.WireError("expected HELLO")
             capabilities, token, firmware = wire.HELLO_DATA.unpack(first.payload)
@@ -410,6 +547,8 @@ class ConnectionServer:
                 received=lambda value: self._feature_call(s, hooks.received, value)))
             carried = self.hooks.prepare_session(s, old, first)
             self.registry.register(s)
+            self._generation += 1
+            self._links[id(s)] = Link(self._generation, time.monotonic_ns())
             self._open_diagnostics(s, self._policies[id(s)][1])
             self._observe_frame(s, first)
             writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -417,6 +556,7 @@ class ConnectionServer:
             await self._execute(s, await self._policy_call(policy.begin, self._context(s)))
             if not self._policies[id(s)][2]:
                 await self.hooks.started(s)
+            maintenance = asyncio.create_task(self._maintain(s))
             while not self.closing and not self._policies[id(s)][2]:
                 tick = await self._policy_call(policy.tick, self._context(s))
                 await self._execute(s, tick)
@@ -425,8 +565,12 @@ class ConnectionServer:
                 async def on_timeout():
                     tick = await self._policy_call(policy.tick, self._context(s))
                     await self._execute(s, tick)
-                    return tick.mode == 'negotiating' and not self._policies[id(s)][2]
+                    return not self._policies[id(s)][2]
                 packet = await self.read_frame(reader, policy, 1.0, on_timeout)
+                received_ns = time.monotonic_ns()
+                link = self._links[id(s)]
+                if received_ns - link.last_rx_ns >= self._network_seconds(s, 'transport_idle_ms', IDLE_SECONDS) * 1e9:
+                    raise TimeoutError('peer silence')
                 epoch = self.diagnostic_epoch(s)
                 snapshot = self.diagnostics.host_snapshot(epoch)
                 receipt = (epoch, snapshot.value.measurement_epoch, snapshot.value.observed_ns) if isinstance(snapshot, Ok) else None
@@ -451,11 +595,16 @@ class ConnectionServer:
                     raise
                 if self._policies[id(s)][2]:
                     self._reject_frame(packet, receipt)
-                elif receipt is not None:
-                    self._observe_frame(s, packet, receipt)
+                else:
+                    self._accepted_activity(s, packet, received_ns)
+                    if receipt is not None:
+                        self._observe_frame(s, packet, receipt)
         except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
             self.hooks.error(s, exc)
         finally:
+            if maintenance is not None:
+                maintenance.cancel()
+                await asyncio.gather(maintenance, return_exceptions=True)
             epoch = self._diagnostic_epochs.get(id(s)) if s else None
             if epoch is not None:
                 self.diagnostics.disconnect(epoch)
@@ -473,6 +622,7 @@ class ConnectionServer:
                 if s:
                     self._policies.pop(id(s), None)
                     self._diagnostic_epochs.pop(id(s), None)
+                    self._links.pop(id(s), None)
                 writer.close()
                 try:
                     await asyncio.wait_for(writer.wait_closed(), .3)
