@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -573,3 +573,7 @@ Resolve REQ-T09a-1 from quiescent checkpointe1c2d973f641b09108bbc638a41cd22f2780
 Exact scope: host/tests/foundation/native_network_binding.cpp only strict RRV2_NETWORK_TX_QUEUE_VERSION selection and completion-scenario assertions/helper; host/tests/contracts/test_network_queue_provider.py only independent selector/assertion regression; own card/inbox. No other historical Owns grant, no native network policy/compiler/SDK/source-list edits. Absent (and explicit0 if needed) preserves the exact old final-position assertion. Only exact integer1 selects queue semantics; malformed/unsupported declaration fails compile, never silently chooses legacy.
 
 Mandatory acceptance: under actual version1 declaration locate only newly emitted command ACK correlation10 and reservation completion, require each exactly once in original control order, exact ACK payload/status and kind12/size4/path bytes, current robot/boot/session/version identity and contiguous wire sequence. Allow only independently valid trailing telemetry/diagnostic LOG; keep producer mutation and stale-completion rejection unchanged. Preserve every other scenario/assertion. Independent positive legacy and version1 trailing-telemetry cases and negative missing/duplicate/mutated/reordered completion/correlation/identity/sequence cases must exercise the actual shared assertion helper, not a mirrored oracle. Test absent/0/1/malformed/unsupported selection without importing unfinished T09a source. Full current-main host/all12/coordination/ownership/diff and committed handoff/no-processQUIESCENCE before review. Fixture-only amendment has no new production/opt-in claim; root independently rebases/gates. Actual queue behavior remains T09a acceptance.
+
+### M11 serialized startup
+
+Root reattached fully merged branch and fast-forwarded to main `1f196cd6bd86601f02fd4c6a759f36071cce8fb0`; contracts lease reserved. Exact two fixture/test paths plus card/inbox only. T09a remains quiescent; T11b active in disjoint owned files. Startup contains no implementation.
