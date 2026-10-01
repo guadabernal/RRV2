@@ -418,4 +418,4 @@ Initial done rows preserve independently accepted dependency baselines. These su
 
 | Existing card | Maintenance | Status | Request / exclusion |
 |---|---|---|---|
-| T21d | M1 | review | REQ-T07b-1/-2, REQ-T05a-3, REQ-T12b-2; T07b, T05a, T12b blocked/quiescent, including transport exception. Only T16a/navigation currently runs concurrently; its paths are disjoint. T20c accepted/removed. |
+| T21d | M1 | done | Accepted mergeef55489b4c1b3e677031f4752ea5b5318df9b4ff; REQ-T07b-1/-2, REQ-T05a-3 and REQ-T12b-2 provider resolved. Initial proofs archived. T07b still waits T05a; T05a/T12b resume after rebase. |

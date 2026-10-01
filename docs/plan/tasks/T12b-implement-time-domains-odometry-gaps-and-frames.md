@@ -109,3 +109,7 @@ Provider REQ-T12b-1 resolved65a9718; rebased to current accepted main1756396. Re
 - Next: Integrator grants exact REQ2 provider/fixture scope to existing T21d and serializes the already-completed T04b characterization. Provider passes independently with lifecycle marker absent; rebase/resume T12b after merge to verify marker1 and real initial-IMU/ToF recovery, then full suite/all12/ownership and review.
 - Gotchas: Do not merge this blocked checkpoint as completed. No owner-side NOT_READY remapping or outside-owned file edit remains. First STATE after activation with no IMU is correctly uncertain; later bounded fresh STATE+IMU can be ready locally without claiming world alignment or control readiness.
 - Branch state: `task/T12b`; base main `175639627db17b632b7923754fa9636cc20757c2`; last implementation/request `5c2757c`. This handoff-only commit follows it. Clean after commit, no task-owned test/build processes remain. **QUIESCENT**, blocked only on REQ-T12b-2 provider/fixture integration and subsequent complete final gates.
+
+## Provider resolution (integrator)
+
+- Accepted main merge `ef55489b4c1b3e677031f4752ea5b5318df9b4ff`: REQ-T12b-2 nonfatal sample receipt and exact lifecycle fixture provider is resolved. Resume real runtime progression tests without deselection, and atomically clear stale typed mapping metadata/history on config/reset while preserving failed preflight state. No independent implementation or physical validation is waived.

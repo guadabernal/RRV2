@@ -97,3 +97,5 @@ AGENTS238c778 now requires installed project via locked uv sync or editable inst
 - T05a4713dce and T12b0f8e173 remain blocked/quiescent; resume only after M1 accepted, prioritize T05a then T07b. T12b must also clear stale frame/history/config publication on reset/activation. Camera all complete software, physical pending. No root gate running at this checkpoint.
 
 T21d M1 final author REVIEW/QUIESCENT1ec2fdd327390a4cd796b80d356675de99eaf09b (production0d495898, exact receipt expectations8aa69ff):1495fullpass/16warnings159.33s, all12/2optin/coord30/ownership28/diff passed. Independent rebase/gate next. T16a worker active stream/time correction; main held for M1 gate and merge.
+
+T21d M1 ACCEPTED mergeef55489b4c1b3e677031f4752ea5b5318df9b4ff, source1d1fe08f7c391b7f68f84fdbbcb703a08dbe508a, testedmain3fd2ca1:1495/all12/ownership28 and2optin pass. CanonicalD189–D195; proofs archived/current separated. Remove/release T21d after this commit. T05a/T12b provider requests resolved in cards; rebase/resume both next. T07b remainsblocked onlyT05a. T16a correctedQUIESCENT3ea28b/source2e95fa7,1499author/all12/72focused; next rootgate after resumptions.

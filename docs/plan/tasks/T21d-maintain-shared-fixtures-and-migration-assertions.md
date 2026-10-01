@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -176,3 +176,13 @@ Approved after requester quiescence0f8e173 (request5c2757c) and provider quiesce
 
 - Done: Final exact AGENTS host command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` passed **1495 tests,16 warnings in159.33s**, log `/tmp/rrv2-t21d-m1-review-pytest.log`. All assigned acceptance and author gates pass; branch-local M1 status is **review**.
 - Branch state: `task/T21d`, `/Users/gbernal/dev/RRV2-T21d`; base main `d0cbb43e0dac84767ed347bdcb2ad37e796d2a34`, resumed checkpoint `07876ab0b7f99774674ace639006fc8cd8b8e40e`, last production implementation `0d495898722013384f00d38963f23e85860b4ea9`, final test correction `8aa69ff81aa7a31800cf725bc345647662c49c2f`. This handoff commit is the final intended review HEAD. Clean after commit, no intended untracked files; no running task tests/builds. Explicitly **QUIESCENT** for integrator review/rebase/independent gate/merge. No further provider blockers; incoming requesters receive their resolution SHA only after accepted main integration.
+
+## Integrator acceptance
+
+- Accepted source `1d1fe08f7c391b7f68f84fdbbcb703a08dbe508a`; tested main `3fd2ca1df370779f0db356a2ad05f725ad768a8c`; merge `ef55489b4c1b3e677031f4752ea5b5318df9b4ff`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M1 integrator acceptance
+
+- Supplemental merge `ef55489b4c1b3e677031f4752ea5b5318df9b4ff` independently passed1495 tests/16warnings168.58s, all12 firmware builds/ownership28 and real Plusmode1/CAMmode2 builds6.92s/7.07s. Initial proofs remain T21d-initial.json/T21d-opt-in-initial.json; current M1 proofs are T21d.json/T21d-opt-in.json. Incoming provider requests resolve at this merge; real owner consumption remains required.

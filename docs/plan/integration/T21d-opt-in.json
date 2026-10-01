@@ -1,7 +1,8 @@
 {
   "task": "T21d",
-  "head": "d5e070fb05fdb19be7b192d24bd1a564ca72ffcd",
-  "main": "2430c7c01dbb883954e8261741b3c1f0bfd92b78",
+  "maintenance": "M1",
+  "head": "1d1fe08f7c391b7f68f84fdbbcb703a08dbe508a",
+  "main": "3fd2ca1df370779f0db356a2ad05f725ad768a8c",
   "results": [
     {
       "board": "rrv2",
@@ -13,7 +14,7 @@
         "rrv2"
       ],
       "exit": 0,
-      "seconds": 6.9
+      "seconds": 6.92
     },
     {
       "board": "rrv2_cam",
@@ -25,7 +26,7 @@
         "rrv2_cam"
       ],
       "exit": 0,
-      "seconds": 7.1
+      "seconds": 7.07
     }
   ]
 }
