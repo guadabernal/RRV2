@@ -1,6 +1,6 @@
 # T06b – Add host link and scheduler diagnostics
 
-Status: review | Lane: network | Branch: task/T06b
+Status: done | Lane: network | Branch: task/T06b
 Depends on: T06a
 Original task: 6
 
@@ -84,3 +84,9 @@ Session boundary:
 - Validation: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **30 passed,33.439s**. `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: **PASS67cards/DAG/metadata/acceptance/all21zero-overlap pairs** before this review-status handoff. After review status, only the expected local T06b ROADMAP/card mismatch may occur; integrator must synchronize and rerun. `scripts/agent/check-ownership.sh T06b`: **PASS8owned paths**; `git diff --check` passed. No environmental blocker or waived failing test.
 - Validation history: Early native compilation exposed the existing fixture's SessionPolicy alias conflicting with a forward declaration; fixed the owned network header to include the existing protocol header, without editing shared fixtures. Test setup initially used a short STOP body, corrected to the existing COMMAND_DATA format. The native wrapper initially renamed main and lost its implicit return; corrected the owned test's temporary harness to import only the existing helper portion. All subsequent focused/full checks pass. Earlier full719tests/all12builds passed before the final listener-address failure test/scope correction; final720/all12 evidence above supersedes it.
 - Branch state: `task/T06b`, `/Users/gbernal/dev/RRV2-T06b`; initial base `b894515893133e1350ec36b8b64446e540e77116`, current integrator-rebased base main `cd4c4510fe1c2bc7a663580983d3ebdab6899fb6`; last implementation `b5ff92a45bc7424ef1e31b2eb51095abcf45761a`. This handoff commit contains final review/evidence. All intended files committed; no dirty/untracked intended files, no running check sessions. REQ-T06b-1 resolved on main `c61cfa44bbbc30faf0f6de800c99ed9439949797`; REQ-T21b-1 provider scope authorized by main `cd4c4510fe1c2bc7a663580983d3ebdab6899fb6` and implemented here for the integrator to resolve on merge. No unresolved author request. Explicitly QUIESCENT for integration.
+
+## Integrator acceptance
+
+- Accepted source `0762535a185ff93da8e2bceb1a5f82cffc1307fe`; tested main `533273885357acc1cc16e0dbdd428f31d097379d`; merge `8a99a48e133a320b4dc53edb0e3a33a9af69dc9a`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T06b.json`. Physical evidence remains pending where applicable.

@@ -251,3 +251,9 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 
 - D118 (REQ-T21b-2, requestf5641dc): Provide explicit compiled app opt-in with fixed caller-owned negotiation state; default mode0 retains the exact legacy call, while modes1/2 advertise only implemented negotiation/camera facts and zero unimplemented owner feature bits. Require real opt-in board builds as well as the default matrix.
 - D119 (REQ-T20a-1/2, request1569f13): Grant only additive SDK fake API support through existing camera/contracts owners before adaptive delivery activation. Preserve all prior behavior assertions and default PSRAM buffer count; optional single-buffer evaluation carries no thermal claim.
+
+## Accepted T06b decisions (2026-10-01; source0762535a185ff93da8e2bceb1a5f82cffc1307fe; merge8a99a48e133a320b4dc53edb0e3a33a9af69dc9a)
+
+- D120 (T06b-D1): Capture host receipt time/connection/reset identity before awaited handlers, but admit RX/gap/latency measurements only after policy/payload acceptance. Rejected unknown ACKs remain observable without becoming accepted packets; no device boot or clock is fabricated.
+- D121 (T06b-D2): Bound the whole diagnostic store with concrete item/byte charges and explicit tracking/retention loss. One lifecycle-owned probe serves all peers; pending-write gauges remain truthful across resets, while ambiguous reused command sequences stay uncorrelated until reconnect.
+- D122 (T06b-D3; REQ-T21b-1): Provide generic per-instance host policy factories and startup-only native configuration callbacks using existing types, with unchanged defaults. Rejected native configuration starts no radio/socket/OTA work; T21b consumes these independently verified hooks.
