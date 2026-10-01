@@ -1,5 +1,6 @@
 #pragma once
 #include "protocol/types.h"
+#include "control/configuration.h"
 namespace sensors {
 constexpr size_t kSnapshotSlots = 4;
 constexpr size_t kSampleCapacity = 4096;
@@ -37,8 +38,18 @@ struct SensorSnapshot {
 // fields and backing bytes unchanged. Backing must not overlap this structure.
 // Local IDs/generation are boot-owner scoped, never fleet/calibration proof.
 bool snapshot(SensorSnapshot &out);
-// Typed projection/stopped authority are not available yet (Q013).
-struct ConfigSnapshot;
+// Loop-only copied projection. configure reserves one request/result, returning
+// BUSY while worker apply/readback is pending. Identical polls are idempotent.
+// Ok means applied calibration published under the STILL-HELD caller barrier;
+// Applied proof covers LocalConfig geometry and ToF resolution/rate only; it
+// does not claim unrelated JSON policies or IMU stream settings were applied.
+// The caller prepares its grid, calls control::finishReset exactly once, then makes
+// its no-fail grid swap. This API never consumes the barrier on success.
+// Pending failure/5s abandonment is reconciled by the ordinary loop pump using
+// captured-barrier finishReset cleanup. No hard preemption of a live driver call.
+// Success leaves finalization/abandonment cleanup to the caller. Legacy USB or
+// recovery retires calibrated evidence. No motion/grid/physical proof implied.
+struct ConfigSnapshot { control::configuration::LocalConfig local; };
 protocol::Result configure(const ConfigSnapshot &, const protocol::ResetBarrier &);
 protocol::Submit requestRecovery(uint8_t sensor_id);
 } // namespace sensors

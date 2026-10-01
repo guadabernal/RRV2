@@ -1,5 +1,6 @@
 #include "sensors/service.h"
 #include "sensors/demand.h"
+#include "control/service.h"
 #include "fleet_network.h"
 #include <atomic>
 #include <cstdarg>
@@ -49,6 +50,33 @@ static Slot slots[4];
 static_assert(sizeof(slots)<=20*1024,"snapshot publication memory budget");
 static Config completedConfig;
 static uint64_t publishedGeneration=0;
+static protocol::Optional<protocol::Revision> calibratedRevision={};
+static std::atomic_flag configLock=ATOMIC_FLAG_INIT;
+struct Application {
+  ConfigSnapshot config;
+  protocol::ResetBarrier barrier={};
+  uint64_t ordinal=0,deadline=0,generation=0,admittedGeneration=0;
+  uint32_t mutation=0;
+  uint8_t state=0; // empty/queued/running/worker-complete
+  protocol::Code workerResult=protocol::Code::busy,terminal=protocol::Code::busy;
+  bool observed=false,cleanup=false;
+};
+static Application application;
+static uint64_t nextApplication=1;
+static std::atomic<uint32_t> mutationSerial(0);
+static void invalidateApplication(){
+  const uint32_t old=mutationSerial.load();if(old!=UINT32_MAX)mutationSerial.store(old+1);
+} // loop-only admission serial; saturates, never aliases an old request
+
+static_assert(sizeof(Application)<=1024,"reserved configuration application budget");
+static bool sameRevision(const protocol::Revision &a,const protocol::Revision &b){
+  return a.config_epoch==b.config_epoch&&a.calibration_revision==b.calibration_revision&&protocol::equal(a.active_hash,b.active_hash);
+}
+static bool sameBarrier(const protocol::ResetBarrier &a,const protocol::ResetBarrier &b){
+  return a.id==b.id&&sameRevision(a.old_revision,b.old_revision);
+}
+static void reconcileApplication();
+static void processApplication();
 static std::atomic<bool> invalidPublication(true);
 static uint32_t failures[4]={},losses[4]={};
 static uint64_t sentIds[4]={}; // loop-owned delivery cursors
@@ -218,7 +246,7 @@ static bool publishBoundary(){
     slots[i].health.state=(i==3?imuOk:(i<tofm::N&&tofFleet.present[i]))?(i!=3&&(!tofOk||(sensorsActive&&!ranging[i]))?SensorState::failed:SensorState::starting):SensorState::absent;
   }
   imuPending.store(false);imuPublished={};
-  publishedGeneration=generation;completedConfig=cfg;
+  publishedGeneration=generation;completedConfig=cfg;calibratedRevision={};
   invalidPublication.store(false,std::memory_order_release);return true;
 }
 bool snapshot(SensorSnapshot &out){
@@ -229,7 +257,7 @@ bool snapshot(SensorSnapshot &out){
   TryGuard guard(publicationLock);if(!guard.held||invalidPublication.load(std::memory_order_acquire)||!publishedGeneration)return false;
   size_t bytes=0;for(const auto &s:slots)bytes+=s.size;
   if(bytes>out.capacity||(bytes&&!out.storage))return false;
-  SensorSnapshot next;next.storage=out.storage;next.capacity=out.capacity;next.configuration_generation=publishedGeneration;
+  SensorSnapshot next;next.storage=out.storage;next.capacity=out.capacity;next.configuration_generation=publishedGeneration;next.revision=calibratedRevision;
   size_t at=0;const int64_t now=esp_timer_get_time();
   for(unsigned i=0;i<4;++i){
     if(i>=tofm::N&&i!=3)continue;
@@ -244,13 +272,85 @@ bool snapshot(SensorSnapshot &out){
   }
   out=next;return true;
 }
-protocol::Result configure(const ConfigSnapshot &,const protocol::ResetBarrier &){return {protocol::Code::not_ready};}
+// All calls into control below are loop-only; publication readers/worker never
+// access the control arbiter, engine or parser workspace.
+static void reconcileApplication(){
+  using protocol::Code;
+  {TryGuard publication(publicationLock);if(publication.held&&calibratedRevision.present){
+    protocol::Revision current={};
+    if(!control::readRevision(current)||!sameRevision(current,calibratedRevision.value))calibratedRevision={};
+  }}
+  protocol::ResetBarrier cleanup={};
+  {TryGuard guard(configLock);if(!guard.held||!application.state)return;
+    auto &a=application;
+    if(a.terminal==Code::busy){
+      const int64_t now=esp_timer_get_time();
+      if(now<=0||uint64_t(now)<a.deadline-5000000||uint64_t(now)>=a.deadline)a.terminal=Code::timeout;
+      else if(mutationSerial.load()!=a.mutation||!control::validateReset(a.barrier).ok())a.terminal=Code::stale;
+      else {protocol::Revision revision={};
+        if(!control::readRevision(revision)||!sameRevision(revision,a.config.local.revision))a.terminal=Code::stale;
+      }
+      if(a.terminal!=Code::busy)a.cleanup=true;
+    }
+    if(a.cleanup){cleanup=a.barrier;a.cleanup=false;}
+  }
+  // Release only our still-valid stopped barrier; never consume a replacement.
+  if(cleanup.id&&control::validateReset(cleanup).ok())control::finishReset(cleanup,cleanup.old_revision);
+}
+protocol::Result configure(const ConfigSnapshot &config,const protocol::ResetBarrier &barrier){
+  using protocol::Code;
+  if(!begun.load())return {Code::not_ready};
+#ifdef RRV2_PIN_PATTERN
+  return {Code::unsupported};
+#endif
+  reconcileApplication();
+  TryGuard guard(configLock);if(!guard.held)return {Code::busy};
+  auto &a=application;
+  const bool same=a.state&&sameBarrier(a.barrier,barrier)&&control::configuration::equal(a.config.local,config.local);
+  if(a.state&&!same&&(!a.observed||a.state!=3))return {Code::busy};
+  if(same&&a.terminal!=Code::busy){
+    if(a.terminal==Code::ok){
+      protocol::Revision current={};
+      if(!control::readRevision(current)||!sameRevision(current,a.config.local.revision))a.terminal=Code::stale;
+      else {TryGuard publication(publicationLock);if(!publication.held)return {Code::busy};
+        if(invalidPublication.load()||publishedGeneration!=a.generation||!calibratedRevision.present||
+           !sameRevision(calibratedRevision.value,a.config.local.revision))a.terminal=Code::stale;
+      }
+    }
+    a.observed=true;return {a.terminal};
+  }
+  control::configuration::LocalConfig current;
+  const auto projection=control::readLocalConfig(current);if(!projection.ok())return projection;
+  if(!control::configuration::equal(config.local,current))return {Code::stale};
+  if(!sameRevision(barrier.old_revision,current.revision))return {Code::stale};
+  const auto proof=control::validateReset(barrier);if(!proof.ok())return proof;
+  if(same){
+    if(a.state!=3)return {Code::busy};
+    if(a.workerResult!=Code::ok){a.terminal=a.workerResult;a.cleanup=true;a.observed=true;return {a.terminal};}
+    TryGuard publication(publicationLock);if(!publication.held)return {Code::busy};
+    if(invalidPublication.load()||publishedGeneration!=a.generation){a.terminal=Code::stale;a.cleanup=true;a.observed=true;return {a.terminal};}
+    calibratedRevision={true,current.revision};a.terminal=Code::ok;a.observed=true;return {Code::ok};
+  }
+  if(!nextApplication||mutationSerial.load()==UINT32_MAX)return {Code::full};
+  {TryGuard commandsGuard(commandLock);if(!commandsGuard.held||commandCount||recoveryRequested.load())return {Code::busy};}
+  if(!isfinite(current.tof_hz)||current.tof_hz<1||current.tof_hz>60||floor(current.tof_hz)!=current.tof_hz||current.tof_count!=tofm::N)return {Code::unsupported};
+  for(unsigned i=0;i<current.tof_count;++i){const auto &t=current.tof[i];
+    if(t.sensor_id!=i||t.rows!=t.columns||(t.rows!=4&&t.rows!=8)||(t.rows==8&&current.tof_hz>15))return {Code::unsupported};
+    if(!(presentCache.load()&(1u<<i)))return {Code::not_ready};
+  }
+  const int64_t now=esp_timer_get_time();if(now<=0||uint64_t(now)>UINT64_MAX-5000000)return {Code::not_ready};
+  {TryGuard publication(publicationLock);if(!publication.held||invalidPublication.load()||!publishedGeneration)return {Code::busy};a={};a.admittedGeneration=publishedGeneration;}
+  a.mutation=mutationSerial.load();a.config=config;a.barrier=barrier;a.ordinal=nextApplication;a.deadline=uint64_t(now)+5000000;a.state=1;
+  nextApplication=nextApplication==UINT64_MAX?0:nextApplication+1;
+  return {Code::busy};
+}
 protocol::Submit requestRecovery(uint8_t sensor){
   if(sensor>=tofm::N)return {false,0,0,{true,protocol::Code::invalid}};
   if(!begun.load())return {false,0,0,{true,protocol::Code::not_ready}};
 #ifdef RRV2_PIN_PATTERN
   return {false,0,0,{true,protocol::Code::unsupported}};
 #endif
+  invalidateApplication();
   uint8_t old=recoveryRequested.fetch_or(uint8_t(1u<<sensor));
   return {true,uint32_t(bool(old&(1u<<sensor))),0,{}};
 }
@@ -272,7 +372,7 @@ protocol::Result submitUsbCommand(const char *verb,const char *args){
   memcpy(c.verb,verb,v+1);if(args)memcpy(c.args,args,a+1);else c.args[0]=0;
   c.hasArgs=args;c.ordinal=nextOrdinal;c.reply={};c.reply.ordinal=c.ordinal;c.state=1;
   if(nextOrdinal==UINT64_MAX)ordinalsExhausted=true;else ++nextOrdinal;
-  ++commandCount;return {Code::ok};
+  ++commandCount;invalidateApplication();return {Code::ok};
 }
 bool takeUsbReply(usb::SensorCommandReply &out){
   TryGuard guard(commandLock);if(!guard.held||!commandCount)return false;
@@ -332,6 +432,46 @@ static bool publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t s
   s.health.state=SensorState::ready;s.health.last_good_us={true,at};s.health.failures=failures[i];return true;
 }
 static Config tofConfig[tofm::N];
+static void processApplication(){
+  if(ownerInput.updating)return;
+  static bool awaitingPublication=false;
+  {TryGuard guard(configLock);if(!guard.held)return;
+    if(application.state==1){
+      if(application.terminal!=protocol::Code::busy||application.mutation!=mutationSerial.load()||application.admittedGeneration!=generation){application.workerResult=protocol::Code::stale;application.state=3;return;}
+      application.state=2;
+    }else if(application.state!=2)return;
+  }
+  // Config/barrier and reserved slot remain immutable until this owner marks
+  // state3, even if the loop times out and retires authority during a held call.
+  if(!awaitingPublication){
+    bool ok=generation!=UINT64_MAX;
+    if(ok){
+      invalidPublication.store(true,std::memory_order_release);
+      for(unsigned i=0;i<application.config.local.tof_count;++i){
+        auto &sensor=tofFleet.sensor[i];const auto &wanted=application.config.local.tof[i];
+        Config applied=i==0?cfg:tofConfig[i];bool good=tofFleet.present[i]&&application.mutation==mutationSerial.load();
+        good=good&&sensor.setPowerMode(SF_VL53L5CX_POWER_MODE::WAKEUP);
+        good=good&&sensor.stopRanging();
+        good=good&&sensor.setResolution(uint8_t(wanted.rows*wanted.columns));
+        good=good&&sensor.setRangingFrequency(uint8_t(application.config.local.tof_hz));
+        good=good&&readConfig(sensor,applied);
+        good=good&&applied.resolution==wanted.rows*wanted.columns&&applied.freq_hz==application.config.local.tof_hz;
+        if(good){tofConfig[i]=applied;if(i==0)cfg=applied;}
+        const bool started=good&&sensor.startRanging();
+        const bool restored=sensorsActive||(started&&sensor.stopRanging()&&sensor.setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP));
+        good=good&&started&&restored;ranging[i]=good&&sensorsActive;configuredRates[i]=good?applied.freq_hz:0;
+        if(!good)increment(failures[i]);ok=ok&&good;
+      }
+      ++generation;markBoundary();
+    }
+    tofOk=ok;onlineCache.store(ok);appliedRate.store(configuredRate());
+    application.workerResult=ok?protocol::Code::ok:protocol::Code::failed;
+    application.generation=generation;awaitingPublication=true;
+  }
+  if(invalidPublication.load()&&!publishBoundary())return;
+  TryGuard guard(configLock);if(!guard.held)return;
+  application.state=3;awaitingPublication=false;
+}
 static void initializeTof(uint32_t timeout){
   invalidPublication.store(true);onlineCache.store(false);appliedRate.store(0);
   if(generation==UINT64_MAX){tofOk=false;return;}
@@ -441,7 +581,7 @@ static void owner(void *){
   for(;;){
     {TryGuard guard(inputLock);if(guard.held)ownerInput=input;}
     if(invalidPublication.load()&&!publishBoundary()){vTaskDelay(1);continue;}
-    processCommand();ownerPower();ownerImu();acquireTof();
+    processCommand();processApplication();ownerPower();ownerImu();acquireTof();
     const bool retry=!ownerInput.updating&&recoveryRequested.exchange(0)!=0;
     if(!ownerInput.updating&&(retry||(!tofOk&&uint32_t(millis()-lastRetry)>=3000))){
       lastRetry=millis();if(RRV2_HAS_TOF&&(retry||tofm::anySensor(tofFleet)))initializeTof(500);
@@ -465,6 +605,7 @@ void begin(){
   if(!logQueue||xTaskCreatePinnedToCore(owner,"acquisition",8192,nullptr,1,&ownerTask,1)!=pdPASS){begun.store(false);onlineCache.store(false);}
 }
 void serviceTofBringUp(){
+  reconcileApplication();
   if(logQueue&&(fleetOwnsMotors()||millis()>=20000||Serial)){
     char line[120];for(unsigned i=0;i<48&&xQueueReceive(logQueue,line,0)==pdTRUE;++i)hooks.log("%s",line);
   }
@@ -500,7 +641,8 @@ uint32_t busHz(){return busCache.load();}
 uint32_t sequence(){return sequenceCache.load();}
 const imu::Sample &lastImu(){return imuLast;}
 size_t buildRangingPayload(uint8_t *p,const VL53L5CX_ResultsData &d,uint32_t seq,uint8_t state,uint8_t transition){return buildPayload(reported,p,d,seq,state,transition);}
-// No applied canonical revision or captured wire identity exists yet. Never
-// manufacture a valid typed stamp from a delayed wrapping legacy sequence.
+// Local applied calibration does not supply a captured fleet binding for a
+// delayed legacy delivery. Never manufacture a typed stamp from its wrapping
+// sequence or attach the session that happens to exist at serialization.
 bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp &){return false;}
 } // namespace sensors
