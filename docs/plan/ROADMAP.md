@@ -450,4 +450,4 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 | T21d | M7 | done | Exact REQ-T08b-1 recovery hooks/retained-generation query/shared reconnect fixture; T08b quiescent, T11b concurrent in disjoint sensor paths. |
 | T21d | M8 | done | Exact REQ-T11b-1/-2 snapshot/USB/app/shared fixtures plus REQ-T08b-2 absent-map repair; both requesters quiescent. |
 
-| T21d | M9 | in-progress | Exact REQ-T11b-4 existing IMU SDK hold/intLevel fake and signature/call tests; T11b quiescent, T08b disjoint. |
+| T21d | M9 | review | Exact REQ-T11b-4 existing IMU SDK hold/intLevel fake and signature/call tests; T11b quiescent, T08b disjoint. |

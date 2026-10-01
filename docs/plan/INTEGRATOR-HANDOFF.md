@@ -150,3 +150,7 @@ T11b BLOCKED/QUIESCENT328945508090437dae6b577c5f88950217a3c219, incomplete9-path
 ## Current active assignments after M9 dispatch
 
 T21d M9 worker_t03b ACTIVE at ../RRV2-T21d task/T21d, basec28ab2ab50bb4e87eb95a6215bfd344e38cffc25/start3ac89082259a13a3f1604cb0217b2029dca7c721; exact two shared fixture files/card/inbox, no production. T11b remains BLOCKED/QUIESCENT3289455 with incomplete9-path source preserved. T08b ACTIVE:24 focused races passed, initial full author suite has failures being diagnosed, no submitted review or independent quota used. Root review requested fencing at shared cleanup entry (now draft implemented) as well as explicit retirement; retained identity permits cleanup evidence, never new sends. No rootgate; main may advance only until next frozen independentgate. Continue current workers, prioritize fixing complete consumer acceptance.
+
+## M9 submitted review
+
+Author ed042751cb32519ee5808ed40374b01b52d195a4 REVIEW/QUIESCENT, source60ce39514ebe0e64f048f791073c84100877155a.2160host/16warnings367.53s/all12/coordination30/ownership4, no remaining source-review blocker; exact two fixtures+card/inbox. Rebase then independent gate on fixed main through merge. T08b source77e2196 ACTIVE finalchecks but root identified candidate stopped_at must use original received_ns, not time after awaitedpolicy; fix/test requested beforefinalsubmission. T11b remains3289455 blocked/quiescent; temporary read-only T08b reviewer finished/noedits/no processes. No independent failurequota.
