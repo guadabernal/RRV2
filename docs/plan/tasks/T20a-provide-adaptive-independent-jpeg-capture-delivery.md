@@ -1,6 +1,6 @@
 # T20a – Provide adaptive independent JPEG capture delivery
 
-Status: review | Lane: camera | Branch: task/T20a
+Status: done | Lane: camera | Branch: task/T20a
 Depends on: T19b
 Original task: 20
 
@@ -89,3 +89,9 @@ Final commands/evidence: isolated uv Python3.12.13 environment; reinstalled/veri
 ## Provider resolution
 
 REQ-T20a-2 resolved by independently verified T21b merge `c32478e195de7fb4cda435ebf146d08635930c08`; additive shared SDK compatibility was accepted before camera activation. REQ1 ownership and REQ3 Node prerequisite are resolved with main SHAs above. Integrator rebased onto `ea188dfa9d8c2cf7a140241f12691d81650fc37d`; all author checks above were repeated on that source. Automatic cooldown-probe fix retained. Whole-device-boot freshness limitation collected in QUESTIONS Q007.
+
+## Integrator acceptance
+
+- Accepted source `662ffe6219bd9eea5498a3a3cf8ceb34b004db07`; tested main `782fcd89c08ea44d7a87dfff3a2aef530dc76cb5`; merge `54efcba622266b510d8931ffdb13ef689e1374c9`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T20a.json`. Physical evidence remains pending where applicable.

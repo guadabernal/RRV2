@@ -1,6 +1,6 @@
 # T20b – Add host latest-frame fanout and viewer recovery
 
-Status: todo | Lane: camera | Branch: task/T20b
+Status: ready | Lane: camera | Branch: task/T20b
 Depends on: T20a
 Original task: 20
 

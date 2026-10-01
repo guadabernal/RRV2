@@ -279,3 +279,9 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 
 - D134 (REQ-T07a-1, request310aaa1): Keep new transport deadline behavior in network ownership, with exact legacy/new timing characterizations. Existing T21c provides only shared native fixture compatibility first; T07a owns its earlier diagnostic harness migration. Network defaults separate5s connect/handshake/send progress from10s peer silence and short motor leases; unprojected JSON timing fields are not silently treated as active.
 - D135 (T21c packaging preflight): Grant exact config/schema.py resource discovery and developer instructions so a wheel validates authoritative bundled schemas outside a checkout. Preserve validation semantics and canonical schema source; packaging cannot depend on repository-relative paths at runtime.
+
+## Accepted T20a decisions (source662ffe6219bd9eea5498a3a3cf8ceb34b004db07; merge54efcba622266b510d8931ffdb13ef689e1374c9)
+
+- D136 (T20a delivery proposal): Deliver one independent bounded JPEG with truthful local acquisition metadata, one stale-buffer retry and no application frame backlog. Adapt from2fps to1 after sustained pressure; restore only after healthy requests.
+- D137 (T20a delivery proposal): Keep borrowed metadata/body storage alive through SDK send. Completed late sends count delivered plus lateness; absolute checks cannot preempt SDK calls. Optional single-buffer/on-demand modes are evaluation settings, with unchanged default PSRAM buffering and no thermal claim.
+- D138 (T20a cooldown correction): After four short retries, probe every30 seconds until recovery or explicit pause. Bound counters and one timer/request, retain the last complete decoded frame, and cover five-minute outages with actual page tests. Whole-device reboot freshness remains Q007; do not invent boot identity.
