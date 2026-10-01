@@ -37,7 +37,8 @@ CAMERA = r'''
 using esp_err_t = int;
 constexpr int ESP_OK = 0, ESP_FAIL = -1;
 constexpr int LEDC_CHANNEL_4 = 4, LEDC_TIMER_2 = 2, PIXFORMAT_JPEG = 1,
- FRAMESIZE_VGA = 2, CAMERA_FB_IN_PSRAM = 1, CAMERA_FB_IN_DRAM = 0, CAMERA_GRAB_LATEST = 1;
+ FRAMESIZE_VGA = 2, CAMERA_FB_IN_PSRAM = 1, CAMERA_FB_IN_DRAM = 0, CAMERA_GRAB_LATEST = 1,
+ CAMERA_GRAB_WHEN_EMPTY = 0;
 struct camera_config_t {
  int ledc_channel, ledc_timer, pin_d0, pin_d1, pin_d2, pin_d3, pin_d4, pin_d5, pin_d6, pin_d7;
  int pin_xclk, pin_pclk, pin_vsync, pin_href, pin_sscb_sda, pin_sscb_scl, pin_pwdn, pin_reset;
@@ -64,7 +65,7 @@ HTTP = r'''
 #include "esp_camera.h"
 using httpd_handle_t = void *;
 struct httpd_req_t {};
-struct httpd_config_t { int server_port, ctrl_port, max_open_sockets; };
+struct httpd_config_t { int server_port, ctrl_port, max_open_sockets, send_wait_timeout; };
 struct httpd_uri_t { const char *uri; int method; esp_err_t (*handler)(httpd_req_t*); void *context; };
 constexpr int HTTP_GET = 0, HTTP_POST = 1, HTTPD_RESP_USE_STRLEN = -1;
 inline httpd_config_t HTTPD_DEFAULT_CONFIG() { return {}; }
@@ -79,6 +80,7 @@ inline void httpd_register_uri_handler(httpd_handle_t, httpd_uri_t *u) {
 }
 inline void httpd_resp_set_type(httpd_req_t *, const char *) { assert(false); }
 inline void httpd_resp_set_hdr(httpd_req_t *, const char *, const char *) { assert(false); }
+inline int httpd_resp_set_status(httpd_req_t *, const char *) { assert(false); return ESP_FAIL; }
 inline void httpd_resp_send_500(httpd_req_t *) { assert(false); }
 inline int httpd_resp_send(httpd_req_t *, const char *, size_t) { assert(false); return ESP_FAIL; }
 inline int httpd_resp_send_chunk(httpd_req_t *, const char *, size_t) { assert(false); return ESP_FAIL; }

@@ -152,3 +152,71 @@ Native sanitizer-backed decode/re-encode tests cover all subtype/result values,
 limits, short/trailing records, unauthorized/incompatible input, current identity
 fences, repeated wire values and conflict/failure RESULTs. These are codec
 conformance proofs only, not a claim that a retry was executed idempotently.
+
+## Host active snapshot publication adapter
+
+The existing runtime-provided `ControlHandle.activate_config(snapshot=None,
+identity=None)` callback preserves the no-argument source-reload path and its
+legacy stopped/readiness barrier. The typed path accepts the exact immutable
+`ConfigSnapshot` with readiness `active`, nonzero config epoch and this robot ID,
+plus the current authenticated, fully negotiated `Identity`. Identity without a
+snapshot is invalid. A configured protocol preference, staging value, ACK or
+obsolete session cannot authorize publication.
+
+The typed path requires fresh stopped evidence from `protocol_stopped`, both
+motor/encoder capabilities, no pending command or held exploration continuation,
+and the exact current live registry/policy binding. It deliberately does not
+require legacy `Session.ready`: activation can occur while negotiation has left
+the session disarmed. Publication itself never sets readiness or starts motion.
+
+The callback runs synchronously without an await. It rejects reentrancy, including
+service publication callbacks, with BUSY. Existing `Session.bind_config` first
+performs pure estimator/mapper preparations; only after both succeed do their
+non-failing pointer-swap commits publish the identical snapshot to all three
+owners. Preparation failure returns FAILED without partial mutation; invalid,
+obsolete and not-stopped inputs return INVALID, STALE and NOT_READY respectively.
+The no-argument path retains its prior preparation exception behavior. Owner
+preparation must remain pure and its returned commit must not fail or reenter.
+A delayed control completion holds the original callback/identity and therefore
+cannot publish to a replacement session, even if a wire session number repeats.
+
+Control/T04b owns candidate/result/transaction/hash/epoch correlation, including
+matching an authenticated durable RESULT before constructing the active snapshot,
+reset fencing, persistence and the later activation/arming decision. This adapter
+is an atomic host input publication boundary; it does not prove device durability
+or grant authority merely because a snapshot was bound.
+
+## Configuration reachability and raw STATE admission
+
+In explicit native opt-in modes, app composition ORs the optional declaration
+`RRV2_CONTROL_CONFIG_FEATURES` from `control/service.h` into supported features.
+An absent declaration contributes zero; required features remain zero and default
+mode0 remains unchanged. T04b may declare exactly stamped-measurement/configuration
+bits0|1 only when its actual owner implements both, including truthful raw STATE
+with zero revision before activation. The provider adds no production declaration
+and tests this seam independently with a synthetic declared owner.
+
+`ControlHandle.read("protocol_identity")` returns the immutable current confirmed
+negotiated Identity, or None for legacy, negotiating, replaced, disconnected or
+closed sessions. It supplies no mutable policy, session or transport object.
+
+Runtime offers authenticated, decoded typed STATE to the existing asynchronous
+`control.receive_feature(sample)` before estimation. It captures the session and
+sample identity, checks both current transport binding and confirmed identity
+before invoking control, then repeats those checks after its await. An obsolete
+completion returns STALE before estimation/mapping or success. The control owner
+must also recheck its captured identity after its own awaits before mutating its
+own storage; runtime cannot undo mutations made inside a callback.
+
+Only `Ok(None)` admits raw STATE. `Error(UNSUPPORTED)` preserves the old estimator
+route; other control errors stop routing and are returned. Malformed callback
+results and exceptions produce FAILED without exposing exception text. Following
+control admission, estimation and mapping retain their existing semantics, except
+an estimator UNSUPPORTED may return the prior raw admission as `Ok(None)`. Other
+estimator/map errors remain errors. No calibrated Estimate, geometry, chassis
+transform, readiness or global Session freshness is manufactured by this adapter.
+
+T04b owns bounded raw stopped-evidence storage, acquisition and host-receipt
+freshness, identity/revision checks, candidate/RESULT correlation and retrying
+active publication only after the matching post-activation STATE. Zero-revision
+raw admission establishes neither an active configuration nor motion authority.

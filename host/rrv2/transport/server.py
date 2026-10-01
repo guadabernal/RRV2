@@ -190,6 +190,20 @@ class ConnectionServer:
         return (s.connected and self.registry.sessions.get(s.key) is s and binding is not None
                 and binding[1] == identity and not binding[2])
 
+    def negotiated_identity(self, s):
+        """Detached completion evidence for this exact current connection."""
+        binding = self._policies.get(id(s))
+        if self.closing or binding is None or binding[0].version != 2:
+            return None
+        try:
+            identity = binding[0].active_identity()
+            closing = getattr(s.writer, 'is_closing', lambda: False)()
+        except Exception:
+            return None
+        if closing or type(identity) is not Identity or not self.current(s, identity):
+            return None
+        return identity
+
     @staticmethod
     def _feature_identity(value):
         return (getattr(getattr(value, 'meta', None), 'identity', None)

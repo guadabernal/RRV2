@@ -93,19 +93,32 @@ inline bool credentialField(const fleet_contract::Frame &f, Optional<size_t> &ou
   return true;
 }
 
-// Inert value policy, replaced inside this protocol-owned header by T21b.
+} // namespace protocol
+#include "protocol/device_policy.h"
+namespace protocol {
+
+// Default remains inert; opt-in borrows explicit caller-owned state.
 // No socket, hardware, clock, heap allocation, or negotiation runs here.
 class SessionPolicy {
  public:
   explicit SessionPolicy(const CredentialHooks &credentials) : credentials_(credentials) {}
-  size_t receive_capacity() const { return kLegacyReceiveCapacity; }
-  uint8_t version() const { return 1; }
+  size_t receive_capacity() const { return negotiated_ ? kMaximumReceiveCapacity : kLegacyReceiveCapacity; }
+  uint8_t version() const { return negotiated_ ? negotiated_->version() : 1; }
+  bool configure(const PolicyOptions &options, NegotiatedState &storage) {
+    if (begun_ || negotiated_ || !valid(options)) return false;
+    if (options.mode == NegotiationMode::legacy) return true;
+    if (!storage.configure(options, credentials_, features_, this)) return false;
+    negotiated_ = &storage; return true;
+  }
   bool bind_features(const FeatureHooks &hooks) {
-    if (!valid(hooks)) return false;
+    if (!valid(hooks) || !owner()) return false;
     features_ = hooks;
+    if (negotiated_) negotiated_->bind(hooks);
     return true;
   }
   Result header_size(Bytes prefix, uint16_t &out) const {
+    if (!owner()) return {Code::closed};
+    if (negotiated_) return negotiated_->header_size(prefix, out);
     if (!valid(prefix) || prefix.size != fleet::HEADER_SIZE ||
         prefix.data[0] != 'R' || prefix.data[1] != 'R' ||
         prefix.data[2] != version() || prefix.data[3] != fleet::COMMAND) return {Code::invalid};
@@ -118,6 +131,8 @@ class SessionPolicy {
     return {Code::ok};
   }
   Result decode(Bytes raw, fleet_contract::Frame &out) const {
+    if (!owner()) return {Code::closed};
+    if (negotiated_) return negotiated_->decode(raw, out);
     uint16_t header = 0;
     if (!valid(raw, receive_capacity()) || raw.size < fleet::HEADER_SIZE ||
         !header_size({raw.data, fleet::HEADER_SIZE}, header).ok() ||
@@ -132,6 +147,7 @@ class SessionPolicy {
   }
   Result encode(const fleet_contract::Frame &frame, uint8_t *out, size_t capacity, size_t &written) const {
     written = 0;
+    if (!owner()) return {Code::closed};
     Optional<size_t> field;
     if (frame.version != version()) return {Code::unsupported};
     if (!valid(credentials_) || !credentialField(frame, field)) return {Code::invalid};
@@ -150,20 +166,24 @@ class SessionPolicy {
   }
   bool authenticate(const fleet_contract::Frame &frame) const {
     Optional<size_t> field;
-    return valid(credentials_) && frame.version == version() &&
+    return owner() && valid(credentials_) && frame.version == version() &&
       credentialField(frame, field) && credentials_.authenticate(frame);
   }
-  Disposition begin(const ProtocolContext &) { return {}; }
-  Disposition received(const ProtocolContext &, const fleet_contract::Frame &) { return {}; }
-  Disposition tick(const ProtocolContext &) { return {}; }
-  void close() {}
-  Result select_version(const fleet_contract::Frame &) { return {Code::unsupported}; }
-  Result dispatch(const FeatureRequest &, FeatureReplyBuffer &) { return {Code::unsupported}; }
-  Result encode_event(const FeatureEvent &, fleet_contract::Frame &) { return {Code::unsupported}; }
-  Result encode_measurement(uint8_t, Bytes, const SampleStamp &, fleet_contract::Frame &) { return {Code::unsupported}; }
+  Disposition begin(const ProtocolContext &ctx) { if (!owner()) return closed(); begun_ = true; return negotiated_ ? negotiated_->begin(ctx) : Disposition{}; }
+  Disposition received(const ProtocolContext &ctx, const fleet_contract::Frame &f) { if (!owner()) return closed(); return negotiated_ ? negotiated_->received(ctx, f) : Disposition{}; }
+  Disposition tick(const ProtocolContext &ctx) { if (!owner()) return closed(); return negotiated_ ? negotiated_->tick(ctx) : Disposition{}; }
+  void close() { begun_ = false; if (negotiated_ && owner()) negotiated_->close(); }
+  Result select_version(const fleet_contract::Frame &f) { if (!owner()) return {Code::closed}; return negotiated_ ? negotiated_->select_version(f) : Result{Code::unsupported}; }
+  Result dispatch(const FeatureRequest &r, FeatureReplyBuffer &out) { if (!owner()) return {Code::closed}; return negotiated_ ? negotiated_->dispatch(r, out) : Result{Code::unsupported}; }
+  Result encode_event(const FeatureEvent &e, fleet_contract::Frame &out) { if (!owner()) return {Code::closed}; return negotiated_ ? negotiated_->encode_event(e, out) : Result{Code::unsupported}; }
+  Result encode_measurement(uint8_t k, Bytes p, const SampleStamp &s, fleet_contract::Frame &out) { if (!owner()) return {Code::closed}; return negotiated_ ? negotiated_->encode_measurement(k,p,s,out) : Result{Code::unsupported}; }
  private:
+  bool owner() const { return !negotiated_ || negotiated_->owned_by(this); }
+  static Disposition closed() { Disposition d; d.mode=Mode::closed; d.dispatch_legacy=false; return d; }
   CredentialHooks credentials_;
   FeatureHooks features_;
+  NegotiatedState *negotiated_ = nullptr;
+  bool begun_ = false;
 };
 
 namespace detail {

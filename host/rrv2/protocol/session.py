@@ -136,9 +136,16 @@ class SessionPolicy:
     def encode_measurement(self, kind, legacy_payload, stamp):
         return unsupported()
 
+    def active_identity(self):
+        return None
+
     def close(self):
         pass
 
 
-def create_policy(credentials):
-    return SessionPolicy(credentials)
+def create_policy(credentials, options=None):
+    if options is None:
+        return SessionPolicy(credentials)
+    from .negotiation import PolicyOptions, NegotiatedPolicy
+    require(type(options) is PolicyOptions)
+    return SessionPolicy(credentials) if options.mode == 'legacy' else NegotiatedPolicy(credentials, options)
