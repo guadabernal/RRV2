@@ -74,3 +74,18 @@ Python common values extend `rrv2.protocol.types`. Feature requests/events,
 Sample/Estimate, sample/state metadata and FeatureHooks live in
 `include/protocol/features.h` and `rrv2.protocol.features`. These are shared
 contracts-owned records; domain owners must not define incompatible private copies.
+
+T02j concrete names: Python `BootIdentity`, `Identity`, `LegacyIdentity`, `Stamp`,
+`Pose2`, `Velocity` and `Submit` join the existing common values in
+`rrv2.protocol.types`. Native common names live in namespace `protocol`, including
+`IdentityValue` (the tagged identity alternatives), `Optional<T>`, `Hash`, `Id`,
+`Bytes`, `Text`, `Code` and `Result`. Native Result is the status/error-detail value
+used with typed output parameters; Python retains its existing `Ok`/`Error` types.
+
+The two feature modules provide `RequestMeta`, `ConfigRequest`,
+`AuthorityRequest`, `MotionRequest`, `WireReservation`, `CommandResult`,
+`ConfigResult`, `SampleStamp`, `StateSample`, `Sample`, `Estimate`, `Metric`,
+`Event`, `FeatureRequest`, `FeatureEvent`, `FeatureReplyBuffer`, `Action`,
+`Disposition` and `FeatureHooks`. Native declarations also use namespace
+`protocol`; their tag enums distinguish the same closed alternatives. Python
+`event_size` and native `encodedSize` name the bounded wire-size checks, not codecs.
