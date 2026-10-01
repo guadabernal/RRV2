@@ -1,6 +1,6 @@
 # T20b – Add host latest-frame fanout and viewer recovery
 
-Status: in-progress | Lane: camera | Branch: task/T20b
+Status: blocked | Lane: camera | Branch: task/T20b
 Depends on: T20a
 Original task: 20
 
@@ -68,12 +68,18 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T20b-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- REQ-T20b-1 | target owner: contracts, existing T21c through integrator grant | exact path: `contracts/interfaces/camera.md` | pending; no resolution SHA yet.
+  - Required signature: change only the host capture collaborator to `async capture(identity: Identity | LegacyIdentity, url: str, deadline_ns: MonoNs, max_bytes: U32) -> Result[Jpeg]`. `CameraWorker.update_address`, `subscribe`, and `close` keep their declared signatures; name the previously unimplemented host return shape `health(robot_id: U64) -> HostCameraHealth`. Preserve native `CameraHealth` and `FrameLease` unchanged; no shared protocol type, wire payload, runtime port, or factory change.
+  - Reason: independent device HTTP supplies local acquisition/frame metadata but no robot/session/boot identity. The existing `capture(url, ...) -> Jpeg` cannot populate required `Jpeg.identity` from truthful caller knowledge without an undeclared mutable identity side channel. Pass an immutable identity copied from the current authenticated registry association into each request. Use `LegacyIdentity` when the public registry view does not expose a negotiated boot identity; never infer one from URL, frame sequence, uptime, or reconnect.
+  - Semantics: the returned identity records host association only. It does **not** authenticate HTTP content or prove that an unauthenticated HTTP responder is that robot. Address is replaceable discovery state. Before publishing, the worker checks its nonreused host address/connection generation and exact current identity; replacement or disconnect fences every old completion, even when a wire session ID repeats. Old disconnect callbacks consult current registry state and cannot revert a replacement address. Cancel/retire the old bounded capture before admitting the next one for that robot.
+  - Host-health clarification requested in the same document: the host `HostCameraHealth` is an owner-local immutable bounded observation, distinct from native camera health, with explicit unknown/unavailable values. Proposed fields are `identity: Identity | LegacyIdentity | None`, `generation: U64`, `state: idle | capturing | backoff | offline | closed`, `inflight: bool`, `subscribers: U16`, `frames/failures/dropped: U64`, `last_frame_ns: MonoNs | None`, `next_retry_ns: MonoNs | None`, and `last_reason: Code | None`. Missing robot state is offline/generation0/identityNone/not_ready. Timestamps use only host monotonic time; counters saturate and generations never wrap. No host field claims detected/powered state, device time, thermal safety, or physical failure cause.
+  - Acceptance: injected capture spy sees the exact passed immutable identity; loopback HTTP client returns that association with bounded complete JPEG data and cannot create `Identity` from response headers. A blocked old request followed by authenticated address/session replacement cannot publish to the new generation. Same-session-ID replacement and stale disconnect callbacks are covered. Host health reports only local observations; no fabricated device state/time. Real runtime activation test uses existing `RuntimePorts` and remains inert by default.
+  - Dependency impact: required before affected T20b implementation; preserve every existing legacy assertion. Integrator requested blocked/QUIESCENT so the existing contracts owner can receive this one-document amendment. No new card or shared wiring work is requested.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T20b` from main `fcb8fa4501383627917ac67f9154c82c31473422` at `/Users/gbernal/dev/RRV2-T20b`. Start commit contains coordination only; no implementation yet.
+- Done: Read current coordination, camera/client contracts, runtime service lifecycle and registry publication/snapshot paths. Confirmed `RuntimePorts` exposes enough current registry information for a camera-owned adapter and explicit opt-in; no runtime/API wiring change is needed. Recorded REQ-T20b-1 before implementing the contradictory capture collaborator shape.
+- Next: Integrator grants the exact document to the existing contracts owner and lands the compatibility clarification. After a recorded resolution SHA and explicit resume, implement the bounded worker, HTTP reader, loopback viewer and real caller tests; then run full acceptance gates and submit review.
+- Gotchas: Default factory must remain inert. Use a camera-owned validated explicit runtime option/environment; viewer binds loopback only. Current authenticated registry address replaces profile URL host. HTTP JPEG identity is only host association, not HTTP authentication. Preserve Q007 reboot freshness limitation; never invent boot identity. T12a and T20a remain untouched. No implementation, tests, builds, hardware, or private configuration access performed in this checkpoint; gates are not claimed passed.
+- Branch state: `task/T20b` at `/Users/gbernal/dev/RRV2-T20b`, base main `fcb8fa4501383627917ac67f9154c82c31473422`, startup `8dea4c4`. This request/handoff commit contains only the owned card and decision inbox; no implementation commit yet. Clean after commit; no running task-owned processes. **QUIESCENT** pending REQ-T20b-1 provider and integrator resume.
