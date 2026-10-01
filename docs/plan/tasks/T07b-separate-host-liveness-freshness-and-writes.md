@@ -1,6 +1,6 @@
 # T07b – Separate host liveness freshness and writes
 
-Status: blocked | Lane: network | Branch: task/T07b
+Status: in-progress | Lane: network | Branch: task/T07b
 Depends on: T07a, T21d, T05a, T12b
 Original task: 7
 
@@ -166,3 +166,7 @@ Q011 is optional and deferred: current shared contract plus `host/tests/contract
 ## REQ6 provider resolution
 
 - Accepted T21d M4 merge `f96dbea4d0f596c4474b4e77d0cf59d8f7725c52` resolves REQ-T07b-6. Exact old/new deadline/serialized receipt assertions passed independently on current main; network consumer must now pass the actual version1 branches without skips. Resume retained source checkpoint c541b09a after root rebase, preserving implementation and all metadata. No full network acceptance is implied.
+
+## Resume after M4
+
+- Root rebased source checkpoint c541b09a onto accepted main fa292c2. Both conflicts were card-only and resolved from the complete authoritative main card, including REQ6 resolution. All four owned production files and own inbox are byte-identical to checkpoint; rebased source01fed2b. REQ1–6 resolved, resume actual owned tests/corrections and full gates; no new request known.

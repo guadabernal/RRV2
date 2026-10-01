@@ -10,13 +10,13 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 
 ## Immediate continuation
 
-T21d M4 accepted mergef96dbea4d0f596c4474b4e77d0cf59d8f7725c52, source08c87c9c9e2ee468dc1f9b613394d03185c99194, testedmainc9a61a8fd2a6a97448837b8c533a36c1f81f33a4. Independent1833 tests/16warnings189.07s/all12/ownership5, stable clean refs; gate14137 completed0. Current T21d.json is M4; initial/M1/M2/M3 proofs archived. No product code or new opt-in build claim. REQ-T07b-6 resolved; no root gate running. Commit acceptance, remove/release T21d, then immediately rebase/resume retained T07b source checkpointc541b09a.
+T21d M4 accepted mergef96dbea4d0f596c4474b4e77d0cf59d8f7725c52, source08c87c9c9e2ee468dc1f9b613394d03185c99194, testedmainc9a61a8fd2a6a97448837b8c533a36c1f81f33a4. Independent1833 tests/16warnings189.07s/all12/ownership5, stable clean refs; gate14137 completed0. Current T21d.json is M4; initial/M1/M2/M3 proofs archived. No product code or new opt-in build claim. REQ-T07b-6 resolved; no root gate running. Acceptance committedfa292c2; T21d tree removed/lease released. Root rebased T07b source onto fa292c2, resolving two card-only conflicts from complete authoritative main. All four owned production paths/inbox byte-identical to c541b09a; rebased source01fed2b. Local/main status setin-progress for explicit worker resumption.
 
-T07b source checkpoint is unfinished, BLOCKED/QUIESCENT atc541b09a2989c240686e6fae080122855b628685. Preserve its four owned product paths and full card/inbox on rebase. Initial targeted62passed/3failed (two M4 cases now resolved, one local message mismatch corrected but not rerun). Needs owned actual tests/native compilation/policy reservation audit and all gates. T05b remains quiescent85f12c8 until accepted T07b current-session query.
+T07b source checkpointc541b09a2989c240686e6fae080122855b628685 is unfinished and now ACTIVE after rebase01fed2b. Preserve its four owned product paths and full card/inbox on rebase. Initial targeted62passed/3failed (two M4 cases now resolved, one local message mismatch corrected but not rerun). Needs owned actual tests/native compilation/policy reservation audit and all gates. T05b remains quiescent85f12c8 until accepted T07b current-session query.
 
 | Worker | Next task | State |
 |---|---|---|
-| task_worker_t06a | T07b | Resume after root rebase; REQ1–6 now resolved, real implementation unfinished. |
+| task_worker_t06a | T07b | ACTIVE resumed01fed2b/basefa292c2; REQ1–6 resolved, real implementation unfinished. |
 | task_worker_t19a | T05b | BLOCKED/QUIESCENT85f12c8; wait accepted T07b query. |
 | task_worker_t03b | none | M4 QUIESCENT/accepted; free after tree cleanup/release. |
 
