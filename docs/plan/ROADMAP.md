@@ -324,7 +324,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T20a | camera | done | `task/T20a` | T19b |
 | T20b | camera | done | `task/T20b` | T20a |
 | T20c | camera | ready | `task/T20c` | T20b |
-| T21e | validation | in-progress | `task/T21e` | T02g, T21b |
+| T21e | validation | review | `task/T21e` | T02g, T21b |
 | T21f | validation | todo | `task/T21f` | T21e, T10a, T18e, T15c, T17c, T20c, T21d |
 | T21g | validation | todo | `task/T21g` | T21f |
 
