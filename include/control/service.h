@@ -3,12 +3,14 @@
 // Actual stopped configuration, raw STATE, authority and correlated HEALTH (bits 0|1|2|3|8).
 #define RRV2_CONTROL_CONFIG_FEATURES 0x0000010fu
 namespace control {
-namespace configuration { struct Snapshot; }
+namespace configuration { struct Snapshot; struct LocalConfig; }
 // Borrowed immutable active snapshot; valid until the next stopped activation.
 const configuration::Snapshot *activeConfiguration();
 using FeatureEmitter = protocol::Submit (*)(const protocol::FeatureEvent &);
 void bindFeatureEmitter(FeatureEmitter emit);
 protocol::Result dispatchFeature(const protocol::FeatureRequest &, protocol::FeatureReplyBuffer &);
+// Loop-only detached projection; failure leaves output unchanged.
+protocol::Result readLocalConfig(configuration::LocalConfig &);
 bool readRevision(protocol::Revision &);
 bool readPolicyConfig(protocol::PolicyConfig &);
 bool captureState(protocol::StateSample &);

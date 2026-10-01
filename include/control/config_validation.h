@@ -11,6 +11,8 @@ class DocumentValidation : public Validation {
   explicit DocumentValidation(const Build &build) : build_(build) {}
   bool digest(const uint8_t *, size_t, protocol::Hash &) override;
   uint8_t validate(uint64_t robot, const uint8_t *, size_t, Values &) override;
+  // Loop-only; validates the entire canonical document/build before projecting.
+  protocol::Result project(const Snapshot &,LocalConfig &);
  private:
   Build build_;
 };

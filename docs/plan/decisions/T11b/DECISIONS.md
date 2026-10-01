@@ -31,3 +31,11 @@ Use `date | ID | decision | rationale | affected contracts | status`. The integr
 
 
 2026-10-01 | T11b-P13 | Author verification completed on c63d978:2262 host tests, all12 firmware environments, actual Plus mode1/CAM mode2, coordination30 and ownership12 pass. | Earlier superseded full runs remain explicitly interrupted; no physical or calibrated readiness claim is promoted by compilation/simulation. | Existing T11b acceptance | Submitted for independent integrator review; no canonical decision or done status written by author.
+
+2026-10-01 | T11b-M1-P1 | Bounded LocalConfig projects binary64 geometry from the actual fully validated/digest-matched canonical document; loop caches detached output by exact revision. | Control hash or USB mirror alone cannot prove applied calibration; no worker parser access. | REQ-T13a-1/D301 | Draft implementation; provider/final gates pending.
+
+2026-10-01 | T11b-M1-P2 | configure is a copied one-slot asynchronous application: final loop barrier/config/generation validation publishes settings evidence without consuming the success barrier; T13a alone finishes after prepared grid. | Avoid double consume or an eternally required already-consumed proof; settings evidence does not grant grid readiness or motion. | D303 / sensors configure clarification | Approved semantics; draft tests, final gates pending.
+
+2026-10-01 | T11b-M1-P3 | Pending application has a5s observation deadline, retained worker ownership, and captured validate/finish cleanup on the ordinary loop; late operations never publish proof after invalidation. New USB/recovery admissions supersede pending work. | Bound authority retention/backlog without claiming SDK preemption or cancelling another reset token. | REQ-T13a-1 | Draft implementation; full failure/race audit pending.
+
+2026-10-01 | T11b-M1-P4 | Supply unavailable control collaborators and rename only conflicting shared fake pointer references via existing contracts maintenance. | Genuine control/configuration includes expose protocol namespace fleet; no production workaround or assertion weakening. | REQ-T11b-6 | Pending exact shared provider.

@@ -150,6 +150,18 @@ protocol::Result dispatchFeature(const protocol::FeatureRequest &request, protoc
   return engine->request(request.config,out);
 }
 const configuration::Snapshot *activeConfiguration() { return engine?engine->active():nullptr; }
+protocol::Result readLocalConfig(configuration::LocalConfig &out) {
+  const auto *active=activeConfiguration();
+  if(!active||!recovered)return {protocol::Code::not_ready};
+  static configuration::LocalConfig cached;
+  static bool present=false;
+  if(!present||cached.robot_id!=active->robot_id||cached.revision.config_epoch!=active->revision.config_epoch||
+     cached.revision.calibration_revision!=active->revision.calibration_revision||!protocol::equal(cached.revision.active_hash,active->revision.active_hash)){
+    const auto result=reinterpret_cast<DocumentValidation*>(&validationMemory)->project(*active,cached);
+    if(!result.ok()){present=false;return result;}present=true;
+  }
+  out=cached;return {protocol::Code::ok};
+}
 bool readRevision(protocol::Revision &out) {
   const auto *snapshot=activeConfiguration();if(!snapshot)return false;out=snapshot->revision;return true;
 }

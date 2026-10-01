@@ -309,4 +309,39 @@ uint8_t DocumentValidation::validate(uint64_t robot, const uint8_t *data, size_t
   candidate.connect_timeout_ms=uint32_t(j.val(j.get(policy,"network"),"connect_timeout_ms"));
   out=candidate;return durable_active;
 }
+protocol::Result DocumentValidation::project(const Snapshot &snapshot,LocalConfig &out) {
+  Values checked={};
+  const auto result=validate(snapshot.robot_id,snapshot.canonical,snapshot.size,checked);
+  if(result!=protocol::config_wire::durable_active)return {result==protocol::config_wire::unsupported?protocol::Code::unsupported:protocol::Code::invalid};
+  if(!snapshot.revision.config_epoch||snapshot.revision.calibration_revision!=checked.calibration_revision)return {protocol::Code::invalid};
+  protocol::Hash hash={};
+  if(!digest(snapshot.canonical,snapshot.size,hash)||!protocol::equal(hash,snapshot.revision.active_hash))return {protocol::Code::invalid};
+  const Json &j=workspace;LocalConfig next;
+  next.robot_id=snapshot.robot_id;next.revision=snapshot.revision;
+  const auto calibration=j.get(0,"calibration"),drive=j.get(calibration,"drive"),policy=j.get(0,"policy");
+  for(unsigned i=0;i<2;++i){const auto wheel=j.get(drive,i?"right":"left");
+    next.wheels[i].diameter_m=j.val(wheel,"diameter_m");next.wheels[i].counts_per_rev=j.val(wheel,"counts_per_rev");
+    next.wheels[i].encoder_sign=int8_t(j.val(wheel,"encoder_sign"));}
+  next.track_width_m=j.val(drive,"track_width_m");next.swap_sides=j.literal(j.get(drive,"swap_sides"),"true");
+  next.tof_hz=j.val(j.get(policy,"streams"),"tof_hz");
+  next.local_grid_bytes=uint32_t(j.val(j.get(policy,"memory"),"local_grid_bytes"));
+  next.obstacle_freshness_ms=uint16_t(j.val(j.get(policy,"motion"),"obstacle_freshness_ms"));
+  const auto sensors=j.get(calibration,"sensors");
+  for(unsigned slot=0;slot<3;++slot)for(unsigned i=0;i<j.nodes[sensors].count;++i){
+    const auto sensor=j.index(sensors,i);const char name[]={char('A'+slot),0};
+    if(!j.str(j.get(sensor,"id"),name)||!j.str(j.get(sensor,"kind"),"tof"))continue;
+    auto &t=next.tof[next.tof_count++];t.sensor_id=uint8_t(slot);t.revision=uint32_t(j.val(sensor,"revision"));
+    const auto transform=j.get(sensor,"base_from_sensor"),model=j.get(sensor,"tof");
+    for(unsigned k=0;k<3;++k)t.translation_m[k]=j.number(j.index(j.get(transform,"translation_m"),k));
+    for(unsigned k=0;k<4;++k)t.rotation_xyzw[k]=j.number(j.index(j.get(transform,"rotation_xyzw"),k));
+    t.rows=uint8_t(j.val(model,"rows"));t.columns=uint8_t(j.val(model,"columns"));
+    t.exclude_bottom_rows=uint8_t(j.val(model,"exclude_bottom_rows"));t.horizontal_is_row=j.str(j.get(model,"horizontal_axis"),"row");
+    t.horizontal_sign=int8_t(j.val(model,"horizontal_sign"));t.vertical_sign=int8_t(j.val(model,"vertical_sign"));
+    t.horizontal_fov_rad=j.val(model,"horizontal_fov_rad");t.vertical_fov_rad=j.val(model,"vertical_fov_rad");
+    t.min_range_m=j.val(model,"min_range_m");t.max_range_m=j.val(model,"max_range_m");
+    t.range_scale=j.val(model,"range_scale");t.range_offset_m=j.val(model,"range_offset_m");
+  }
+  out=next;return {protocol::Code::ok};
+}
+
 } }
