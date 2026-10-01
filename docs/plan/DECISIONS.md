@@ -268,3 +268,11 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D127 (REQ-T04b-2, request ed491d4): Make configuration reachable through an absent-by-default control feature declaration and current-identity/raw STATE routing. Raw stopped evidence is separate from calibrated estimation; fence awaited dispatch against session replacement, retain zero default feature support until its owner lands, and avoid requiring an active config to obtain the evidence needed to activate one.
 
 - D128 (REQ-T21b-5, request01f033c): Migrate the selected-policy characterization to explicit active identity and control-first raw STATE routing while preserving its existing drain, identity, legacy and detached-estimate checks. This is the precise test adaptation for D127, not permission to weaken unrelated behavior assertions.
+
+## Accepted T21b decisions (source 435ef2d3b73f571f0a11feac2862cfa57af2313e; merge c32478e195de7fb4cda435ebf146d08635930c08)
+
+- D129 (T21b-D1/D2): Keep default v1 policy unchanged and select negotiated behavior per instance. Native opt-in uses fixed caller-owned state bound once; the default wrapper stays at most96 bytes, with no hidden shared state or allocation.
+- D130 (T21b-D3/D5): Keep the final device ACK inside the total negotiation/drain budget. Successful host confirmation releases only its deferral barrier, discards held legacy effects and stays disarmed; current negotiated identity is independent of diagnostic retention.
+- D131 (T21b-D4/D7/D9): Shared camera SDK additions and exact ownership/selected-policy fixture migrations preserve prior lifecycle, default, identity, drain and legacy-resume assertions. Separate real caller tests prove the changed opt-in path.
+- D132 (T21b-D6): Publish an explicitly correlated active snapshot through atomic owner preparation under current/stopped/reentrancy checks. Preserve no-argument compatibility, and never require legacy ready to publish while disarmed.
+- D133 (T21b-D8): Only a compiled control owner may declare implemented configuration support; absent declaration leaves opt-in feature masks zero. Raw STATE reaches control before estimation with before/after-await session fences and explicit result semantics; it does not imply calibrated geometry or authority.

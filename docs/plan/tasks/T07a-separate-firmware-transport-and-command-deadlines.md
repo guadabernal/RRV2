@@ -1,6 +1,6 @@
 # T07a – Separate firmware transport and command deadlines
 
-Status: todo | Lane: network | Branch: task/T07a
+Status: ready | Lane: network | Branch: task/T07a
 Depends on: T06b, T21b
 Original task: 7
 

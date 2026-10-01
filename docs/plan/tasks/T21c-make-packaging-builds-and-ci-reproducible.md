@@ -1,6 +1,6 @@
 # T21c – Make packaging builds and CI reproducible
 
-Status: todo | Lane: contracts | Branch: task/T21c
+Status: ready | Lane: contracts | Branch: task/T21c
 Depends on: T21b
 Original task: 21
 

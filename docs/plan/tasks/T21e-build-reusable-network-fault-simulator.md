@@ -1,6 +1,6 @@
 # T21e – Build reusable network fault simulator
 
-Status: todo | Lane: validation | Branch: task/T21e
+Status: ready | Lane: validation | Branch: task/T21e
 Depends on: T02g, T21b
 Original task: 21
 

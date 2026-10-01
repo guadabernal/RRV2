@@ -1,6 +1,6 @@
 # T21b – Implement negotiated protocol compatibility
 
-Status: review | Lane: contracts | Branch: task/T21b
+Status: done | Lane: contracts | Branch: task/T21b
 Depends on: T04a, T06b
 Original task: 21
 
@@ -166,3 +166,10 @@ Final author gate on the rebased tree:
 - Same dummy credentials/flags plus `-DRRV2_PROTOCOL_MODE=1`, `pio run -e rrv2`:success7.677s; same plus `-DRRV2_PROTOCOL_MODE=2`, `pio run -e rrv2_cam`:success7.442s; `/tmp/rrv2-t21b-review-mode1-plus.log`, `/tmp/rrv2-t21b-review-mode2-cam.log`. No private header read/copied, hardware operation or upload.
 - Focused migration/STATE/publication command (same pytest flags, `host/tests/foundation/test_host_policy_binding.py host/tests/contracts/test_config_state_routing.py host/tests/contracts/test_config_publication.py`):64 passed3.13s; `/tmp/rrv2-t21b-migrated-fixture.log`. Initial focused run identified the inherited fake completion evidence changing legacy-resume interpretation; the integrator approved its explicit None override, all existing legacy assertions stayed unchanged, and the focused/full reruns passed.
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`:30 passed22.915s; `/tmp/rrv2-t21b-review-coordination.log`. `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`:67-card metadata/DAG/acceptance/ownership pass before branch-local review status; `/tmp/rrv2-t21b-review-plan.log`. `scripts/agent/check-ownership.sh T21b`:29 changed paths within authoritative main Owns. `git diff --check`:pass. Ownership/diff/clean-tree checks repeated after review handoff commit; integrator synchronizes the review ledger.
+
+## Integrator acceptance
+
+- Accepted source `435ef2d3b73f571f0a11feac2862cfa57af2313e`; tested main `7b6810d7f23f6fffc2553e8791d7a551cf063254`; merge `c32478e195de7fb4cda435ebf146d08635930c08`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21b.json`. Physical evidence remains pending where applicable.
+- Independent host result:931 passed,16 warnings,122.34s. Additional real opt-in builds after rebase passed: Plus mode1 6.77s and CAM mode2 6.89s; provenance `docs/plan/integration/T21b-opt-in.json`.
