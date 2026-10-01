@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6 and M7 are also independently accepted. Canonical decisions through D274; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6 and M7 are also independently accepted. Canonical decisions through D275; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -16,7 +16,7 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 - worker_t03b ACTIVE T21d M8, reattached fullymerged/ff-only/reserved contracts at ../RRV2-T21d task/T21d. Basec38255ae36f123c1f8f33850adc03d72c3b98f37/start4a609e84d4356b1421c4d9114be897d405219697. Exactly7 provider paths +card/inbox, detailed M8 scope in card; no historical hosttransport/runtime-server edits while T08b active. Fresh ownlockedenv/fullhost/all12/2optin/coordination/ownership required. Native USB dispatch and snapshot doc must independently pass old baseline.
 - worker_t19a T11b BLOCKED/QUIESCENTee09b245a80cc47c2f78c44cfb9aaf6c374585dd, no source changes/processes. Main mirrors REQ1/2 and rootclarification plus exactREQ3 prior native demandfixture grant; retainedtree lacks mainamendment until provideraccepted/rebase. Wait M8 merge before resume, never startup again. Request-onlycoordination30/ownership2 passed; no fullhost/build claim.
 
-At most3children plusroot. Continue until nothing runnable, no scaffolding splits. Author explicitQUIESCENCE means no further commands/edits/amends. Hold main fixed during rootgate through merge. Main metadata validation67/all21/zerooverlaps and isolated3.12 boundary91passed2.12s after M8 grants. Canonical decisions throughD274; questionsQ001–Q012.
+At most3children plusroot. Continue until nothing runnable, no scaffolding splits. Author explicitQUIESCENCE means no further commands/edits/amends. Hold main fixed during rootgate through merge. Main metadata validation67/all21/zerooverlaps and isolated3.12 boundary91passed2.12s after M8 grants. Canonical decisions throughD275; questionsQ001–Q012.
 
 ## Recent acceptance and request provenance
 
@@ -118,3 +118,7 @@ T08b resumed worker_t06a, retained tree rebased to acceptance4d3a9c7, HEAD0e5ae5
 M8 authoritative metadata validation passed67cards/all21/no concurrent overlaps; root isolated Python3.12 boundary suite91passed2.12s. No product/test assertion changed by routing.
 
 M8 ABI/LED review D273–274 recorded in quiescent requester card; exact paths unchanged. T21d author continues, no main-card edits there. Ordinal fail-close/FIFO and confirmed-drive deferred-blink semantics must appear in final provider contract/tests.
+
+## M8 amended for concrete network-provider defect
+
+T08b checkpointc690460/source75a161f BLOCKED/QUIESCENT; actual uncalibrated map=None mistaken as alias, reproduced by root. Main mirrors fullrequest plus root checkpoint review concerns (receive-task join before successor, confirmed historical boot only). M8 worker_t03b QUIESCENT4c62ea9/source175c3c7;64baselinefixtures pass, incomplete gates. Main mirrors fullhandoff with initialcarddone and adds only two exact provider repair paths; next rebase retainedM8 on amendmentmain and resumeworker_t03b. Root must inspect expected documentation conflict, preserve entire maincard/authorhandoff, verify all source/test/inbox byteidentical before resumption. T11b stillblocked/quiescent. No rootgate running. No independent correction quota used.
