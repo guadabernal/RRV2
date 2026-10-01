@@ -16,16 +16,16 @@ Three child workers plus integrator fit runtime. Reuse existing workers via foll
 
 | Worker | Worktree/branch | State |
 |---|---|---|
-| task_worker_t03b | T21b just merged | QUIESCENT; after cleanup assign newly ready network T07a immediately. |
-| task_worker_t06a | ../RRV2-T04b, task/T04b | Active independent host core atc5484c2 plus uncommitted host work.86 targeted tests passed. Asked to commit and QUIESCE for provider rebase; do not rebase until explicit response. |
-| task_worker_t19a | ../RRV2-T20a, task/T20a | QUIESCENT/clean3fcefc43, implementationa7abeaa. Rebase onto provider, record resolution, resume final author gates. |
+| task_worker_t03b | ../RRV2-T07a, task/T07a | Active network liveness assignment, basec42e71f; T21b cleanup/release completed. |
+| task_worker_t06a | ../RRV2-T04b, task/T04b | Active actual provider integration from173f093; rebasedmain4f846ed. REQ1/2 resolvedc32478e. Host checkpoint98 targetedtests passed; final integration/checks remain. |
+| task_worker_t19a | ../RRV2-T20a, task/T20a | Active final author gates fromb84b7cb; rebasedmainea188df. REQ2 resolvedc32478e; delivery/cooldown implementation unchanged. |
 | retained, same camera author | ../RRV2-T12a, task/T12a | QUIESCENT/cleanb94f9db, implementation2b9d1ba. After camera review handoff, resume geometry final gates; provider now resolves its sole shared fixture request. |
 
-Do not recreate retained worktrees or release unmerged leases. T04b/T20a/T12a ledger blocked reflects their old provider prerequisites; synchronize as resumed. T21b cleanup is next after committing integration coordination. Launch T07a on the freed worker; prioritize camera, network and control/teleop. T12a/T12b/T13a are necessary teleop prerequisites; remaining mapping/navigation wait.
+Do not recreate retained worktrees or release unmerged leases. ROADMAP T07a/T04b/T20a are in-progress; T12a remains quiescent awaiting its author after camera review. T21b tree removed/lease released, branch retained. Prioritize camera, network and control/teleop. T12a/T12b/T13a are necessary teleop prerequisites; remaining mapping/navigation wait.
 
 ## Resolved providers and remaining implementation
 
-T21b merge above resolves T04b REQ1/2, T20a REQ2 and T12a REQ1. Record this exact merge SHA in each quiescent consumer card after rebase. No additional shared scaffold card is needed.
+T21b merge above resolves T04b REQ1/2, T20a REQ2 and T12a REQ1. T04b/T20a record this exact merge SHA after rebase; T12a still needs its rebase/annotation on resume. No additional shared scaffold card is needed.
 
 T21b defaults remain legacy. Explicit native RRV2_PROTOCOL_MODE0/1/2 and host PolicyOptions provide opted-in negotiation. Shared codecs enforce identities/features/sequence/expiry; native final ACK must drain before active. App consumes optional RRV2_CONTROL_CONFIG_FEATURES only from implemented control owner (absent means0, required0). T04b has not declared production bits yet. Runtime exposes current immutable protocol_identity through bounded control read; raw typed STATE first reaches control, fenced before/after await. Ok(None) admits, Unsupported falls through to estimator, other errors fail; successful raw admission may replace estimator Unsupported but cannot fabricate a calibrated estimate. Control must fence its own callback mutations and keep normal operation failure separate from transport admission.
 
@@ -51,3 +51,5 @@ Committed helpers under scripts/agent (not /tmp):
 6. `scripts/agent/new-task.sh ID` seriallycreates/reserves readyworktree, publishROADMAPin-progress anddispatch. Never also directcreate. `rrv2-plan-status.py` showsready/occupied; --card onlyquiescent.
 
 Exactpytest, dummy buildflags and12envs in AGENTS. Fresh isolatedenv via /Users/gbernal/.local/bin/uv Python3.12 +declaredrequirements; nevercopyignoredprivatefiles/environments. Check privateheaderabsence only. Loopbacksallowed; historical17sandboxfalsefailures notproduct. Native/testtools do notvalidatehardware. Coordination30tests; planvalidator67cards/all21lanepairszerooverlap. Q001–3physicalevidence, Q004T09afirmwarediagnosticdelivery, Q005optionalHTTPregistration, Q006laterhostdiagnosticclients, Q007standalonecamerabootidentity are inQUESTIONS.
+
+Resume note: main34c7cd4 before this handoff edit; no root command/gate active. T04b checkpointa323807/implementatione71937d rebased/resumed173f093; actual owner integration must always require correlated raw evidence. Legacy publication adapter may retain pre-raw behavior, but expired/invalidated raw evidence cannot fall back to fresh legacy fields. T20a finalauthorgates ongoing. After camera submits review, assign its author T12a rebase/finalchecks while root independently gates/integrates camera; then prioritize T20b.
