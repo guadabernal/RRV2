@@ -1,7 +1,7 @@
 # T21b – Implement negotiated protocol compatibility
 
 Status: ready | Lane: contracts | Branch: task/T21b
-Depends on: T04a
+Depends on: T04a, T06b
 Original task: 21
 
 Owns (may edit):
@@ -15,6 +15,7 @@ Owns (may edit):
 - `host/tests/fixtures/wire/**`
 - `docs/FLEET_PROTOCOL.md`
 - `host/rrv2/runtime/server.py`
+- `host/rrv2/transport/server.py`
 - `src/app/runtime.cpp`
 - `host/tests/foundation/test_firmware_lifecycle_seams.py`
 - `docs/plan/tasks/T21b-implement-negotiated-protocol-compatibility.md`
@@ -48,6 +49,8 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Resolve REQ-T21b-3 with a narrow immutable negotiated_identity(s) query in transport/server.py: only current live matching registry/binding and active version2 policy identity succeeds; absent/legacy/negotiating/closing/stale instances return None. Runtime releases deferral only on actual successful current negotiation, discards held legacy continuations, stays unready and starts no legacy controller; later validated owner readiness is visible. Preserve default resume behavior.
+- Resolve REQ-T04b-1 through existing runtime/server.py and a new owned contracts test: preserve no-arg activate_config; add active ConfigSnapshot plus current Identity publication under stopped/reentrancy checks, using existing atomic Session.bind_config preparation. Test exact immutable publication to Session/estimator/mapper, wrong/missing/stale identity, moving/reentrant/prepare failure and delayed obsolete-session completion with no partial mutation. Document in config-transaction.md; no unmerged T04b implementation dependency.
 - Resolve REQ-T21b-2 in exact app runtime path: explicit RRV2_PROTOCOL_MODE 0/default legacy, 1/prefer_v2, 2/require_v2; reject invalid modes. Only opt-in builds allocate fixed NegotiatedState and configure before truthful upgrade/camera advertisement. Shipped supported/required feature masks stay zero. Test actual default/opted-in app paths and configuration rejection, all12 default builds plus real Plus mode1 and CAM mode2 builds.
 - Resolve REQ-T20a-2 through only additive shared camera SDK fake send_wait_timeout, CAMERA_GRAB_WHEN_EMPTY=0 and unused httpd_resp_set_status stub; preserve every existing startup/route/detection/sleep/default-buffer assertion. Prove compatibility passes independently before T20a activation.
 - Resolve REQ-T21b-1 after the independently passing T06b generic policy-selection seams land: explicit instance-local FleetServer protocol_options selects protocol-owned policies, default None preserves legacy behavior; actual host/native opted-in caller tests prove truthful capability advertisement and no replay of held legacy CONFIG/sensor/exploration effects after upgrade. No global policy mutation or tests-only selection.

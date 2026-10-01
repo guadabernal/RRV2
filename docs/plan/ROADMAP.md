@@ -58,7 +58,7 @@ Typical release waves (eligibility follows the exact graph, not the headings):
 
 ## Shared files: one owner
 
-After T02g, the **contracts lane** is the only code owner of protocol definitions on both sides (`include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`), `contracts/**`, `host/rrv2/config/**`, common `host/tests/fixtures/**`, `host/tests/foundation/**`, `host/tests/test_fleet.py`, and native wire fixtures. It also owns packaging/build declarations and app composition. Actual task permission is always the narrower Owns list; the lane reservation is not blanket permission to edit every shared file.
+After T02g, the **contracts lane** is the only code owner of protocol definitions on both sides (`include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`), `contracts/**`, `host/rrv2/config/**`, common `host/tests/fixtures/**`, `host/tests/foundation/**`, `host/tests/test_fleet.py`, and native wire fixtures. It also owns packaging/build declarations and app composition. Actual task permission is always the narrower Owns list; the lane reservation is not blanket permission to edit every shared file. Exact temporary exception: T21b owns transport/server.py only for the immutable negotiated-identity query after T06b is done; its new explicit dependency and T07a’s existing T21b dependency serialize this with every network editor.
 
 The **integrator** alone owns AGENTS.md, ROADMAP.md, canonical DECISIONS.md, INTEGRATION.md, `scripts/agent/**`, and `.codex/**`. All task-local decision files and handoff cards are distinct. They are exempt from lane directory summaries because each belongs to exactly one task, not because they are shared.
 
@@ -181,6 +181,7 @@ flowchart TD
   T02g --> T03b
   T03b --> T04a
   T04a --> T21b
+  T06b --> T21b
   T21b --> T21c
   T21c --> T21d
   T02g --> T06a
@@ -274,7 +275,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T02g | foundation | done | `task/T02g` | T02m |
 | T03b | contracts | done | `task/T03b` | T02g |
 | T04a | contracts | done | `task/T04a` | T03b |
-| T21b | contracts | in-progress | `task/T21b` | T04a |
+| T21b | contracts | in-progress | `task/T21b` | T04a, T06b |
 | T21c | contracts | todo | `task/T21c` | T21b |
 | T21d | contracts | todo | `task/T21d` | T21c |
 | T06a | network | done | `task/T06a` | T02g |
@@ -286,7 +287,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T09a | network | todo | `task/T09a` | T08b |
 | T09b | network | todo | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
-| T04b | control | in-progress | `task/T04b` | T02g, T04a, T03b |
+| T04b | control | blocked | `task/T04b` | T02g, T04a, T03b |
 | T05a | control | todo | `task/T05a` | T04b, T21b |
 | T05b | control | todo | `task/T05b` | T05a |
 | T11a | control | todo | `task/T11a` | T05b |
@@ -365,7 +366,7 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | contracts / control | 23 | 0 |
 | contracts / mapping | 26 | 0 |
 | contracts / navigation | 14 | 0 |
-| contracts / network | 24 | 0 |
+| contracts / network | 23 | 0 |
 | contracts / validation | 2 | 0 |
 | control / mapping | 64 | 0 |
 | control / navigation | 37 | 0 |
