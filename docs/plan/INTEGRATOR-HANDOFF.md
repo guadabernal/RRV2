@@ -75,3 +75,9 @@ T13a REQ3 resolved by that merge; main card ready/ledger in-progress, retained e
 ## M17 exact radio provider approved
 
 T13a resumed worker19 atd449636/basef7f48e5; consumer/own Guard frozen d6b066d, focused277 pass, final fullhost/all12/+2/resource gates active. T10a checkpoint1f68a3f04cda61baa7155f8a2325fb432bea9cd5 explicitly BLOCKED/QUIESCENT, offline23/coord30/ownership5, no native work. Main mirrors full card, grants REQ2 five network header-emission paths after provider acceptance, and assigns existing T21d M17 eleven exact provider paths+notes for REQ1. Native control lane reserved; estimation disjoint. After commit root reattaches fully merged retained T21d branch, ff-only main, reserves contracts/startup local in-progress; worker03 implements independent provider. No gate currently running; no new card.
+
+## Current integration window: T13a review
+
+T13a author0328dcae59244d5d3201dec1cda130aeb0a71b90/source d6b066da011855c74f68c0b56ca51bcf910afbde REVIEW/QUIESCENT onf7f48e5. Final2818host/438.45s, focused277/all12/+2/coord30/ownership8; allrequestresolved. Worker06 bounded read-only lifecycle/snapshot/test review found no concrete blocker; root kernel/resource review concurs. Native budget32363B inclState26208+lock4+padding7+reserve6144; physical/library uncertaintyQ016 remains. Root rebase current main, verifyall8filebytes, independentfullhost/all12/+2/ownership; holdmainfixed throughmerge.
+
+M17 worker03 active ../RRV2-T21d/taskT21d startup402af81/base242f39ec8bd99d545815b2bbcbf696f5f112177f, exact11providerpaths+notes. T10a root rebasec82d27e on242f39e preservedfournoncardfilesbyteidentical1f68a3f; REQ2approved, REQ1awaitM17, remainsblocked/quiescent. No othercontrol/sensortask launches untilM17accepted; T11c also waitsT13a. Currentmain43/67primarydone/M1–M16+T11bM1 accepted/D331.
