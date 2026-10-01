@@ -46,3 +46,7 @@ Helper migration validation:30 coordination/helper tests passed in18.025s;67-car
 ## Resolved compatibility requests awaiting branch annotation
 
 T19b REQ1 narrowed by874888640d9f0331baf9ff36de1ed5b7ff2965c7 to additive test_lifecycle.py SDK fields/time and lifecycle docs only; preserve idle-since-frame-return, no prior harness assertion migration. REQ2 camera contract/shared fake and T06b REQ1 host diagnostic contract both resolved by T04a mergec61cfa44bbbc30faf0f6de800c99ed9439949797. Rebase existing blocked branches and record these SHAs before resuming authors. Neither request author may edit shared contracts.
+
+## Current dispatch after T04a cleanup
+
+T04a clean worktree removed/released; branch retained. T06b rebased3618ef8 and request resolution committed2d6d7a3; T19b rebased3618ef8 preserving main metadata and historical request, both resolution annotations committedb12fd13. Both authors resumed. Contracts T21b created from558cc95, assigned to reused task_worker_t03b. Three active lanes network/camera/contracts; next control prerequisite T04b is ready when a worker slot opens. No integration gate currently running.
