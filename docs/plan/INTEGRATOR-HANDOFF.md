@@ -12,12 +12,12 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 
 T05a accepted merge62da0a362c659894ece1cb040adff2671308f698. Independent gate:1685 passed/16warnings184.04s, all12 builds, ownership15; additional Plus mode1/CAM mode2 builds passed7.02s/7.12s. Exact source/main proofs in T05a.json and T05a-opt-in.json. No gate/process running. REQ-T07b-3 resolved; all retained network requests now resolved.
 
-Next: commit this acceptance, remove/release T05a; resume retained T07b after rebase and assign T05b concurrently. T07b has request-only commits, no implementation. Preserve complete main request history/ownership/resolutions on any doc conflict. No other card ready.
+T05a acceptance committed3bb3465 and tree removed/released. T07b rebased clean to45c504c: its request-only commits were already copied to main; card/inbox conflicts resolved to authoritative complete main records. T07b and T05b are now ACTIVE on separate trees, assigned through followup_task; status publishedc0a2b86. No other card ready. Root awaits first review/request and continues autonomous scheduling.
 
 | Worker | Next task | State |
 |---|---|---|
-| task_worker_t19a | T05b | QUIESCENT after accepted T05a; create new task tree after release. |
-| task_worker_t06a | T07b | QUIESCENT; resume existing request-only tree after rebase. |
+| task_worker_t19a | T05b | ACTIVE in helper-created RRV2-T05b, base45c504c. |
+| task_worker_t06a | T07b | ACTIVE in retained RRV2-T07b, rebased45c504c. All providers resolved. |
 | task_worker_t03b | none | Free; T13a waits T11b. |
 
 Priority remains network T06–T09, completed camera goals, and control/standalone teleop T18. Mapping advances for teleop prerequisites; navigation successors wait T15c. Runtime supports three child workers plus root, within user's up-to-four-worker limit. Reuse these workers via followup_task; no child delegation.
