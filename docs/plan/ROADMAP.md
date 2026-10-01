@@ -439,4 +439,4 @@ T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M4 | in-progress | Exact REQ-T07b-6 deadline/serialized receipt assertions only; T07b blocked and quiescent until accepted provider. |
+| T21d | M4 | review | Exact REQ-T07b-6 deadline/serialized receipt assertions only; T07b blocked and quiescent until accepted provider. |

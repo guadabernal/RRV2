@@ -72,3 +72,7 @@ Questions: Q001–3 deployed calibration/physical/GUI; Q004 required diagnostic 
 ## T07b unfinished source review for resumption
 
 Root read-only audit c541b09a: public typed measurement prefix is feature_wire.MEASUREMENT `<QQII32s>`=56bytes, not current provisional28; worker already marks offset verification unfinished. Policy-generated begin/tick/received dispositions need reservation contention audit before _execute slot; preserve early incoming receipt/HEALTH delivery while a write drains. Sent both to quiescent worker for later resumption, not authorization to edit during M4. Author owns new actual-source tests and all gates after provider acceptance.
+
+## M4 final submission
+
+T21d M4 REVIEW/QUIESCENT60c3b8900dde611190671ad0dcb4ec04338d302c, sourceb137064ba7639f1dd1a4daf54f3cd0f9e88fbed1, baseefb537b31fdcbfa61b953ed70ea92a624b48f952. Exact1833 tests/16warnings216.87s, all12 builds77.774s, coordination30/31.621s, ownership5/diff pass. Clean with no running author processes. Root reviewed exact version selector/serialized receipts/timed barrier checks and negative branch tests; no product source changed. Rebase and independent gate next; hold main fixed through merge. Current T21d-M3.json archives prior proof. After acceptance resolve REQ-T07b-6 and rebase/resume retained sourcec541b09a, preserving owned implementation and all requests.
