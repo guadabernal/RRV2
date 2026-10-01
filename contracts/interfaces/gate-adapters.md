@@ -18,6 +18,7 @@ legacy characterization, proving data/config and lifecycle actually reach them.
 | Recorder shutdown | `host/rrv2/storage/recorder.py`: `async aclose()->None` immediately calls existing close without suspension. `host/rrv2/transport/server.py`: `TransportHooks.closed` accepts `Callable[[],None|Awaitable[None]]`; call once, await only if awaitable after existing socket/task cleanup. Runtime binds aclose. Legacy synchronous hooks remain valid; T15a can later await a worker flush without editing transport/runtime. |
 | Host optional services | `host/rrv2/navigation/service.py`, `host/rrv2/camera/service.py`, `host/rrv2/api/service.py`: `create_runtime_service(ports:RuntimePorts)->RuntimeService`; gate returns inert adapter. Runtime creates each once, awaits start after fleet listener start, feeds callbacks at the existing owner-loop points, and awaits close in reverse order before recorder closure. Future cards replace owner-local factories. |
 | Subscription and control ports | `host/rrv2/api/client.py`, `host/rrv2/control/mission.py`: freeze RuntimePorts/ServiceCommand below; optional command dispatch rejects unsupported at the gate. Runtime passes narrow bound callbacks, never FleetServer/Session. Future control/API cards own implementation. |
+| Numeric map queries | `host/rrv2/protocol/map_query.py` freezes bounded values/MapQueryPort; `host/rrv2/mapping/query.py::create_query_service(lookup,inventory)` is the mapping-owned per-FleetServer factory. Runtime binds current mapping inputs and reset/session/config fences; `RuntimePorts.map_query` exposes typed readiness/occupancy/tile callbacks. Defaults unsupported. See mapping.md for exact signatures/lifetime/errors and T02g real factory tests. |
 | Protocol policy | `host/rrv2/protocol/session.py`, `include/protocol/session.h` with bindings in `host/rrv2/transport/server.py`, `host/rrv2/runtime/server.py`, `src/network/fleet_network.cpp`, `include/network/fleet_network.h`. See exact policy contract below. T21b owns these protocol implementations; gate callers never hardcode negotiation decisions. |
 | Firmware future modules | Existing `platformio.ini` production filter gets empty `estimation/` and `navigation/` discovery; establish `include/estimation/service.h`, `src/estimation/service.cpp`, `include/navigation/service.h`, `src/navigation/service.cpp` with inert `begin()`/`service()` calls at explicit app setup/loop positions. Future owners bind config/sensor/arbiter dependencies within their own service setup; inert adapters perform no allocations/hardware work. |
 
@@ -26,7 +27,10 @@ legacy characterization, proving data/config and lifecycle actually reach them.
 The planned definition belongs `rrv2.api.client`, alongside existing ClientAPI.
 `RuntimePorts(client:ClientAPI,config:Callable[[str],ConfigSnapshot|None],
 command:Callable[[ServiceCommand],Awaitable[Result]],
-subscribe:Callable[[tuple[Id,...],Callable[[ServiceEvent],None]],Cancel])` is frozen.
+subscribe:Callable[[tuple[Id,...],Callable[[ServiceEvent],None]],Cancel],
+map_query:MapQueryPort|None=None)` is frozen. The optional fifth default retains
+legacy four-positional construction; actual FleetServer service factories always
+receive the instance-bound query port specified in mapping.md.
 `Cancel()->None` is idempotent. `ServiceEvent(topic:Id,robot_key:str|None,
 received_ns:MonoNs,data:ReadOnlyJSON)` is detached and redacted, ≤65536 encoded
 bytes; topics registry/state/imu/tof/health/map_revision/config/reset. Runtime
@@ -338,3 +342,15 @@ Successful replacement, clear and destruction erase the private payload arena
 with volatile writes. Failed admission leaves the previous owned value intact.
 T02m must admit/copy before producer reuse or any partial-write/drain barrier and
 must release sensitive storage after use or teardown.
+
+## T02g numeric query caller proof
+
+The display-only ClientAPI/MapReader is not the numeric query interface. T02g
+binds the mapping-owned factory once per FleetServer after listener startup, then
+passes the same guarded port to navigation/camera/API services. Shared query types
+are protocol-owned; MappingState stays inside the mapping factory. Fakes must
+exercise actual runtime startup with two servers sharing a robot ID, result
+fences for replacement/reset (including map None→None), config-snapshot changes,
+removal/disconnect/closure, malformed/failing callbacks, exact immutable bounds,
+unsupported defaults and unchanged legacy consumers. No global singleton,
+rendered-pixel query, new worker or numeric-map algorithm satisfies this gate.

@@ -32,6 +32,9 @@ from rrv2.navigation import Waypoint, guide, wheel_speeds
 from rrv2.storage.recorder import Recorder
 from rrv2.runtime.session import Session
 from rrv2.runtime.services import Services, redact
+from rrv2.runtime.map_queries import bind_queries
+from rrv2.mapping.query import MapInput
+from rrv2.protocol.types import LegacyIdentity
 from rrv2.config import runtime as config_runtime
 from rrv2.protocol.types import Code, Error, Ok
 from rrv2.protocol.features import (FeatureHooks, Sample, CommandResult, ConfigResult,
@@ -52,6 +55,7 @@ class FleetServer:
         self.recorder = Recorder(capture_dir)
         self.events = deque(maxlen=40)
         self._services = Services(self.events.append)
+        self._map_queries = None
         self.control = MissionControl(
             lambda: {key: self._control_handle(s) for key, s in self.sessions.items()},
             lambda: self.closing)
@@ -69,6 +73,8 @@ class FleetServer:
     async def start(self, bind: str = "0.0.0.0", port: int = 7447):
         await self.transport.start(bind, port, self._accept)
         try:
+            if self._map_queries is None:
+                self._map_queries = bind_queries(self._map_query_input, self._map_query_inventory, lambda: self.closing or self._services._closed)
             legacy = self.client_api
             secret = self.token.decode('ascii')
             client = replace(legacy, snapshot=lambda: redact(legacy.snapshot(), secret),
@@ -79,7 +85,7 @@ class FleetServer:
             # Legacy embedded GUI commands are not authority ports for new services.
             client = replace(client, **{name: self.control.service_command for name in
                 ('explore', 'stop', 'reset_map', 'reset_maps', 'forward', 'waypoint', 'sensors')})
-            await self._services.start(client, self._config_for, self.control.service_command)
+            await self._services.start(client, self._config_for, self.control.service_command, self._map_queries)
         except BaseException:
             try:
                 await self.close()
@@ -91,6 +97,21 @@ class FleetServer:
                 except BaseException:
                     self.events.append('service cleanup failed')
             raise
+
+    def _map_query_inventory(self):
+        if self.closing or self._services._closed:
+            return Error(Code.CLOSED)
+        if len(self.sessions) > 16:
+            return Error(Code.FULL)  # never silently truncate retained map membership
+        return Ok(tuple(sorted(self.sessions)))
+
+    def _map_query_input(self, key):
+        s = self.sessions.get(key)
+        if s is None or self.closing or self._services._closed:
+            return None
+        if not hasattr(s, "_map_query_generation"):
+            s._map_query_generation = object()
+        return MapInput(LegacyIdentity(s.robot_id, s.session_id), s._map_query_generation, s.connected, s.mapping)
 
     def _config_for(self, key):
         s = self.sessions.get(key)
@@ -359,6 +380,7 @@ class FleetServer:
         }
 
         def reset():
+            s._map_query_generation = object()  # invalidate even None-to-None or failed reset
             s.odom = Odometry(s.profile)
             s.mapping.reset(s.profile.calibrated)
             self._services.publish('reset', s.key, lambda: dict(session_id=s.session_id))

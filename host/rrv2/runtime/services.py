@@ -71,13 +71,14 @@ class Services:
         finally:
             self._publishing = False
 
-    async def start(self, client, config, command):
+    async def start(self, client, config, command, map_query=None):
         from rrv2.navigation import service as navigation
         from rrv2.camera import service as camera
         from rrv2.api import service as api
         for owner in (navigation, camera, api):
             ports = RuntimePorts(client, config, command,
-                                 lambda topics, callback, owner=owner: self.subscribe(owner, topics, callback))
+                                 lambda topics, callback, owner=owner: self.subscribe(owner, topics, callback),
+                                 map_query)
             service = owner.create_runtime_service(ports)
             if owner is navigation:
                 self._navigation = service

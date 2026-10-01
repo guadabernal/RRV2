@@ -1,0 +1,166 @@
+"""Gate architecture rules; behavior remains covered by real caller/factory tests.
+
+Contracts owns this suite after T02g. Intentional policy changes require D042's
+explicit legacy/new migration; changing a lane must not weaken these boundaries.
+"""
+from __future__ import annotations
+
+import ast
+import configparser
+import importlib.util
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+HOST = ROOT / "host"
+PACKAGE = HOST / "rrv2"
+DOMAINS = ("api", "camera", "config", "control", "estimation", "mapping",
+           "navigation", "protocol", "registry", "simulation", "storage", "transport")
+# The v1 codec is a deliberate shared leaf until the contracts migration.
+LEGACY_LEAF = "fleet_protocol"
+
+
+def imports(source, module, package=False):
+    """Resolve normal, relative and literal lazy imports, including function bodies."""
+    base = module if package else module.rpartition(".")[0]
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            name = "." * node.level + (node.module or "")
+            resolved = importlib.util.resolve_name(name, base) if node.level else name
+            yield resolved
+            yield from (resolved + "." + alias.name for alias in node.names)
+        elif isinstance(node, ast.Call) and node.args:
+            func = node.func
+            if ((isinstance(func, ast.Name) and func.id in ("__import__", "import_module")) or
+                    (isinstance(func, ast.Attribute) and func.attr == "import_module")):
+                arg = node.args[0]
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    yield importlib.util.resolve_name(arg.value, base)
+
+
+def forbidden(owner, target):
+    if target.startswith(("rrv2.runtime", "rrv2.clients", "tkinter")):
+        return True
+    if target.startswith("fleet_") and target.split(".")[0] != LEGACY_LEAF:
+        return True
+    # Link code receives opaque application callbacks, never domain implementations.
+    if owner in ("registry", "transport") and target.startswith("rrv2."):
+        return target.split(".")[1] not in ("registry", "transport", "protocol")
+    return False
+
+
+@pytest.mark.parametrize("owner", DOMAINS)
+def test_domain_sources_have_no_reverse_or_legacy_shim_imports(owner):
+    failures = []
+    for path in sorted((PACKAGE / owner).rglob("*.py")):
+        module = ".".join(path.relative_to(HOST).with_suffix("").parts)
+        package = path.name == "__init__.py"
+        if package:
+            module = module.removesuffix(".__init__")
+        for target in imports(path.read_text(), module, package):
+            if forbidden(owner, target):
+                failures.append(f"{path.relative_to(ROOT)} -> {target}")
+    assert not failures, "\n".join(failures)
+
+
+@pytest.mark.parametrize("source", [
+    "from ..runtime import server",
+    "def deferred():\n import fleet_server",
+    "from rrv2 import runtime",
+    "import importlib\nimportlib.import_module('rrv2.clients.web.server')",
+    "__import__('tkinter')",
+])
+def test_boundary_checker_catches_relative_lazy_and_parent_imports(source):
+    assert any(forbidden("mapping", target)
+               for target in imports(source, "rrv2.mapping.example"))
+
+
+@pytest.mark.parametrize("owner", DOMAINS)
+def test_all_domain_modules_import_headlessly_without_composition(owner):
+    # Separate interpreters catch transitive side effects hidden by suite imports.
+    modules = []
+    for path in sorted((PACKAGE / owner).rglob("*.py")):
+        module = ".".join(path.relative_to(HOST).with_suffix("").parts)
+        modules.append(module.removesuffix(".__init__"))
+    code = f"""import importlib, sys
+for name in {modules!r}: importlib.import_module(name)
+for name in sys.modules:
+    assert not name.startswith(('rrv2.runtime', 'rrv2.clients', 'tkinter')), name
+    assert not (name.startswith('fleet_') and name != 'fleet_protocol'), name
+"""
+    subprocess.run([sys.executable, "-B", "-c", code], cwd=HOST,
+                   check=True, capture_output=True, text=True, timeout=30)
+
+
+def test_native_domains_never_include_application_composition():
+    bad = []
+    for parent in (ROOT / "src", ROOT / "include"):
+        for owner in ("control", "sensors", "network", "camera", "estimation", "navigation", "protocol"):
+            for path in (parent / owner).rglob("*"):
+                if path.suffix not in (".h", ".cpp"):
+                    continue
+                for target in re.findall(r'^\s*#\s*include\s*["<]([^">]+)', path.read_text(), re.M):
+                    if "app" in Path(target).parts or Path(target).name in ("main.cpp", "runtime.h"):
+                        bad.append(f"{path.relative_to(ROOT)} -> {target}")
+    assert not bad, "\n".join(bad)
+
+
+def test_all_production_variants_discover_every_lane_without_bench_leakage():
+    config = configparser.ConfigParser(interpolation=None)
+    config.read(ROOT / "platformio.ini")
+    required = {"main.cpp", "app/", "control/", "network/", "sensors/", "camera/",
+                "protocol/", "estimation/", "navigation/"}
+    for name in ("rrv2", "rrv2_wt901", "rrv2_cam", "rrv2_cam_nocam",
+                 "rrv2_ota", "rrv2_wt901_ota", "rrv2_cam_ota", "rrv2_cam_nocam_ota"):
+        section = config["env:" + name]
+        visited = set()
+        while "build_src_filter" not in section:
+            assert section.name not in visited
+            visited.add(section.name)
+            section = config[section["extends"]]
+        assert set(re.findall(r'\+<([^>]+)>', section["build_src_filter"])) == required
+    for name in ("bringup", "conntest", "tofinit", "camtest"):
+        includes = set(re.findall(r'\+<([^>]+)>', config["env:" + name]["build_src_filter"]))
+        assert "main.cpp" not in includes and not includes.intersection(required - {"main.cpp"})
+
+
+def test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims():
+    owners = {"config": "contracts", "protocol": "contracts", "runtime": "contracts",
+              "registry": "network", "transport": "network", "control": "control",
+              "api": "control", "estimation": "mapping", "mapping": "mapping",
+              "storage": "mapping", "navigation": "navigation", "camera": "camera",
+              "simulation": "validation"}
+    for path in sorted((ROOT / "docs/plan/tasks").glob("*.md")):
+        text = path.read_text()
+        lane = re.search(r'Lane: (\w+)', text).group(1)
+        if lane == "foundation":
+            continue
+        section = text.split("Owns (may edit):", 1)[1].split("\n\n", 1)[0]
+        for owned in re.findall(r'`([^`]+)`', section):
+            parts = Path(owned).parts
+            if parts[:2] == ("host", "rrv2") and len(parts) > 2:
+                root = parts[2]
+                if root == "clients":
+                    expected = "camera" if parts[3] == "camera" else "control"
+                elif root == "__init__.py":
+                    expected = "contracts"
+                else:
+                    expected = owners[root]
+                assert lane == expected, f"{path.name}: {owned} belongs to {expected}"
+            if owned.startswith("host/fleet_"):
+                assert owned == "host/fleet_protocol.py" and lane == "contracts"
+            if owned.startswith("host/tests/foundation/"):
+                assert lane == "contracts"
+
+
+def test_legacy_launcher_help_is_headless_and_cwd_independent(tmp_path):
+    result = subprocess.run([sys.executable, "-B", str(HOST / "fleet_server.py"), "--help"],
+                            cwd=tmp_path, check=True, capture_output=True, text=True, timeout=30)
+    assert "--headless" in result.stdout and "--demo" in result.stdout
+    assert not list(tmp_path.iterdir())

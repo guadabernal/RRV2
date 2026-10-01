@@ -49,6 +49,7 @@ class ClientAPI:
 from typing import Awaitable, Protocol
 from rrv2.config.snapshot import ConfigSnapshot
 from rrv2.protocol.types import ReadOnlyJSON, Result, freeze_json, uint
+from rrv2.protocol.map_query import MapQueryPort
 
 SERVICE_TOPICS = frozenset(('registry', 'state', 'imu', 'tof', 'health', 'map_revision', 'config', 'reset'))
 
@@ -78,6 +79,7 @@ class RuntimePorts:
     config: Callable[[str], ConfigSnapshot | None]
     command: Callable[..., Awaitable[Result]]
     subscribe: Callable[[tuple[str, ...], Callable[[ServiceEvent], None]], Callable[[], None]]
+    map_query: MapQueryPort | None = None  # four-argument legacy construction remains valid
 
 
 class RuntimeService(Protocol):

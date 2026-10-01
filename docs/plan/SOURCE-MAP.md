@@ -3,7 +3,9 @@
 Source baseline: **`c40581c`**. T01a established the initial index. T02a, T02b and T02c implement the firmware destinations; T02d implements
 host transport/registry; T02e implements host config/control/navigation/estimation;
 T02f implements mapping/storage/simulation/clients/runtime; T02h adds inert
-firmware lifecycle extension points. Other future
+firmware lifecycle extension points. T02i–T02m complete the host/native gate
+adapters; T02g adds the inert instance-bound numeric query route and final audit.
+Other future
 destinations remain **planned, not implemented** until their establishing card lands. Resolve old line references with `git show c40581c:<path>`. Existing
 legacy files remain authoritative for the remaining responsibilities.
 
@@ -835,3 +837,54 @@ coherent STATE, outbound session fencing, deadline reachability, static buffer
 budgets, stack reports and absence of allocator references. Updated
 `test_firmware_adapters.py` exercises actual runtime bindings while retaining the
 original startup/loop/USB characterizations. These are software proofs only.
+
+## T02g final boundary audit and numeric query route
+
+The current acceptance/evidence index is [PHASE0-REPORT.md](PHASE0-REPORT.md).
+Earlier staged T02d/e/f/T21a/l statements above are historical; later concrete
+sections supersede them. All required adapter declarations now have real
+composition/caller tests; feature behavior remains in its assigned owner cards.
+
+`rrv2.protocol.map_query` holds immutable bounded Readiness/Query/Occupancy/
+TileRequest/Tile and a frozen MapQueryPort. `rrv2.mapping.query.create_query_service
+(lookup,inventory)` is the owner-local once-per-FleetServer factory, currently unsupported
+without reading maps or allocating workers. Its lookup returns only a frozen
+MapInput(identity, opaque local generation, connected flag, mapping-owned state), never Session.
+`rrv2.runtime.map_queries.bind_queries` validates and fences the resulting port;
+FleetServer start supplies its current mapping lookup before optional factories.
+`RuntimePorts.map_query` reaches navigation/camera/API for that exact instance.
+The old four-argument RuntimePorts construction and two-field MapReader remain
+compatible; no legacy snapshot/CLI payload changes.
+
+Successful results are rechecked after callbacks against current connection/reset
+generation, mapping/map identity and immutable config snapshot. Control-mediated
+reset rotates a private token even when the map stays None. Invalid values,
+mismatched query echoes, callback/async failures and reentrancy return typed
+errors; no grid/Session/exception detail escapes. Mapping owns actual committed
+revision queries/caches in T15c; navigation T16b can use this port without edits
+to API/runtime. Exact bounds, signatures and error meanings live in mapping.md.
+
+`test_map_query_port.py` replaces the real mapping and optional service factories
+in two running loopback FleetServers. It checks same-ID isolation, immutable
+bounds, reset/replace/config/disconnect/close fences, malformed callbacks and
+startup cleanup. `test_phase0_boundaries.py` covers complete domain import trees,
+headless transitive imports, native reverse includes, source discovery, downstream
+ownership and legacy CLI help. The existing lifecycle test only extends its
+RuntimePorts field assertion to check the new typed port; all behavior assertions
+remain.
+
+All51 downstream Owns/Reads lists were audited;13 historical Reads entries were
+resolved by integrator main952586a. T14b registration, T14c/d graph and T15b replay
+remain intentional new owner-local paths. Existing legacy shims and unassigned
+USB/board paths are read-only unless explicitly granted later. T13a now depends
+on T11b's bounded immutable sensor snapshot provider (063142d/9bd4118); no mapping
+card may substitute mutable I2C-driver access. Shared foundation tests transfer to
+contracts after integration, with explicit D042 migrations listed in the report.
+
+The query factory also receives an instance-bound inventory callback returning
+Result[tuple[str,...]] for up to16 sorted retained robot keys. It includes offline
+maps; overflow returns FULL, closure CLOSED. MapInput.connected is immutable and
+fenced across a call, leaving static-map readiness to mapping. T14a/T15c can
+enumerate current sources without a singleton; owners validate all contributing
+source generations/revisions for fusion. Tests cover isolated inventories,
+reconnect/reset/removal membership, offline queries, exact capacity and closure.
