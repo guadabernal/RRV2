@@ -1,6 +1,6 @@
 # T20b – Add host latest-frame fanout and viewer recovery
 
-Status: review | Lane: camera | Branch: task/T20b
+Status: done | Lane: camera | Branch: task/T20b
 Depends on: T20a
 Original task: 20
 
@@ -89,3 +89,9 @@ Session boundary:
 ## Integrator provider resolution and resume
 
 REQ-T20b-1 resolved by T21c merge `4cbb85125a25d3e9c6b50d90708d63ead4655d7a` on main. Existing retained branch rebased on main4f20ec2; resume original full acceptance in this worktree. No new card or ownership expansion.
+
+## Integrator acceptance
+
+- Accepted source `087f6aa7d7c1502bb1c59d143818e85efde0f9db`; tested main `d4b52430c2c0b9d9e87c8d4c55e687b67e787b7c`; merge `57b8afdbc8010752dfa600d03867133bca566287`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T20b.json`. Physical evidence remains pending where applicable.

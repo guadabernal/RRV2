@@ -1,6 +1,6 @@
 # T20c – Prepare camera thermal and recovery qualification
 
-Status: todo | Lane: camera | Branch: task/T20c
+Status: ready | Lane: camera | Branch: task/T20c
 Depends on: T20b
 Original task: 20
 
