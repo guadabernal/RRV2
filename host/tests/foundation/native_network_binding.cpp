@@ -128,6 +128,15 @@ void checkSequence() {
   uint32_t previous=0;for(auto &f:frames()) { assert(f.seq==previous+1); previous=f.seq; }
 }
 int main(int argc,char **argv) {
+// Provider compatibility: no marker retains the original deadlines exactly.
+#if !defined(RRV2_NETWORK_DEADLINES_VERSION)
+constexpr uint32_t sendDeadlineMs = 1500, handshakeDeadlineMs = 2000;
+#elif RRV2_NETWORK_DEADLINES_VERSION == 1
+constexpr uint32_t sendDeadlineMs = 5000, handshakeDeadlineMs = 4567;
+#else
+#error Unsupported network deadline contract version
+#endif
+
   assert(argc==2);const std::string scenario=argv[1];start();
   static_assert(sizeof(tx)==8192,"legacy TX budget");
   static_assert(protocol::kLegacyReceiveCapacity==76,"legacy RX admission");
@@ -242,9 +251,9 @@ int main(int argc,char **argv) {
     welcome();fake::sendLimit=0;std::string large(4000,'x');fleetSendLog(large.c_str());fleetSendLog(large.c_str());
     const auto dropped=fleetDroppedFrames();const auto seq=txSeq;fleetSendLog(large.c_str());
     assert(sock>=0 && fleetDroppedFrames()==dropped+1 && txSeq==seq);
-    nowMs+=1501;poll();assert(sock<0);
+    nowMs+=sendDeadlineMs;poll();assert(sock>=0);++nowMs;poll();assert(sock<0);
   } else if(scenario=="deadlines") {
-    nowMs+=2001;poll();assert(sock<0); // original default WELCOME deadline
+    nowMs+=handshakeDeadlineMs;poll();assert(sock>=0);++nowMs;poll();assert(sock<0); // independent configured WELCOME deadline in v1
     nowMs+=2000;poll();fake::mode="hold";feed(command(fleet::WELCOME));poll();
     nowMs+=2001;poll();assert(sock>=0 && !fleetOwnsMotors() && deferred);
     nowMs+=2567;poll();assert(sock<0 && !deferred); // context's exact 4567 ms budget

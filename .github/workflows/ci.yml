@@ -1,0 +1,47 @@
+name: Reproducible host and firmware checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    env:
+      UV_PROJECT_ENVIRONMENT: host/.venv
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12.13'
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+        with:
+          version: '0.11.3'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '26.5.0'
+      - run: sudo apt-get update && sudo apt-get install -y g++ python3-tk
+      - run: node --version
+      - run: uv sync --locked --python 3.12 --all-groups
+      - run: host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests
+      - run: host/.venv/bin/python -m unittest discover -s scripts/agent -p 'test_*.py'
+  firmware:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [rrv2, rrv2_wt901, rrv2_cam, rrv2_cam_nocam, rrv2_ota, rrv2_wt901_ota, rrv2_cam_ota, rrv2_cam_nocam_ota, bringup, conntest, tofinit, camtest]
+    env:
+      UV_PROJECT_ENVIRONMENT: host/.venv
+      RRV2_OTA_PASSWORD: rrv2-build-check-only
+      PLATFORMIO_BUILD_FLAGS: '-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12.13'
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+        with:
+          version: '0.11.3'
+      - run: uv sync --locked --python 3.12 --group firmware
+      - run: test ! -e include/robot_local.h
+      - run: host/.venv/bin/pio run -e ${{ matrix.environment }}

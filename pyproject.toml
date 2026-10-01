@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rrv2"
+version = "0.1.0"
+description = "RRV2 fleet host services and simulation"
+requires-python = ">=3.12,<3.13"
+dependencies = ["numpy>=1.24", "pyserial>=3.5", "jsonschema==4.26.0", "referencing>=0.37"]
+
+[project.scripts]
+rrv2-fleet = "rrv2.runtime.launcher:main"
+
+[dependency-groups]
+# Tk 8.6+ comes from the Python/OS installation, never from pip.
+ui = []
+analysis = ["matplotlib>=3.7", "pandas>=2.0", "PyYAML>=6.0"]
+test = ["pytest>=7", "hatchling==1.29.0", "uv==0.11.3"]
+firmware = ["platformio==6.2.0"]
+
+[tool.uv]
+default-groups = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["host/rrv2"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"host/fleet_protocol.py" = "fleet_protocol.py"
+"host/protocol.py" = "protocol.py"
+"host/fleet_server.py" = "fleet_server.py"
+"host/fleet_gui.py" = "fleet_gui.py"
+"host/fleet_explore.py" = "fleet_explore.py"
+"host/fleet_navigation.py" = "fleet_navigation.py"
+"host/fleet_map.py" = "fleet_map.py"
+"contracts/config/common.schema.json" = "rrv2/_schemas/common.schema.json"
+"contracts/config/hardware.schema.json" = "rrv2/_schemas/hardware.schema.json"
+"contracts/config/robot.schema.json" = "rrv2/_schemas/robot.schema.json"
+"contracts/config/experiment.schema.json" = "rrv2/_schemas/experiment.schema.json"
+"contracts/config/resolved.schema.json" = "rrv2/_schemas/resolved.schema.json"
+
+[tool.hatch.build.targets.sdist]
+include = ["/pyproject.toml", "/uv.lock", "/host/rrv2", "/host/fleet_protocol.py", "/host/protocol.py", "/host/fleet_server.py", "/host/fleet_gui.py", "/host/fleet_explore.py", "/host/fleet_navigation.py", "/host/fleet_map.py", "/contracts/config/*.schema.json"]

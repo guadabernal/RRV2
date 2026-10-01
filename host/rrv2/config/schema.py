@@ -7,11 +7,16 @@ import ipaddress
 import json
 import math
 from pathlib import Path
+from importlib.resources import files
 
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
-SCHEMA_ROOT = Path(__file__).resolve().parents[3] / "contracts" / "config"
+# Editable/source runs use the authoritative repository documents; wheels carry
+# byte-identical copies selected by the build manifest. Neither uses HTTP lookup.
+_SOURCE_SCHEMAS = Path(__file__).resolve().parents[3] / "contracts" / "config"
+SCHEMA_ROOT = (_SOURCE_SCHEMAS if _SOURCE_SCHEMAS.is_dir()
+               else files("rrv2").joinpath("_schemas"))
 KINDS = ("hardware", "robot", "experiment", "resolved")
 MAX_INTEGER = 2**53 - 1
 MAX_DOCUMENT_BYTES = 65536
