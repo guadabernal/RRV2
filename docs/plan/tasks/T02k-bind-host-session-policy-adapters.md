@@ -1,6 +1,6 @@
 # T02k – Bind host session policy adapters
 
-Status: ready | Lane: foundation | Branch: task/T02k
+Status: in-progress | Lane: foundation | Branch: task/T02k
 Depends on: T02j
 Original task: 2
 
@@ -75,4 +75,4 @@ Session boundary:
 - Done: Integrator created bounded serial prerequisite; no implementation started.
 - Next: Wait for dependencies done on main and exclusive assignment, then implement this card only.
 - Gotchas: Preserve default v1 behavior; typed scaffolding is not feature activation or physical validation.
-- Branch state: Not started. Record base main SHA, last implementation commit, commands/results, dirty/untracked state and requests before stopping.
+- Branch state: Created `task/T02k` from main `12c9d006e2e55cf11b92ebb39bba30ceddf0040e` at `/Users/gbernal/dev/RRV2-T02k`. Start commit contains coordination only; no implementation yet.
