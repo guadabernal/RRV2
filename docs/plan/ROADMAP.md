@@ -447,4 +447,4 @@ T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T
 
 Exact serialized exception: T05b may migrate only the two requested pending-reset branches and strict declaration expectation tests in mapping/test_time_frames.py (REQ-T05b-3). T12b→T07b→T05b prevents concurrent ownership; no other mapping work is granted.
 
-| T21d | M7 | in-progress | Exact REQ-T08b-1 recovery hooks/retained-generation query/shared reconnect fixture; T08b quiescent, T11a concurrent in disjoint control logic. |
+| T21d | M7 | review | Exact REQ-T08b-1 recovery hooks/retained-generation query/shared reconnect fixture; T08b quiescent, T11b concurrent in disjoint sensor paths. |
