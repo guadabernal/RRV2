@@ -23,6 +23,11 @@ static Config cfg, reported; // worker state versus loop-only completed mirror
 static VL53L5CX_ResultsData results;
 static bool tofOk=false, imuOk=false, sensorsActive=true;
 static bool ranging[tofm::N]={};
+static uint16_t configuredRates[tofm::N]={};
+static uint32_t configuredRate(){
+  uint32_t rate=0;for(auto value:configuredRates)if(value&&(!rate||value<rate))rate=value;
+  return tofOk?rate:0;
+}
 static uint32_t idleSince=0,lastPoll=0,lastRetry=0,i2cHz=I2C_HZ;
 static uint32_t wireSeq[4]={};
 static uint64_t acquisitionIds[4]={},lastSampleUs[4]={},generation=1,generationStartedUs=0;
@@ -184,6 +189,7 @@ static bool ownerStart() {
   const bool started=tof.startRanging();
   const bool idleRestored=sensorsActive||(started&&tof.stopRanging()&&tof.setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP));
   ranging[0]=valid&&started&&sensorsActive;
+  configuredRates[0]=valid&&started&&idleRestored?cfg.freq_hz:0;
   if (!valid || !started || !idleRestored) {
     tofOk = false;
     queueLog("cfg: startRanging FAILED after config change — sensor OFFLINE (BANNER shows sensor_online=0)");
@@ -253,6 +259,7 @@ protocol::Result submitUsbCommand(const char *verb,const char *args){
   if(!verb)return {Code::invalid};
   size_t v=strnlen(verb,8),a=args?strnlen(args,97):0;
   if(!v||v>=8||a>96||v+(args?1+a:0)>96)return {Code::invalid};
+  if(args&&(memchr(args,'\r',a)||memchr(args,'\n',a)))return {Code::invalid};
   bool known=false;for(auto name:{"SHARP","ORDER","MODE","INTEG","FREQ","RES","TAG","START","STOP","IMURST"})if(strcmp(verb,name)==0)known=true;
   if(!known)return {Code::unsupported};
   if(!begun.load())return {Code::not_ready};
@@ -303,7 +310,7 @@ static void processCommand(){
     else if(commandTouched){++generation;markBoundary();tofOk=false;ranging[0]=false;increment(failures[0]);}
     else invalidPublication.store(false,std::memory_order_release);
     c.config=cfg;currentReply=nullptr;executed=true;
-    onlineCache.store(tofOk);appliedRate.store(tofOk?cfg.freq_hz:0);
+    onlineCache.store(tofOk);appliedRate.store(configuredRate());
   }
   if(invalidPublication.load()&&!publishBoundary())return;
   TryGuard guard(commandLock);if(!guard.held)return;
@@ -328,6 +335,7 @@ static Config tofConfig[tofm::N];
 static void initializeTof(uint32_t timeout){
   invalidPublication.store(true);onlineCache.store(false);appliedRate.store(0);
   if(generation==UINT64_MAX){tofOk=false;return;}
+  for(auto &rate:configuredRates)rate=0;
   tofFleet.bus[0]->setClock(I2C_HZ_FALLBACK);
   auto result=tofm::assignAll(tofFleet,driverLog,timeout,true);
   tofFleet.bus[0]->setClock(i2cHz);
@@ -338,7 +346,7 @@ static void initializeTof(uint32_t timeout){
       for(int i=0;i<tofm::N;++i){ranging[i]=false;if(!tofFleet.present[i])continue;
         bool ok=applySensorConfigTo(tofFleet.sensor[i]);Config applied=cfg;
         ok=readConfig(tofFleet.sensor[i],applied)&&ok;if(ok){tofConfig[i]=applied;if(i==0)cfg=applied;}
-        ok=tofFleet.sensor[i].startRanging()&&ok;ranging[i]=ok;all=all&&ok;if(!ok)increment(failures[i]);
+        ok=tofFleet.sensor[i].startRanging()&&ok;ranging[i]=ok;configuredRates[i]=ok?applied.freq_hz:0;all=all&&ok;if(!ok)increment(failures[i]);
       }
       if(all||i2cHz==I2C_HZ_FALLBACK)break;i2cHz=I2C_HZ_FALLBACK;tofFleet.bus[0]->setClock(i2cHz);
     }
@@ -349,7 +357,7 @@ static void initializeTof(uint32_t timeout){
   if(!sensorsActive&&tofOk)for(int i=0;i<tofm::N;++i)if(ranging[i]){
     bool stopped=tofFleet.sensor[i].stopRanging();bool slept=stopped&&tofFleet.sensor[i].setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP);if(!slept)increment(failures[i]);ranging[i]=false;
   }
-  busCache.store(i2cHz);onlineCache.store(tofOk);appliedRate.store(tofOk?cfg.freq_hz:0);bannerPending.store(true);
+  busCache.store(i2cHz);onlineCache.store(tofOk);appliedRate.store(configuredRate());bannerPending.store(true);
   lastRetry=millis();++generation;markBoundary();
 }
 static void ownerPower(){
@@ -378,6 +386,8 @@ static void acquireTof(){
     if(i==0)usb::captureFrameLed(state,transition,duty);
     else duty=usb::commandedLedDuty();
     Config captured=i==0?cfg:tofConfig[i];captured.led_duty_cmd=duty;
+    // TAG labels all streams; unlike driver settings it is not per-device.
+    captured.tag_len=cfg.tag_len;memcpy(captured.tag,cfg.tag,sizeof(captured.tag));
     if(i!=0){state=0;transition=0;}
     uint32_t seq=wireSeq[i]++;size_t length=buildPayload(captured,bytes,results,seq,state,transition);
     publishSample(i,bytes,length,seq,at<0?0:uint64_t(at));

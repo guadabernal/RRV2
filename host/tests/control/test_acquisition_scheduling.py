@@ -12,9 +12,9 @@ def acquisition_binary(tmp_path_factory):
     # Shared SDK must supply all public IMU collaborators (REQ-T11b-4).
     sdk.HARNESS=sdk.HARNESS.replace('int main(int argc,char **argv)', 'int legacy_main(int argc,char **argv)')
     sdk.HARNESS=sdk.HARNESS.replace('std::cout<<scenario<<" passed\\n";', 'std::cout<<scenario<<" passed\\n"; return 0;')
-    sdk.SPARK=sdk.SPARK.replace('struct SparkFun_VL53L5CX {', 'static bool pauseReads=false,pauseConfig=false,invalidReadback=false,failSetter=false; static uint32_t readDelay=0;\nstruct SparkFun_VL53L5CX {')
+    sdk.SPARK=sdk.SPARK.replace('struct SparkFun_VL53L5CX {', 'static bool pauseReads=false,pauseConfig=false,invalidReadback=false,failSetter=false; static uint32_t readDelay=0; static uint8_t auxFrequency=0;\nstruct SparkFun_VL53L5CX {')
     sdk.SPARK=sdk.SPARK.replace('record("read"); return readOk;', 'record("read");while(pauseReads)fake::yield();nowMs+=readDelay;return readOk;')
-    sdk.SPARK=sdk.SPARK.replace('return frequency;', 'while(pauseConfig)fake::yield();return invalidReadback?0:frequency;')
+    sdk.SPARK=sdk.SPARK.replace('return frequency;', 'while(pauseConfig)fake::yield();return invalidReadback?0:(id&&auxFrequency?auxFrequency:frequency);')
     sdk.SPARK=sdk.SPARK.replace('frequency=v; return true;', 'assert(fake::current());frequency=v; return !failSetter;')
     sdk.HARNESS=sdk.HARNESS.replace('namespace tofm {', 'bool pauseRecovery=false;\nnamespace tofm {')
     sdk.HARNESS=sdk.HARNESS.replace('assert(continued); fleet=&f;', 'assert(fake::current());while(pauseRecovery)fake::yield();assert(continued); fleet=&f;')
@@ -27,7 +27,7 @@ def acquisition_binary(tmp_path_factory):
     return sdk.compile_native(build,'owner',source,str(empty),[])
 
 @pytest.mark.parametrize('scenario',['demand','power','busy_power','wake_failure','acquisition','partial','recovery','upload_timeout','imu',
-                                     'snapshot','capacity','commands','queue','contention','ids','led_boundary','imu_boundary','readback','setter_failure','delayed_read','delayed_config','delayed_recovery','generation_limit','ordinal_limit','clock','health','ttl','command_validation','recovery_ids','readers','idle_config','imu_rejected','imu_pending_boundary','wake_rate','deferred_recovery'])
+                                     'snapshot','capacity','commands','queue','contention','ids','led_boundary','imu_boundary','readback','setter_failure','delayed_read','delayed_config','delayed_recovery','generation_limit','ordinal_limit','clock','health','ttl','command_validation','recovery_ids','readers','idle_config','imu_rejected','imu_pending_boundary','wake_rate','deferred_recovery','tags','malformed_command','applied_rates'])
 def test_actual_acquisition_owner(acquisition_binary,scenario):
     subprocess.run([str(acquisition_binary),scenario],check=True,capture_output=True,text=True,timeout=15)
 

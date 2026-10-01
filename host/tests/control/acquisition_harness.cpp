@@ -121,5 +121,17 @@ int main(int argc,char **argv){
   updating=true;sensors::serviceSensorPower();ownerStep();unsigned before=assignments;
   assert(requestRecovery(0).accepted);assert(requestRecovery(0).accepted);ownerStep();assert(assignments==before&&recoveryRequested.load());
   updating=false;sensors::serviceSensorPower();ownerStep();assert(assignments==before+1&&!recoveryRequested.load());ownerStep();assert(assignments==before+1);
+ }else if(scenario=="tags"){
+  assert(submitUsbCommand("TAG","CaseSensitive").ok());assert(submitUsbCommand("FREQ","7").ok());ownerStep();usb::SensorCommandReply reply;assert(takeUsbReply(reply)&&reply.success);assert(takeUsbReply(reply)&&reply.success);
+  nowMs+=2;::acquire(elapsed);for(unsigned i=0;i<tofm::N;++i){assert(slots[i].bytes[21]==13&&!memcmp(slots[i].bytes+22,"CaseSensitive",13));assert(slots[i].bytes[20]==(i==0?7:10));}
+  assert(submitUsbCommand("TAG",nullptr).ok());ownerStep();assert(takeUsbReply(reply)&&reply.success);nowMs+=2;::acquire(elapsed);for(unsigned i=0;i<tofm::N;++i)assert(slots[i].bytes[21]==0);
+ }else if(scenario=="malformed_command"){
+  const auto oldGeneration=generation;for(const char *args:{"a\nB","a\rB","\n","\r"})assert(submitUsbCommand("TAG",args).code==protocol::Code::invalid);
+  ownerStep();usb::SensorCommandReply reply;assert(!takeUsbReply(reply)&&nextOrdinal==1&&commandCount==0&&generation==oldGeneration&&cfg.tag_len==0);
+  assert(submitUsbCommand("TAG","clean").ok());ownerStep();assert(takeUsbReply(reply)&&reply.ordinal==1&&reply.success&&!strcmp(reply.text,"ACK TAG clean"));
+ }else if(scenario=="applied_rates"){
+  auxFrequency=7;assert(requestRecovery(0).accepted);ownerStep();assert(online()&&configuredRates[0]==10&&configuredRates[1]==7&&appliedRate.load()==7);
+  const uint64_t at=uint64_t(nowMs)*1000;assert(setDemand({1,DemandKind::mapping,at+100000,8}).code==protocol::Code::invalid);assert(setDemand({1,DemandKind::mapping,at+100000,7}).ok());
+  nowMs+=2;::acquire(elapsed);assert(slots[0].bytes[20]==10&&slots[1].bytes[20]==7);
  }else assert(false);
 }
