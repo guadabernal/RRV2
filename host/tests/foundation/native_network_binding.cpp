@@ -127,6 +127,74 @@ std::vector<uint8_t> typed(uint8_t kind,uint32_t seq=10,bool good=true) {
 void checkSequence() {
   uint32_t previous=0;for(auto &f:frames()) { assert(f.seq==previous+1); previous=f.seq; }
 }
+// BEGIN queue completion expectations: independently compiled by provider tests.
+#define RRV2_QUEUE_STRING_IMPL(value) #value
+#define RRV2_QUEUE_STRING(value) RRV2_QUEUE_STRING_IMPL(value)
+#ifdef RRV2_NETWORK_TX_QUEUE_VERSION
+static_assert(sizeof(RRV2_QUEUE_STRING(RRV2_NETWORK_TX_QUEUE_VERSION))==2 &&
+              (RRV2_QUEUE_STRING(RRV2_NETWORK_TX_QUEUE_VERSION)[0]=='0' ||
+               RRV2_QUEUE_STRING(RRV2_NETWORK_TX_QUEUE_VERSION)[0]=='1'),
+              "unsupported network TX queue version: exact integer 0 or 1 required");
+constexpr bool priorityQueue = RRV2_QUEUE_STRING(RRV2_NETWORK_TX_QUEUE_VERSION)[0]=='1';
+#else
+constexpr bool priorityQueue = false;
+#endif
+#undef RRV2_QUEUE_STRING
+#undef RRV2_QUEUE_STRING_IMPL
+void assertCompletion(const std::vector<fleet_contract::Frame> &outgoing, size_t first,
+                      uint64_t robot, uint64_t boot, uint32_t session) {
+  if (!priorityQueue) {
+    // Exact legacy final-position characterization remains meaningful.
+    assert(outgoing.back().kind==12 && outgoing.back().size==4 && memcmp(outgoing.back().payload,"path",4)==0);
+    return;
+  }
+  assert(first<outgoing.size());
+  uint32_t previous=0;
+  for(const auto &f:outgoing) {assert(f.seq==previous+1);previous=f.seq;}
+  bool ackSeen=false, reservationSeen=false;
+  for(size_t i=first;i<outgoing.size();++i) {
+    const auto &f=outgoing[i];
+    assert(fleet_contract::valid(f) && f.version==2 && f.robot_id==robot &&
+           f.boot_id==boot && f.session_id==session);
+    if(f.kind==fleet::ACK) {
+      const uint8_t expected[]={10,0,0,0,0};
+      assert(!ackSeen && !reservationSeen && f.size==sizeof(expected) &&
+             memcmp(f.payload,expected,sizeof(expected))==0);
+      ackSeen=true;
+    } else if(f.kind==12) {
+      assert(ackSeen && !reservationSeen && f.size==4 && memcmp(f.payload,"path",4)==0);
+      reservationSeen=true;
+    } else {
+      assert(reservationSeen); // only validated trailing non-control frames
+      if(f.kind==fleet::STATE) {
+        // Exact measurement/STATE values supplied by this fixture, including its
+        // fake policy stamp and zero active hash; no invented sensor producer.
+        uint8_t expected[76]={};
+        fleet::put(expected,9001,8);fleet::put(expected+8,876543,8);
+        fleet::put(expected+16,7,4);fleet::put(expected+20,8,4);
+        fleet::put(expected+56,101,4);fleet::put(expected+60,uint32_t(-202),4);
+        expected[64]=25;expected[65]=uint8_t(-26);expected[66]=uint8_t(-40);expected[67]=3;
+        fleet::put(expected+68,200000,4);fleet::put(expected+72,999,4);
+        assert(f.size==sizeof(expected) && memcmp(f.payload,expected,sizeof(expected))==0);
+      } else {
+        // Existing LOG contract: bounded redacted UTF-8, no private RRD1 codec.
+        assert(f.kind==fleet::LOG && f.size>0 && f.size<=1024 && f.payload);
+        for(size_t at=0;at<f.size;) {
+          const uint8_t lead=f.payload[at];
+          const size_t bytes=lead<0x80?1:(lead&0xe0)==0xc0?2:(lead&0xf0)==0xe0?3:(lead&0xf8)==0xf0?4:1;
+          assert(bytes<=f.size-at && protocol::valid(protocol::Text{
+              reinterpret_cast<const char*>(f.payload+at),bytes}));
+          at+=bytes;
+        }
+        const auto token=reinterpret_cast<const uint8_t*>(RRV2_FLEET_TOKEN);
+        assert(std::search(f.payload,f.payload+f.size,token,token+32)==f.payload+f.size);
+      }
+    }
+  }
+  assert(ackSeen && reservationSeen);
+}
+// END queue completion expectations.
+
 int main(int argc,char **argv) {
 // Provider compatibility: no marker retains the original deadlines exactly.
 #if !defined(RRV2_NETWORK_DEADLINES_VERSION)
@@ -214,6 +282,7 @@ constexpr uint32_t sendDeadlineMs = 5000, handshakeDeadlineMs = 4567;
     fake::statePwm=128;nowMs+=50;poll();assert(fleetDroppedFrames()==dropped+2);checkSequence();
   } else if(scenario=="completion") {
     upgrade();feed(typed(9));poll();pump(5);
+    const size_t completionStart=frames().size();
     protocol::FeatureEvent e={};e.kind=protocol::FeatureKind::command;e.command={{fake::completionId,10},0};
     assert(fleetEmitFeature(e).accepted);
     protocol::FeatureEvent reservation={};reservation.kind=protocol::FeatureKind::reservation;
@@ -222,7 +291,7 @@ constexpr uint32_t sendDeadlineMs = 5000, handshakeDeadlineMs = 4567;
     memcpy(fake::producer,"path",4);reservation.reservation.path_id={reinterpret_cast<char*>(fake::producer),4};
     assert(fleetEmitFeature(reservation).accepted);memset(fake::producer,'X',4);
     nowMs+=25;poll();checkSequence();auto outgoing=frames();
-    assert(outgoing.back().kind==12 && outgoing.back().size==4 && memcmp(outgoing.back().payload,"path",4)==0);
+    assertCompletion(outgoing,completionStart,guard.id,bootId,guard.session);
     const uint64_t boot=bootId;fleetStopSession();nowMs+=2000;poll();assert(bootId==boot);
     auto result=fleetEmitFeature(e);assert(!result.accepted && result.reason.value==protocol::Code::stale);
     assert(replies.view().count==0);
