@@ -315,7 +315,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T15a | mapping | todo | `task/T15a` | T13b |
 | T15b | mapping | todo | `task/T15b` | T15a |
 | T15c | mapping | todo | `task/T15c` | T14e |
-| T16a | navigation | review | `task/T16a` | T02g, T03b |
+| T16a | navigation | in-progress | `task/T16a` | T02g, T03b |
 | T16b | navigation | todo | `task/T16b` | T16a, T15c |
 | T16c | navigation | todo | `task/T16c` | T16b, T11c |
 | T17a | navigation | todo | `task/T17a` | T16c, T21b |
