@@ -1,6 +1,6 @@
 # T05b – Separate sensor acquisition from motion lifecycle
 
-Status: blocked | Lane: control | Branch: task/T05b
+Status: in-progress | Lane: control | Branch: task/T05b
 Depends on: T05a, T07b
 Original task: 5
 
@@ -146,3 +146,7 @@ Session boundary:
 
 - Grant only the two gap_reset_anchor branches of test_m1_admission_rechecks_quality_and_generation_after_sensor_await in host/tests/mapping/test_time_frames.py, plus narrow strict declaration/expectation tests, exactly as REQ-T05b-3 specifies. No other mapping test or algorithm behavior is assigned. Existing T12b is done/quiescent and the dependency chain T12b→T07b→T05b serializes this exception; future mapping edits remain gated/disjoint. This is an acceptance migration for the already required atomic pending-reset rejection, not permission to waive localization or continuation fencing.
 - Strict real async MissionControl.set_demand declaration selects new rejection/unchanged-state→old-continuation failure→later explicit stopped reset/new anchor. Preserve exact absent-declaration legacy branch, reject malformed declarations, independently exercise both expectations. No exception fallback or weakened motion/estimator bounds. Record this main grant SHA on resumption; all full gates still required. No new card/provider split.
+
+## REQ3 resolution and resumption
+
+- Main grant `59d5b68` resolves REQ-T05b-3 with only the exact serialized test scope above. Root rebased source onto that main; two inspected card-only conflicts restored complete authoritative card and new Owns. All product/test files and inbox verified byte-identicalc25d7f74; rebased implementation `03e089e2bfc0b3af13157625b1ab2de79e11bf7a`. Continue unfinished native/runtime demand audit and actual tests, migrate only requested expectations, then all gates. No submitted independent gate yet.
