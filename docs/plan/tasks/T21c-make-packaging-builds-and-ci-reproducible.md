@@ -17,6 +17,7 @@ Owns (may edit):
 - `host/rrv2/__init__.py`
 - `host/tests/contracts/test_packaging.py`
 - `host/tests/foundation/native_network_binding.cpp`
+- `host/tests/foundation/test_phase0_boundaries.py`
 - `host/rrv2/config/schema.py`
 - `docs/development.md`
 - `contracts/interfaces/camera.md`
@@ -53,6 +54,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Integration correction1: extend exact shared test_phase0_boundaries.py ownership characterization for main-approved T21d transport/server.py receipt exception. Require exact card/lane/file, its T21c prerequisite and completed prior T06b owner, plus T07b depending on T21d; preserve every earlier T21b/lane/shim rejection assertion. Add synthetic negative cases for missing serialization/provider/prerequisite, other card/lane/file/directory and unrelated grants. Do not require a planned T21d to be done during this provider gate. This is a characterization update for integrator metadata43b38c6, not a product behavior change.
 - Resolve REQ-T20b-1 (request0f13df69): in exact camera.md, pass immutable Identity|LegacyIdentity into CaptureClient.capture and distinguish host association from HTTP authentication. Define owner-local immutable HostCameraHealth with bounded host-only counters/times and explicit unknowns; preserve native CameraHealth/FrameLease, wire types, runtime ports and other method signatures. Specify current registry/address-generation fencing, including repeated session IDs and stale disconnects. Provider is documentation only and must pass independently; actual capture/health/replacement caller tests belong to T20b.
 - Resolve REQ-T07a-1 (request310aaa1) in exact native_network_binding.cpp: explicit RRV2_NETWORK_DEADLINES_VERSION marker, absent selects exact original timing, version1 selects5s no-progress/independent configured handshake edges (fixture4567ms), unknown versions reject. Preserve every other identity/drain/storage/reconnect/policy assertion and all22 scenarios; pass independently on current main before T07a activation.
 - Installed wheel must resolve bundled authoritative offline config schemas without a repository checkout; schema.py is granted only resource discovery for packaging, not validation/schema semantic changes. Test installed schema validation and headless CLI outside the source tree. Document clean locked environment commands, Node/native compiler prerequisites and supported Python/Tk constraints in docs/development.md.

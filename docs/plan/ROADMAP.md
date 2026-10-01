@@ -278,7 +278,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T03b | contracts | done | `task/T03b` | T02g |
 | T04a | contracts | done | `task/T04a` | T03b |
 | T21b | contracts | done | `task/T21b` | T04a, T06b |
-| T21c | contracts | review | `task/T21c` | T21b |
+| T21c | contracts | in-progress | `task/T21c` | T21b |
 | T21d | contracts | todo | `task/T21d` | T21c |
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
@@ -321,7 +321,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T19a | camera | done | `task/T19a` | T02g |
 | T19b | camera | done | `task/T19b` | T19a |
 | T20a | camera | done | `task/T20a` | T19b |
-| T20b | camera | in-progress | `task/T20b` | T20a |
+| T20b | camera | blocked | `task/T20b` | T20a |
 | T20c | camera | todo | `task/T20c` | T20b |
 | T21e | validation | ready | `task/T21e` | T02g, T21b |
 | T21f | validation | todo | `task/T21f` | T21e, T10a, T18e, T15c, T17c, T20c, T21d |
