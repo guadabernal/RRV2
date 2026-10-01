@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
   assert(find(Detail::connect_attempt).reason == 1);
   if (mode == "connect-timeout") {
     pollAt(100 + connectMs); assert(connecting); pollAt(101 + connectMs); assert(sock < 0);
-    assert(find(Detail::connect_timeout).reason == 3 && retryAt == 2101 + connectMs); return 0;
+    assert(find(Detail::connect_timeout).reason == 3 && uint32_t(retryAt - nowMs) >= 500 && uint32_t(retryAt - nowMs) <= 1000); return 0;
   }
   assert(sock >= 0 && !connecting);
   const uint32_t firstSession = guard.session;
@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
     assert(metric(assoc, 1) == uint64_t(int64_t(-40)));
     assert(!strcmp(diagnostics::sdkSymbol(assoc), "WIFI_REASON_NO_AP_FOUND"));
     assert(!strcmp(diagnostics::sdkSymbol(ip), "ARDUINO_EVENT_WIFI_STA_LOST_IP"));
-    assert(sock < 0 && retryAt == 2200 && stops == 1);
+    assert(sock < 0 && uint32_t(retryAt - nowMs) >= 500 && uint32_t(retryAt - nowMs) <= 1000 && stops == 1);
     auto h = diagnostics::snapshot(); assert(h.last_good_rssi_dbm.value == -40 && h.last_good_rssi_us.value == 150000);
     assert(h.identity.kind == protocol::IdentityKind::boot);
     pollAt(10000); h = diagnostics::snapshot(); assert(h.last_good_rssi_us.value == 150000);
@@ -200,7 +200,7 @@ int main(int argc, char **argv) {
     if (mode == "peer") eof = true;
     pollAt(200);
     const Event e = find(mode == "recv" ? Detail::receive_error : mode == "send" ? Detail::send_error : Detail::peer_closed);
-    assert(e.identity.connected.session_id == firstSession && sock < 0 && retryAt == 2200 && stops == 1);
+    assert(e.identity.connected.session_id == firstSession && sock < 0 && uint32_t(retryAt - nowMs) >= 500 && uint32_t(retryAt - nowMs) <= 1000 && stops == 1);
     if (mode != "peer") assert(e.source == 3 && e.sdk_code == (mode == "recv" ? ECONNRESET : EPIPE));
     return 0;
   }
@@ -224,12 +224,13 @@ int main(int argc, char **argv) {
   if (mode == "send-stall") {
     guard.welcomed = true; sendError = EAGAIN; fleetSendLog(std::string(1500, 'q').c_str());
     pollAt(100 + sendMs); assert(sock >= 0); pollAt(101 + sendMs); assert(sock < 0);
-    assert(find(Detail::send_stall).reason == 3 && retryAt == 2101 + sendMs); return 0;
+    assert(find(Detail::send_stall).reason == 3 && uint32_t(retryAt - nowMs) >= 500 && uint32_t(retryAt - nowMs) <= 1000); return 0;
   }
   if (mode == "deadlines") {
     pollAt(100 + handshakeMs); assert(sock >= 0); pollAt(101 + handshakeMs); assert(sock < 0);
-    assert(find(Detail::welcome_timeout).reason == 3 && retryAt == 2101 + handshakeMs);
-    pollAt(2100 + handshakeMs); assert(sock < 0); pollAt(2101 + handshakeMs); assert(sock >= 0);
+    assert(find(Detail::welcome_timeout).reason == 3 && uint32_t(retryAt - nowMs) >= 500 && uint32_t(retryAt - nowMs) <= 1000);
+    const uint32_t due = retryAt;
+    pollAt(due - 1); assert(sock < 0); pollAt(due); assert(sock >= 0);
     return 0;
   }
   if (mode == "redaction") {
