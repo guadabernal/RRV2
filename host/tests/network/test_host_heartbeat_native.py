@@ -67,13 +67,23 @@ int main(int argc,char**argv) {
     assert(lastPeerAt==lastPeer && connectionSerial==serial && fake::stops==stops);
     fleetStopSession();absent();
     if(scenario=="query-exhaustion") connectionSerial=UINT64_MAX;
-    advance(2001);poll();
+    const uint32_t wait=retryAt-nowMs;assert(wait>=500&&wait<=1000);
+    advance(wait-1);poll();absent();advance(1);poll();
     if(scenario=="query-exhaustion") {absent();assert(sock<0 && connectionSerial==UINT64_MAX);return 0;}
-    // esp_random is deliberately fixed in this SDK: reconnect repeats wire IDs.
+    // Fixed RNG must not reuse the immediately prior session ID.
     welcome();feed(command(6,2));poll();poll();feed(v2(8,3));poll();poll();
     assert(fleetCurrentSession(repeated,repeatedGeneration));
-    assert(repeated.robot_id==first.robot_id && repeated.boot_id==first.boot_id && repeated.session_id==first.session_id);
+    assert(repeated.robot_id==first.robot_id && repeated.boot_id==first.boot_id && repeated.session_id && repeated.session_id!=first.session_id);
     assert(repeatedGeneration>firstGeneration);
+    const uint64_t secondGeneration=repeatedGeneration;
+    fleetStopSession();absent();
+    const uint32_t again=retryAt-nowMs;assert(again>=500&&again<=1000);advance(again);poll();
+    welcome();feed(command(6,2));poll();poll();feed(v2(8,3));poll();poll();
+    assert(fleetCurrentSession(repeated,repeatedGeneration));
+    // Third actual connection repeats the first wire identity, yet never its
+    // independent process-scoped generation. Adjacent sessions still differ.
+    assert(repeated.robot_id==first.robot_id && repeated.boot_id==first.boot_id && repeated.session_id==first.session_id);
+    assert(repeatedGeneration>secondGeneration);
     WiFi.state=0;poll();absent();
     return 0;
   }

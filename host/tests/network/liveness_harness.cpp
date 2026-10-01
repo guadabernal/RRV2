@@ -112,7 +112,7 @@ bool saw(diagnostics::Detail detail) {
 }
 void closed(diagnostics::Detail detail) {
   assert(sock<0 && !guard.welcomed && !fake::moving && fake::stops>0);
-  assert(saw(detail) && retryAt==uint32_t(nowMs+2000));
+  assert(saw(detail) && uint32_t(retryAt-nowMs)>=500 && uint32_t(retryAt-nowMs)<=1000);
 }
 int main(int argc,char**argv) {
   assert(argc==2);std::string mode=argv[1];
@@ -194,7 +194,9 @@ int main(int argc,char**argv) {
     advance(mode=="append-no-progress"?2000:5000);poll();assert(sock>=0);advance(1);poll();closed(diagnostics::Detail::send_stall);return 0;
   }
   if(mode=="reconnect-reset") {
-    uint32_t previous=guard.session;advance(9999);fleetStopSession();advance(2000);poll();assert(guard.session!=previous);welcome();
+    uint32_t previous=guard.session;advance(9999);fleetStopSession();
+    const uint32_t wait=retryAt-nowMs;assert(wait>=500&&wait<=1000);
+    advance(wait-1);poll();assert(sock<0);advance(1);poll();assert(guard.session!=previous);welcome();
     advance(10000);poll();assert(sock>=0);advance(1);poll();closed(diagnostics::Detail::peer_timeout);return 0;
   }
   if(mode=="activity") {

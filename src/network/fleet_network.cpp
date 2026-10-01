@@ -1,5 +1,6 @@
 #include "fleet_network.h"
 #include "network/diagnostics.h"
+#include "network/reconnect.h"
 #include "fleet_config.h"
 #include "fleet_wire.h"
 #include "protocol/session.h"
@@ -22,6 +23,12 @@ uint32_t retryAt = 0, connectionAt = 0, txSeq = 0, lastStateAt = 0, sendProgress
 uint32_t handshakeAt = 0, lastPeerAt = 0, observedRxSeq = 0;
 uint32_t connectBudgetMs = fleet_deadlines::connect_ms, handshakeBudgetMs = fleet_deadlines::handshake_ms;
 bool observedRx = false;
+fleet_retry::Backoff radioBackoff, tcpBackoff;
+enum class RadioPhase { attempt, waiting, online };
+RadioPhase radioPhase = RadioPhase::attempt;
+uint32_t radioAt = 0, radioRetryAt = 0;
+bool tcpProven = false;
+void scheduleTcp() { retryAt = millis() + tcpBackoff.next(esp_random()); }
 bool flushNow = false;   // an ACK is waiting; do not hold it for the flush cadence
 bool sensorsWanted = false;   // host asked for the sensors (SENSORS command); cleared with the session
 fleet::CommandGuard guard;
@@ -122,6 +129,7 @@ protocol::Result dispatchControl(const protocol::FeatureRequest &request, protoc
 }
 void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
                 uint8_t source = 0, uint8_t reason = 5, int32_t code = 0) {
+  const bool hadTransport = sock >= 0 || guard.welcomed;
   connectionGeneration = 0; // retire before callbacks can query a captured peer
   if (sock >= 0 || guard.welcomed) diagnostics::record(detail, source, reason, code);
   flushNow = false;
@@ -137,7 +145,7 @@ void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
   protocol::detail::erase(tx, sizeof(tx)); protocol::detail::erase(rx, sizeof(rx));
   protocol::detail::erase(legacyCommand, sizeof(legacyCommand));
   protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
-  retryAt = millis() + 2000;
+  if (hadTransport) scheduleTcp();
 }
 
 bool sessionDeadlines() {
@@ -338,8 +346,13 @@ void connected() {
   connectionGeneration = ++connectionSerial;
   connecting = false;
   handshakeAt = lastPeerAt = millis(); observedRx = false;
+  const uint32_t previous = guard.session;
   guard.session = esp_random();
-  if (!guard.session) guard.session = 1;
+  if (!guard.session || guard.session == previous) {
+    guard.session = previous + 1;
+    if (!guard.session) guard.session = 1;
+  }
+  tcpProven = false;
   diagnostics::session(guard.session);
   diagnostics::record(diagnostics::Detail::tcp_connected, 0, 6);
   guard.lastSeq = 0; guard.welcomed = false; txSeq = 0;
@@ -431,7 +444,12 @@ void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(hostname);
   WiFi.setSleep(RRV2_WIFI_MODEM_SLEEP ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
-  WiFi.setAutoReconnect(true);
+  // Pinned Arduino 2.0.17 has one unconditional first_connect subattempt.
+  // It shares this total window; no callback extends it. Recurring retries
+  // belong only to the loop below, with the SDK recurring owner disabled.
+  WiFi.setAutoReconnect(false);
+  radioBackoff.reset(); tcpBackoff.reset();
+  radioPhase = RadioPhase::attempt; radioAt = millis(); retryAt = radioAt;
   WiFi.begin(RRV2_WIFI_SSID, RRV2_WIFI_PASSWORD);
   WiFi.setTxPower(txPowerFor(RRV2_WIFI_TX_DBM));   // after begin(): the driver must be running
   // Empty passwords disable OTA. No unauthenticated updater is opened.
@@ -444,32 +462,79 @@ void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
   }
 }
 
+namespace {
+bool radioReady(uint32_t now) {
+  if (WiFi.status() == WL_CONNECTED && (radioPhase == RadioPhase::online ||
+      (radioPhase == RadioPhase::attempt && uint32_t(now - radioAt) < fleet_retry::radio_attempt_ms))) {
+    // Pinned SDK sets WL_CONNECTED only on GOT_IP. A late completion cannot
+    // revive an expired/cancelled attempt or erase its failure exponent.
+    if (radioPhase != RadioPhase::online) {
+      radioPhase = RadioPhase::online; radioBackoff.reset();
+      // IP restoration permits an immediate TCP attempt, but does not reset
+      // its failure exponent. Only successful session activation does that.
+      if (sock < 0) retryAt = now;
+    }
+    return true;
+  }
+  if (sock >= 0) disconnect(); // retire/STOP/close before any radio operation
+  if (otaStarted) { ArduinoOTA.end(); otaStarted = false; }
+  if (radioPhase == RadioPhase::online) {
+    radioPhase = RadioPhase::attempt; radioAt = now;
+    // Bound DHCP recovery or the SDK's one bootstrap retry after link loss.
+    // No additional application begin overlaps that recovery window.
+  }
+  if (radioPhase == RadioPhase::attempt) {
+    if (uint32_t(now - radioAt) < fleet_retry::radio_attempt_ms) return false;
+    if (!WiFi.disconnect(false, false))
+      diagnostics::record(diagnostics::Detail::radio_cancel_failed, 1, 8);
+    diagnostics::record(diagnostics::Detail::radio_timeout, 1, 3);
+    radioPhase = RadioPhase::waiting;
+    radioRetryAt = now + radioBackoff.next(esp_random());
+  } else if (fleet_retry::due(now, radioRetryAt)) {
+    // Cancel again before begin: a late SDK bootstrap subattempt must not
+    // overlap the next app attempt. Failure leaves us waiting, never begin.
+    if (WiFi.disconnect(false, false)) {
+      radioPhase = RadioPhase::attempt; radioAt = now;
+      WiFi.begin(RRV2_WIFI_SSID, RRV2_WIFI_PASSWORD);
+      WiFi.setTxPower(txPowerFor(RRV2_WIFI_TX_DBM));
+    } else {
+      diagnostics::record(diagnostics::Detail::radio_cancel_failed, 1, 8);
+      radioRetryAt = now + radioBackoff.next(esp_random());
+    }
+  }
+  return false;
+}
+void proveTcp() {
+  if (!tcpProven && sock >= 0 && authenticated && !deferred && !actionsPending &&
+      ((sessionMode == protocol::Mode::legacy && guard.welcomed) ||
+       (sessionMode == protocol::Mode::active && policy.version() == 2))) {
+    tcpBackoff.reset(); tcpProven = true;
+  }
+}
+}
+
 void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
                bool sensorOnline, bool streaming, uint32_t tofSeq) {
   diagnostics::poll();
   if (!enabled) return;
   stopped = !pwmLeft && !pwmRight;
   uint32_t now = millis();
-  if (WiFi.status() != WL_CONNECTED) {
-    if (sock >= 0) disconnect();
-    if (otaStarted) { ArduinoOTA.end(); otaStarted = false; }
-    return;
-  }
+  if (!radioReady(now)) return;
   if (!otaStarted && strlen(RRV2_OTA_PASSWORD) >= 12) { ArduinoOTA.begin(); otaStarted = true; }
   if (otaStarted) ArduinoOTA.handle();
   if (updating) return;
   if (sock < 0) {
-    if (int32_t(now - retryAt) < 0) return;
+    if (!fleet_retry::due(now, retryAt)) return;
     sockaddr_in address = {};
     address.sin_family = AF_INET; address.sin_port = htons(RRV2_SERVER_PORT);
-    if (inet_pton(AF_INET, RRV2_SERVER_IP, &address.sin_addr) != 1) { retryAt = now + 5000; return; }
+    if (inet_pton(AF_INET, RRV2_SERVER_IP, &address.sin_addr) != 1) { scheduleTcp(); return; }
     if (!connectBudget()) {
       diagnostics::record(diagnostics::Detail::policy_rejected, 0, 4);
-      retryAt = now + 2000; return;
+      scheduleTcp(); return;
     }
     diagnostics::record(diagnostics::Detail::connect_attempt, 0, 1);
     sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (sock < 0) { diagnostics::record(diagnostics::Detail::socket_error, 3, 8, errno); retryAt = now + 2000; return; }
+    if (sock < 0) { diagnostics::record(diagnostics::Detail::socket_error, 3, 8, errno); scheduleTcp(); return; }
     if (fcntl(sock, F_SETFL, O_NONBLOCK) < 0) diagnostics::record(diagnostics::Detail::socket_error, 3, 8, errno);
     int one = 1;
     if (setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one)) < 0) diagnostics::record(diagnostics::Detail::socket_error, 3, 8, errno);
@@ -500,6 +565,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
   if (!sessionDeadlines()) return;
   if (!actionsPending) receive();
   if (!sessionDeadlines()) return;
+  proveTcp();
   now = millis();
   if (!actionsPending && !deferred && guard.welcomed && now - lastStateAt >= 50) {
     lastStateAt = now;
@@ -540,6 +606,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
   // the policy's own negotiation budget before crossing its final drain barrier.
   if (actionsPending && !tickPolicy()) return;
   executeActions();
+  proveTcp();
 }
 
 void fleetSendTof(uint8_t sensor, const uint8_t *p, size_t n) {
