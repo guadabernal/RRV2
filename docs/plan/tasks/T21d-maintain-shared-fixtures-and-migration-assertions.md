@@ -820,3 +820,15 @@ Grant only `host/tests/contracts/test_host_transport_migration.py` and only the 
 ### M14 independent acceptance
 
 Accepted merge55fa8a2e03225c7c95f98334643c9a59d166300f, source88749e4b7ae93db1a24194822240536bf8d748e4/testedmainf01b6af487484a6814de5576cccb9683a34e2655. Rootgate2061 passed2580tests16warnings384.25s, all12 firmware builds and ownership15, stableclean. All15 submitted files byte-identical after clean rebase. Exact thirteen provider/test/doc paths plus own card/inbox; both fixture requests resolved with unchanged original assertion strength. Host-only, no new native opt-in/physical proof. T09b REQ1/2 provider resolved; actual network implementation remains its owner. M13 proof archived. No submitted correction quota used.
+
+## Supplemental maintenance M15 — explicit absent-port characterization
+
+Assigned existing contracts owner for REQ-T09b-3 in the authoritative T09b card. M14 is already accepted; preserve every historical acceptance/proof. This assignment allows exactly four source test files, plus this card and own decision inbox:
+- host/tests/contracts/test_backpressure_provider.py: only test_absent_optional_port_remains_inline_and_critical_events_never_queued.
+- host/tests/contracts/test_host_transport_migration.py: only test_gap_admits_raw_state_keeps_telemetry_and_records_unknown (both parameters).
+- host/tests/foundation/test_host_lifecycle_seams.py: only test_successful_dispatch_and_reset_feed_factories_without_raw_credentials.
+- host/tests/foundation/test_host_policy_binding.py: only test_typed_delivery_routes_owners_and_detached_estimate.
+
+For each exact historical synchronous/absent-port characterization, explicitly set its actual server transport submit_consumer=None before exercise. Preserve every existing assertion, all negative/identity/control/cancellation/unknown-displacement/recording/redaction/immutable data expectations, and the first scenario’s later Paused present-port test. No production/codecs/runtime/mapping/network/prior-networktest edits; broader historical Owns is not permission. No selector to skip assertions, delayed polling workaround or imported unmerged T09b source. Existing public absence contract must pass independently on current main. T09b owns actual queued integration/critical HEALTH/reset regressions and exact prior-network ordinary-capacity migration separately.
+
+Acceptance: all five requested cases pass independently with unchanged assertions; existing explicit-present M14 provider tests stay green. Run exact fullhost/all12/coordination/ownership/diff, complete own handoff/inbox and submit review/quiescent. Host-only fixture change, no new native opt-in or physical claims. REQ3 resolves only after root independent gate/merge. Retained T21d branch fully merged/no owner worktree or lease at serialized startup; no newcard or split. T09b is quiescent during amendment and can later resume disjoint owned completion by root instruction; T13a active native service paths do not overlap.

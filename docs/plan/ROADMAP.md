@@ -294,7 +294,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T08a | network | done | `task/T08a` | T07b |
 | T08b | network | done | `task/T08b` | T08a |
 | T09a | network | done | `task/T09a` | T08b |
-| T09b | network | in-progress | `task/T09b` | T09a |
+| T09b | network | blocked | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
 | T05a | control | done | `task/T05a` | T04b, T21b, T21d |
@@ -486,3 +486,7 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 | T21d | M14 | done | Exact REQ-T09b-1/-2 runtime and mapping boundary provider; T09b/T13a quiescent, native T11b M1 disjoint. |
 
 M14 exact temporary mapping state/live_map/new deferred test ownership follows T12a; added T12a→T21d edge serializes historical broad mapping ownership. T12b and all later mapping cards already depend on T21d. T09b requests do not grant network permission to edit mapping/runtime. Actual assigned scope remains M14's thirteen exact paths including the approved ownership characterization and two-fake keyword migration; historical broader Owns is not a parallel-write grant.
+
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
+| T21d | M15 | in-progress | Exact REQ-T09b-3 four absent-port test setups; T09b requester quiescent at amendment, later owned work disjoint. Native T13a disjoint. |
