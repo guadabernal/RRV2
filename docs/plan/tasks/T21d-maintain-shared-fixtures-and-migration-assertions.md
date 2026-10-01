@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -368,3 +368,7 @@ M6 status: in-progress; original and M1–M5 acceptance remain done.
 - Consume exact REQ-T08a-1 checkpointd7ceb341ff2b1bc652b4d0295d23dd9a6159afcc mirrored to main. Add public fake method returning bool and permitting owner-local instrumentation of false/false cancellation. Keep all prior consumers unchanged. Independently compile both explicit false/false and default-argument signature; fake supports software checks only, never claims actual driver cancellation. T08a supplies actual-source cancellation/order/no-erase/no-radio-off and retry ownership regressions.
 - Pinned real SDK source package3.20017.241212+sha.dcc1105b: WiFiSTA.cpp:347–367 disconnect supports false/false via esp_wifi_disconnect, begin223–281 cannot prove matching-config old attempt cancellation. One-time SDK bootstrap interpretation belongs T08a; provider does not implement radio retries.
 - Full host/all12/coordination/ownership, clean committed handoff/decisions and explicit REVIEW/QUIESCENT before root independent rebase/gate. No new card or native opt-in product claim. T08a remains blocked until merge; T05b may continue because neither exact nor historical Owns intersects its assigned source/test paths. Root verified retained previous T21d branch fully merged and no active contracts lease/tree before startup.
+
+### M6 serialized startup
+
+- Retained fully merged branch reattached/fast-forwarded to main `2a2f286f5f3fe769cc0826f31d2a919ebf3633c6`; contracts lease reserved. Root mechanically verified both historical Owns sets have no intersection with active T05b or quiescent T08a. Only M6 exact SDK/test/card/inbox scope assigned. Fresh isolated locked environment required.
