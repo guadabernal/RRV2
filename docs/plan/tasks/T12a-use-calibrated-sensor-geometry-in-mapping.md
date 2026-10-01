@@ -1,6 +1,6 @@
 # T12a – Use calibrated sensor geometry in mapping
 
-Status: review | Lane: mapping | Branch: task/T12a
+Status: done | Lane: mapping | Branch: task/T12a
 Depends on: T02g, T03b
 Original task: 12
 
@@ -82,3 +82,9 @@ Final commands/evidence: isolated uv Python3.12.13 environment, rechecked curren
 ## Provider resolution
 
 REQ-T12a-1 resolved by independently verified T21b merge `c32478e195de7fb4cda435ebf146d08635930c08`. The shared ownership characterization recognizes exactly its serialized transport query grant and retains generic lane/shim rejection. Integrator rebased onto `e4d5fbad59ee791b57345b63426bce9f8571f764`; final author gates above passed on that source with the existing geometry implementation retained.
+
+## Integrator acceptance
+
+- Accepted source `0b2b50620d6e19e2c1cdd75b42e810689d077136`; tested main `27a54597038a70d3d06e2b0c7a53c63c1ef09a76`; merge `9d30201e43322241e6c7a59084b1041480ff0e3a`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T12a.json`. Physical evidence remains pending where applicable.

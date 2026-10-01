@@ -295,3 +295,10 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D143 (T04b-D7): Fence current captured owners across awaited sends and repeated wire identities. Reset cancels activation proof while preserving acquisition history; once raw evidence is observed, expired/reset evidence cannot fall back to legacy freshness. Configuration eligibility never grants authority; negotiated motion remains disarmed until T05a.
 
 - D144 (REQ-T20b-1, request0f13df69): Pass a captured immutable registry association into the HTTP capture collaborator; URL and local camera counters cannot establish robot/boot identity. Define separate host health observations with host monotonic time and explicit unknowns, preserving native camera health. Existing T21c owns the exact document clarification; T20b proves real caller fencing after it lands.
+
+## Accepted T12a decisions (source0b2b50620d6e19e2c1cdd75b42e810689d077136; merge9d30201e43322241e6c7a59084b1041480ff0e3a)
+
+- D145 (T12a-D1): Derive bounded immutable geometry from the bound ConfigSnapshot, separating full sensor quaternion/translation/FOV/grid/range projection from occupancy accumulation. Unknown or absent wire slots never receive nominal centre geometry.
+- D146 (T12a-D2): Retain explicitly labelled legacy-unverified no-snapshot replay/adapters for existing compatibility. New configured geometry requires complete calibration and cannot fall back after missing/invalid configuration. Retirement is optional Q010, not a new prerequisite.
+- D147 (T12a-D3): Prepare replacement geometry/map/path before atomic configuration publication; staged snapshots remain non-live. Reset preserves bound geometry and reconnect carries maps only for matching active robot/revision/epoch, preventing old rays under a new hash.
+- D148 (T12a-D4): The current planar mapper treats base z=0 as the floor, uses calibrated sensor height/rotation, and rejects hits on/below that plane from origins above it. Software projection does not establish terrain, chassis tilt or physical calibration evidence.
