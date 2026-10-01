@@ -183,13 +183,30 @@ int main(int argc, char **argv) {
     noteDrop(); assert(droppedFrames == 1 && diagnostics::snapshot().dropped == uint64_t(INT64_MAX)); return 0;
   }
   if (mode == "queue") {
+#ifndef RRV2_NETWORK_TX_QUEUE_VERSION
+    constexpr bool messageQueue = false;
+#else
+#define T09A_QUEUE_TEXT_INNER(value) #value
+#define T09A_QUEUE_TEXT(value) T09A_QUEUE_TEXT_INNER(value)
+    constexpr char queueVersion[] = T09A_QUEUE_TEXT(RRV2_NETWORK_TX_QUEUE_VERSION);
+    static_assert(sizeof(queueVersion)==2 && (queueVersion[0]=='0' || queueVersion[0]=='1'),
+                  "queue fixture requires exact version 0 or 1");
+    constexpr bool messageQueue = queueVersion[0]=='1';
+#undef T09A_QUEUE_TEXT
+#undef T09A_QUEUE_TEXT_INNER
+#endif
     sendError = EAGAIN; guard.welcomed = true;
     uint8_t payload[2000] = {};
     for (int i = 0; i < 5; ++i) queue(fleet::TOF, payload, sizeof(payload));
     const auto h = diagnostics::snapshot();
-    assert(h.queue_bytes == 8104 && h.queue_high_water >= h.queue_bytes && h.dropped == 1 && droppedFrames == 1);
+    // Only complete unsent same-stream records are replaced. The first drop
+    // event still describes its original one-drop observation, not final totals.
+    const uint32_t expectedBytes = messageQueue ? 2026 : 8104;
+    const uint32_t expectedDrops = messageQueue ? 4 : 1;
+    assert(h.queue_bytes == expectedBytes && h.queue_high_water >= h.queue_bytes &&
+           h.dropped == expectedDrops && droppedFrames == expectedDrops);
     const Event dropped = find(Detail::queue_drop);
-    assert(metric(dropped, 7) == 1 && metric(dropped, 5) == 8104);
+    assert(metric(dropped, 7) == 1 && metric(dropped, 5) == expectedBytes);
     fleetStopSession();
     assert(!diagnostics::snapshot().queue_bytes && diagnostics::snapshot().queue_high_water == h.queue_high_water);
     return 0;

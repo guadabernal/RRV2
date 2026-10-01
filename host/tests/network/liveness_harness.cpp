@@ -184,7 +184,26 @@ int main(int argc,char**argv) {
     advance(10000);poll();assert(sock>=0);advance(1);poll();closed(diagnostics::Detail::peer_timeout);return 0;
   }
   if(mode=="progress") {
+#ifndef RRV2_NETWORK_TX_QUEUE_VERSION
+    constexpr bool messageQueue = false;
+#else
+#define T09A_QUEUE_TEXT_INNER(value) #value
+#define T09A_QUEUE_TEXT(value) T09A_QUEUE_TEXT_INNER(value)
+    constexpr char queueVersion[] = T09A_QUEUE_TEXT(RRV2_NETWORK_TX_QUEUE_VERSION);
+    static_assert(sizeof(queueVersion)==2 && (queueVersion[0]=='0' || queueVersion[0]=='1'),
+                  "queue fixture requires exact version 0 or 1");
+    constexpr bool messageQueue = queueVersion[0]=='1';
+#undef T09A_QUEUE_TEXT
+#undef T09A_QUEUE_TEXT_INNER
+#endif
     fake::sendLimit=100;fleetSendLog(std::string(4000,'x').c_str());
+    if (messageQueue) {
+      // Pin one byte before replay admission: an entirely unsent ordinary LOG
+      // may be reclaimed, while this active frame must remain an actual backlog.
+      fake::sendLimit=1;advance(25);poll();
+      assert(sock>=0 && txSize==4026 && txSent==1 && sendProgressAt==nowMs);
+      fake::sendLimit=100;
+    }
     for(uint32_t seq=2;seq<=7;++seq) {advance(3000);feed(command(fleet::SENSORS,seq));poll();assert(sock>=0&&txSize>txSent&&sendProgressAt==nowMs);}
     fake::sendLimit=0;advance(5000);poll();assert(sock>=0);advance(1);poll();closed(diagnostics::Detail::send_stall);return 0;
   }
