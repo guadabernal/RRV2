@@ -105,8 +105,12 @@ class LatestFrames:
         return Ok(None)
 
     def clear(self):
+        self.dropped = min(U64_MAX, self.dropped + int(self.latest is not None))
         self.latest = None
         for sub in self._subscribers:
+            if sub._frame is not None:
+                sub.dropped = min(U64_MAX, sub.dropped + 1)
+                self.dropped = min(U64_MAX, self.dropped + 1)
             sub._frame = None
             sub._ready.clear()
 
