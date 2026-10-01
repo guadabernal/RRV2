@@ -19,6 +19,7 @@ from fleet_navigation import Profile, Waypoint
 from fleet_server import DEMO_TOKEN, FleetServer, Session
 from rrv2.registry import RobotRegistry, TransportSession
 from rrv2.transport import ConnectionServer, TransportHooks
+from rrv2.protocol.contracts import Frame
 
 
 async def until(predicate):
@@ -236,10 +237,11 @@ def test_fake_connection_identity_sequence_and_teardown_order(tmp_path, monkeypa
         async def wait_for(awaitable, timeout):
             deadlines.append(timeout)
             return await actual_wait_for(awaitable, timeout)
-        async def read_packet(reader, timeout=2.0):
+        async def read_frame(reader, policy, timeout=2.0, on_timeout=None):
             reads.append(timeout)
             await asyncio.sleep(0)  # real read_packet awaits I/O, allowing the controller to start
-            return packets.popleft()
+            packet = packets.popleft()
+            return Frame(packet.kind, packet.robot_id, packet.session_id, packet.seq, packet.uptime_ms, packet.payload)
         async def controller(s):
             writer.session = s
             s.goal = Waypoint(.5, 0, time.monotonic())
@@ -249,7 +251,7 @@ def test_fake_connection_identity_sequence_and_teardown_order(tmp_path, monkeypa
             finally:
                 writer.trace.append(("controller cancelled", s.connected, s.ready))
         server._controller = controller
-        monkeypatch.setattr(wire, "read_packet", read_packet)
+        monkeypatch.setattr(server.transport, "read_frame", read_frame)
         monkeypatch.setattr(asyncio, "wait_for", wait_for)
         try:
             await server._accept(None, writer)

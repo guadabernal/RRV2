@@ -25,6 +25,7 @@ class Services:
         self._started = []
         self._closed = False
         self._publishing = False
+        self._navigation = None
 
     def subscribe(self, owner, topics, callback):
         if self._closed or self._publishing:
@@ -78,8 +79,22 @@ class Services:
             ports = RuntimePorts(client, config, command,
                                  lambda topics, callback, owner=owner: self.subscribe(owner, topics, callback))
             service = owner.create_runtime_service(ports)
+            if owner is navigation:
+                self._navigation = service
             self._started.append(service)  # close even when start only partially succeeds
             await service.start()
+
+    async def receive_feature(self, event):
+        from rrv2.protocol.types import Code, Error
+        if self._closed or self._navigation is None:
+            return Error(Code.CLOSED)
+        return await self._navigation.receive_feature(event)
+
+    async def dispatch_feature(self, request):
+        from rrv2.protocol.types import Code, Error
+        if self._closed or self._navigation is None:
+            return Error(Code.CLOSED)
+        return await self._navigation.dispatch_feature(request)
 
     async def close(self):
         self._closed = True

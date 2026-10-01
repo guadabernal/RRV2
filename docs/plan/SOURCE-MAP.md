@@ -678,3 +678,79 @@ UTF-8 and include-order hazards. Native operator-new traps and fixed-size assert
 verify allocation-free values; paired extreme/singular covariance cases and a
 deterministic exact rational oracle check numerical boundary parity. Firmware
 compilation and fake-value tests establish no physical result.
+
+## T02k host session policies and typed owner binding
+
+`rrv2.protocol.session.create_policy(Credentials)` now supplies one policy per
+accepted connection. Its default selects only v1, wraps the original envelope
+and command layouts, emits empty legacy dispositions, and returns unsupported
+for typed dispatch/encoding. Negotiation remains T21b. `Credentials` retains
+only private authenticate/seal callbacks; the protocol-owned `credential_field`
+selects exact reserved slices, so future protocol layouts require no network edit.
+No credential callback, frame payload or sealed bytes enter contexts/owners.
+
+`ConnectionServer.read_frame` asks the policy for a bounded selected header size
+before reading at most eight extra header bytes and 4096 payload bytes, then
+uses policy decode. Initial reads keep 2 seconds, subsequent reads 1 second,
+writes/drains 200 ms and close waits 300 ms. A negotiating disposition may keep
+the same pending read across tick deadlines without losing a partial header or
+payload; legacy timeout still closes. Context supplies monotonic time and the
+immutable configured connect budget (5000 ms without a snapshot), not a changed
+legacy I/O timeout. No default negotiation, capability or authority is enabled.
+
+Authentication precedes registry admission and policy begin; identity, selected
+boot, sequence and applicable tokens precede received transitions. Actions run
+in order, including write/drain barriers, validated selected-version changes,
+control-mediated stop, deferral/resume, typed delivery and close. Published and
+encoded action bytes both remain within the eight-action/4096-byte budget.
+Explicit v1 command sends advance the common sequence counter and retain legacy
+pending ACK bookkeeping. The policy sees every outgoing template through encode,
+including WELCOME and STOP effects, and can track/translate or reject it after
+selection. This is the T21b extension point; the transport never guesses a new
+wire version from a peer byte. Failure prevents later resume, attempts control
+stop and closes; policy errors/cleanup failures use fixed redacted text.
+
+Runtime holds controller creation and successful WELCOME/CONFIG ACK effects in
+private dynamic session attributes, not new dataclass fields/default factories.
+WELCOME is sent once even when controller creation is deferred. Successful held
+WELCOME ACK records only private handshake evidence: STATE may supply stopped
+telemetry, while ordinary ready remains false and control readiness stays gated
+throughout deferral. `MissionControl.protocol_stopped` reads fresh zero PWM
+without treating carried exploration intent as current motion. Resume creates
+one controller and replays each held ACK once; SENSORS/CONFIG and exploration
+resume retain their existing owner order. None of this runs under the default
+legacy dispositions. Constructor positions, Session matching, fields and default
+clock calls remain unchanged. Existing config prepare stays pure; its commit
+remains a non-failing pointer swap.
+
+`TransportHooks.features` binds authenticated immutable values to runtime routing.
+STATE/IMU reach `EstimationState.receive_feature`; successful STATE passes the
+same Sample and detached Estimate to `MappingState.receive_feature`. ToF uses
+`snapshot_estimate()` or None. Both owners retain the same bound immutable config;
+no Session/socket/odometry object crosses their boundary. Command/config results
+reach MissionControl, reservations reach the navigation runtime service, and
+health reaches bounded service subscriptions and a numeric allowlisted recorder
+entry with exact robot/boot/session identity and optional received/UTC clocks.
+Control-category health (including correlated authority results) also reaches
+MissionControl once. Owner defaults are unsupported/None without side effects.
+Malformed callback results close/disarm; ordinary unsupported results remain inert.
+
+`MissionControl.feature_sender(identity)` obtains a narrow callback capturing the
+current session. Typed requests use policy encode_request; later completions use
+encode_event. Rechecks occur after asynchronous policy/owner work and immediately
+before writer.write after encode, returning explicit stale loss for replaced or
+closed sessions. Returned replies use the shared FeatureReplyBuffer bounds. The
+closed FeatureRequest/Event types and Revision/Result identities remain T02j's;
+there are no private domain substitutes or new v2 algorithms.
+
+`test_host_policy_binding.py` runs the real transport/runtime with StreamReader,
+fake writers and replaced owner/policy factories. It verifies the full stopped
+WELCOME/STOP/offer/selected-v2/resume seam, exact drain ordering, failure cleanup,
+held CONFIG/sensors/exploration effects, identity/replay/authentication rejection,
+fragmented/coalesced/truncated/oversize reads, ticks with partial bytes, typed
+owner routing, immutable config/estimate, health correlation and stale work at
+both asynchronous encoding boundaries. The earlier transport characterization
+only migrates its fake-read injection from wire.read_packet to read_frame and
+converts the same input packets to Frame; its timeout, bytes, lifecycle order and
+state assertions are unchanged. No robot, camera, radio, physical stopping or
+calibration result is established by these software checks.

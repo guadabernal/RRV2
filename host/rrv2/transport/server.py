@@ -6,7 +6,7 @@ background subscriptions, new recovery policy or a concurrent snapshot API.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hmac
 import inspect
 import socket
@@ -15,6 +15,10 @@ from typing import Awaitable, Callable, Mapping
 
 import fleet_protocol as wire
 from rrv2.registry import RobotRegistry, TransportSession
+from rrv2.protocol import session as protocol
+from rrv2.protocol.contracts import Frame, HEADER
+from rrv2.protocol.features import Disposition, FeatureHooks, FeatureReplyBuffer
+from rrv2.protocol.types import Code, Error, Ok, LegacyIdentity, Identity
 
 
 @dataclass
@@ -29,6 +33,9 @@ class TransportHooks:
     received: Callable[[TransportSession, wire.Packet, dict], None]
     stop: Callable[[], Awaitable[None]]
     closed: Callable[[], None | Awaitable[None]]
+    context: Callable | None = None
+    effect: Callable | None = None
+    features: Callable | None = None
 
 
 class ConnectionServer:
@@ -40,6 +47,7 @@ class ConnectionServer:
         self.handlers = set()
         self.closing = False
         self.address = ""
+        self._policies = {}
 
     async def start(self, bind: str = "0.0.0.0", port: int = 7447, accept=None):
         self.listener = await asyncio.start_server(accept or self.accept, bind, port, limit=8192, backlog=8)
@@ -53,9 +61,205 @@ class ConnectionServer:
             raise ConnectionError("command acknowledgment backlog")
         s.tx_seq = (s.tx_seq + 1) & 0xFFFFFFFF
 
-    async def write_command(self, s: TransportSession, packet: wire.Packet):
-        s.writer.write(packet.encode())
+    def _credentials(self):
+        def authenticate(frame):
+            span = protocol.credential_field(frame)
+            return span is None or hmac.compare_digest(frame.payload[span], self.token)
+        def seal(frame):
+            span = protocol.credential_field(frame)
+            if span is None:
+                return Ok(frame)
+            return Ok(replace(frame, payload=frame.payload[:span.start] + self.token + frame.payload[span.stop:]))
+        return protocol.Credentials(authenticate, seal)
+
+    @staticmethod
+    def _value(result):
+        if not isinstance(result, Ok):
+            raise wire.WireError('protocol operation rejected')
+        return result.value
+
+    async def _policy_call(self, callback, *args):
+        try:
+            result = callback(*args)
+            return await result if inspect.isawaitable(result) else result
+        except Exception:
+            raise wire.WireError('protocol policy failed') from None
+
+    def _context(self, s, identity=None):
+        stopped, config = self.hooks.context(s) if self.hooks.context else (False, None)
+        return protocol.ProtocolContext(identity or self._policies[id(s)][1], True, stopped,
+                                        time.monotonic_ns() // 1000,
+                                        config.resolved['policy']['network']['connect_timeout_ms'] if config else 5000,
+                                        config, s.capabilities)
+
+    async def read_frame(self, reader, policy, timeout=2.0, on_timeout=None):
+        async def read():
+            prefix = await reader.readexactly(26)
+            size = self._value(await self._policy_call(policy.header_size, prefix))
+            if type(size) is not int or not 26 <= size <= 34:
+                raise wire.WireError('invalid selected header size')
+            payload_size = HEADER.unpack(prefix)[3]
+            if payload_size > 4096:
+                raise wire.WireError('invalid fleet length')
+            raw = prefix + await reader.readexactly(size - 26 + payload_size)
+            frame = self._value(await self._policy_call(policy.decode, raw))
+            if type(frame) is not Frame:
+                raise wire.WireError('invalid decoded frame')
+            return frame
+        if on_timeout is None:
+            return await asyncio.wait_for(read(), timeout)
+        pending = asyncio.create_task(read())
+        try:
+            while True:
+                try:
+                    return await asyncio.wait_for(asyncio.shield(pending), timeout)
+                except asyncio.TimeoutError:
+                    if not await on_timeout():
+                        raise
+        finally:
+            if not pending.done():
+                pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+
+    async def _write_frame(self, s, frame, *, fence=None, budget=4130):
+        binding = self._policies.get(id(s))
+        policy = binding[0] if binding else protocol.create_policy(self._credentials())
+        raw = self._value(await self._policy_call(policy.encode, frame))
+        if type(raw) is not bytes or len(raw) > budget:
+            raise wire.WireError('invalid encoded frame')
+        if fence is not None and not self.current(s, fence):
+            raise wire.WireError('stale feature completion')
+        s.writer.write(raw)
         await asyncio.wait_for(s.writer.drain(), .2)
+        return len(raw)
+
+    async def write_command(self, s: TransportSession, packet: wire.Packet):
+        await self._write_frame(s, Frame(packet.kind, packet.robot_id, packet.session_id,
+                                       packet.seq, packet.uptime_ms, packet.payload))
+
+    def current(self, s, identity):
+        binding = self._policies.get(id(s))
+        return (s.connected and self.registry.sessions.get(s.key) is s and binding is not None
+                and binding[1] == identity and not binding[2])
+
+    @staticmethod
+    def _feature_identity(value):
+        return (getattr(getattr(value, 'meta', None), 'identity', None)
+                or getattr(getattr(value, 'stamp', None), 'identity', None)
+                or getattr(value, 'identity', None))
+
+    async def _feature_call(self, s, callback, value, *, replies=False):
+        identity = self._policies[id(s)][1]
+        supplied = self._feature_identity(value)
+        if not self.current(s, identity) or supplied != identity:
+            return Error(Code.STALE)
+        result = callback(value)
+        if inspect.isawaitable(result):
+            result = await result
+        if not self.current(s, identity):
+            return Error(Code.STALE)
+        if not isinstance(result, (Ok, Error)):
+            raise wire.WireError('invalid feature result')
+        if isinstance(result, Ok):
+            if replies:
+                FeatureReplyBuffer(result.value)
+            elif result.value is not None:
+                raise wire.WireError('invalid feature result')
+        return result
+
+    async def submit_feature(self, s, value, *, completion=False):
+        binding = self._policies.get(id(s))
+        identity = binding[1] if binding else None
+        meta_identity = self._feature_identity(value)
+        if not self.current(s, identity) or meta_identity != identity:
+            return Error(Code.STALE)
+        policy = binding[0]
+        try:
+            result = await self._policy_call(policy.encode_event if completion else policy.encode_request, value)
+            if not self.current(s, identity):
+                return Error(Code.STALE)
+            if isinstance(result, Error):
+                return result
+            frame = self._value(result)
+            if type(frame) is not Frame:
+                raise wire.WireError('invalid outgoing frame')
+            if (frame.robot_id, frame.session_id, frame.boot_id) != (identity.robot_id, identity.session_id, getattr(identity, 'boot_id', 0)):
+                return Error(Code.STALE)
+            if not wire.newer(frame.seq, s.tx_seq):
+                return Error(Code.STALE)
+            s.tx_seq = frame.seq
+            await self._write_frame(s, frame, fence=identity)
+        except Exception:
+            if not self.current(s, identity):
+                return Error(Code.STALE)
+            await self._failed(s)
+            return Error(Code.FAILED)
+        return Ok(None)
+
+    async def _failed(self, s):
+        self._policies[id(s)][2] = True
+        try:
+            if self.hooks.effect:
+                await self.hooks.effect(s, 'stop')
+        except Exception:
+            pass  # Closing is mandatory even when the best-effort control STOP fails.
+        finally:
+            s.writer.close()
+
+    async def _execute(self, s, disposition):
+        if type(disposition) is not Disposition:
+            raise wire.WireError('invalid protocol disposition')
+        binding = self._policies[id(s)]
+        used_bytes = 0
+        try:
+            for action in disposition.actions:
+                if binding[2]:
+                    break
+                if not self.current(s, binding[1]):
+                    raise wire.WireError('stale protocol action')
+                if action.kind == 'send':
+                    frame = action.frame
+                    if frame.robot_id != s.robot_id or frame.session_id != s.session_id:
+                        raise wire.WireError('outgoing identity changed')
+                    if not wire.newer(frame.seq, s.tx_seq):
+                        raise wire.WireError('outgoing sequence reused')
+                    s.tx_seq = frame.seq
+                    if frame.version == 1 and frame.kind == wire.COMMAND and frame.payload and frame.payload[0] <= wire.SENSORS:
+                        if len(s.pending) >= 8:
+                            raise wire.WireError('command acknowledgment backlog')
+                        s.pending[frame.seq] = (frame.payload[0], time.monotonic(), 'protocol')
+                    used_bytes += await self._write_frame(s, frame, fence=binding[1], budget=4096 - used_bytes)
+                elif action.kind == 'set_version':
+                    used_bytes += action.encoded_bytes
+                    if used_bytes > 4096:
+                        raise wire.WireError('protocol action byte limit')
+                    if (action.frame.robot_id, action.frame.session_id) != (s.robot_id, s.session_id):
+                        raise wire.WireError('selected identity changed')
+                    self._value(await self._policy_call(binding[0].select_version, action.frame))
+                    binding[1] = Identity(s.robot_id, action.frame.boot_id, s.session_id)
+                elif action.kind == 'deliver':
+                    used_bytes += action.encoded_bytes
+                    if used_bytes > 4096:
+                        raise wire.WireError('protocol action byte limit')
+                    result = binding[0].features.received(action.event)
+                    if inspect.isawaitable(result):
+                        result = await result
+                    if not isinstance(result, (Ok, Error)) or isinstance(result, Error) and result.code != Code.UNSUPPORTED:
+                        raise wire.WireError('feature delivery failed')
+                elif action.kind == 'close':
+                    binding[2] = True
+                    s.writer.close()
+                elif self.hooks.effect:
+                    await self.hooks.effect(s, action.kind)
+                else:
+                    raise wire.WireError('missing protocol effect')
+        except Exception:
+            await self._failed(s)
+            raise wire.WireError('protocol action failed') from None
+        if disposition.mode == 'closed':
+            binding[2] = True
+            s.writer.close()
+        return disposition.dispatch_legacy and not binding[2]
 
     async def dispatch(self, s: TransportSession, packet: wire.Packet):
         now = time.monotonic()
@@ -68,47 +272,84 @@ class ConnectionServer:
     async def accept(self, reader, writer):
         task = asyncio.current_task()
         s = None
+        policy = None
         if self.closing or len(self.handlers) >= 8:
             writer.close()
             return
         self.handlers.add(task)
         try:
-            first = await wire.read_packet(reader)
+            credentials = self._credentials()
+            policy = protocol.create_policy(credentials)
+            first = await self.read_frame(reader, policy)
             if first.kind != wire.HELLO or len(first.payload) != wire.HELLO_DATA.size:
                 raise wire.WireError("expected HELLO")
             capabilities, token, firmware = wire.HELLO_DATA.unpack(first.payload)
-            if not hmac.compare_digest(token, self.token):
+            if not credentials.authenticate(first):
                 raise wire.WireError("invalid fleet token")
             old = self.registry.admit(first.robot_id)
             s = self.hooks.create_session(first, writer, capabilities,
                                           firmware.rstrip(b"\0").decode("utf-8", errors="replace"))
+            self._policies[id(s)] = [policy, LegacyIdentity(s.robot_id, s.session_id), False]
+            hooks = self.hooks.features(s) if self.hooks.features else FeatureHooks()
+            policy.bind_features(replace(hooks,
+                control=lambda value: self._feature_call(s, hooks.control, value, replies=True),
+                navigation=lambda value: self._feature_call(s, hooks.navigation, value, replies=True),
+                received=lambda value: self._feature_call(s, hooks.received, value)))
             carried = self.hooks.prepare_session(s, old, first)
             self.registry.register(s)
             writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.hooks.registered(s, first, carried)
-            await self.hooks.started(s)
-            while not self.closing:
-                packet = await wire.read_packet(reader, 1.0)
+            await self._execute(s, await self._policy_call(policy.begin, self._context(s)))
+            if not self._policies[id(s)][2]:
+                await self.hooks.started(s)
+            while not self.closing and not self._policies[id(s)][2]:
+                tick = await self._policy_call(policy.tick, self._context(s))
+                await self._execute(s, tick)
+                if self._policies[id(s)][2]:
+                    break
+                async def on_timeout():
+                    tick = await self._policy_call(policy.tick, self._context(s))
+                    await self._execute(s, tick)
+                    return tick.mode == 'negotiating' and not self._policies[id(s)][2]
+                packet = await self.read_frame(reader, policy, 1.0, on_timeout)
                 if packet.robot_id != s.robot_id or packet.session_id != s.session_id:
                     raise wire.WireError("packet identity/session changed")
+                identity = self._policies[id(s)][1]
+                if isinstance(identity, Identity) and packet.boot_id != identity.boot_id:
+                    raise wire.WireError('packet boot identity changed')
                 if not wire.newer(packet.seq, s.rx_seq):
                     raise wire.WireError("replayed/out-of-order packet")
                 gap = ((packet.seq - s.rx_seq) & 0xFFFFFFFF) - 1
                 s.sequence_gaps += gap
                 s.rx_seq = packet.seq
                 s.packets += 1
-                await self.dispatch(s, packet)
+                if not credentials.authenticate(packet):
+                    raise wire.WireError('invalid fleet token')
+                if await self._execute(s, await self._policy_call(policy.received, self._context(s), packet)):
+                    await self.dispatch(s, packet)
         except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
             self.hooks.error(s, exc)
         finally:
-            if s:
-                await self.hooks.disconnect(s)
-            writer.close()
             try:
-                await asyncio.wait_for(writer.wait_closed(), .3)
-            except (OSError, asyncio.TimeoutError):
-                pass
-            self.handlers.discard(task)
+                if s:
+                    await self.hooks.disconnect(s)
+            except Exception:
+                self.hooks.error(s, wire.WireError('disconnect cleanup failed'))
+            finally:
+                if policy:
+                    try:
+                        policy.close()
+                    except Exception:
+                        self.hooks.error(s, wire.WireError('protocol cleanup failed'))
+                if s:
+                    self._policies.pop(id(s), None)
+                writer.close()
+                try:
+                    await asyncio.wait_for(writer.wait_closed(), .3)
+                except (OSError, asyncio.TimeoutError):
+                    pass
+                finally:
+                    self.handlers.discard(task)
 
     async def close(self):
         if self.closing:

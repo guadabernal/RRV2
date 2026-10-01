@@ -57,6 +57,15 @@ class MissionControl:
             return Error(Code.INVALID)
         return Error(Code.UNSUPPORTED)
 
+    def protocol_stopped(self, s):
+        """Fresh stopped evidence, independent of held reconnect/ACK effects."""
+        age = time.monotonic() - s.last_state_at
+        return (s.connected and s.last_state_at > 0 and 0 <= age <= .35
+                and not s.control.explorer
+                and not (s.control.goal and s.control.goal.status in ('moving', 'stopping'))
+                and all(type(s.state.get(k)) is int and s.state[k] == 0
+                        for k in ('pwm_left', 'pwm_right')))
+
     def config_stopped(self, s):
         age = time.monotonic() - s.last_state_at
         return (s.connected and s.ready and s.last_state_at > 0 and 0 <= age <= .35
@@ -85,9 +94,28 @@ class MissionControl:
         s.control.resume_explore = previous.explorer.cfg if previous.explorer else previous.explore_faulted
         s.control.resume_sensors = previous.sensors_on
 
-    async def started(self, s, controller):
+    def bind_features(self, sender):
+        self._feature_sender = sender
+
+    def feature_sender(self, identity):
+        """Capture an immutable identity; caller retains this callback for completion."""
+        return self._feature_sender(identity)
+
+    async def receive_feature(self, event):
+        """Inert until control behavior cards implement typed results."""
+        return Error(Code.UNSUPPORTED)
+
+    async def dispatch_feature(self, request):
+        return Error(Code.UNSUPPORTED)
+
+    def start_controller(self, s, controller):
+        if s.control.controller is None:
+            s.control.controller = asyncio.create_task(controller())
+
+    async def started(self, s, controller, *, defer=False):
         await self._send(s, wire.WELCOME)
-        s.control.controller = asyncio.create_task(controller())
+        if not defer:
+            self.start_controller(s, controller)
 
     async def disconnect(self, s):
         if s.control.controller:

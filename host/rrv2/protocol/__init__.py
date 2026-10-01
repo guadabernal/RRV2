@@ -1,1 +1,1 @@
-"""Dormant fleet contracts; legacy runtime continues importing fleet_protocol."""
+"""Fleet contracts and per-session policy; default adapters preserve v1 behavior."""
