@@ -17,6 +17,7 @@ from .handles import ControlHandle
 from .state import ControlState
 from .configuration import ConfigTransactions, MAX_PEERS
 from .authority import Authority
+from .demand import Demands
 from rrv2.protocol.features import ConfigResult, Sample, Event, CommandResult
 
 from rrv2.protocol.types import Code, Error, Ok, ReadOnlyJSON, freeze_json, uint, Identity, Revision
@@ -50,6 +51,7 @@ class MissionControl:
         self._closing = closing
         self._config_handles = {}
         self.authority = Authority()
+        self.demands = Demands(self)
         self.configurations = ConfigTransactions(current=self._config_current, publish=self._publish_config)
 
     @property
@@ -63,6 +65,15 @@ class MissionControl:
     async def service_command(self, command=None, *args, **kwargs):
         # Reject before interpreting any future domain payload or causing effects.
         if type(command) is not ServiceCommand:
+            return Error(Code.INVALID)
+        if command.kind == 'demand':
+            p = command.payload
+            if not isinstance(p, Mapping) or not p:
+                return Error(Code.UNSUPPORTED)
+            if p.get('action') == 'set' and set(p) <= {'action','consumer_id','kind','ttl_ms','min_rate_hz'} and {'consumer_id','kind','ttl_ms'} <= set(p):
+                return await self.set_demand(command.robot_key, p['consumer_id'], p['kind'], p['ttl_ms'], p.get('min_rate_hz',0))
+            if p.get('action') == 'release' and set(p) == {'action','consumer_id'}:
+                return await self.release_demand(command.robot_key,p['consumer_id'])
             return Error(Code.INVALID)
         if command.kind != 'configure':
             return await self._authority_command(command)
@@ -272,6 +283,7 @@ class MissionControl:
             self.start_controller(s, controller)
 
     async def disconnect(self, s):
+        self.demands.retire(s)
         if type(s.protocol_identity) is Identity:self.authority.retire(s.protocol_identity)
         for robot, (identity, handle) in tuple(self._config_handles.items()):
             if handle.control is s.control:
@@ -321,6 +333,8 @@ class MissionControl:
                 s.control.resume_sensors = False
 
     def _can_move(self, s: ControlHandle):
+        if s.control.motion_preflight:
+            raise ValueError("motion transition in progress")
         if s.control.acknowledgment_fault:
             raise ValueError(f"{s.key}: command acknowledgment fault; motion inhibited")
         identity = getattr(s, 'protocol_identity', None)
@@ -359,51 +373,53 @@ class MissionControl:
         return ranges, ages, frames
 
     async def explore(self, keys: list[str], config: ExploreConfig | None = None):
-        """Random maze exploration on the front ToF sensors (layout from the profile); STOP ends it."""
-        cfg = config
+        """Resolve each robot's default layout; explicit config is a common override."""
         if not keys or len(keys) != len(set(keys)):
             raise ValueError("select unique robots")
-        captured = {key: (self.sessions[key], self.sessions[key].control.localization_token) for key in keys}
+        captured = []
         for key in keys:
             s = self.sessions[key]
-            if cfg is None:
-                cfg = config_for(s.profile)
             self._check_localization(s)
             self._can_move(s)
             if not s.capabilities & wire.TOF_SENSOR:
                 raise ValueError(f"{s.key}: exploration needs the ToF sensors")
             if not s.control.speed_mode:
                 raise ValueError(f"{s.key}: exploration needs the firmware wheel-speed loop (profile speed_control)")
-        for key in keys:
-            s, token = captured[key]
-            self._check_localization(s, token)
-            await self.set_sensors(s, True)
-            self._check_localization(s, token)
-        deadline = time.monotonic() + 4.0
-        while True:   # the sensors wake from sleep in a few hundred ms; wait for a fresh frame from each
-            for s, token in captured.values():
+            captured.append((s, s.control.localization_token, config if config is not None else config_for(s.profile)))
+        for s, _, _ in captured:
+            s.control.motion_preflight = True
+        try:
+            for s, token, cfg in captured:
                 self._check_localization(s, token)
+                await self.set_sensors(s, True)
+                self._check_localization(s, token)
+            deadline = time.monotonic() + 4.0
+            while True:
+                for s, token, _ in captured:
+                    self._check_localization(s, token)
+                now = time.monotonic()
+                stale = [s.key for s, _, cfg in captured if any(age > cfg.stale_s for age in self._explore_inputs(s,cfg,now)[1])]
+                if not stale:
+                    break
+                if now > deadline:
+                    for s, token, _ in captured:
+                        self._check_localization(s, token)
+                        await self.set_sensors(s, False)
+                    raise ValueError(f"{stale[0]}: no fresh frame from every sensor the explorer uses")
+                await asyncio.sleep(.1)
             now = time.monotonic()
-            stale = [k for k in keys if any(age > cfg.stale_s for age in self._explore_inputs(self.sessions[k], cfg, now)[1])]
-            if not stale:
-                break
-            if now > deadline:
-                for handle, token in captured.values():
-                    self._check_localization(handle, token)
-                    await self.set_sensors(handle, False)
-                raise ValueError(f"{stale[0]}: no fresh frame from every sensor the explorer uses")
-            await asyncio.sleep(.1)
-        now = time.monotonic()
-        for s, token in captured.values():
-            self._check_localization(s, token)
-        for key in keys:
-            s = self.sessions[key]
-            s.control.goal = None
-            s.control.explorer = Explorer(cfg, s.profile.track_width_m, now)
-            s.control.last_change = [now] * 2
-            s.control.status = "exploring"
-            self.event(s, "exploring: random forward / back-up / gentle turn on the front ToF sensors")
-            s.record("explore", session_id=s.session_id, config=asdict(cfg))
+            for s, token, _ in captured:
+                self._check_localization(s, token)
+            for s, _, cfg in captured:
+                s.control.goal = None
+                s.control.explorer = Explorer(cfg, s.profile.track_width_m, now)
+                s.control.last_change = [now] * 2
+                s.control.status = "exploring"
+                self.event(s, "exploring: random forward / back-up / gentle turn on the front ToF sensors")
+                s.record("explore", session_id=s.session_id, config=asdict(cfg))
+        finally:
+            for s, _, _ in captured:
+                s.control.motion_preflight = False
 
     async def waypoint(self, key: str, x_m: float, y_m: float):
         s = self.sessions[key]
@@ -413,14 +429,18 @@ class MissionControl:
         pose = s.pose
         if not all(math.isfinite(v) for v in (x_m, y_m)) or not .03 <= math.hypot(x_m - pose.x_m, y_m - pose.y_m) <= 2:
             raise ValueError("waypoint must be finite and 0.03–2 m from the current local pose")
-        await self.set_sensors(s, True)
-        self._check_localization(s, token)
-        s.control.goal = Waypoint(x_m, y_m, time.monotonic())
-        s.control.goal.initial_distance_m = s.control.goal.error(pose)
-        s.control.last_change = [time.monotonic()] * 2
-        s.control.status = "moving"
-        self.event(s, f"waypoint accepted: ({x_m:.3f}, {y_m:.3f}) m in this robot's local frame")
-        s.record("waypoint", session_id=s.session_id, target=asdict(s.control.goal))
+        s.control.motion_preflight = True
+        try:
+            await self.set_sensors(s, True)
+            self._check_localization(s, token)
+            s.control.goal = Waypoint(x_m, y_m, time.monotonic())
+            s.control.goal.initial_distance_m = s.control.goal.error(pose)
+            s.control.last_change = [time.monotonic()] * 2
+            s.control.status = "moving"
+            self.event(s, f"waypoint accepted: ({x_m:.3f}, {y_m:.3f}) m in this robot's local frame")
+            s.record("waypoint", session_id=s.session_id, target=asdict(s.control.goal))
+        finally:
+            s.control.motion_preflight = False
 
     async def forward(self, keys: list[str], distance: float = .5):
         # Preflight all selected robots before starting any of them.
@@ -438,8 +458,23 @@ class MissionControl:
             await self.waypoint(s.key, pose.x_m + distance * math.cos(pose.heading_rad),
                                 pose.y_m + distance * math.sin(pose.heading_rad))
 
+    async def set_demand(self, key, consumer_id, kind, ttl_ms, min_rate_hz=0):
+        s = self.sessions.get(key)
+        if s is None or not s.connected:
+            return Error(Code.STALE)
+        return await self.demands.set(s,consumer_id,kind,ttl_ms,min_rate_hz)
+
+    async def release_demand(self, key, consumer_id):
+        s = self.sessions.get(key)
+        if s is None or not s.connected:
+            return Error(Code.STALE)
+        return await self.demands.release(s,consumer_id)
+
     async def set_sensors(self, s: ControlHandle, on: bool):
         """Ask the robot to run (True) or idle (False) its ToF sensors and full-rate IMU."""
+        if await self.demands.mission(s, on):
+            return
+        s.control.acquisition_mission = on
         if not s.connected or not s.ready or s.control.sensors_on == on or not s.control.sensors_control:
             return
         s.control.sensors_on = on
@@ -458,15 +493,20 @@ class MissionControl:
     async def reset_map(self, key: str):
         """Start mapping from zero: new map, odometry origin at the robot's current position and heading."""
         s = self.sessions[key]
+        pending_motion = any(value[0] not in (wire.WELCOME, wire.SENSORS) for value in s.pending.values())
+        if (not s.connected or s.control.motion_preflight or s.control.explorer or pending_motion
+                or s.control.goal and s.control.goal.status in ('moving','stopping')):
+            raise ValueError('reset requires an idle control state')
+        s.reset()
         if type(s.protocol_identity) is Identity:
             self.configurations.invalidate(s.protocol_identity)
-        s.reset()
         self.event(s, "map and odometry origin reset")
         s.record("reset", session_id=s.session_id)
 
     async def halt(self, s: ControlHandle, reason="operator stop", status="stopped"):
         live=self.sessions.get(s.key)
         if live is None or live.control is not s.control:return Error(Code.STALE)
+        s.control.localization_token = object()  # retire pending motion admissions
         if type(s.protocol_identity) is Identity:self.authority.invalidate(s.protocol_identity)
         if status != "fault":
             s.control.explore_faulted = None

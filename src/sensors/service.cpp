@@ -1,4 +1,5 @@
 #include "sensors/service.h"
+#include "sensors/demand.h"
 #include "fleet_network.h"
 #include "esp32-hal-i2c.h"
 
@@ -243,7 +244,10 @@ static bool auxReady[tofm::N] = {};              // B/C configured at bring-up (
 static bool sensorsActive = true;                // bring-up leaves everything running; loop idles it if nobody collects
 static uint32_t sensorsIdleSinceMs = 0;
 
-bool collecting() { return fleetSensorsWanted() || ((bool)Serial && cfg.streaming); }
+bool collecting() {
+  const bool independent=demandWanted(); // retire remote generation even with legacy/USB demand
+  return independent || fleetSensorsWanted() || ((bool)Serial && cfg.streaming);
+}
 
 static void setTofRanging(bool on) {
   int ranging = 0, present = 0;
@@ -265,8 +269,8 @@ static void setTofRanging(bool on) {
 }
 
 void serviceSensorPower() {
-  if (tofBusy || fleetUpdating()) return;
   bool want = collecting();
+  if (tofBusy || fleetUpdating()) return;
   uint32_t now = millis();
   if (want == sensorsActive) { sensorsIdleSinceMs = 0; return; }
   if (!want) {   // idle only after the host has been gone for a second (reconnects are not idle)
@@ -411,6 +415,7 @@ void pollImu() {
 }
 
 void begin() {
+  demand_detail::table().rate=[](){return uint16_t(cfg.freq_hz);};
   tofm::busRecover(I2C_SDA_PIN, I2C_SCL_PIN, nullptr);
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, I2C_HZ);   // frequency given to begin(), same path as the driver rebuild
   Wire.setTimeOut(20);
