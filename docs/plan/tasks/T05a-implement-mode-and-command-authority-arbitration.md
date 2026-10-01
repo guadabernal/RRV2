@@ -55,6 +55,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- ResetBarrier structural value is shared via T21d; control retains trusted issuance/proof. Align begin_reset/finish_reset and validation with the independently landed estimation contract: stopped/current revision, nonreused single-use barrier, no proof inferred from ordinary STOP send/ACK. Provide meaningful owner tests; no implementation of estimation algorithms or runtime edits. This supersedes the earlier request sentence calling reset barriers owner-local.
 - REQ-T05a-2 grants prior test_config_activation.py only additive arbiter.cpp source-link maintenance; preserve all earlier T04b assertions and place new authority behavior tests in this card's test_authority.py/authority_harness.cpp.
 - Test conflicting owners, old-generation commands, manual takeover, OTA, STOP, and owner expiry.
 - Assert at most one active owner and no stale re-drive after reconnect or mode change.

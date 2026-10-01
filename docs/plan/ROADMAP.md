@@ -215,6 +215,7 @@ flowchart TD
   T03b --> T12a
   T12a --> T12b
   T21b --> T12b
+  T21d --> T12b
   T12b --> T13a
   T11b --> T13a
   T13a --> T13b
@@ -301,7 +302,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T18d | control | todo | `task/T18d` | T18c |
 | T18e | control | todo | `task/T18e` | T18d |
 | T12a | mapping | done | `task/T12a` | T02g, T03b |
-| T12b | mapping | in-progress | `task/T12b` | T12a, T21b |
+| T12b | mapping | blocked | `task/T12b` | T12a, T21b, T21d |
 | T13a | mapping | todo | `task/T13a` | T12b, T11b |
 | T13b | mapping | todo | `task/T13b` | T13a |
 | T14a | mapping | todo | `task/T14a` | T15b |
@@ -366,7 +367,7 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | camera / network | 45 | 0 |
 | camera / validation | 5 | 0 |
 | contracts / control | 3 | 0 |
-| contracts / mapping | 6 | 0 |
+| contracts / mapping | 4 | 0 |
 | contracts / navigation | 4 | 0 |
 | contracts / network | 6 | 0 |
 | contracts / validation | 2 | 0 |
