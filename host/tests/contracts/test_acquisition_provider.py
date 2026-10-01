@@ -112,9 +112,9 @@ int main(int argc,char **argv){
 '''
 
 
-def compile_provider(build, declaration=None, exhaustion=False, led=False):
+def compile_provider(build, declaration=None, exhaustion=False, led=False, inherited=False):
     build.mkdir(exist_ok=True)
-    spark=adapters._fakes.SPARK.replace('bool startRanging()', 'bool setIntegrationTime(uint32_t v) { integration=v; return true; }\n bool startRanging()')
+    spark=adapters._fakes.SPARK
     files={'Arduino.h':adapters.ARDUINO.replace('writes.emplace_back(p, p+n);','assert(!criticalDepth()); writes.emplace_back(p, p+n);'),
         'Wire.h':adapters._fakes.WIRE.replace('struct TwoWire {','class TwoWire { public:'),
         'SparkFun_VL53L5CX_Library.h':spark,'WiFi.h':adapters.WIFI,'board_config.h':adapters.BOARD,
@@ -126,11 +126,16 @@ def compile_provider(build, declaration=None, exhaustion=False, led=False):
         files['esp_arduino_version.h']='#define ESP_ARDUINO_VERSION_MAJOR 3\n'
         files['Arduino.h']+=LED_SDK
         files['harness.cpp']=adapters.HARNESS.split('int main(int argc, char **argv)')[0]+OWNER.split('int main(int argc,char **argv)')[0]+LED_MAIN
-    if declaration is not None:
-        (build/'sensors').mkdir()
-        files['sensors/service.h']=('#pragma once\n#include "'+str(ROOT/'include/sensors/service.h')+'"\n#include "protocol/usb.h"\n'
-            '#define RRV2_SENSOR_COMMAND_QUEUE_API '+str(declaration)+'\n'
-            'namespace sensors { protocol::Result submitUsbCommand(const char *,const char *); bool takeUsbReply(usb::SensorCommandReply &); }\n')
+    (build/'sensors').mkdir()
+    selector=''
+    if inherited:selector+='#undef RRV2_SENSOR_COMMAND_QUEUE_API\n#define RRV2_SENSOR_COMMAND_QUEUE_API 1\n'
+    # Control every synthetic case after the real header, including absence.
+    # A separate actual case deliberately preserves the real public declaration.
+    if declaration!='actual':
+        selector+='#undef RRV2_SENSOR_COMMAND_QUEUE_API\n'
+        if declaration is not None:selector+='#define RRV2_SENSOR_COMMAND_QUEUE_API '+str(declaration)+'\n'
+    files['sensors/service.h']=('#pragma once\n#include "'+str(ROOT/'include/sensors/service.h')+'"\n#include "protocol/usb.h"\n'+selector+
+        'namespace sensors { protocol::Result submitUsbCommand(const char *,const char *); bool takeUsbReply(usb::SensorCommandReply &); }\n')
     for name,contents in files.items():(build/name).write_text(contents)
     usb=ROOT/'src/protocol/usb.cpp'
     if exhaustion:
@@ -298,3 +303,50 @@ def test_worker_imu_expectation_rejects_stale_or_unproven_delivery(tmp_path,fact
     binary=tmp_path/'reject'
     subprocess.run([shutil.which('clang++') or shutil.which('g++'),'-std=c++11',str(source),'-o',str(binary)],check=True)
     assert subprocess.run([str(binary)],capture_output=True).returncode!=0
+
+
+@pytest.mark.parametrize('declaration',[None,0,1])
+def test_controlled_app_declaration_after_future_real_header(tmp_path,declaration):
+    result,binary=compile_provider(tmp_path,declaration,inherited=True)
+    assert result.returncode==0,result.stderr
+    run(binary,'app')
+
+
+def test_actual_app_preserves_real_public_header_declaration(tmp_path):
+    result,binary=compile_provider(tmp_path,'actual')
+    assert result.returncode==0,result.stderr
+    run(binary,'app')
+
+
+def test_not_ready_is_installed_before_worker_start_can_acquire(tmp_path):
+    source=tmp_path/'order.cpp';source.write_text('#include <cassert>\n#include <cstdint>\n#include <vector>\n'+adapters._fakes.ACQUISITION_EXPECTATIONS+r'''
+int main(){
+ for(int version:{0,1}){
+  bool ready=true;unsigned emissions=0;std::vector<int> order;
+  prepareNoReadyAcquisition(version,[&]{ready=false;order.push_back(1);},[&]{
+   order.push_back(2);if(version==1&&ready)++emissions;
+  });
+  assert(emissions==0&&!ready);
+  assert(order==(version==0?std::vector<int>{2,1}:std::vector<int>{1,2}));
+ }
+}
+''')
+    binary=tmp_path/'order'
+    subprocess.run([shutil.which('clang++') or shutil.which('g++'),'-std=c++11',str(source),'-o',str(binary)],check=True)
+    subprocess.run([str(binary)],check=True)
+
+
+def test_shared_sensor_fake_integration_setter_signature_and_readback(tmp_path):
+    for name,text in {'Arduino.h':adapters._fakes.ARDUINO,'Wire.h':adapters._fakes.WIRE,
+                      'SparkFun_VL53L5CX_Library.h':adapters._fakes.SPARK}.items():
+        (tmp_path/name).write_text(text)
+    source=tmp_path/'setter.cpp';source.write_text(r'''
+#include "SparkFun_VL53L5CX_Library.h"
+#include <type_traits>
+uint32_t nowMs=0;std::vector<std::string> events;SerialType Serial;TwoWire Wire,Wire1;void (*taskFn)(void *)=nullptr;
+static_assert(std::is_same<decltype(&SparkFun_VL53L5CX::setIntegrationTime),bool (SparkFun_VL53L5CX::*)(uint32_t)>::value,"SDK signature");
+int main(){SparkFun_VL53L5CX sensor;assert(sensor.getIntegrationTime()==5);assert(sensor.setIntegrationTime(23));assert(sensor.getIntegrationTime()==23);}
+''')
+    binary=tmp_path/'setter'
+    subprocess.run([shutil.which('clang++') or shutil.which('g++'),'-std=c++11','-I',str(tmp_path),str(source),'-o',str(binary)],check=True)
+    subprocess.run([str(binary)],check=True)

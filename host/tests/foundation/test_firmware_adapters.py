@@ -302,7 +302,7 @@ def adapter_binary(tmp_path_factory, request):
     compiler = shutil.which("clang++") or shutil.which("g++")
     assert compiler, "Native C++ compiler required for adapter characterization"
     build = tmp_path_factory.mktemp("adapters-native")
-    spark = _fakes.SPARK.replace("bool startRanging()", "bool setIntegrationTime(uint32_t v) { integration=v; return true; }\n bool startRanging()")
+    spark = _fakes.SPARK
     files = {"Arduino.h": ARDUINO, "Wire.h": _fakes.WIRE.replace("struct TwoWire {", "class TwoWire { public:"),
              "SparkFun_VL53L5CX_Library.h": spark, "WiFi.h": WIFI,
              "board_config.h": BOARD, "esp_system.h": RESET,

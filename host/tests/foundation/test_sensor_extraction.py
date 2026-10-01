@@ -177,6 +177,7 @@ struct SparkFun_VL53L5CX {
  SF_VL53L5CX_TARGET_ORDER getTargetOrder() { return target; }
  SF_VL53L5CX_RANGING_MODE getRangingMode() { return mode; }
  uint32_t getIntegrationTime() { return integration; }
+ bool setIntegrationTime(uint32_t value) { integration=value; return true; }
  bool startRanging() { record("start"); return startOk; }
  bool stopRanging() { record("stop"); return stopOk; }
  bool setPowerMode(SF_VL53L5CX_POWER_MODE v) { record(v == SF_VL53L5CX_POWER_MODE::SLEEP ? "sleep" : "wake"); return powerOk; }
@@ -214,6 +215,13 @@ constexpr int acquisitionVersion=RRV2_SENSOR_COMMAND_QUEUE_API;
 #else
 constexpr int acquisitionVersion=0;
 #endif
+template<class MarkNotReady,class Start>
+inline void prepareNoReadyAcquisition(int version,MarkNotReady mark,Start start){
+ assert(version==0||version==1);
+ if(version==1)mark();
+ start();
+ if(version==0)mark();
+}
 inline void assertImuDelivery(int version,uint32_t latest,bool emitted32,bool emitted35){
  assert(version==0||version==1);
  if(version==0)assert(latest==32&&emitted32&&!emitted35);
@@ -341,7 +349,8 @@ int main(int argc,char **argv) {
   size_t first=samples.size(); acquire(profile); assert(samples.size()==first); ++nowMs; acquire(profile); assert(samples.size()==first);
   ++nowMs; Serial.open=false; acquire(profile); assert(samples.size()==first*2); assert(u32(samples.back(),2)==1);
   setStream(false); nowMs+=2; acquire(profile); assert(samples.size()==first*2);
-  setStream(true); for(int i=0;i<tofm::N;++i) fleet->sensor[i].ready=false;
+  prepareNoReadyAcquisition(acquisitionVersion,
+    []{for(int i=0;i<tofm::N;++i)fleet->sensor[i].ready=false;},[]{setStream(true);});
   nowMs+=2; acquire(profile); assert(samples.size()==first*2);
  } else if(scenario=="recovery") {
   if(acquisitionVersion==1){
