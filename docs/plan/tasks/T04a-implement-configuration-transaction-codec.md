@@ -1,6 +1,6 @@
 # T04a – Implement configuration transaction codec
 
-Status: in-progress | Lane: contracts | Branch: task/T04a
+Status: review | Lane: contracts | Branch: task/T04a
 Depends on: T03b
 Original task: 4
 
@@ -63,12 +63,24 @@ Session boundary:
 ## Blocked / Requests
 
 - Integrator amendment after explicit author quiescence: resolve REQ-T19b-2 through only the two additional shared paths above within this existing card. No new prerequisite card; no global Stamp type or app wiring changes.
-- None at setup. Format new requests as `REQ-T04a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- Codec acceptance passed; the newly approved camera compatibility acceptance remains to implement after rebase. Author quiescence allowed integrator metadata reconciliation; prior validation below describes the codec-only source.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T04a` from main `852f08e51ddc9c4fb164c7983809ed609f3ded4b` at `/Users/gbernal/dev/RRV2-T04a`. Start commit contains coordination only; no implementation yet.
+- Done: Implemented bounded Python/C++ kind9 configuration transaction codecs over existing Frame/ConfigRequest/ConfigResult values, current robot/boot/session fencing, exact subtype/version/length/bounds checks, strict synchronous authentication callback admission, credential-free records, zero reserved token encoding for the existing private sealing hooks, and consistent active RESULT hash/epoch semantics. Added independent little-endian golden fixtures and native sanitizer/stack/no-allocator conformance checks. Documented bounded retry/tombstone, reconnect, reset/reboot, resource admission and activation obligations without implementing device staging or storage. Exact legacy50-byte CONFIG and real CommandGuard remain supported unchanged. All current acceptance and author checks below completed.
+- Next: Integrator applies the announced narrow main-owned T19b amendment while this author is quiescent, rebases/resumes this same card for only the granted compatibility work, then conducts final review/integration. Without that amendment, this codec implementation is ready for independent review. T04b remains owner of actual staging, exact-byte SHA validation, persistent selection, stopped activation, concrete ledger capacity and interrupted-persistence tests; T21b enables negotiated dispatch. No execution/power-loss claims are made from these codec tests.
+- Gotchas: Native CHUNK data is a borrowed frame view; owners must copy before deferral. Native encode output must not overlap its source record or chunk input. Every decoder failure preserves output and encoders clear written/leave bytes untouched on failure. Authentication rejects truthy/awaitable/nonbool results; errors expose categories only. RESULT sequence is received envelope metadata, never permission to reuse request sequence for device transmission. Exact incomplete-prefix framing and stateful missing chunks are distinct; only the owner can detect the latter through total/hash. Retry ledger capacity is deliberately T04b's bounded device-budget decision, not an arbitrary fixed lifetime count. Optional follow-ups: none beyond already assigned execution/negotiation work.
+- Branch state: `/Users/gbernal/dev/RRV2-T04a`, `task/T04a`; base main `852f08e51ddc9c4fb164c7983809ed609f3ded4b`; last implementation `f490709cf03296f6eab55379bd87c157ecfcc51b`. This handoff is a separate coordination commit. All intended files committed; no dirty/untracked intended files after commit. Isolated environment/build outputs are ignored. Every launched test/build/check process has exited; author QUIESCENT for integrator amendment/rebase. No own implementation/environment blocker.
+
+Validation from this worktree:
+
+- Isolated environment: `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv`; `/Users/gbernal/.local/bin/uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`; Python3.12.13, successful.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **632 passed,16 warnings**,114.09s. Log `/tmp/rrv2-t04a-tests.log`. Includes all597 baseline cases and35 new codec cases.
+- Same pytest flags with `host/tests/contracts/test_config_transaction.py`: **35 passed**,2.45s. Includes18 golden records and complete/truncated/rejected/duplicate/incompatible/reset-fence cases,400 deterministic malformed cases, every short fixed record and every short full CHUNK frame, all result codes, Python/C++ parity, literal-True auth, native output preservation, allocator symbols and all emitted stack frames<=1024 bytes.
+- Initial focused run exposed malformed payload lengths reaching credential lookup before exact-length checks, and a mistyped expected legacy float byte vector; both corrected. Final focused/full commands pass; no skipped or relabelled failures.
+- Confirmed `test ! -e include/robot_local.h`; no private header/fleet-local secrets read/copied. Environment `RRV2_OTA_PASSWORD=rrv2-build-check-only`; `PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'`.
+- `pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`: **all12 SUCCESS**,72.146s; `/tmp/rrv2-t04a-builds.log`. Build-only, no hardware/upload.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **30 passed**,31.967s.
+- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: reports **ROADMAP/card metadata mismatch:T04a**, because this branch inherited ROADMAP ready from the base while its own card advanced in-progress/review. This is the documented task-local ledger skew; the integrator was notified and must run validation on synchronized main. It is not recorded as a pass and ROADMAP was not edited here.
+- `scripts/agent/check-ownership.sh T04a`, `git diff --check`: passed. Final clean-tree/ownership checks repeated after this handoff commit.
