@@ -20,10 +20,10 @@ Runtime fits three child workers plus root. Reuse existing workers through follo
 |---|---|---|
 | task_worker_t03b | ../RRV2-T21c, task/T21c | Active packaging/CI plus exact shared deadline fixture provider. Basecc771c1; implementation/full checks underway. |
 | task_worker_t06a | ../RRV2-T04b, task/T04b | REVIEW/QUIESCENT b2415756ecefafea02b4bfbd92d2621ef33a461c; implaa1bbc6; author1030tests/all12/optin2/coord30/ownership20 passed. Next rootrebase/gate. |
-| task_worker_t19a | ../RRV2-T12a, task/T12a | Active final gates fromc5d80e3 rebasede4d5fba; geometry unchanged, resolved provider. Builds12/coord30 pass, fullsuite ongoing. |
+| task_worker_t19a | ../RRV2-T20b, task/T20b | Active host camera fanout assignment, basefcb8fa4. T12a retained REVIEW/QUIESCENT70bcd216. |
 | retained quiescent | ../RRV2-T07a, task/T07a | BLOCKED310aaa1, no production edits; REQ1 waits T21c exact shared fixture. |
 
-T20a tree must be removed cleanly and lease released after this coordination commit, branch retained. T20b is now ready; assign camera author once T12a review handoff arrives. Prioritize next integration T04b, then T12a/T21c as ready, keeping main fixed during each gate. T05a follows T04b; T07a resumes after T21c. T12a/T12b/T13a are teleop prerequisites; other mapping/navigation wait behind camera/network/control goals. Never recreate retained worktrees or release unmerged leases.
+T20a tree removed and lane released; branch retained. T20b created fromfcb8fa4 and assigned task_worker_t19a. T12a REVIEW/QUIESCENT70bcd2163426c8711c759ca474785089d20e4ee8:992tests/12builds/coord30/ownership7passed, no processes. Prioritize next integration T04b, then T12a/T21c as ready, keeping main fixed during each gate. T05a follows T04b; T07a resumes after T21c. T12a/T12b/T13a are teleop prerequisites; other mapping/navigation wait behind camera/network/control goals. Never recreate retained worktrees or release unmerged leases.
 
 ## Provider and review details
 
