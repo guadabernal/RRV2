@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and the a
 
 ## Accepted state
 
-42/67 cards accepted, including all16 foundation; T21d M1–M15 and T11b M1 supplemental maintenance are independently accepted. Canonical decisions D001–D324; QUESTIONS Q001–Q016. All67/original21/zero-overlap validation passes. Current primary product count does not double-count maintenance.
+42/67 cards accepted, including all16 foundation; T21d M1–M15 and T11b M1 supplemental maintenance are independently accepted. Canonical decisions D001–D325; QUESTIONS Q001–Q016. All67/original21/zero-overlap validation passes. Current primary product count does not double-count maintenance.
 
 Latest T21d M14 accepted merge55fa8a2e03225c7c95f98334643c9a59d166300f: root2580/all12/ownership15. Latest T11b M1 mergeec1227bca1a780e4f81e675d4f968e23f71fc34c: root2632/all12/Plusmode1/CAMmode2/ownership10, source5c3f03e2bdbd562a2b5e2ab1024fc6eddc3c4292 on070486cc779f5e7caa52c919aefe59790f4c273f. Initial proofs remain archived. No physical validation claimed.
 
@@ -61,3 +61,7 @@ M16 authorcorrected newcache frombyteatomic_flag to aligned32CAS at777e2d3;185fo
 ## M16 guard amendment approved before T09b gate
 
 Root finishedT09b rebase (3inspectedstatus-onlyconflicts/all9filesbyteidentical), then received M16 explicitquiescence4a2ad9 and approvedonly additional sensor TryGuard/fourlockdefinitions. M16must rootrebase/resume before T09bgate starts; no needwaitnetworkmerge. T13aownGuard correctionrecordedforlaterresumption. Mainnotyetgatefrozen duringthisamendment. Afterbothrebases start T09brootgate/holdmainfixed; M16canwork disjointownedsource.
+
+## Resumed after accidental interruption
+
+Root completed all inspected M16 rebase conflicts, preserving seven non-card files byte-identical to4a2ad9; resumed worker03 at677f86d/base73b33e7 with approved seventh sensor guard path. T13a remains quiescent. T09b root rebase to latest main then independent fullhost/all12 gate is next; hold main fixed through merge. No submitted failure quota consumed.
