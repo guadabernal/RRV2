@@ -206,3 +206,11 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D093 (user-directed helper persistence): Promote the three active integration helpers to portable scripts/agent tools with exact-command/commit/main/ownership guards that survive Python optimization; archive already-applied plan migrations as non-runnable text. Disposable repository tests verify merge/refusal behavior without using product builds as fixtures.
 
 - D094 (REQ-T06a-1 and D042 camera migration): Amend existing contracts T03b with exactly the network SDK and camera lifecycle shared characterization files. Additive fake interfaces and explicit lifecycle capability expectations let compatibility land independently, preserve meaningful assertions, and avoid new scaffolding cards.
+
+## Accepted T03b decisions (source a00195b62dd97b1b221809a07dabca31d191dfca; merge 5cd0f24029b7e2b97daa4d58dd94d00b2c68d52c)
+
+- D095 (T03b-D1): A strict versioned fleet loader index names at most16 relative hardware/robot/experiment triples, reaching existing load_profiles and Session bindings without changing the four physical document schemas.
+- D096 (T03b-D2): Keep exact canonical source bytes and immutable snapshots with a resolver-scoped transactional revision catalog; failed fleet admission publishes no partial provenance. Reuse a loader across reloads to enforce revision immutability.
+- D097 (T03b-D3): Disk configurations remain staged/read-only with epoch zero; source evidence cannot establish physical readiness or device activation. ToF slots follow fixed variant-specific A/B/C identities and evidence keys are namespaced.
+- D098 (T03b-D4): Legacy migration yields an explicitly incomplete immutable draft and missing-calibration diagnostics, preserving camera discovery routing through the existing Profile adapter without inventing physical parameters.
+- D099 (T03b-D5; REQ-T06a-1/REQ-T19a-1): Add shared SDK and version-selected camera characterization adapters before feature activation. All old assertions remain meaningful; recovery version1 has exact additional startup/route expectations, and network diagnostics source is linked when present.

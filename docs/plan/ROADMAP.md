@@ -272,8 +272,8 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T02l | foundation | done | `task/T02l` | T02k |
 | T02m | foundation | done | `task/T02m` | T02l |
 | T02g | foundation | done | `task/T02g` | T02m |
-| T03b | contracts | review | `task/T03b` | T02g |
-| T04a | contracts | todo | `task/T04a` | T03b |
+| T03b | contracts | done | `task/T03b` | T02g |
+| T04a | contracts | ready | `task/T04a` | T03b |
 | T21b | contracts | todo | `task/T21b` | T04a |
 | T21c | contracts | todo | `task/T21c` | T21b |
 | T21d | contracts | todo | `task/T21d` | T21c |
@@ -297,7 +297,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T18c | control | todo | `task/T18c` | T18b |
 | T18d | control | todo | `task/T18d` | T18c |
 | T18e | control | todo | `task/T18e` | T18d |
-| T12a | mapping | todo | `task/T12a` | T02g, T03b |
+| T12a | mapping | ready | `task/T12a` | T02g, T03b |
 | T12b | mapping | todo | `task/T12b` | T12a, T21b |
 | T13a | mapping | todo | `task/T13a` | T12b, T11b |
 | T13b | mapping | todo | `task/T13b` | T13a |
@@ -309,7 +309,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T15a | mapping | todo | `task/T15a` | T13b |
 | T15b | mapping | todo | `task/T15b` | T15a |
 | T15c | mapping | todo | `task/T15c` | T14e |
-| T16a | navigation | todo | `task/T16a` | T02g, T03b |
+| T16a | navigation | ready | `task/T16a` | T02g, T03b |
 | T16b | navigation | todo | `task/T16b` | T16a, T15c |
 | T16c | navigation | todo | `task/T16c` | T16b, T11c |
 | T17a | navigation | todo | `task/T17a` | T16c, T21b |

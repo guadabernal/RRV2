@@ -1,6 +1,6 @@
 # T12a – Use calibrated sensor geometry in mapping
 
-Status: todo | Lane: mapping | Branch: task/T12a
+Status: ready | Lane: mapping | Branch: task/T12a
 Depends on: T02g, T03b
 Original task: 12
 

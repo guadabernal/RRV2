@@ -1,6 +1,6 @@
 # T04a – Implement configuration transaction codec
 
-Status: todo | Lane: contracts | Branch: task/T04a
+Status: ready | Lane: contracts | Branch: task/T04a
 Depends on: T03b
 Original task: 4
 

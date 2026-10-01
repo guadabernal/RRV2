@@ -1,6 +1,6 @@
 # T03b – Implement layered config loading and migrations
 
-Status: review | Lane: contracts | Branch: task/T03b
+Status: done | Lane: contracts | Branch: task/T03b
 Depends on: T02g
 Original task: 3
 
@@ -83,3 +83,9 @@ Validation (worktree root, Python3.12.13):
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **30 passed**,28.358s.
 - `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: passed67 cards, DAG/metadata/acceptance and all21 zero-overlap lane pairs before branch-local review status (ROADMAP remains integrator-owned).
 - `scripts/agent/check-ownership.sh T03b` and `git diff --check`: passed. Decision inbox committed with implementation; final ownership/clean-tree checks repeated after handoff.
+
+## Integrator acceptance
+
+- Accepted source `a00195b62dd97b1b221809a07dabca31d191dfca`; tested main `7fb00fe23fbd54c4313137f916d3b20dfb0c097c`; merge `5cd0f24029b7e2b97daa4d58dd94d00b2c68d52c`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T03b.json`. Physical evidence remains pending where applicable.

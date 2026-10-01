@@ -1,6 +1,6 @@
 # T16a – Define goal critical-zone and readiness policy
 
-Status: todo | Lane: navigation | Branch: task/T16a
+Status: ready | Lane: navigation | Branch: task/T16a
 Depends on: T02g, T03b
 Original task: 16
 
