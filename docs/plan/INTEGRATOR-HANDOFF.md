@@ -146,3 +146,7 @@ Acceptance f3445ca626f20b273292ef817bdd91e92bc4ea03 committed; T21d tree removed
 ## M9 narrow SDK fixture request
 
 T11b BLOCKED/QUIESCENT328945508090437dae6b577c5f88950217a3c219, incomplete9-path WIP preserved. Main mirrors complete request/handoff. Existing public imu::hold/intLevel absent from shared fixture causes linker errors; additive exact two-file T21d M9 grant above. T08b active,24 focused pass/fullhost/all12 running. No rootgate. Next reattach fullymergedT21d/ff-onlymain, reservecontractslease/localstartup, dispatch worker_t03b M9; no new card. T21d-M8.json/T21d-opt-in-M8.json archives preserve accepted proof. Canonical D283.
+
+## Current active assignments after M9 dispatch
+
+T21d M9 worker_t03b ACTIVE at ../RRV2-T21d task/T21d, basec28ab2ab50bb4e87eb95a6215bfd344e38cffc25/start3ac89082259a13a3f1604cb0217b2029dca7c721; exact two shared fixture files/card/inbox, no production. T11b remains BLOCKED/QUIESCENT3289455 with incomplete9-path source preserved. T08b ACTIVE:24 focused races passed, initial full author suite has failures being diagnosed, no submitted review or independent quota used. Root review requested fencing at shared cleanup entry (now draft implemented) as well as explicit retirement; retained identity permits cleanup evidence, never new sends. No rootgate; main may advance only until next frozen independentgate. Continue current workers, prioritize fixing complete consumer acceptance.
