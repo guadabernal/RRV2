@@ -1,6 +1,6 @@
 # T21b – Implement negotiated protocol compatibility
 
-Status: in-progress | Lane: contracts | Branch: task/T21b
+Status: blocked | Lane: contracts | Branch: task/T21b
 Depends on: T04a, T06b
 Original task: 21
 
@@ -75,9 +75,7 @@ Session boundary:
 
 ## Blocked / Requests
 
-- Integrator amendment for REQ-T21b-1 (request983ca9f): only runtime/server.py is additionally granted. T06b owns generic host/native caller seams and must merge independently before T21b uses them; core owned policy/codec work can continue meanwhile. Resolution remains pending that merge.
-
-- None at setup. Format new requests as `REQ-T21b-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- REQ-T21b-1 | target owners: T06b network and T21b contracts via integrator amendment | exact paths: T06b `host/rrv2/transport/server.py`, `include/network/fleet_network.h`, `src/network/fleet_network.cpp`; T21b `host/rrv2/runtime/server.py` | reason: real callers always construct the inert default policy, so production cannot select an instance-scoped negotiated policy without global monkeypatching or changing legacy defaults. | proposed interface: add optional keyword-only `policy_factory=None` to `ConnectionServer.__init__`; retain `None` as dynamically resolved `protocol.create_policy`, otherwise invoke the supplied factory with private `Credentials` once per connection and for the existing unbound legacy write fallback. Native add a six-argument `fleetBegin(..., const protocol::FeatureHooks&, bool (*configurePolicy)(protocol::SessionPolicy&))`; existing overloads forward with nullptr. Invoke this callback once during initialization on the network-owned policy after feature binding and before any socket/session startup; false disables startup. The callback uses only methods already present on main in T06b tests, retaining private credentials inside policy. No new T21b-only type/method is required by this seam. Existing `fleetSetCapability(bit,on)` remains the explicit advertisement path, with upgrade bit31 set only by a caller that actually configured negotiation and camera bit4 only for compiled camera support. T21b adds `FleetServer(..., *, protocol_options=None)` passing an instance-local factory to transport; None retains the exact legacy path. Protocol-owned `PolicyOptions(mode=legacy|prefer_v2|require_v2,supported=U64,required=U64)` and `create_policy(credentials,options=...)` / native `SessionPolicy.configure(options)` retain legacy defaults. | acceptance: T06b proves two independent host factories/native callback invocation and rejection with existing inert policies, unchanged default behavior, no startup side effects on failed configuration and full baseline checks; T21b exercises actual opted-in host/native callers, truthful HELLO advertisement, old/new compatibility, stopped exchange and ordered drain barriers. Negotiated success never replays held legacy CONFIG/sensor/exploration effects. | dependency/order: T06b implements/merges these inert generic seams first and passes independently on current main; T21b then rebases before adding runtime injection/use. Core owned codecs/policy work may continue while only caller integration is blocked. No new card or mutually dependent build. | resolution: pending.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
 ## Handoff Notes
@@ -86,3 +84,5 @@ Session boundary:
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
 - Branch state: Created `task/T21b` from main `558cc95b8c6d4cd9b346655903f46b616a506572` at `/Users/gbernal/dev/RRV2-T21b`. Start commit contains coordination only; no implementation yet.
+
+Integrator annotation: runtime/server.py grant and acceptance authorized3050125. REQ-T21b-1 remains pending T06b independently passing seam merge. Core codecs/policy implementation may proceed; do not use the unmerged transport seam.
