@@ -169,6 +169,7 @@ def test_absent_ports_keep_strict_legacy_gap_and_snapshot_shape(fleet):
 @pytest.mark.parametrize('result', [Error(Code.NOT_READY), Ok(None)])
 def test_gap_admits_raw_state_keeps_telemetry_and_records_unknown(fleet, monkeypatch, result):
     async def run():
+        fleet.transport.submit_consumer = None
         s = robot(fleet)
         owner = install(s, result=result)
         s.odom.pose.x_m = .25

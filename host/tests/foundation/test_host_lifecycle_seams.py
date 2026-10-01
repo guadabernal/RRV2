@@ -293,6 +293,7 @@ def test_successful_dispatch_and_reset_feed_factories_without_raw_credentials(tm
         trace = []
         ports = install_factories(monkeypatch, trace)
         server = FleetServer(DEMO_TOKEN, capture_dir=tmp_path)
+        server.transport.submit_consumer = None
         await server.start('127.0.0.1', 0)
         s = session()
         s.ready = True
