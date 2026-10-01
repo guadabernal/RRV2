@@ -1,6 +1,6 @@
 # T20a – Provide adaptive independent JPEG capture delivery
 
-Status: in-progress | Lane: camera | Branch: task/T20a
+Status: blocked | Lane: camera | Branch: task/T20a
 Depends on: T19b
 Original task: 20
 
@@ -70,12 +70,12 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T20a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
-- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+- REQ-T20a-1 | target owner: integrator | exact additional Owns: `host/tests/camera/test_lifecycle.py` only. | Reason: T20a delivery will use actual SDK send timeouts, explicit rate-admission HTTP status and optional single-buffer/WHEN_EMPTY evaluation, absent from prior camera SDK fakes. | Proposed change: additive `httpd_config_t.send_wait_timeout` (integer seconds), `CAMERA_GRAB_WHEN_EMPTY=0`, and `httpd_resp_set_status(httpd_req_t*, const char*)` stub returning ESP_OK while asserting no mutex is held. Preserve every existing fake assertion, frame byte, scenario and default `fb_count==(psram?2:1)` expectation. No `lifecycle_harness.cpp` or prior buffer test ownership requested. | Acceptance: main baseline still passes unchanged; T20a actual-source tests exercise configured send timeout/status and optional single-buffer behavior in their own fakes, while old defaults and lease tests stay enabled. | Dependency impact: same existing card continues after exact amendment; no new card. | Resolution SHA: pending.
+- REQ-T20a-2 | target owner: contracts (existing T21b by integrator-approved exact amendment) | exact path: `host/tests/foundation/test_firmware_lifecycle_seams.py`. | Reason: shared actual-camera boot compile needs the same real SDK additions before T20a activation. | Proposed change: add `httpd_config_t.send_wait_timeout`, `CAMERA_GRAB_WHEN_EMPTY=0`, and `httpd_resp_set_status(httpd_req_t*, const char*)` fake (assert false when called, matching other unused HTTP response functions; return ESP_FAIL). Preserve exact legacy/v1 startup events, route order, detection return, sleep ordering and all existing assertions. No feature marker, shared schema, or app wiring change. | Acceptance: migration compiles and passes current main before T20a exists; future actual T20a source compiles against it, retaining every baseline assertion. | Dependency impact: independent compatibility must land on main before T20a review; no scaffold/prerequisite split. | Resolution SHA: pending.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T20a` from main `3c4f1e9eb9f85a3191ad6eb5d2f9d2f0ed04aa29` at `/Users/gbernal/dev/RRV2-T20a`. Start commit contains coordination only; no implementation yet.
+- Done: Read AGENTS/ROADMAP/card, camera/config interfaces and schema limits, source map/boundaries, accepted decisions/integration rules, current camera source and installed SDK declarations. SDK supports send_wait_timeout and single-buffer grab modes; existing fakes need additive support. No implementation started.
+- Next: Integrator grants exact prior-camera test adapter ownership and contracts owner lands additive shared adapter on main; rebase/record resolution then implement independent JPEG admission/metadata/deadlines/adaptation and bounded fresh retry/viewer behavior. Preserve old behavior assertions and default PSRAM buffer count.
+- Gotchas: Rate reduction alone cannot prove less sensor workload or heat; optional single-buffer/on-demand evaluation must distinguish SDK semantics, simulation and unmeasured physical results. Preserve T19b leases and never retry partial bodies within the same response. No tests/builds claimed yet.
+- Branch state: `task/T20a`, `/Users/gbernal/dev/RRV2-T20a`, base main `3c4f1e9eb9f85a3191ad6eb5d2f9d2f0ed04aa29`; no implementation commit; intended clean tree after request commit. Outstanding REQ-T20a-1/2. Author QUIESCENT for exact owner amendment.
