@@ -25,7 +25,7 @@ static bool tofOk=false, imuOk=false, sensorsActive=true;
 static bool ranging[tofm::N]={};
 static uint32_t idleSince=0,lastPoll=0,lastRetry=0,i2cHz=I2C_HZ;
 static uint32_t wireSeq[4]={};
-static uint64_t acquisitionIds[4]={},generation=1;
+static uint64_t acquisitionIds[4]={},lastSampleUs[4]={},generation=1;
 static std::atomic<bool> begun(false),onlineCache(false),imuOnlineCache(false),bannerPending(false);
 static std::atomic<uint32_t> sequenceCache(0),busCache(I2C_HZ),presentCache(0),appliedRate(0);
 static TaskHandle_t ownerTask=nullptr;
@@ -134,7 +134,6 @@ static bool applySensorConfigTo(SparkFun_VL53L5CX &tof) {
   }
   return ok;
 }
-static bool applySensorConfig() { return applySensorConfigTo(tof); }
 
 // Read the sensor's actual accepted values back into cfg so the banner, every
 // frame header, and every ACK report silicon truth, not intent. Ranging must
@@ -145,38 +144,26 @@ static bool applySensorConfig() { return applySensorConfigTo(tof); }
 // later validation math (a cached freq_hz=0 would make integCeiling() divide
 // by zero and panic-reboot the board). Invalid read-backs keep the previous
 // cached value and log loudly.
-static void refreshConfigFromSensor() {
-  uint8_t r = tof.getResolution();
-  if (r == VL53L5CX_RESOLUTION_4X4 || r == VL53L5CX_RESOLUTION_8X8) cfg.resolution = r;
-  else queueLog("cfg: getResolution read-back invalid (%u) — keeping %u", r, cfg.resolution);
-
-  uint8_t f = tof.getRangingFrequency();
-  if (f >= 1 && f <= 60) cfg.freq_hz = f;
-  else queueLog("cfg: getRangingFrequency read-back invalid (%u) — keeping %u", f, cfg.freq_hz);
-
-  uint8_t s = tof.getSharpenerPercent();
-  if (s <= 99) cfg.sharpener = s;
-  else queueLog("cfg: getSharpenerPercent read-back invalid (%u) — keeping %u", s, cfg.sharpener);
-
-  SF_VL53L5CX_TARGET_ORDER to = tof.getTargetOrder();
-  if (to == SF_VL53L5CX_TARGET_ORDER::STRONGEST) cfg.target_order = 1;
-  else if (to == SF_VL53L5CX_TARGET_ORDER::CLOSEST) cfg.target_order = 0;
-  else queueLog("cfg: getTargetOrder read-back ERROR — keeping %u", cfg.target_order);
-
-  SF_VL53L5CX_RANGING_MODE rm = tof.getRangingMode();
-  if (rm == SF_VL53L5CX_RANGING_MODE::AUTONOMOUS) cfg.ranging_mode = 1;
-  else if (rm == SF_VL53L5CX_RANGING_MODE::CONTINUOUS) cfg.ranging_mode = 0;
-  else queueLog("cfg: getRangingMode read-back ERROR — keeping %u", cfg.ranging_mode);
-
-  uint32_t integ = tof.getIntegrationTime();
-  if (integ >= 2 && integ <= 1000) cfg.integration_ms = (integ > 255) ? 255 : (uint8_t)integ;
-  else queueLog("cfg: getIntegrationTime read-back invalid (%lu) — keeping %u",
-            (unsigned long)integ, cfg.integration_ms);
+static bool refreshConfigFromSensor() {
+  Config next=cfg;
+  const uint8_t resolution=tof.getResolution(),freq=tof.getRangingFrequency(),sharp=tof.getSharpenerPercent();
+  const auto order=tof.getTargetOrder();const auto mode=tof.getRangingMode();
+  const uint32_t integration=tof.getIntegrationTime();
+  if((resolution!=16&&resolution!=64)||!freq||freq>(resolution==64?15:60)||sharp>99||
+     (order!=SF_VL53L5CX_TARGET_ORDER::CLOSEST&&order!=SF_VL53L5CX_TARGET_ORDER::STRONGEST)||
+     (mode!=SF_VL53L5CX_RANGING_MODE::CONTINUOUS&&mode!=SF_VL53L5CX_RANGING_MODE::AUTONOMOUS)||
+     integration<2||integration>1000){queueLog("cfg: invalid readback; sensor configuration unavailable");return false;}
+  next.resolution=resolution;next.freq_hz=freq;next.sharpener=sharp;
+  next.target_order=order==SF_VL53L5CX_TARGET_ORDER::STRONGEST;
+  next.ranging_mode=mode==SF_VL53L5CX_RANGING_MODE::AUTONOMOUS;
+  next.integration_ms=uint8_t(integration>255?255:integration);cfg=next;return true;
 }
+static bool commandTouched=false;
 
 // -- the config dance ------------------------------------------------------
 static bool ownerStop() {
-  if (!tofOk) { commandError("ERR sensor offline"); return false; }
+  if (!tofOk || !tofFleet.present[0]) { commandError("ERR sensor offline"); return false; }
+  commandTouched=true;
   if (!tof.stopRanging()) {
     queueLog("cfg: stopRanging FAILED — configuration aborted");
     commandError("ERR stopRanging failed; configuration not applied");
@@ -189,8 +176,10 @@ static bool ownerStop() {
 // which case the sensor is marked offline (visible via BANNER: sensor_online=0)
 // — the host is never left silently waiting for frames that won't come.
 static bool ownerStart() {
-  refreshConfigFromSensor();
-  if (!tof.startRanging()) {
+  const bool valid=refreshConfigFromSensor();
+  const bool started=tof.startRanging();
+  ranging[0]=valid&&started;
+  if (!valid || !started) {
     tofOk = false;
     queueLog("cfg: startRanging FAILED after config change — sensor OFFLINE (BANNER shows sensor_online=0)");
     return false;
@@ -210,7 +199,8 @@ static bool publishBoundary(){
   TryGuard guard(publicationLock);if(!guard.held)return false;
   for(unsigned i=0;i<4;++i){slots[i].size=0;slots[i].health.kind=i==3?SampleKind::imu:SampleKind::tof;
     slots[i].health.sensor_id=i==3?0:uint8_t(i);slots[i].health.last_good_us={};
-    slots[i].health.state=(i==3?imuOk:(i<tofm::N&&tofFleet.present[i]))?SensorState::starting:SensorState::absent;
+    slots[i].health.failures=failures[i];
+    slots[i].health.state=(i==3?imuOk:(i<tofm::N&&tofFleet.present[i]))?(i!=3&&!tofOk?SensorState::failed:SensorState::starting):SensorState::absent;
   }
   publishedGeneration=generation;completedConfig=cfg;
   invalidPublication.store(false,std::memory_order_release);return true;
@@ -242,6 +232,9 @@ protocol::Result configure(const ConfigSnapshot &,const protocol::ResetBarrier &
 protocol::Submit requestRecovery(uint8_t sensor){
   if(sensor>=tofm::N)return {false,0,0,{true,protocol::Code::invalid}};
   if(!begun.load())return {false,0,0,{true,protocol::Code::not_ready}};
+#ifdef RRV2_PIN_PATTERN
+  return {false,0,0,{true,protocol::Code::unsupported}};
+#endif
   uint8_t old=recoveryRequested.fetch_or(uint8_t(1u<<sensor));
   return {true,uint32_t(bool(old&(1u<<sensor))),0,{}};
 }
@@ -253,6 +246,9 @@ protocol::Result submitUsbCommand(const char *verb,const char *args){
   bool known=false;for(auto name:{"SHARP","ORDER","MODE","INTEG","FREQ","RES","TAG","START","STOP","IMURST"})if(strcmp(verb,name)==0)known=true;
   if(!known)return {Code::unsupported};
   if(!begun.load())return {Code::not_ready};
+#ifdef RRV2_PIN_PATTERN
+  return {Code::unsupported};
+#endif
   TryGuard guard(commandLock);if(!guard.held)return {Code::busy};
   if(ordinalsExhausted)return {Code::closed};if(commandCount==4)return {Code::full};
   auto &c=commands[(commandHead+commandCount)%4];
@@ -275,7 +271,7 @@ static void processCommand(){
   if(active<0)return;
   Command &c=commands[active];
   if(!executed){
-    currentReply=&c.reply;char *args=c.hasArgs?c.args:nullptr;
+    currentReply=&c.reply;commandTouched=false;char *args=c.hasArgs?c.args:nullptr;
     invalidPublication.store(true,std::memory_order_release);
     if(generation==UINT64_MAX)ack("ERR sensor configuration generation exhausted");
     else if(!strcmp(c.verb,"SHARP"))cmdSharp(args);
@@ -294,10 +290,12 @@ static void processCommand(){
       if(valid){char b[80];snprintf(b,sizeof(b),"ACK IMURST %s int=%d",a,imu::intLevel());ackOk(b);}
     }
     if(c.reply.success)++generation;
+    else if(commandTouched){tofOk=false;ranging[0]=false;increment(failures[0]);}
+    else invalidPublication.store(false,std::memory_order_release);
     c.config=cfg;currentReply=nullptr;executed=true;
     onlineCache.store(tofOk);appliedRate.store(tofOk?cfg.freq_hz:0);
   }
-  if(!publishBoundary())return;
+  if(invalidPublication.load()&&!publishBoundary())return;
   TryGuard guard(commandLock);if(!guard.held)return;
   c.state=3;active=-1;executed=false;
 }
@@ -305,10 +303,10 @@ static void failSample(unsigned i){
   increment(failures[i]);TryGuard guard(publicationLock);if(!guard.held)return;
   slots[i].health.state=SensorState::failed;slots[i].health.failures=failures[i];
 }
-static void publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t seq,uint64_t at){
-  if(!at||size>kSampleCapacity||acquisitionIds[i]==UINT64_MAX){failSample(i);return;}
+static void publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t seq,uint64_t at,uint64_t driverId=0){
+  if(!at||at<lastSampleUs[i]||size>kSampleCapacity||acquisitionIds[i]==UINT64_MAX||(driverId&&driverId<=acquisitionIds[i])){failSample(i);return;}
   // ID belongs to actual acquisition, even if a busy reader forces coalescing.
-  const uint64_t id=++acquisitionIds[i];
+  const uint64_t id=driverId?driverId:acquisitionIds[i]+1;acquisitionIds[i]=id;lastSampleUs[i]=at;
   TryGuard guard(publicationLock);if(!guard.held){increment(losses[i]);return;}
   if(invalidPublication.load()||publishedGeneration!=generation){increment(losses[i]);return;}
   Slot &s=slots[i];if(s.size)increment(losses[i]);memcpy(s.bytes,bytes,size);s.size=size;s.seq=seq;
@@ -327,11 +325,17 @@ static void initializeTof(uint32_t timeout){
   if(tofOk){
     for(unsigned attempt=0;attempt<2;++attempt){bool all=true;
       for(int i=0;i<tofm::N;++i){ranging[i]=false;if(!tofFleet.present[i])continue;
-        bool ok=applySensorConfigTo(tofFleet.sensor[i]);if(i==0)refreshConfigFromSensor();
+        bool ok=applySensorConfigTo(tofFleet.sensor[i]);if(i==0)ok=refreshConfigFromSensor()&&ok;
         ok=tofFleet.sensor[i].startRanging()&&ok;ranging[i]=ok;all=all&&ok;tofConfig[i]=cfg;
       }
       if(all||i2cHz==I2C_HZ_FALLBACK)break;i2cHz=I2C_HZ_FALLBACK;tofFleet.bus[0]->setClock(i2cHz);
     }
+  }
+  bool anyRanging=false;for(bool r:ranging)anyRanging=anyRanging||r;tofOk=tofOk&&anyRanging;
+  // Bring-up starts every present sensor; reapply the retained idle state on
+  // this same owner before consumers can observe completion.
+  if(!sensorsActive&&tofOk)for(int i=0;i<tofm::N;++i)if(ranging[i]){
+    bool stopped=tofFleet.sensor[i].stopRanging();if(stopped)tofFleet.sensor[i].setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP);ranging[i]=false;
   }
   busCache.store(i2cHz);onlineCache.store(tofOk);appliedRate.store(tofOk?cfg.freq_hz:0);bannerPending.store(true);
   lastRetry=millis();if(generation!=UINT64_MAX)++generation;else tofOk=false;
@@ -379,12 +383,19 @@ static void ownerImu(){
   size_t more=imu::drain(batch,32);if(more)last=batch[more-1];if(!count&&!more)return;
   {TryGuard guard(publicationLock);if(guard.held){imuPublished=last;imuPending.store(true);}}
   // Driver acquisition proof is distinct from a wrapping legacy millisecond field.
-  if(!last.acquired_us)return;
+  if(!last.acquired_us||!last.acquisition_id)return;
   uint8_t bytes[45];size_t o=0;putU32(bytes,o,last.seq);
   memcpy(bytes+o,last.q,16);o+=16;memcpy(bytes+o,last.gyro,12);o+=12;memcpy(bytes+o,last.accel,12);o+=12;bytes[o++]=last.accuracy;
-  publishSample(3,bytes,o,last.seq,last.acquired_us);
+  publishSample(3,bytes,o,last.seq,last.acquired_us,last.acquisition_id);
 }
 static void owner(void *){
+#ifdef RRV2_PIN_PATTERN
+  const int pins[]={I2C1_SCL_PIN,I2C1_SDA_PIN,TOF_SEL_A_PIN,TOF_SEL_B_PIN,I2C2_SDA_PIN,I2C2_SCL_PIN,
+    IMU_SCK_PIN,IMU_MISO_PIN,IMU_MOSI_PIN,IMU_CS_PIN,IMU_INT_PIN,IMU_RST_PIN};
+  const int values[]={0,1,1,0,1,0,1,0,1,0,1,0};
+  Wire.end();for(size_t i=0;i<sizeof(pins)/sizeof(pins[0]);++i){int value=RRV2_PIN_PATTERN==2?!values[i]:values[i];pinMode(pins[i],OUTPUT);digitalWrite(pins[i],value);queueLog("pattern%d: GPIO%d=%d",int(RRV2_PIN_PATTERN),pins[i],value);}
+  publishBoundary();for(;;)vTaskDelay(1);
+#else
   tofm::busRecover(I2C1_SDA_PIN,I2C1_SCL_PIN,nullptr);Wire.begin(I2C1_SDA_PIN,I2C1_SCL_PIN,I2C_HZ);Wire.setTimeOut(20);
 #if defined(TOF_TOPOLOGY_PER_BUS)
   tofm::busRecover(I2C2_SDA_PIN,I2C2_SCL_PIN,nullptr);Wire1.begin(I2C2_SDA_PIN,I2C2_SCL_PIN);Wire1.setClock(I2C_HZ);Wire1.setTimeOut(20);
@@ -397,7 +408,7 @@ static void owner(void *){
   if(RRV2_HAS_TOF)initializeTof(3000);
   for(;;){
     {TryGuard guard(inputLock);if(guard.held)ownerInput=input;}
-    if(invalidPublication.load())publishBoundary();
+    if(invalidPublication.load()&&!publishBoundary()){vTaskDelay(1);continue;}
     processCommand();ownerPower();ownerImu();acquireTof();
     const bool retry=recoveryRequested.exchange(0)!=0;
     if(!ownerInput.updating&&(retry||(!tofOk&&uint32_t(millis()-lastRetry)>=3000))){
@@ -405,6 +416,7 @@ static void owner(void *){
     }
     vTaskDelay(1);
   }
+#endif
 }
 static void publishInput(bool enableAcquisition=false){
   demandWanted(); // loop-owned current-session fence, never invoked by the worker

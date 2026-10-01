@@ -28,7 +28,7 @@ int main(int argc,char **argv){
   assert(!snapshot(out)&&memcmp(&old,&out,sizeof(out))==0&&backing[0]==byte);publicationLock.clear();assert(snapshot(out));
  }else if(scenario=="ids"){
   acquisitionIds[0]=UINT64_MAX-1;wireSeq[0]=UINT32_MAX;nowMs+=2;::acquire(elapsed);assert(snapshot(out));
-  for(auto &s:out.samples)if(s.sensor_id==0&&s.kind==SampleKind::tof)assert(s.acquisition_id==UINT64_MAX);
+  for(size_t i=0;i<out.sample_count;++i)if(out.samples[i].sensor_id==0&&out.samples[i].kind==SampleKind::tof)assert(out.samples[i].acquisition_id==UINT64_MAX);
   nowMs+=2;::acquire(elapsed);assert(snapshot(out));assert(acquisitionIds[0]==UINT64_MAX);assert(slots[0].health.state==SensorState::failed);
  }
 }
