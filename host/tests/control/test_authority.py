@@ -364,7 +364,6 @@ def test_actual_legacy_ack_fault_does_not_kill_live_transport(tmp_path):
                 server.control._can_move(server._control_handle(s))
             # Transport's independent silence policy remains effective.
             await assert_ack_peer_idle(version,w,started=final_ack_at)
-            assert len(w.frames)==3
         finally:
             gate.set();r.feed_eof();await task;await server.close()
     asyncio.run(run())

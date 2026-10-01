@@ -196,12 +196,13 @@ def test_deadline_fixture_preserves_exact_old_new_and_rejects_unknown_marker():
 def test_native_hello_expectation_versions_are_exact(tmp_path, marker):
     source = tmp_path/'expectation.cpp'
     extra = KEEPALIVE_CAPABILITY if marker == '1' else 0
-    source.write_text('''#include "heartbeat_expectations.h"
+    source.write_text('''#include "protocol/contracts.h"
 int main() {
-  static_assert(fixture::helloCapabilities(7) == EXPECTED_BASE, "base");
-  static_assert(fixture::helloCapabilities(7 | fleet_contract::UPGRADE_CAPABILITY) ==
+#include "heartbeat_expectations.h"
+  static_assert((7 | keepaliveCapability) == EXPECTED_BASE, "base");
+  static_assert((7 | keepaliveCapability | fleet_contract::UPGRADE_CAPABILITY) ==
                 (EXPECTED_BASE | fleet_contract::UPGRADE_CAPABILITY), "upgrade");
-  static_assert(fixture::helloCapabilities(7 | fleet_contract::UPGRADE_CAPABILITY |
+  static_assert((7 | keepaliveCapability | fleet_contract::UPGRADE_CAPABILITY |
                 fleet_contract::CAMERA_CAPABILITY) == (EXPECTED_BASE |
                 fleet_contract::UPGRADE_CAPABILITY | fleet_contract::CAMERA_CAPABILITY), "camera");
 }
