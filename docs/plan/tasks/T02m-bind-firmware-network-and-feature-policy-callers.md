@@ -1,6 +1,6 @@
 # T02m – Bind firmware network and feature policy callers
 
-Status: ready | Lane: foundation | Branch: task/T02m
+Status: in-progress | Lane: foundation | Branch: task/T02m
 Depends on: T02l
 Original task: 2
 
@@ -76,4 +76,4 @@ Session boundary:
 - Done: Integrator created bounded serial prerequisite; no implementation started.
 - Next: Wait for dependencies done on main and exclusive assignment, then implement this card only.
 - Gotchas: Preserve default v1 behavior; typed scaffolding is not feature activation or physical validation.
-- Branch state: Not started. Record base main SHA, last implementation commit, commands/results, dirty/untracked state and requests before stopping.
+- Branch state: Created `task/T02m` from main `c53aab35bcc8b2427a70ae3088648c4b25775e79` at `/Users/gbernal/dev/RRV2-T02m`. Start commit contains coordination only; no implementation yet.
