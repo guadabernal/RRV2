@@ -350,3 +350,41 @@ int main(){SparkFun_VL53L5CX sensor;assert(sensor.getIntegrationTime()==5);asser
     binary=tmp_path/'setter'
     subprocess.run([shutil.which('clang++') or shutil.which('g++'),'-std=c++11','-I',str(tmp_path),str(source),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
+
+
+@pytest.fixture(scope='module')
+def imu_diagnostic_fake_binary(tmp_path_factory):
+    # Existing actual-source fixture and public header; no unmerged sensor owner.
+    source=adapters._fakes.HARNESS.replace('int main(int argc,char **argv)',
+                                          'int legacy_main(int argc,char **argv)')+r'''
+static_assert(std::is_same<decltype(&imu::hold),void (*)(int)>::value,"public hold ABI");
+static_assert(std::is_same<decltype(&imu::intLevel),int (*)()>::value,"public INT ABI");
+void observe(void *){
+ assert(imu::intLevel()==1);
+ imu::hold(0);imu::hold(1);imu::hold(-1);
+ assert(imu::intLevel()==1);
+ imuIntLevel=0;assert(imu::intLevel()==0);
+ imuIntLevel=-1;assert(imu::intLevel()==-1);
+}
+int main(int argc,char **argv){
+ assert(argc==2);nowMs=321;imuOnline=true;
+ imu::Sample sample;sample.seq=91;sample.ms=123;sample.accuracy=2;sample.q[0]=.5f;imuSamples.push_back(sample);
+ bool worker=std::string(argv[1])=="worker";
+ if(worker){TaskHandle_t handle;xTaskCreatePinnedToCore(observe,"diagnostic",8192,nullptr,1,&handle,1);events.clear();}
+ size_t tasks=fake::tasks().size(),queues=fake::queues().size();
+ if(worker)fake::step();else observe(nullptr);
+ assert((events==std::vector<std::string>{"hold:0","hold:1","hold:-1"}));
+ assert(nowMs==321&&imuOnline&&imuSamples.size()==1);
+ assert(imuSamples[0].seq==91&&imuSamples[0].ms==123&&imuSamples[0].accuracy==2&&imuSamples[0].q[0]==.5f);
+ assert(samples.empty()&&positions.empty()&&assignments==0&&banners==0&&fleet==nullptr);
+ assert(fake::tasks().size()==tasks&&fake::queues().size()==queues);
+ assert(!criticalDepth());
+}
+'''
+    return adapters._fakes.compile_native(tmp_path_factory.mktemp('imu-diagnostic-fake'),
+        'imu_diagnostics',source,'src/sensors/service.cpp',[])
+
+
+@pytest.mark.parametrize('caller',['loop','worker'])
+def test_existing_imu_diagnostics_fake_signatures_observations_and_no_effects(imu_diagnostic_fake_binary,caller):
+    subprocess.run([str(imu_diagnostic_fake_binary),caller],check=True,timeout=10)
