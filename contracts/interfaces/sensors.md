@@ -248,8 +248,10 @@ returns a detached bounded projection of the genuine current validated active
 configuration; failure leaves out unchanged. The control-owned concrete value
 in `control/configuration.h` contains robot identity, full Revision, binary64
 wheel geometry/signs/side mapping/track width, slot-ordered ToF geometry,
-resolution/representable rate and calibrated transforms/range parameters, plus
-validated local-grid and obstacle-freshness budgets. Array order cannot replace
+resolution/binary64 ToF rate and calibrated transforms/range parameters, plus
+validated local-grid and obstacle-freshness budgets. Projection preserves a
+schema-valid zero/fractional ToF rate exactly; only configure decides whether
+that requested rate is representable by the actual drivers. Array order cannot replace
 physical slot identity. The projection is not a USB mirror, active hash alone,
 structural barrier or test calibration issuer. `sensors::ConfigSnapshot` in
 `sensors/snapshot.h` contains that copied `LocalConfig local`; no borrowed JSON,
@@ -261,7 +263,9 @@ identical polls are idempotent and cannot enqueue repeated driver work. Competin
 or stale requests cannot replace the admitted operation. The loop validates the
 genuine current projection, real held stopped barrier and acquisition generation.
 Only the acquisition worker applies copied settings and obtains successful actual
-readback from every required physical slot. Reject unrepresentable/fractional
+readback from every required physical ToF slot. This proves the documented drive/ToF
+geometry and actual ToF resolution/rate subset, not unrelated IMU rate or every
+JSON policy field. Reject unrepresentable/fractional
 rates, missing slots and partial/mismatched readback rather than claim application.
 No parser, authority query, control callback, send or proof lock spans driver work.
 

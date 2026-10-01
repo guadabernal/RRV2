@@ -32,6 +32,15 @@ until T12b selects the explicit legacy uncertainty adapter.
 ### Native boot-local grid and lifecycle query (REQ-T13a-2)
 
 Native mapping owns `include/estimation/local_grid.h` and its implementation.
+The planned owner-local `GridConfig(resolution_m:F64,width:U16,height:U16,
+max_bytes:U32,max_age_ms:U32)` remains the bounded grid configuration contract.
+Owner-local grid creation, rolling integration of coherent calibrated observations
+and reset remain required: integration consumes the same Revision and local
+observation/estimate provenance, honors geometry and configured age bounds, and
+cannot reuse stale observations as fresh occupied/free evidence. Reset requires
+the genuine stopped barrier and prepares the new grid/odometry epoch before the
+single finalizer below. These owner operations do not add another public lifecycle
+entrypoint or weaken the detached snapshot query.
 `include/estimation/service.h` forward-declares `estimation::GridSnapshot` and
 exposes `bool estimation::snapshot(GridSnapshot &out)`. The concrete snapshot is
 value-initializable and trivially copyable, with caller-owned `int8_t *cells` and
