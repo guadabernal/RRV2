@@ -35,3 +35,8 @@ Actual target storage is16464 bytes for arena+Queue (64x64-byte descriptors and4
 ## T09a-D6 — exact granted queue/progress migration completed
 
 Under grantb5d858b, diagnostics queue scenario distinguishes strict0/1 behavior while retaining first-drop/high-water/disconnect evidence; latest-only records mean2026 queued bytes/four coalesced losses. Progress scenario pins one actual byte before its unchanged six3s advances and5s deadline edge. This proves progress against immutable pending bytes rather than assuming an unsent ordinary LOG cannot be reclaimed. Only those two test scenarios changed; 94 focused tests pass. Existing shared heartbeat REQ2 still awaits accepted M12 before full verification.
+
+
+## T09a-D7 — final verified submission
+
+M12 merge475eabe resolves REQ2; REQ1/M11 and REQ3/granted migration are also resolved. On source7d76dca/base97ed554, fullhost2369pass/16warnings, all12 firmware +actual Plusmode1/CAMmode2 and coordination30 pass. Strict authentication, zero heartbeat control effects, exact completion bytes/correlation and5s progress deadline checks remain exercised. Current rebased maximum static image RAM is175376/327680 bytes; fixed queue/replay allocation remains17876 bytes. Host existing LOG receipt exposes original-identity RRD1 text; no new wire capability or current-session HEALTH relabeling. All proposals are submitted for integrator acceptance, with hardware/per-stream fairness limits stated above.
