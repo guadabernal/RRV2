@@ -5,6 +5,18 @@
     memcpy(payload+1,RRV2_FLEET_TOKEN,32);typed(kind,seq++,payload,written);
     for(unsigned i=0;i<8 && actionsPending;++i)poll();
   };
+  if(std::string(argv[2])=="pregrant" || std::string(argv[2])=="subset3") {
+    protocol::FeatureRequest stop={};stop.kind=protocol::RequestKind::motion;
+    stop.motion.meta={{guard.id,bootId,guard.session},0};stop.motion.opcode=protocol::MotionOpcode::stop;
+    const auto before=frames().size();const auto command=seq;makeRequest(stop);
+    auto sent=frames();assert(sock>=0&&sent.size()==before+((testedFeatures&8)?2:1));
+    assert(sent[before].kind==4&&fleet::get(sent[before].payload,4)==command&&sent[before].payload[4]==0);
+    if(testedFeatures&8){assert(sent[before+1].kind==11&&sent[before+1].payload[1]==2);assert(fleet::get(sent[before+1].payload+61,8)==command);}
+    assert(!control::motorPercent(true)&&!control::motorPercent(false));
+    protocol::ResetBarrier barrier={};assert(control::beginReset(barrier).ok());
+    assert(control::validateReset(barrier).ok()&&barrier.old_revision.config_epoch==1);
+    assert(control::finishReset(barrier,active->revision).ok());return 0;
+  }
   protocol::FeatureRequest acquire={};acquire.kind=protocol::RequestKind::authority;
   acquire.authority={{{guard.id,bootId,guard.session},0},protocol::AuthorityAction::acquire,77,0,1,300,hash};
   const uint32_t assigned=seq;makeRequest(acquire);

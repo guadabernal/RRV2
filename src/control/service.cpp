@@ -62,7 +62,7 @@ protocol::Result authorityRequest(const protocol::FeatureRequest &request,protoc
       decision.left=int16_t(request.motion.left);decision.right=int16_t(request.motion.right);decision.ms=duration;
       reason=decision.stop?2:0;
     }
-    if(reason) {
+    if(reason && (request.selected_features & 8)) {
       auto *grant=arbiter.grant();
       const auto *active=engine?engine->active():nullptr;
       metrics[0]={11,grant?grant->owner_id:0};metrics[1]={12,grant?grant->epoch:0};

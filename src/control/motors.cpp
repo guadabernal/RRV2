@@ -289,6 +289,7 @@ void inhibitConfigurationMotion() {
 }
 
 void bindAuthority(AuthorityHooks hooks) {
+  if(!motorMutex || !hooks.request || !hooks.stop || !hooks.tick || !hooks.configured || !hooks.observe || !hooks.now)return;
   xSemaphoreTake(motorMutex,portMAX_DELAY);
   if (!authority.request) { stopLocked(); authority=hooks; }
   xSemaphoreGive(motorMutex);

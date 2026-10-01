@@ -36,6 +36,7 @@ class _Peer:
     inflight: object = None
     inflight_operation: str = ""
     stopping: object = None
+    stopping_proof: bool = False
 
 class Authority:
     def __init__(self, *, now_ns=time.monotonic_ns):
@@ -90,7 +91,7 @@ class Authority:
         return Error(Code.STALE) if not peer else Ok((peer.mode,peer.grant))
 
     async def _exchange(self, peer, request, operation, owner=0, lease=0):
-        if peer.pending is not None or peer.inflight is not None or (peer.stopping is not None and operation != "stop"): return Error(Code.BUSY)
+        if peer.pending is not None or peer.inflight is not None or (peer.stopping is not None and operation not in ("stop", "stop_proof")): return Error(Code.BUSY)
         if not self._current(peer): return Error(Code.STALE)
         if len(self._sends) >= MAX_PEERS: return Error(Code.FULL)
         future = asyncio.get_running_loop().create_future()
@@ -151,7 +152,7 @@ class Authority:
         if peer.grant and not takeover:return Error(Code.BUSY)
         if suspend is not None:suspend()
         if peer.grant:
-            result=await self.stop(identity)
+            result=await self.stop(identity, proof=True)
             if isinstance(result,Error):return result
         if not self._current(peer):return Error(Code.STALE)
         peer.barrier=None;peer.stop_us=None
@@ -172,12 +173,19 @@ class Authority:
                                  peer.revision.config_epoch,lease_ms,peer.revision.active_hash)
         return await self._exchange(peer,request,'renew',owner,lease_ms)
 
-    async def stop(self, identity):
+    async def stop(self, identity, *, proof=False):
+        """Coalesce one STOP; proof=True additionally requires stopped HEALTH.
+
+        Ordinary command ACK never supplies reset/takeover evidence. A running
+        ordinary STOP cannot be promoted or have its correlation reused.
+        """
         peer=self._peer(identity)
         if not peer:return Error(Code.STALE)
+        if peer.stopping is not None and proof and not peer.stopping_proof:
+            return Error(Code.BUSY)  # an ordinary ACK cannot satisfy stopped proof
         if peer.stopping is None:
             self._invalidate(peer)
-            if peer.inflight is not None and peer.inflight_operation=="stop":return Error(Code.TIMEOUT)
+            if peer.inflight is not None and peer.inflight_operation in ("stop", "stop_proof"):return Error(Code.TIMEOUT)
             if len(self._stops)>=MAX_PEERS:return Error(Code.FULL)
             async def stopped():
                 # One priority STOP can wait behind the captured transport
@@ -190,8 +198,8 @@ class Authority:
                 while peer.pending is not None and self._current(peer):await asyncio.sleep(0)
                 if not self._current(peer):return Error(Code.STALE)
                 request=MotionRequest(RequestMeta(identity,0),'stop',0,0,0,0,bytes(32))
-                return await self._exchange(peer,request,'stop')
-            task=asyncio.create_task(stopped());peer.stopping=task;self._stops.add(task)
+                return await self._exchange(peer,request,'stop_proof' if proof else 'stop')
+            task=asyncio.create_task(stopped());peer.stopping=task;peer.stopping_proof=proof;self._stops.add(task)
             def completed(done):
                 self._stops.discard(done)
                 if peer.stopping is done:peer.stopping=None
@@ -236,7 +244,7 @@ class Authority:
             if event.result:
                 future.set_result(Error(Code.FAILED))
                 self._invalidate(peer)
-            elif peer.operation=='drive':future.set_result(Ok(None))
+            elif peer.operation in ('drive','stop'):future.set_result(Ok(None))
             return Ok(None)  # ordinary ACK never grants authority or proves stopped
         if event.category!=5 or event.source!=0 or event.event_id<=peer.event_id:return Ok(None)
         metrics={m.id:m.value for m in event.metrics}
@@ -251,16 +259,17 @@ class Authority:
             grant=Grant(identity,peer.owner,metrics[12],metrics[13],peer.revision)
             peer.grant=grant;peer.expires=expiry;peer.event_id=event.event_id;peer.last_epoch=grant.epoch
             future.set_result(Ok(grant))
-        elif peer.operation=='stop' and event.reason==2:
+        elif peer.operation in ('stop','stop_proof') and event.reason==2:
             peer.stop_us=event.occurred_us;peer.event_id=event.event_id;future.set_result(Ok(None))
         return Ok(None)
 
     async def begin_reset(self, identity):
         peer=self._peer(identity)
         if not peer:return Error(Code.STALE)
-        result=await self.stop(identity)
+        result=await self.stop(identity, proof=True)
         if isinstance(result,Error):return result
         stop_us=peer.stop_us
+        if stop_us is None:return Error(Code.NOT_READY)
         deadline=asyncio.get_running_loop().time()+.35
         while self._current(peer) and peer.stop_us==stop_us and not peer.grant and asyncio.get_running_loop().time()<deadline:
             raw=peer.state()

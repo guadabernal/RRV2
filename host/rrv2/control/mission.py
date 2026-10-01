@@ -17,9 +17,9 @@ from .handles import ControlHandle
 from .state import ControlState
 from .configuration import ConfigTransactions, MAX_PEERS
 from .authority import Authority
-from rrv2.protocol.features import ConfigResult, Sample, Event, CommandResult, MotionRequest, RequestMeta
+from rrv2.protocol.features import ConfigResult, Sample, Event, CommandResult
 
-from rrv2.protocol.types import Code, Error, Ok, ReadOnlyJSON, freeze_json, uint, Identity
+from rrv2.protocol.types import Code, Error, Ok, ReadOnlyJSON, freeze_json, uint, Identity, Revision
 
 
 @dataclass(frozen=True)
@@ -87,22 +87,24 @@ class MissionControl:
             return await self.configurations.abort(identity, self.feature_sender(identity), command.request_id)
         return Error(Code.INVALID)
 
-    def _authority_binding(self, key):
+    def _authority_binding(self, key, *, stop_only=False, expected=None):
         handle=self.sessions.get(key)
         if handle is None or not handle.connected:return Error(Code.STALE)
+        if expected is not None and handle.control is not expected.control:return Error(Code.STALE)
         identity=handle.protocol_identity
         if type(identity) is not Identity:return Error(Code.UNSUPPORTED)
         snapshot=handle.config_snapshot
         status=self.configurations.status(identity)
-        if (snapshot is None or snapshot.readiness!='active' or not isinstance(status,Ok)
+        if not stop_only and (snapshot is None or snapshot.readiness!='active' or not isinstance(status,Ok)
                 or status.value!=snapshot):return Error(Code.NOT_READY)
         def current():
             live=self.sessions.get(key)
             return (not self.closing and live is not None and live.connected
                     and live.control is handle.control and live.protocol_identity==identity
                     and live.config_snapshot==snapshot)
-        motion=snapshot.resolved['policy']['motion']
-        result=self.authority.bind(identity,handle.control,snapshot.revision,self.feature_sender(identity),
+        motion=snapshot.resolved['policy']['motion'] if snapshot is not None else {'remote_lease_ms':350,'state_freshness_ms':350}
+        revision=snapshot.revision if snapshot is not None else Revision(0,0,bytes(32))
+        result=self.authority.bind(identity,handle.control,revision,self.feature_sender(identity),
             current,lambda:self.configurations.raw_state(identity),lease_ms=motion['remote_lease_ms'],
             freshness_ms=motion['state_freshness_ms'])
         return result if isinstance(result,Error) else Ok(handle)
@@ -128,10 +130,10 @@ class MissionControl:
         if not required<=set(payload)<=allowed:return Error(Code.INVALID)
         if command.kind in ('stop','reset') and payload['action']!='begin':return Error(Code.INVALID)
         if 'takeover' in payload and type(payload['takeover']) is not bool:return Error(Code.INVALID)
-        bound=self._authority_binding(command.robot_key)
+        bound=self._authority_binding(command.robot_key,stop_only=command.kind=='stop')
         if isinstance(bound,Error):return bound
         handle=bound.value;identity=handle.protocol_identity
-        lease=payload.get('lease_ms',handle.config_snapshot.resolved['policy']['motion']['remote_lease_ms'])
+        lease=payload.get('lease_ms',handle.config_snapshot.resolved['policy']['motion']['remote_lease_ms'] if handle.config_snapshot else 350)
         if command.kind=='acquire':
             return await self.authority.acquire(identity,payload['owner_id'],payload.get('mode','manual'),lease,
                                                 takeover=payload.get('takeover',False),suspend=lambda:self._pause_authority_mission(handle))
@@ -414,6 +416,8 @@ class MissionControl:
         s.record("reset", session_id=s.session_id)
 
     async def halt(self, s: ControlHandle, reason="operator stop", status="stopped"):
+        live=self.sessions.get(s.key)
+        if live is None or live.control is not s.control:return Error(Code.STALE)
         if type(s.protocol_identity) is Identity:self.authority.invalidate(s.protocol_identity)
         if status != "fault":
             s.control.explore_faulted = None
@@ -429,10 +433,13 @@ class MissionControl:
         self.event(s, reason)
         if s.connected:
             if type(s.protocol_identity) is Identity:
+                bound=self._authority_binding(s.key,stop_only=True,expected=s)
+                if isinstance(bound,Error):return bound
                 result=await self.authority.stop(s.protocol_identity)
-                if isinstance(result,Error) and result.code==Code.STALE:
-                    request=MotionRequest(RequestMeta(s.protocol_identity,0),'stop',0,0,0,0,bytes(32))
-                    result=await self.feature_sender(s.protocol_identity)(request)
+                if isinstance(result,Error) and result.code==Code.TIMEOUT:
+                    s.control.status='fault'
+                    if s.control.goal:s.control.goal.status,s.control.goal.reason='fault','STOP acknowledgment timeout'
+                    return result  # local operation deadline is not transport failure
                 if isinstance(result,Error):raise ValueError('typed STOP failed')
             else:
                 await self._send(s, wire.STOP, purpose=status)
