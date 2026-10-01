@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -540,3 +540,7 @@ Resolve exact REQ-T11b-5 in the authoritative T11b card, checkpoint4add8bc441a9f
 Exact scope: include/protocol/usb.h and src/protocol/usb.cpp only additive uint8_t usb::commandedLedDuty() reading synchronized ledCache.commandedDuty without side effects; contracts/interfaces/sensors.md only this accessor and A-only capture versus auxiliary observation semantics; host/tests/foundation/test_sensor_extraction.py only the matching existing synthetic USB namespace definition; host/tests/contracts/test_acquisition_provider.py only independent accessor/capture regressions; own card/inbox. No other historical Owns path is granted.
 
 Mandatory acceptance: preserve default255, changed commanded duty and OFF+DUTY255 meaning; repeated bound/unbound reads neither consume transition nor request/clear blink, mutate mirror, invoke hardware/log/send nor wait on driver locks. Test auxiliary-only repeated observations then A capture, unchanged pending transition and independent deferred blink, later duty changes and retained captured bytes. A still uses the existing coherent three-output capture at its successful acquisition boundary. Keep all legacy signatures/bytes/fixtures/source lists. Add matching deterministic fake support without importing unmerged sensor source. Full host/all12/actual Plusmode1/CAMmode2/coordination/ownership and complete committed handoff with no-process QUIESCENCE are required. Actual sensor consumption and physical behavior remain T11b acceptance, not provider claims.
+
+### M10 serialized startup
+
+Root reattached fully merged task/T21d and fast-forwarded to main `3f6c55a34709638b429992b8cd1d2f889374841b`; contracts lease reserved. Exact five provider paths plus card/inbox only; no other historical Owns permission. T11b remains quiescent and T09a is disjoint. This startup contains no implementation.
