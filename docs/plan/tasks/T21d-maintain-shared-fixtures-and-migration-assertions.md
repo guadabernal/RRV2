@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a
 Original task: 21
 
@@ -940,3 +940,9 @@ REQ-T21d-M16-1 author resolution: main **73b33e76facbbeb8e90be2aa75d0b7575594dfb
 - Next: Integrator mirror/rebase and independent final-source fullhost/all12/Plus1/CAM2/ownership gate, merge if accepted, then resolve T13a REQ3 and resume its actual immediate-reader regression/query integration and its own guard correction. No unresolved author request, outside edit or source blocker. Current source is independent of the later T09b merge; root will include its accepted tests during rebase/gate.
 - Gotchas: Query success is an instantaneous committed-revision proof, not an ongoing motion grant or proof of physical calibration/acquisition age. Sensor guard scope is exactly four shared guards, not a broad atomic/driver timing audit. T13a must retain all its original boot/generation/age/ToF/odometry/capacity fences and no-fail detached-copy semantics. All physical calibration, stack high-water and hardware timing remain unvalidated.
 - Branch state: Existing `/Users/gbernal/dev/RRV2-T21d`, **task/T21d**. Original M16 base36bd78ffeea3b3b11d1e659d2b22e7753dcefbaf/startupa0a979937c33e3375bf35eb916562af7964876de; final author tested base **73b33e76facbbeb8e90be2aa75d0b7575594dfb3**, root resume677f86d. Last implementation **69d75d5731c5cd9eee5f954797b1d332562812e3**. This final own-card/inbox commit includes all intended remaining changes; exact review SHA reported separately. No intended dirty/untracked file or active author process remains. **M16 REVIEW / QUIESCENT** after final commit; no commands, edits or amendments after explicit quiescence until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `baa1320f2ec16290d47918d8667badbab9706038`; tested main `28df5c5b6158ca944ab6dd33e83a69d615ec8ccb`; merge `980697edc5b51a9a3c30227001ce88e9af50253a`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.

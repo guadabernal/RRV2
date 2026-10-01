@@ -1,6 +1,6 @@
 # T13a – Build bounded robot-local obstacle representation
 
-Status: blocked | Lane: mapping | Branch: task/T13a
+Status: ready | Lane: mapping | Branch: task/T13a
 Depends on: T12b, T11b
 Original task: 13
 
@@ -199,3 +199,7 @@ Author remained sourcee402b01e QUIESCENT/noedits. Existing Plus .su audit: cold 
 ## Integrator required owned guard correction for final resumption
 
 M16 targetinspection proved byteatomic_flag test_and_set emits retrying subwordCAS onXtensa. T13a's own estimation Guard uses sameprimitive; afterprovideraccepted/rootresumption, replace only owned guard with aligned32-bit singleCASattempt/releasestore, update contentiontests and exactowner/stackbudget (+alignment/storage), and verify targetdisassembly. Shared sensor TryGuard change is assigned exact M16 amendment; no requester sensor edits. No broader atomicrewrite, no newcard or assertion that library/physicaltiming isfullybounded. Preserve falseunchanged/nonblockingpublication semantics.
+
+## Integrator resolution and final service resumption
+
+REQ-T13a-3 is resolved by accepted M16 merge **980697edc5b51a9a3c30227001ce88e9af50253a**. Independent 2713 host tests, all12 firmware builds, Plus mode1 and CAM mode2, ownership9 and stable clean source passed. Public configurationMatches is available; accepted shared sensor guards now use a single aligned32-bit CAS. Root authorizes the retained T13a branch after rebase to complete real current-revision consumption and its existing immediate-reader regression, plus the exact owned Guard correction already required above. Preserve all original acceptance/freshness/false-unchanged checks; account lock alignment and actual resources. No new card. Existing author checkpoint e402b01e is quiescent; root rebases before resuming. Main status ready reflects resolved request; ROADMAP in-progress reserves its retained lane.

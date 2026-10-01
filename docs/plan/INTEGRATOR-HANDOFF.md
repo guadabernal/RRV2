@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and the a
 
 ## Accepted state
 
-43/67 primary cards accepted, including all16 foundation and all5 camera cards. T21d M1–M15 and T11b M1 maintenance accepted separately. Canonical D001–D328; questions Q001–Q016. No physical outcomes claimed.
+43/67 primary cards accepted, including all16 foundation and all5 camera cards. T21d M1–M16 and T11b M1 maintenance accepted separately. Canonical D001–D330; questions Q001–Q016. No physical outcomes claimed.
 
 Latest T09b accepted merge c8b0125dd63e0a32817f1e0b34c40f89ea1d3526: independent 2696 passed/16 warnings/404.79s, all12 builds, ownership8 (review card already mirrored on main), stable clean source5d504012ecef28cb603cfad46774682e9b779d14 on main8e38de188fecde88d3b9a8af70aebf8915251831. All9 submitted file contents were byte-identical after rebase. Proof docs/plan/integration/T09b.json. No native opt-ins required for this host-only change. Finish helper already ran once; commit coordination then remove clean worktree/release network and launch T10a.
 
@@ -65,3 +65,9 @@ T09b worktree removed clean and network lease released. Helper created ../RRV2-T
 ## M16 independent gate assignment
 
 Author f726441c20ff1dedd414f3695e637bb6090b9be9 REVIEW/QUIESCENT, source69d75d5 on73b33e7. Final2649host/416.48s, focused295, all12/Plus1/CAM2, coord30/ownership9; exact complete-pytest.log and target resource logs retained in card. Root acceptance source reviewed; rebase onto current main including accepted T09b, verify nine submitted file bytes, then independent fullhost/all12/+2/ownership. Keep main frozen until integration; T10a may work disjoint paths. No need mirror author card before clean rebase; original main T21d remains done. M15 proof already archived in T21d-M15.json.
+
+## M16 accepted; T13a final resumption
+
+M16 accepted merge 980697edc5b51a9a3c30227001ce88e9af50253a, root sourcebaa1320f2ec16290d47918d8667badbab9706038/testedmain28df5c5b6158ca944ab6dd33e83a69d615ec8ccb. Independent2713/336.03s/all12/ownership9; Plus1 7.02s/CAM2 7.21s, stable clean refs. All9 files byte-identical after clean rebase; target disassembly independently confirms one-CAS/no backedge across acquisition in query and sensor snapshot. Proofs T21d-M16.json/T21d-opt-in-M16.json archived; current T21d.json nowM16. Finish already ran once. Commit coordination, remove clean tree and release contracts before any later M17 request.
+
+T13a REQ3 resolved by that merge; main card ready/ledger in-progress, retained e402b01e quiescent. Root rebase preserving six source/test files+inbox, resolve only inspected card-history conflicts using full approved main card, then branch-local in-progress resume. Worker19 completes actual query consumer/own32CAS guard/fullgates/resource evidence. Network worker06 T10a preparing exact radio provider request plus offline tooling, no new maintenance assignment yet.
