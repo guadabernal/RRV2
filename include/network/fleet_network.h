@@ -6,6 +6,7 @@ namespace protocol { struct FeatureHooks; struct FeatureEvent; struct Submit; }
 
 // Versioned behavior marker for shared legacy/new deadline characterizations.
 #define RRV2_NETWORK_DEADLINES_VERSION 1
+#define RRV2_NETWORK_KEEPALIVE_VERSION 1
 namespace fleet_deadlines {
 // Millisecond intervals stay below half the uint32_t clock range. Connect and
 // handshake each snapshot the existing validated PolicyConfig connect_timeout_ms
@@ -63,6 +64,9 @@ void fleetSetCapability(uint32_t bit, bool on);
 bool fleetOwnsMotors();
 uint32_t fleetDroppedFrames();   // sensor packets skipped while the radio was stalled (link kept)
 bool fleetSensorsWanted();   // a welcomed host has asked for the sensors to run (SENSORS command)
+// Detached authenticated active-v2 connection identity. Loop-owned, no effects;
+// false leaves both outputs untouched. Generation never repeats within a boot.
+bool fleetCurrentSession(protocol::Identity &identity, uint64_t &generation);
 bool fleetUpdating();
 void fleetStopSession();
 const char *fleetRobotId();
