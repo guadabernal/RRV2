@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -292,7 +292,7 @@ REQ-T21d-M3-2 is approved exactly as proposed above: only test_phase0_boundaries
 
 ## Maintenance M4 — REQ-T07b-6 exact transport expectation migration
 
-M4 status: review; original and M1/M2/M3 accepted baselines remain done.
+M4 status: done; original and M1/M2/M3 accepted baselines remain done.
 
 - Exact M4 editable scope is only `host/tests/contracts/test_authority_provider.py` (concurrent assigned-request case), `host/tests/contracts/test_negotiated_runtime.py` (stalled upgrade-write case), `host/tests/contracts/test_host_transport_migration.py` (independent migration selectors/negative tests), this card and its decision inbox. No production, protocol, runtime, shared global helper or other fixture changes are assigned. Broad historical Owns entries do not expand this maintenance scope.
 - Consume REQ-T07b-6 checkpoint c541b09a2989c240686e6fae080122855b628685 exactly. Already-approved public HOST_DEADLINES_VERSION absent/0 keeps precise old expectations;1 checks whole-command serialization through drain and5s default write budget; unknown/non-int rejects. Test both branches and invalid declarations independently on current main, without importing unmerged source.
@@ -314,3 +314,13 @@ M4 status: review; original and M1/M2/M3 accepted baselines remain done.
 - Next: Integrator review/rebase/independent complete gate and M4 merge, then resolve incoming REQ-T07b-6 at the accepted main SHA and resume T07b's actual serialized/deadline implementation. No outgoing request or author blocker. Prior accepted T21d work and proof archives remain unchanged.
 - Gotchas: Synthetic version1 fixtures prove expectation correctness, not the unmerged network consumer's behavior. Current main independently passes the absent/0 branch; T07b must prove actual version1 callers after integration. Bounded fixture timing is local only, never a motion freshness/authority extension or physical reliability claim. Both requesters remained quiescent; no other worktree edited.
 - Branch state: `task/T21d`, `/Users/gbernal/dev/RRV2-T21d`; base main **efb537b31fdcbfa61b953ed70ea92a624b48f952**, startup **70cd26c6202c3a8b8cff81d7fd9f15405c7995c6**, last implementation **b137064ba7639f1dd1a4daf54f3cd0f9e88fbed1**. This final handoff-only commit follows the tested source. Tree clean after commit, no intended untracked files and no active task test/build processes. **M4 REVIEW / QUIESCENT**; no further author writes until reassignment.
+
+## Integrator acceptance
+
+- Accepted source `08c87c9c9e2ee468dc1f9b613394d03185c99194`; tested main `c9a61a8fd2a6a97448837b8c533a36c1f81f33a4`; merge `f96dbea4d0f596c4474b4e77d0cf59d8f7725c52`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M4 acceptance summary
+
+- Accepted merge `f96dbea4d0f596c4474b4e77d0cf59d8f7725c52`, source `08c87c9c9e2ee468dc1f9b613394d03185c99194`, tested main `c9a61a8fd2a6a97448837b8c533a36c1f81f33a4`:1833 tests/16warnings189.07s, all12 builds, ownership5, stable clean refs. Current T21d.json is M4; T21d-M3.json retains preceding acceptance. Exact fixture-only change, no new native opt-in result required/claimed. REQ-T07b-6 resolved.

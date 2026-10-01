@@ -4,23 +4,21 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2 and M3 are also independently accepted. Canonical decisions through D237; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2, M3 and M4 are also independently accepted. Canonical decisions through D239; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T12b M1 accepted merge22d8a4f2d123b02367b34d87701017e7bb45a6f1, source690848bb1458daa49c1152ec908d95bed8309740, testedmaincdaab48780eafa9c332116a5fb129da07365cd4c. Independent1804 tests/16warnings188.64s/all12/ownership8, stable clean refs; gate57849 completed0. Current T12b.json is M1; initial proof archived. No root gate running. Acceptance coordination213dbb7 committed; tree removed/lease released.
+T21d M4 accepted mergef96dbea4d0f596c4474b4e77d0cf59d8f7725c52, source08c87c9c9e2ee468dc1f9b613394d03185c99194, testedmainc9a61a8fd2a6a97448837b8c533a36c1f81f33a4. Independent1833 tests/16warnings189.07s/all12/ownership5, stable clean refs; gate14137 completed0. Current T21d.json is M4; initial/M1/M2/M3 proofs archived. No product code or new opt-in build claim. REQ-T07b-6 resolved; no root gate running. Commit acceptance, remove/release T21d, then immediately rebase/resume retained T07b source checkpointc541b09a.
 
-T12b acceptance committed213dbb7, tree removed/lease released. T07b resumedb42a9ef and produced initial unfinished source/request checkpointc541b09a2989c240686e6fae080122855b628685, BLOCKED/QUIESCENT. REQ1–5 resolved; new REQ6 names two exact shared assertions incompatible with accepted5s writes/whole-command serialization. Targeted62passed/3failed (two provider cases, one owned message mismatch fixed but awaiting rerun); no full/build claim, no submitted quota. Entire card/inbox copied to main, no product copied. Existing tree has source now; preserve it on later rebase.
-
-T21d M4 assigned exact fixture-only scope on main; initial/M1/M2/M3 evidence archived (new T21d-M3.json). Root reattached fully merged task/T21d and ff-only main efb537b31fdcbfa61b953ed70ea92a624b48f952, reserved contracts lane, committed local startup70cd26c and dispatched task_worker_t03b. M4 is ACTIVE. T07b stays quiescent throughout because historical owner allowlists overlap; no provider/product parallel edit. T05b remains quiescent until accepted T07b query. No root gate running.
+T07b source checkpoint is unfinished, BLOCKED/QUIESCENT atc541b09a2989c240686e6fae080122855b628685. Preserve its four owned product paths and full card/inbox on rebase. Initial targeted62passed/3failed (two M4 cases now resolved, one local message mismatch corrected but not rerun). Needs owned actual tests/native compilation/policy reservation audit and all gates. T05b remains quiescent85f12c8 until accepted T07b current-session query.
 
 | Worker | Next task | State |
 |---|---|---|
-| task_worker_t03b | T21d M4 | ACTIVE70cd26c/baseefb537b; exact three shared test files only. |
-| task_worker_t06a | T07b | BLOCKED/QUIESCENT c541b09a; unfinished source retained, REQ6 provider pending. |
+| task_worker_t06a | T07b | Resume after root rebase; REQ1–6 now resolved, real implementation unfinished. |
 | task_worker_t19a | T05b | BLOCKED/QUIESCENT85f12c8; wait accepted T07b query. |
+| task_worker_t03b | none | M4 QUIESCENT/accepted; free after tree cleanup/release. |
 
 Priority remains network T06–T09, completed camera goals, and control/standalone teleop T18. Mapping advances for teleop prerequisites; navigation successors wait T15c. Runtime supports three child workers plus root, within user's up-to-four-worker limit. Reuse these workers via followup_task; no child delegation.
 
@@ -72,7 +70,3 @@ Questions: Q001–3 deployed calibration/physical/GUI; Q004 required diagnostic 
 ## T07b unfinished source review for resumption
 
 Root read-only audit c541b09a: public typed measurement prefix is feature_wire.MEASUREMENT `<QQII32s>`=56bytes, not current provisional28; worker already marks offset verification unfinished. Policy-generated begin/tick/received dispositions need reservation contention audit before _execute slot; preserve early incoming receipt/HEALTH delivery while a write drains. Sent both to quiescent worker for later resumption, not authorization to edit during M4. Author owns new actual-source tests and all gates after provider acceptance.
-
-## M4 final submission
-
-T21d M4 REVIEW/QUIESCENT60c3b8900dde611190671ad0dcb4ec04338d302c, sourceb137064ba7639f1dd1a4daf54f3cd0f9e88fbed1, baseefb537b31fdcbfa61b953ed70ea92a624b48f952. Exact1833 tests/16warnings216.87s, all12 builds77.774s, coordination30/31.621s, ownership5/diff pass. Clean with no running author processes. Root reviewed exact version selector/serialized receipts/timed barrier checks and negative branch tests; no product source changed. Rebase and independent gate next; hold main fixed through merge. Current T21d-M3.json archives prior proof. After acceptance resolve REQ-T07b-6 and rebase/resume retained sourcec541b09a, preserving owned implementation and all requests.
