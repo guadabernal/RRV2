@@ -96,7 +96,7 @@ against an on-path attacker on plaintext TCP.
 | 8 | Independent acquisition demand |
 
 Features describe supported implementations, never readiness, calibration or
-permission to move. Features 1–8 require bit 0; 2 requires 1; 5 requires 1;
+permission to move. Features 1–8 require bit 0; 2 requires 1+3; 5 requires 1;
 6 requires 1+2; 7 requires 1+2+6. Camera feature requires hardware camera bit;
 local motion features require motors+encoders and applicable configured sensing.
 T21b enforces dependencies before selection. Shared token authenticates fleet
@@ -185,3 +185,9 @@ frame byte is sent the entire remainder is retained or the connection closes.
 Writers are independent per robot. Subscriber callbacks cannot block transport
 or own socket writes. These are T09a/T09b requirements; current v1 8192-byte
 queue, drop behavior and deadlines remain unchanged.
+
+T21d clarifies authority's dependency on HEALTH: bit2 requires bits0|1|3
+(mask11) because grants are correlated HEALTH/control evidence. Local mask7 is
+invalid. An optional peer mask7 selects only mask3; requiring bit2 without HEALTH
+fails negotiation. Transitive path/reservation dependencies include this rule.
+No frozen payload bytes change and an ordinary ACK never grants authority.

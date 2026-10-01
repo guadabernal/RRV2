@@ -7,9 +7,10 @@ Existing `EstimationState.update_odometry(profile,encoders,data,uptime_ms,now)`,
 remain current behavior. PoseReader is the deliberate captured-live-pose adapter;
 new cross-thread APIs return snapshots rather than exposing it or odometry state.
 
-Planned host `create_estimator(config:ConfigSnapshot)->Estimator` with
-`observe(sample:Sample)->Result[Estimate]`, `snapshot()->Estimate`,
-`reset(barrier:ResetBarrier,origin:Pose2)->Result[Estimate]`,
+Planned host `create_estimator(config:ConfigSnapshot, *,
+validate_reset:Callable[[ResetBarrier],Result[None]]|None=None)->Estimator` with
+`observe(sample:Sample)->Result[Estimate]`, `snapshot()->Estimate|None`,
+`reset(barrier:ResetBarrier,origin:Pose2)->Result[Estimate|None]`,
 `activate(config:ConfigSnapshot,barrier:ResetBarrier)->Result[None]`.
 `Estimate(stamp:Stamp,odom_epoch:U64,pose:Pose2,velocity:Velocity,
 covariance:tuple[F64,...],status:ready|gap|uncertain|unconfigured)`; covariance
@@ -45,3 +46,22 @@ Revision/Stamp, have item+byte caps, and report exact dropped intervals. Replay
 cannot change live freshness or duplicate integration. T02g retains current
 estimator hooks and creates package/build scaffolding for the future firmware
 owner; algorithms and queue implementation remain T12b/T13a/T13b.
+
+Before the first accepted observation and immediately after a reset, snapshot is
+None. Reset without a fresh sample returns Ok(None); it cannot invent an Estimate
+with a new origin but old acquisition evidence. Trusted validate_reset is supplied
+by the control issuer described in control.md; absence returns NOT_READY. Structural
+barrier validity alone never authorizes reset or activation. Preflight validates
+inputs, current old Revision and unused barrier before the synchronous proof check.
+Proof rejection, exception, malformed/awaitable result, or any preparation failure
+leaves pose, velocity, anchors, origins, config and consumed-ID state unchanged.
+The owner commits the prepared reset/activation atomically, then consumes the barrier
+exactly once. No await or externally visible partial mutation occurs between proof
+validation and commit. T12b implements this policy; T21d supplies only shared values
+and documentation, not a private replacement issuer. Reconnect time/pose continuity
+is not inferred; no carry hook is introduced.
+
+Estimation and mapping session owners may implement `bind_record_sink(write)`.
+Composition binds once at construction; owner observations call the captured sink
+with immutable owner-redacted Record values (storage.md). Existing owners without
+this optional method are unchanged.

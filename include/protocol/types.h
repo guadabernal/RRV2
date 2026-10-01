@@ -55,6 +55,13 @@ inline bool valid(const IdentityValue &v) {
     case IdentityKind::boot: return valid(v.boot); default: return false; }
 }
 struct Revision { uint32_t config_epoch, calibration_revision; Hash active_hash; };
+// Inert value; no current connection, freshness or permission is inferred.
+struct Grant { Identity identity; uint64_t owner_id, epoch, expires_us; Revision revision; };
+inline bool valid(const Grant &v) {
+  bool hash = false; for (uint8_t byte : v.revision.active_hash.bytes) hash = hash || byte;
+  return valid(v.identity) && v.owner_id && v.epoch && v.expires_us &&
+    v.revision.config_epoch && v.revision.calibration_revision && hash;
+}
 struct Stamp {
   IdentityValue identity; Id stream; uint64_t acquisition_id; Optional<uint64_t> acquired_us;
   uint32_t serialized_ms; Optional<uint64_t> received_ns, utc_ns; Optional<uint32_t> uncertainty_us; Optional<Revision> revision;

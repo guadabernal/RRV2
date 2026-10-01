@@ -188,3 +188,15 @@ back. Success leaves host control disarmed, drops held legacy startup effects,
 and requires separate owner configuration/authority validation. See
 [implementation and memory/API rules](../contracts/protocol/implementation.md)
 and the [frozen wire specification](../contracts/protocol/fleet-v2.md).
+
+### Shared fixture migration rules (T21d)
+
+Authority selection now requires HEALTH (feature bits0|1|2|3); legacy/default and
+configuration-only mask3 retain their existing behavior. AUTHORITY bytes and all
+golden captures remain unchanged. See contracts/protocol/fleet-v2.md and
+contracts/interfaces/transport.md for assigned-sequence receipts, which do not
+prove delivery or grant motion. Native app fixtures exercise absent, config-only
+and synthetic authority declarations in all three modes without enabling a new
+production feature. Foundation legacy reconnect, duplicate rejection and PWM
+fallback assertions remain intact; calibrated active reset now requires trusted
+control proof, while unconfigured/staged-reset characterizations stay explicit.

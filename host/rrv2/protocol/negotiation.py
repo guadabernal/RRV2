@@ -11,7 +11,7 @@ from . import feature_wire
 
 # Path transport is explicitly unassigned; bit7 depends on that absent bit6.
 IMPLEMENTED_FEATURES = KNOWN_FEATURES & ~((1 << 6) | (1 << 7))
-DEPENDENCIES = {1: 1, 2: 3, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1}
+DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1}
 
 
 def dependencies(mask):

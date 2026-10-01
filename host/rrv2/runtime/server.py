@@ -41,7 +41,7 @@ from rrv2.config.snapshot import ConfigSnapshot
 from rrv2.config import runtime as config_runtime
 from rrv2.protocol.types import Code, Error, Ok
 from rrv2.protocol.features import (FeatureHooks, Sample, CommandResult, ConfigResult,
-                                    Event, WireReservation, Estimate)
+                                    Event, WireReservation, Estimate, Record)
 from rrv2.runtime.paths import ROOT, DEMO_TOKEN
 from rrv2.api.client import ClientAPI, ClientProfile, ClientRobot, MapReader
 
@@ -157,9 +157,50 @@ class FleetServer:
 
     def _create_session(self, first, writer, capabilities, firmware):
         key = wire.robot_key(first.robot_id)
-        return Session(first.robot_id, first.session_id, writer,
-                       self.profiles.get(key, Profile(name=f"Robot {key[-6:]}")), capabilities,
-                       firmware, writer.get_extra_info("peername")[0], first.seq, first.uptime_ms)
+        session = Session(first.robot_id, first.session_id, writer,
+                          self.profiles.get(key, Profile(name=f"Robot {key[-6:]}")), capabilities,
+                          firmware, writer.get_extra_info("peername")[0], first.seq, first.uptime_ms)
+        for owner in (session.estimation, session.mapping):
+            bind = getattr(owner, 'bind_record_sink', None)
+            if callable(bind):
+                bind(self._record_sink(session))
+        return session
+
+    def _record_sink(self, session):
+        def write(record):
+            if self.closing or self._services._closed:
+                return Error(Code.CLOSED)
+            if (not session.connected or self.sessions.get(session.key) is not session
+                    or getattr(session.writer, 'is_closing', lambda: False)()):
+                return Error(Code.STALE)
+            if type(record) is not Record:
+                return Error(Code.INVALID)
+            try:
+                record.__post_init__()
+            except (ValueError, TypeError, AttributeError):
+                return Error(Code.INVALID)
+            identity = self.transport.negotiated_identity(session)
+            if identity is None:
+                identity = LegacyIdentity(session.robot_id, session.session_id)
+            if record.identity != identity:
+                return Error(Code.STALE)
+            def identity_value(value):
+                return dict(kind='connected' if type(value) is Identity else 'legacy', **asdict(value))
+            def revision_value(value):
+                return None if value is None else dict(config_epoch=value.config_epoch,
+                    calibration_revision=value.calibration_revision, active_hash=value.active_hash.hex())
+            stamp = asdict(record.stamp)
+            stamp['identity'] = identity_value(record.stamp.identity)
+            stamp['revision'] = revision_value(record.stamp.revision)
+            envelope = dict(identity=identity_value(record.identity), stamp=stamp,
+                event=record.event, payload_hex=record.payload.hex(),
+                revision=revision_value(record.revision), reset_epoch=record.reset_epoch)
+            try:
+                self.recorder.write(session.key, 'record', session_id=session.session_id, record=envelope)
+            except Exception:
+                return Error(Code.FAILED)
+            return Ok(None)
+        return write
 
     def _prepare_session(self, s, old, first):
         # A robot back within a minute without rebooting carries its map/exploration.
@@ -220,10 +261,10 @@ class FleetServer:
     def _feature_sender(self, identity):
         # Capture the session now: a later completion must never find its replacement.
         s = self.sessions.get(wire.robot_key(identity.robot_id))
-        async def send(value, *, completion=False):
+        async def send(value, *, completion=False, assigned=None):
             if s is None or not self.transport.current(s, identity):
                 return Error(Code.STALE)
-            return await self.transport.submit_feature(s, value, completion=completion)
+            return await self.transport.submit_feature(s, value, completion=completion, assigned=assigned)
         return send
 
     def _feature_hooks(self, s):
@@ -424,6 +465,8 @@ class FleetServer:
         }
 
         def reset():
+            if s.config_snapshot is not None and s.config_snapshot.readiness == 'active':
+                raise ValueError('active configuration reset requires control proof')
             s._map_query_generation = object()  # invalidate even None-to-None or failed reset
             s.odom = Odometry(s.profile)
             s.mapping.reset(s.profile.calibrated)

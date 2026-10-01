@@ -108,3 +108,18 @@ changing its output. `read_revision` keeps its existing independent meaning.
 `ProtocolContext.config` is an optional by-value projection. Its connect budget
 is the validated projection value when present, otherwise the explicitly named
 5000 ms policy fallback; this fallback changes no existing runtime deadline.
+
+T21d adds frozen Python `Grant` and `ResetBarrier` to `rrv2.protocol.types`.
+`Grant(identity:Identity,owner_id:U64,epoch:U64,expires_us:DeviceUs,revision:Revision)`
+requires nonzero owner, epoch and expiry and an active nonzero config epoch,
+calibration revision and hash. The native by-value `protocol::Grant` in types.h
+uses the same fixed widths and `valid` checks. These checks are structural: no
+clock, connection liveness, safety or authority is inferred by construction.
+`ResetBarrier(id:U64,old_revision:Revision)` requires a nonzero ID; old revision
+may be unconfigured. It contains no stopped proof (see control.md/estimation.md).
+
+Frozen Python `Record` lives in `rrv2.protocol.features`, with the storage.md
+fields. Identity must exactly equal Stamp.identity; revision must exactly equal
+Stamp.revision, including None. Payload is immutable bytes of length at most
+65536, event is Id (1..64 ASCII), reset epoch is U64. Original absent stamp fields
+remain absent. Values carry evidence rather than asserting persistence or reset.
