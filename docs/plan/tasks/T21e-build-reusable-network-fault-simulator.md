@@ -1,6 +1,6 @@
 # T21e – Build reusable network fault simulator
 
-Status: ready | Lane: validation | Branch: task/T21e
+Status: in-progress | Lane: validation | Branch: task/T21e
 Depends on: T02g, T21b
 Original task: 21
 
@@ -77,4 +77,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T21e` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T21e` from main `749b13b67ece06f88555b696d00a31b6e9d1cdfa` at `/Users/gbernal/dev/RRV2-T21e`. Start commit contains coordination only; no implementation yet.
