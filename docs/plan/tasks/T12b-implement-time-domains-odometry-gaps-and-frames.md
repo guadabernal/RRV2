@@ -1,6 +1,6 @@
 # T12b – Implement time domains odometry gaps and frames
 
-Status: review | Lane: mapping | Branch: task/T12b
+Status: done | Lane: mapping | Branch: task/T12b
 Depends on: T12a, T21b, T21d
 Original task: 12
 
@@ -114,3 +114,9 @@ Provider REQ-T12b-1 resolved65a9718; rebased to current accepted main1756396. Re
 ## Provider resolution (integrator)
 
 - Accepted main merge `ef55489b4c1b3e677031f4752ea5b5318df9b4ff`: REQ-T12b-2 nonfatal sample receipt and exact lifecycle fixture provider is resolved. Resume real runtime progression tests without deselection, and atomically clear stale typed mapping metadata/history on config/reset while preserving failed preflight state. No independent implementation or physical validation is waived.
+
+## Integrator acceptance
+
+- Accepted source `58657f0f29b5fc269480f914b9b01a845563ad10`; tested main `2c61d7f5b46434825740bd09d490a81707b549be`; merge `ac49b7959a3ee301be389913c4217303d47ab7df`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T12b.json`. Physical evidence remains pending where applicable.

@@ -4,18 +4,18 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-33 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c and T16a. T21d supplemental M1 is also independently accepted. Canonical decisions through D201; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+34 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a and T12b. T21d supplemental M1 is also independently accepted. Canonical decisions through D209; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T16a just merged after independent gate92446: **1567 tests / 16 warnings / 158.27s**, all twelve firmware builds and ownership6 passed. Source `8100528645f638e16a6ade6416ede19fa60ee798`, tested main `a5182b0c4dc4c9602f26a5687c0c57c7a6e7c837`, merge `40d5d549d89c23729672fdbd9262582b883a9a16`. Proof T16a.json. Commit this acceptance, remove/release T16a, then integrate the next submitted owner. No root gate is running at this checkpoint.
+T12b just merged after independent gate4578: **1629 tests / 16 warnings / 190.97s**, all twelve firmware builds and ownership8 passed. Source `58657f0f29b5fc269480f914b9b01a845563ad10`, tested main `2c61d7f5b46434825740bd09d490a81707b549be`, merge `ac49b7959a3ee301be389913c4217303d47ab7df`. Proof T12b.json. Commit this acceptance, remove/release T12b. Its successor T13a waits T11b. No root gate running; T05a final author suite nearly complete, next independent review/rebase/gate. T16a already accepted cb3c0b0 and removed/released.
 
 | Worker | Current task | Exact state |
 |---|---|---|
 | task_worker_t19a | T05a | ACTIVE resumed existing control tree on main a5182b0, checkpoint973ce7900cdbe2a1532f3710171d4d5fa93c4f63. Consuming accepted selected_features; finishing ordinary STOP vs proof, local operation timeout vs transport death, original authority acceptance. |
-| task_worker_t03b | T12b | ACTIVE resumed existing mapping tree on main a5182b0, checkpoint8aa95ed884b7df934583c38a257df12277500688.62 focused tests pass including actual runtime progression and atomic mapping reset/config invalidation. All12/coord30/ownership pass; full host final run active. |
+| task_worker_t03b | none | T12b accepted; free. T13a waits T11b. Author reviewa767b6e/sourcef10ab52; independent proof above. |
 | task_worker_t06a | none | T16a author QUIESCENT; corrected review3ea28b/source2e95fa7, now independently accepted. Free for T07b after T05a lands. |
 | retained | T07b | BLOCKED/QUIESCENT bb308a295784d1b6489ee934d5284924ef880dc2. No implementation. Shared REQ1/2 resolved by accepted M1; still waits independently accepted T05a REQ3. Rebase/resume and record exact resolution when control lands. |
 
@@ -75,3 +75,5 @@ Exact AGENTS host command: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m p
 All12 environments and exact dummy credential flags are in AGENTS/gate helper; never upload. For changed opt-in protocol/native behavior independently also build Plus rrv2 mode1 and CAM rrv2_cam mode2 with the same dummy flags plus RRV2_PROTOCOL_MODE. Coordination suite30 tests; plan67 cards/all21 lane-pair overlaps zero. Re-run coordination tests when scripts change; validate plan every integration.
 
 Questions: Q001–3 deployed calibration/physical/GUI; Q004 required diagnostic LOG delivery T09a; Q005 optional camera route cleanup; Q006 diagnostics client surface T09b/T18; Q007 camera boot; Q008 policy projection; Q009 config API exposure T18; Q010 legacy mapping retirement; Q011 optional omitted-callback cancellation cleanup; Q012 required real acquisition-age conversion before navigation integration.
+
+T05a latest author update:39 focused authority cases and combined activation138 pass; all12/2optin/coord30/ownership14 pass. Full host final run beyond93%, no failures reported; await committed review and explicit quiescence before touching its tree/card. Root reviewed ordinary STOP ACK versus proof-only reset/takeover, capability-gated HEALTH and local TIMEOUT handling; no additional concern identified.
