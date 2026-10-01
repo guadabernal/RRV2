@@ -91,3 +91,5 @@ M2 final author REVIEW/QUIESCENT8bac9188baf544c2f1256074c66366092beb392e, source
 M2 ACCEPTED source3e2d4cbadfe24eb585515205a79be27e72683df4, testedmainda8674bfb368e170a86b39bbadc74776477b49f1, merge244f8fb31bce00596f2bbeba49317b8f993035f0:1646full/16warnings158.72s, all12/ownership3. Current T21d.json is M2; initial and M1 proofs archived, opt-in proof still explicitly M1 source (none newly needed for fixture-only M2). Remove/release after commit; resume/rebase T05a immediately, sameworker_t19a. No root gate running.
 
 Latest root resumption commit87d5a17 and worker followup: T05a active at97422ff, all other workers quiescent. Preserve existing branch/tree and no provider workaround. No root gate running.
+
+T05a final REVIEW/QUIESCENT83956c575e533773066f30904dc47c1f67684f2d, source97422ff, base87d5a17:1685full/16warnings209.36s, all12/2optin/coord30/ownership15/diff pass. All requests resolved; no implementation changes after provider rebase. Root reviewed full source and remaining proof/timeout changes; independent rebase/gate next, hold main through gate and merge.
