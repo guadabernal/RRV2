@@ -1,6 +1,6 @@
 # T11b – Isolate acquisition timing from networking
 
-Status: review | Lane: control | Branch: task/T11b
+Status: done | Lane: control | Branch: task/T11b
 Depends on: T11a
 Original task: 11
 
@@ -299,3 +299,13 @@ REQ-T11b-6 resolved by accepted M13 mergec2fce47794092a5a0cf29d8e1f3b4d46a47e7e9
 - Next: Integrator independently review/rebase/gate/merge this supplemental M1 under the existing workflow, then record the accepted REQ-T13a-1 resolution and resume the retained mapping consumer. This submission does not implement or claim acceptance for the actual local-grid service, T11c safety, motion permission or physical readiness. No additional provider seam or optional follow-up was discovered during final integration.
 - Gotchas: Keep one successful barrier finalizer in the mapping caller; no sensor-side double consume. Failed/pending abandonment is bounded and cleaned only through the captured legitimate barrier; no SDK-call preemption, physical rollback or successor-token cleanup is claimed. USB/recovery or incompatible active configuration retires calibrated evidence. Optional wire Stamp still requires genuine captured fleet identity. T13a remains untouched/quiescent at its separate limited-kernel checkpoint.
 - Branch state: `/Users/gbernal/dev/RRV2-T11b`, `task/T11b`, base main `5d9fc8d1f86b9f071e817a6f61271858dea2a6e4`, source/test `d77fc6e131611653bf5615f8e5d2e47373e4171d`. All requested M1 acceptance/checks pass and branch-local status is **review**, not done. All launched focused/full pytest, coordination and three PIO processes exited successfully; no owned background processes remain. Final handoff commit SHA is returned after clean ownership/diff verification, followed by explicit QUIESCENCE and no further commands until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `5c3f03e2bdbd562a2b5e2ab1024fc6eddc3c4292`; tested main `070486cc779f5e7caa52c919aefe59790f4c273f`; merge `ec1227bca1a780e4f81e675d4f968e23f71fc34c`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T11b.json`. Physical evidence remains pending where applicable.
+
+### Supplemental M1 accepted
+
+Merge `ec1227bca1a780e4f81e675d4f968e23f71fc34c`; root source5c3f03e2bdbd562a2b5e2ab1024fc6eddc3c4292 on testedmain070486cc779f5e7caa52c919aefe59790f4c273f. All10 submitted paths byte-identical after rebase; independent2632tests/16warnings392.60s, all12 builds, ownership10 and clean/stable refs passed. Actual Plusmode1 7.17s/CAMmode2 7.34s passed. Evidence T11b.json and T11b-opt-in.json; original proofs archived. REQ-T13a-1 resolved; configured settings evidence is not local-grid activation, motion or physical calibration proof.

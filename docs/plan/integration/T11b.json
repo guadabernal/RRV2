@@ -1,7 +1,7 @@
 {
   "task": "T11b",
-  "head": "159a0c02da29117ee8ba2339b7d7d8a27b33c4d4",
-  "main": "7331c023ba660f62eb9c787085fda1104b2853e3",
+  "head": "5c3f03e2bdbd562a2b5e2ab1024fc6eddc3c4292",
+  "main": "070486cc779f5e7caa52c919aefe59790f4c273f",
   "stable": true,
   "results": [
     {
@@ -17,7 +17,7 @@
         "host/tests"
       ],
       "exit": 0,
-      "seconds": 392.22
+      "seconds": 393.18
     },
     {
       "check": "rrv2",
@@ -28,7 +28,7 @@
         "rrv2"
       ],
       "exit": 0,
-      "seconds": 7.37
+      "seconds": 7.52
     },
     {
       "check": "rrv2_wt901",
@@ -39,7 +39,7 @@
         "rrv2_wt901"
       ],
       "exit": 0,
-      "seconds": 6.95
+      "seconds": 7.03
     },
     {
       "check": "rrv2_cam",
@@ -50,7 +50,7 @@
         "rrv2_cam"
       ],
       "exit": 0,
-      "seconds": 7.26
+      "seconds": 7.32
     },
     {
       "check": "rrv2_cam_nocam",
@@ -61,7 +61,7 @@
         "rrv2_cam_nocam"
       ],
       "exit": 0,
-      "seconds": 6.89
+      "seconds": 6.93
     },
     {
       "check": "rrv2_ota",
@@ -72,7 +72,7 @@
         "rrv2_ota"
       ],
       "exit": 0,
-      "seconds": 7.14
+      "seconds": 7.04
     },
     {
       "check": "rrv2_wt901_ota",
@@ -83,7 +83,7 @@
         "rrv2_wt901_ota"
       ],
       "exit": 0,
-      "seconds": 7.02
+      "seconds": 7.01
     },
     {
       "check": "rrv2_cam_ota",
@@ -94,7 +94,7 @@
         "rrv2_cam_ota"
       ],
       "exit": 0,
-      "seconds": 7.34
+      "seconds": 7.32
     },
     {
       "check": "rrv2_cam_nocam_ota",
@@ -105,7 +105,7 @@
         "rrv2_cam_nocam_ota"
       ],
       "exit": 0,
-      "seconds": 7.03
+      "seconds": 6.93
     },
     {
       "check": "bringup",
@@ -116,7 +116,7 @@
         "bringup"
       ],
       "exit": 0,
-      "seconds": 3.97
+      "seconds": 3.53
     },
     {
       "check": "conntest",
@@ -127,7 +127,7 @@
         "conntest"
       ],
       "exit": 0,
-      "seconds": 3.87
+      "seconds": 3.64
     },
     {
       "check": "tofinit",
@@ -138,7 +138,7 @@
         "tofinit"
       ],
       "exit": 0,
-      "seconds": 4.29
+      "seconds": 4.25
     },
     {
       "check": "camtest",
@@ -149,7 +149,7 @@
         "camtest"
       ],
       "exit": 0,
-      "seconds": 3.56
+      "seconds": 3.47
     },
     {
       "check": "ownership",
@@ -158,7 +158,7 @@
         "T11b"
       ],
       "exit": 0,
-      "seconds": 0.92
+      "seconds": 0.88
     }
   ]
 }

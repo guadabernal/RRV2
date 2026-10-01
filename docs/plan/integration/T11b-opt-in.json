@@ -1,7 +1,7 @@
 {
   "task": "T11b",
-  "head": "159a0c02da29117ee8ba2339b7d7d8a27b33c4d4",
-  "main": "7331c023ba660f62eb9c787085fda1104b2853e3",
+  "head": "5c3f03e2bdbd562a2b5e2ab1024fc6eddc3c4292",
+  "main": "070486cc779f5e7caa52c919aefe59790f4c273f",
   "results": [
     {
       "board": "rrv2",
@@ -13,7 +13,7 @@
         "rrv2"
       ],
       "exit": 0,
-      "seconds": 7.33
+      "seconds": 7.17
     },
     {
       "board": "rrv2_cam",
@@ -25,7 +25,7 @@
         "rrv2_cam"
       ],
       "exit": 0,
-      "seconds": 7.26
+      "seconds": 7.34
     }
   ],
   "stable": true
