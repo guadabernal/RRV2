@@ -21,16 +21,25 @@ Engine *engine = nullptr;
 // Only this cache is cross-task. Engine, NVS and the parser remain loop-owned.
 // Lock order is cache -> motor; readers never acquire the motor lock.
 struct CommittedRevision {
-  std::atomic_flag lock = ATOMIC_FLAG_INIT;
+  // Byte atomic_flag lowers to a retry loop on Xtensa; a full-word strong
+  // compare/exchange lowers to one S32C1I attempt, with no software retry.
+  std::atomic<uint32_t> lock{0};
+  bool tryAcquire() {
+    uint32_t expected = 0;
+    return lock.compare_exchange_strong(expected, 1, std::memory_order_acquire,
+                                       std::memory_order_relaxed);
+  }
+  void release() { lock.store(0, std::memory_order_release); }
   protocol::Revision revision = {};
   bool present = false;
 } committedRevision;
+static_assert(__atomic_always_lock_free(sizeof(uint32_t), nullptr), "word CAS must be lock-free");
 static_assert(sizeof(CommittedRevision) <= 64, "committed revision cache bound");
 struct MotorPublication : Publication {
   bool enter() override {
-    if (committedRevision.lock.test_and_set(std::memory_order_acquire)) return false;
+    if (!committedRevision.tryAcquire()) return false;
     if (enterConfiguration()) return true;
-    committedRevision.lock.clear(std::memory_order_release);
+    committedRevision.release();
     return false; // Failed entry preserves the previous committed proof.
   }
   bool publish(const Snapshot *snapshot) override { return publishConfiguration(snapshot); }
@@ -41,7 +50,7 @@ struct MotorPublication : Publication {
     committedRevision.revision = active ? active->revision : protocol::Revision{};
     committedRevision.present = active != nullptr;
     leaveConfiguration();
-    committedRevision.lock.clear(std::memory_order_release);
+    committedRevision.release();
   }
 } publication;
 std::aligned_storage<sizeof(DocumentValidation),alignof(DocumentValidation)>::type validationMemory;
@@ -172,12 +181,12 @@ protocol::Result dispatchFeature(const protocol::FeatureRequest &request, protoc
   return engine->request(request.config,out);
 }
 bool configurationMatches(const protocol::Revision &expected) {
-  if (committedRevision.lock.test_and_set(std::memory_order_acquire)) return false;
+  if (!committedRevision.tryAcquire()) return false;
   const bool matches = committedRevision.present &&
     committedRevision.revision.config_epoch == expected.config_epoch &&
     committedRevision.revision.calibration_revision == expected.calibration_revision &&
     protocol::equal(committedRevision.revision.active_hash, expected.active_hash);
-  committedRevision.lock.clear(std::memory_order_release);
+  committedRevision.release();
   return matches;
 }
 const configuration::Snapshot *activeConfiguration() { return engine?engine->active():nullptr; }

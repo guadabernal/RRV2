@@ -125,10 +125,10 @@ int main(int argc,char **argv) {
   assert(writes&&verifies&&selects&&publications&&queries);exact(oldRevision);
   if(mode=="contention") {
     // Hold the actual cache as a preempted reader would. Writer cannot reach motors.
-    assert(!control::committedRevision.lock.test_and_set(std::memory_order_acquire));
+    assert(control::committedRevision.tryAcquire());
     assert(!control::configurationMatches(oldRevision));
     int before=enters;c.stage(other,2);assert(c.send(ConfigAction::commit)==busy_moving);assert(enters==before);
-    control::committedRevision.lock.clear(std::memory_order_release);exact(oldRevision);
+    control::committedRevision.release();exact(oldRevision);
     // A separately held motor barrier never makes the query take that mutex.
     assert(control::actualEnterConfiguration());exact(oldRevision);control::actualLeaveConfiguration();
     // A failed actual motor entry also leaves the cache untouched.

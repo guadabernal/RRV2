@@ -130,7 +130,8 @@ Successful rollback restores only the actual previous revision. Existing
 `readRevision`, `readLocalConfig` and borrowed `activeConfiguration` remain
 loop-only; this query does not make their parser/Engine state cross-task safe.
 
-A fixed cache (at most64 bytes) uses one atomic try-lock attempt, with no reader
+A fixed cache (at most64 bytes) uses one naturally aligned lock-free U32 strong compare/exchange attempt
+and release store, with no reader
 retry, allocation, parser, storage, driver or motor-lock access. Writer entry
 tries that lock once before the existing stopped motor barrier; cache contention
 or failed motor entry preserves the previous proof. The cache stays locked
