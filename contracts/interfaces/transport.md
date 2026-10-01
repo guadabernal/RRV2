@@ -38,3 +38,30 @@ T02g must retain current hook factory/callback signatures and document their
 ownership; no new queue/policy is needed at the gate. Future service lives wholly
 in the network-owned subtree; runtime keeps current adapter until a contracts
 composition change is necessary. It must not silently subscribe before T09b.
+
+T21d extends the captured runtime `send(value, *, completion=False, assigned=None)`
+and transport `submit_feature` with an optional synchronous request receipt.
+`assigned(RequestMeta)->Result[None]` receives the current negotiated identity and
+actual encoded command sequence after sealing consumes it, immediately before the
+first writer handoff and before awaiting drain. The request's input sequence is
+not the assigned sequence. Registration exposes no policy, socket, credentials or
+raw bytes. Assignment proves neither delivery nor authority; only correlated owner
+protocol evidence can establish a grant. Omitting the callback preserves behavior;
+completion sends with a callback return INVALID.
+
+Pre-admission, identity and policy rejection call no receipt. A callback Error
+rejects the write with that typed result; exception, awaitable or malformed result
+returns redacted FAILED. The reserved sequence stays consumed even with no write.
+Current captured session is checked again after the callback; replacement (even
+with reused wire IDs) returns STALE and cannot write to the successor. Concurrent
+actual policy requests receive distinct sequences. An assigned write failure closes
+only the captured writer, including failure discovered after replacement.
+
+For sends opting into assigned receipts, cancellation before sequence reservation
+is inert. Omitted-callback cancellation retains its existing behavior. Transport reservation precedes
+potentially asynchronous sealing; cancellation after reservation closes the captured
+connection because sealing may not have advanced the policy sequence. It does not
+roll back or mutate private policy state. No late callback/write occurs after a
+cancelled seal. Cancellation after assignment also closes only the captured writer,
+attempts the existing STOP effect while current, and propagates cancellation.
+A caller must acquire a fresh captured sender for a new connection.

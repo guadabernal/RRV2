@@ -50,3 +50,25 @@ flag. Clients cannot stop other consumers' demand when releasing motion. T02g
 must preserve the existing control-mediated reset callback and sensor demand seam;
 new arbiter factories/callbacks are supplied by control-owned modules. If runtime
 cannot bind a needed hook without changing policy, request a contracts change.
+
+T21d preserves the mode-less 87-byte AUTHORITY layout. Host manual, waypoint,
+explore and calibration modes are local owner policy: a mode change stops and
+reacquires a new epoch. A device remote grant is conservatively manual/remote;
+local autonomy remains T11c. Existing `RRV2_CONTROL_CONFIG_FEATURES` declares
+implemented configuration-dependent control features: its owner may extend the
+current mask3 to mask15 only when stamps, config, authority and HEALTH behavior
+are implemented. Composition already ORs this declaration; default mode0 remains
+v1. Neither this provider nor a synthetic fixture advertises production authority.
+
+ResetBarrier construction is not proof. The trusted control issuer (T05a) owns
+non-reused IDs, the stopped transition and exact current barrier/old revision.
+An owner-supplied synchronous `validate_reset(barrier)->Result[None]` verifies that
+issued barrier against current state, configuration and connection/generation as
+applicable; arbitrary client values cannot manufacture approval. Validation is
+non-mutating and cannot reenter mutation. Estimation owns single-use consumption
+only after successful atomic reset/activation. Failure leaves prior estimator/map
+state intact and never resumes motion. A reused/stale/cancelled barrier is rejected.
+Until those owner implementations are bound, runtime rejects the existing reset
+closure for an active configured snapshot before mutating odometry, map or query
+generation. Unconfigured legacy and validated/staged configuration cancellation
+paths retain their existing behavior. There is no speculative runtime success hook.

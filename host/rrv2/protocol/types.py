@@ -216,3 +216,32 @@ class Submit:
     def __post_init__(self):
         require(type(self.accepted) is bool and (self.reason is None or type(self.reason) is Code))
         uint(self.replaced, 32); uint(self.dropped, 32)
+
+
+@dataclass(frozen=True, slots=True)
+class Grant:
+    """Structural grant evidence only; construction proves no live authority."""
+    identity: Identity
+    owner_id: int
+    epoch: int
+    expires_us: int
+    revision: Revision
+
+    def __post_init__(self):
+        require(type(self.identity) is Identity and type(self.revision) is Revision)
+        for value in (self.owner_id, self.epoch, self.expires_us):
+            uint(value, 64)
+            require(value != 0)
+        require(self.revision.config_epoch != 0 and self.revision.calibration_revision != 0
+                and self.revision.active_hash != bytes(32))
+
+
+@dataclass(frozen=True, slots=True)
+class ResetBarrier:
+    """A structural identifier; only a trusted issuer can prove a stopped reset."""
+    id: int
+    old_revision: Revision
+
+    def __post_init__(self):
+        uint(self.id, 64)
+        require(self.id != 0 and type(self.old_revision) is Revision)

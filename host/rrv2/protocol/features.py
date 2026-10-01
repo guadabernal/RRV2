@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import math
 from typing import Awaitable, Callable
 from .types import (Identity, BootIdentity, Revision, Stamp, Pose2, Velocity, Result,
-                    Code, Error, uint, sint, finite, require, identifier, octets, collection)
+                    Code, Error, uint, sint, finite, require, identifier, octets, collection, LegacyIdentity)
 from .contracts import Frame, decode_offer
 
 ZERO_HASH = bytes(32)
@@ -264,3 +264,22 @@ class FeatureHooks:
     sample_stamp: Callable[[int, int, int], SampleStamp | None] = absent
     def __post_init__(self):
         require(all(callable(getattr(self, name)) for name in self.__dataclass_fields__))
+
+
+@dataclass(frozen=True, slots=True)
+class Record:
+    """Immutable owner-redacted observation envelope; no persistence implied."""
+    identity: Identity | LegacyIdentity
+    stamp: Stamp
+    event: str
+    payload: bytes
+    revision: Revision | None
+    reset_epoch: int
+
+    def __post_init__(self):
+        require(type(self.identity) in (Identity, LegacyIdentity) and type(self.stamp) is Stamp)
+        require(self.identity == self.stamp.identity and self.revision == self.stamp.revision)
+        require(self.revision is None or type(self.revision) is Revision)
+        self.identity.__post_init__(); self.stamp.__post_init__()
+        if self.revision is not None: self.revision.__post_init__()
+        identifier(self.event); octets(self.payload, 65536); uint(self.reset_epoch, 64)

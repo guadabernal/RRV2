@@ -66,10 +66,11 @@ inline bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp&) { retur
               str(ROOT/'host/tests/fixtures/wire/native_callers.cpp'),
               str(ROOT/'src/network/diagnostics.cpp')]
     binaries = {}
-    for mode, camera, declared in [(0, 0, False), (1, 0, False), (2, 1, False),
-                                    (0, 0, True), (1, 0, True), (2, 1, True)]:
+    for mode, camera, declared in [(0, 0, 0), (1, 0, 0), (2, 1, 0),
+                                    (0, 0, 3), (1, 0, 3), (2, 1, 3),
+                                    (0, 0, 15), (1, 0, 15), (2, 1, 15)]:
         binary = build/f'callers-{mode}-{declared}'
-        owner = ['-DTEST_CONTROL_CONFIG_FEATURES=3'] if declared else []
+        owner = [f'-DTEST_CONTROL_CONFIG_FEATURES={declared}'] if declared else []
         result = subprocess.run([*common, *owner, f'-DRRV2_PROTOCOL_MODE={mode}', f'-DCAMERA_OV={camera}', '-o', str(binary)], capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         binaries[mode, declared] = binary
@@ -82,11 +83,12 @@ inline bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp&) { retur
     (1,'timeout'), (2,'timeout'), (1,'reject'), (2,'reject'),
     (1,'wrong-boot'), (1,'replay')])
 def test_actual_native_callers(native_callers, mode, scenario):
-    result = subprocess.run([str(native_callers[mode, False]), scenario], capture_output=True, text=True)
+    result = subprocess.run([str(native_callers[mode, 0]), scenario], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
 @pytest.mark.parametrize('mode', [0, 1, 2])
-def test_actual_app_compiled_configuration_owner_declaration(native_callers, mode):
-    result = subprocess.run([str(native_callers[mode, True]), 'legacy' if mode == 0 else 'upgrade'],
+@pytest.mark.parametrize('declared', [3, 15])
+def test_actual_app_compiled_configuration_owner_declaration(native_callers, mode, declared):
+    result = subprocess.run([str(native_callers[mode, declared]), 'legacy' if mode == 0 else 'upgrade'],
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

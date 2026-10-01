@@ -70,8 +70,8 @@ def test_unknown_optional_required_and_dependency_selection(caps):
     for peer in (Offer(2,2,(1<<63)|1,1<<63),Offer(1,3,1),Offer(2,2,0)):
         with pytest.raises(ValueError):select_offer(opts,peer,caps)
     # A peer's optional feature without its dependencies is removed, never invented.
-    assert select_offer(PolicyOptions('prefer_v2',7),Offer(2,2,4),3).supported==0
-    with pytest.raises(ValueError):select_offer(PolicyOptions('prefer_v2',7),Offer(2,2,4,4),3)
+    assert select_offer(PolicyOptions('prefer_v2',15),Offer(2,2,4),3).supported==0
+    with pytest.raises(ValueError):select_offer(PolicyOptions('prefer_v2',15),Offer(2,2,4,4),3)
     for mask in (2,4,64,128,512):
         with pytest.raises(ValueError):PolicyOptions('prefer_v2',mask)
 

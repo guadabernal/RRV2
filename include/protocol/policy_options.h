@@ -4,7 +4,7 @@ namespace protocol {
 enum class NegotiationMode : uint8_t { legacy, prefer_v2, require_v2 };
 struct PolicyOptions { NegotiationMode mode = NegotiationMode::legacy; uint64_t supported = 0, required = 0; };
 constexpr uint64_t kImplementedFeatures = fleet_contract::KNOWN_FEATURES & ~uint64_t(192);
-inline uint64_t dependencies(unsigned bit) { const uint64_t values[]={0,1,3,1,1,3,7,71,1}; return values[bit]; }
+inline uint64_t dependencies(unsigned bit) { const uint64_t values[]={0,1,11,1,1,3,7,71,1}; return values[bit]; }
 inline bool valid(const PolicyOptions &o) {
   if(o.mode>NegotiationMode::require_v2 || (o.supported&~kImplementedFeatures) || (o.required&~o.supported) ||
      (o.mode==NegotiationMode::legacy && (o.supported||o.required)))return false;

@@ -18,7 +18,7 @@ from rrv2.registry import RobotRegistry, TransportSession
 from rrv2.transport.diagnostics import create_diagnostics
 from rrv2.protocol import session as protocol
 from rrv2.protocol.contracts import Frame, HEADER
-from rrv2.protocol.features import Disposition, FeatureHooks, FeatureReplyBuffer
+from rrv2.protocol.features import Disposition, FeatureHooks, FeatureReplyBuffer, RequestMeta
 from rrv2.protocol.types import Code, Error, Ok, LegacyIdentity, Identity
 
 
@@ -160,7 +160,7 @@ class ConnectionServer:
                 pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
 
-    async def _write_frame(self, s, frame, *, fence=None, budget=4130):
+    async def _write_frame(self, s, frame, *, fence=None, budget=4130, assigned=None):
         binding = self._policies.get(id(s))
         policy = binding[0] if binding else self._new_policy(self._credentials())
         raw = self._value(await self._policy_call(policy.encode, frame))
@@ -168,6 +168,21 @@ class ConnectionServer:
             raise wire.WireError('invalid encoded frame')
         if fence is not None and not self.current(s, fence):
             raise wire.WireError('stale feature completion')
+        if assigned is not None:
+            try:
+                result = assigned(RequestMeta(fence, frame.seq))
+                if inspect.isawaitable(result):
+                    if inspect.iscoroutine(result):
+                        result.close()
+                    result = Error(Code.FAILED)
+            except Exception:
+                result = Error(Code.FAILED)
+            if not self.current(s, fence):
+                return Error(Code.STALE)
+            if type(result) is Error:
+                return result
+            if type(result) is not Ok or result.value is not None:
+                return Error(Code.FAILED)
         observation = self.diagnostics.begin_write(self.diagnostic_epoch(s), len(raw), frame.seq if frame.kind == wire.COMMAND else None)
         failed = True
         try:
@@ -229,7 +244,15 @@ class ConnectionServer:
                 raise wire.WireError('invalid feature result')
         return result
 
-    async def submit_feature(self, s, value, *, completion=False):
+    async def submit_feature(self, s, value, *, completion=False, assigned=None):
+        if assigned is not None and (completion or not callable(assigned)):
+            return Error(Code.INVALID)
+        did_assign = False
+        reserved = False
+        def register(meta):
+            nonlocal did_assign
+            did_assign = True
+            return assigned(meta)
         binding = self._policies.get(id(s))
         identity = binding[1] if binding else None
         meta_identity = self._feature_identity(value)
@@ -250,9 +273,26 @@ class ConnectionServer:
             if not wire.newer(frame.seq, s.tx_seq):
                 return Error(Code.STALE)
             s.tx_seq = frame.seq
-            await self._write_frame(s, frame, fence=identity)
+            reserved = True
+            written = await self._write_frame(s, frame, fence=identity,
+                                             assigned=register if assigned is not None else None)
+            if type(written) is Error:
+                return written
+        except asyncio.CancelledError:
+            if reserved and assigned is not None:
+                try:
+                    if self.current(s, identity):
+                        if did_assign:
+                            await self._failed(s)
+                        else:
+                            binding[2] = True  # sealing was cancelled before any handoff
+                finally:
+                    s.writer.close()  # captured connection only, never its successor
+            raise
         except Exception:
             if not self.current(s, identity):
+                if did_assign:
+                    s.writer.close()
                 return Error(Code.STALE)
             await self._failed(s)
             return Error(Code.FAILED)
