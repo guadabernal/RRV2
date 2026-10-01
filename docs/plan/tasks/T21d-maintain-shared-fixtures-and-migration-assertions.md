@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a
 Original task: 21
 
@@ -921,3 +921,7 @@ Root reattached fullymerged retainedbranch/ff-only main36bd78ffeea3b3b11d1e659d2
 Checkpoint4a2ad9aa581a6a2345bf849524fd83f0ba5bfded explicitly BLOCKED/QUIESCENT; correctedsource777e2d3/185focused/all12 but no completefinalfullhost oropt-ins. Grant exactly src/sensors/service.cpp and only TryGuard and its publication/input/command/config lock definitions to replace retrying byte atomic_flag with aligned32-bit one-CAS-attempt/release-store synchronization. A tiny owner-local wrapper may preserve existing private .test_and_set/.clear test-call signatures without preserving retry behavior; do not edit SDK/driver/scheduling/acquisition/publicAPI or unrelatedatomics. Existing new contracts/test_configuration_revision_provider.py owns additive actualsensor guard/source regressions and target disassembly evidence. No other fixture permission. Preserve lockownership/no-unlock-afterfailedacquisition, memoryordering/copy/output-unchanged/contention/workerbehavior; run allprioractualsensor/control tests plus fullgates. Confirm actual target guard has no CASretrybackedge and account changedlockstorage. Existing T13a owns its own Guard change afterresumption; no mappingimplementation edit here.
 
 Evidence: rootobjdump of retainedPlus src/sensors/service.cpp.o shows TryGuard byteCAS at0x4a withbackedges0x55→0x41 and0x66→0x2d; this is a required snapshotcallee, not merely speculative timingevidence. Currentcache query corrected32CAS hasoneS32C1I/32Bframe/cache48B onPlus/CAM. This amendment completes the same boundedpublicationprovider; no newcard or broadatomicmigration. Noothercontrol/sensorauthoractive; networkfinalgate disjoint. Record this approvalSHA as requestresolution afterrootrebase, then resumecompleteM16 all6original+1additionalexactsourcepaths.
+
+## M16 amended resumption after root rebase
+
+REQ-T21d-M16-1 is approved and resolved by main 73b33e76facbbeb8e90be2aa75d0b7575594dfb3. Root inspected all four replay conflicts and preserved complete approved card/history. All seven non-card submitted source/test/inbox files remain byte-identical to checkpoint 4a2ad9aa581a6a2345bf849524fd83f0ba5bfded. Resume the six original assigned provider paths plus the exact sensor TryGuard/four-lock definitions, with tests in the already-owned provider test. Run complete final fullhost/all12/Plus1/CAM2/coordination/ownership and record target guard/resource proof before review. Main original T21d remains done; this branch-local in-progress state is supplemental M16. No author process is active at handoff.
