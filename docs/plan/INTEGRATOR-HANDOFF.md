@@ -83,3 +83,9 @@ Initial done dependencies remain accepted while existing owner gets a named main
 Native source changes also require root actual Plus rrv2 mode1/CAM rrv2_cam mode2 after all12 at the same source/main. Use exact AGENTS dummy flags plus -DRRV2_PROTOCOL_MODE=1/2. Confirm private header/config absence without reading them. Store opt-in.json in the gate's system temporary folder then copy into docs/plan/integration after finish. Gate root is Python tempfile.gettempdir()/rrv2-integration, not necessarily /tmp.
 
 Root metadata tests use isolated ignored host/.venv-fleet/integrator (Python3.12); main's original host/.venv is Python3.9 and untouched. Task fullgate always uses its isolated host/.venv with locked editable project setup. Plan validates67cards/all21originals/zerooverlap; coordination30tests. Re-run script tests for script changes, plan/diff on each integration.
+
+## Latest author checkpoints
+
+T11b M1 e33dc9064178ba0786eaa5230554a964820337ae explicitly BLOCKED/QUIESCENT, clean/no processes,52new+99prior151passed24.56s/all12 88.704s/+2 8.139s/7.330s/coord30/ownership10. Full card mirrored on main with initialdone/suppblocked. Root retains exact source audit and will rebase afterM13.
+
+M13 first author full2415passed/2setup errors448.25s revealed one extra exact shared alias consumer in test_acquisition_provider.py:425 (fleet==nullptr). Author preparing owned completeness correction and exact request then quiescence; root will grant only sensorFleetFake substitution. No general scope widening or submitted correction quota.
