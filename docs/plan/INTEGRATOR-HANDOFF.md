@@ -17,13 +17,13 @@ Foundation completed: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T2
 
 ## Immediate continuation
 
-T20b just merged; root gate41009 exited0. No integration gate is running. Next remove/release T20b, create/dispatch ready T07b to task_worker_t19a. Main source after merge57b8afdbc8010752dfa600d03867133bca566287; coordination acceptance follows. Three child slots plus root; reuse workers, no child delegation.
+T20b just merged; root gate41009 exited0. No integration gate is running. T20b tree removed/released; T07b helper-created fromccde405 and dispatched on maine17155d to task_worker_t19a. Main source after merge57b8afdbc8010752dfa600d03867133bca566287; coordination acceptance follows. Three child slots plus root; reuse workers, no child delegation.
 
 | Worker | Current task | Exact state |
 |---|---|---|
 | task_worker_t03b | T21e | ACTIVE validation fault simulator, sourcec17a380b55ae5951214fe4389a08762ad7add043.45focused pass; initial1266test full pass, final1268expected rerun includes lifecycle fixes. All12/coord30/ownership7passed; await final review/quiescence. Tree from749b13b. |
 | task_worker_t06a | T05a | ACTIVE authority, resumed12040b8 onmain1029c2e; both requests resolved. Native/host actual arbiter implementation underway. |
-| task_worker_t19a | T20b → T07b | T20b accepted; after cleanup dispatch ready T07b in a new helper-created tree. |
+| task_worker_t19a | T07b | ACTIVE in helper-created ../RRV2-T07b, baseccde405; main dispatche17155d. Read current T07a/T21d and optional Q011 cancellation finding. |
 | retained | T12b | READY/QUIESCENT3c8ffc8316c097baf5c44868297f8aaec01e6da5, rebased1029c2e. Provider request resolved65a9718; no implementation yet. Resume existing tree when a worker is free. |
 
 Prioritize network resilience, camera and standalone teleop/control prerequisites. T20c camera thermal/recovery tooling is ready after T20b; assign next free slot after T21e acceptance, then retained T12b for teleop prerequisites. T16a ready but mapping/navigation waits until higher priorities advance. Physical evidence stays pending; no new cards/splits.
@@ -65,4 +65,3 @@ Use committed scripts/agent helpers, not /tmp:
 6. `scripts/agent/new-task.sh ID` serially creates/reserves from main; publish ROADMAP in-progress and dispatch. Never also direct-create. `rrv2-plan-status.py` lists ready/occupied; --card only quiescent.
 
 Exact pytest/dummy flags/twelve environments in AGENTS. Fresh isolated Python3.12 and current declared dependencies; check private-header absence only, never copy private files/environments. Loopback permitted; old17 sandbox failures are not product defects. All hardware outcomes stay pending. Coordination suite30 tests; plan67 cards/all21 lane-pair overlaps zero. Q001–3 physical/GUI, Q004 firmware diagnostic delivery, Q005 optional route registration, Q006 client diagnostics, Q007 camera boot, Q008 timing projection, Q009 config client exposure, Q010 legacy mapping migration.
-
