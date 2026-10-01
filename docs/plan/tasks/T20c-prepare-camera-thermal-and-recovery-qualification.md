@@ -1,6 +1,6 @@
 # T20c – Prepare camera thermal and recovery qualification
 
-Status: ready | Lane: camera | Branch: task/T20c
+Status: in-progress | Lane: camera | Branch: task/T20c
 Depends on: T20b
 Original task: 20
 
@@ -75,4 +75,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Physical outcomes remain unvalidated; tooling and procedures only.
-- Branch state: `task/T20c` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T20c` from main `c29bf516a81b85a49569da6a2509e1a2f9ec01de` at `/Users/gbernal/dev/RRV2-T20c`. Start commit contains coordination only; no implementation yet.
