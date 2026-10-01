@@ -1,6 +1,6 @@
 # T12b – Implement time domains odometry gaps and frames
 
-Status: done | Lane: mapping | Branch: task/T12b
+Status: in-progress | Lane: mapping | Branch: task/T12b
 Depends on: T12a, T21b, T21d, T05a
 Original task: 12
 
@@ -141,3 +141,7 @@ M1 status: in-progress; original accepted baseline remains done.
 
 - M3 provider merge a368dc59bf6d1c9ab6f3a6becaaf1251169cd076 resolves the required composition seam. Implement actual owner algorithms and exact quality gating, not an inert scaffold. Shared runtime/fixtures remain read-only; request exact changes if a real contract mismatch remains.
 - Keep invalid-localization reset stopped/current/fresh-zero-output-gated. Broader reset-during-any-motion behavior remains T05b; exact old shared characterizations still apply until its real async set_demand lands. Actual new-anchor restoration cannot be inferred from reset callback success. Preserve original accepted typed time/frame behavior.
+
+### M1 serialized resumption
+
+- Root reattached fully merged task/T12b and fast-forwarded to main `a7f559b6175ae1bbc6edb9e2d0c674657ade23a4`; mapping lease reserved. T07b/T05b remain QUIESCENT. Initial proof archived T12b-initial.json; only M1 assigned now. Fresh isolated environment required.
