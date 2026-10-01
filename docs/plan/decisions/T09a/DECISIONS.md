@@ -3,3 +3,16 @@
 Append-only task-local inbox. No implementation decisions recorded yet.
 
 Use `date | ID | decision | rationale | affected contracts | status`. The integrator alone appends accepted entries, with task/commit provenance, to `docs/plan/DECISIONS.md`. Never edit another task's inbox or the canonical log from this task branch.
+
+
+## T09a-D1 — bounded queue checkpoint (proposed, implementation not yet accepted)
+
+Use a fixed8192-byte payload arena plus one4130-byte encoded active frame and64 fixed descriptors. Admit at most8192 remaining wire bytes/64 records, with4130 bytes/32 slots unavailable to ordinary telemetry/logs. Coalesce only complete unsent STATE, IMU, and ToF per sensor; rejected replacement leaves prior record intact. Control is FIFO/first at frame boundaries; active bytes and sequence survive EAGAIN/partial sends. Real device policy emits sequence0 templates; assign the next transport sequence at selection. Any explicit nonzero sequence must already match the next sequence and keeps its uptime; never silently rewrite a protocol reservation. Payload correlation/acquisition stamps remain byte-exact. Exhausted control storage fails closed instead of silently losing required replies.
+
+## T09a-D2 — retained local diagnostics over existing LOG (proposed)
+
+RRD1 numeric-only records retain original robot/boot/session/event/time/category/reason/source/detail/code/reset/metrics and optional timestamps inside the body. A loss interval is boot-scoped/session0 and explicitly reports retained event-ID loss plus ingress/eviction totals. The current envelope never supplies historical identity. One pending replay LOG, at most one admission per250ms, cursor advances only after full socket handoff; reconnect restarts retained replay, intentionally permitting identifiable duplicate boot/event IDs. Active partial records remain pinned. At most four noncontrol selections precede a queued diagnostic service opportunity; urgent control always wins. Replay may evict whole unsent telemetry/ordinary LOG to gain admission, counting drops without creating recursive diagnostic events. `delivery_dropped` is a separately named current delivery-side counter, never a rewritten historical metric. This is bounded best-effort operator delivery, not durable host receipt or an unnegotiated HEALTH extension.
+
+## T09a-D3 — strict shared characterization migration requested
+
+REQ-T09a-1 asks the existing contracts owner to migrate only the foundation completion final-position assumption under explicit queue version1. Exact completion bytes, copied producer storage, correlation, control order, contiguous sequence and stale-session rejection remain mandatory. No shared assertion or provider interface changed by this lane. Full regression/build acceptance is pending provider resolution and author completion.

@@ -45,6 +45,6 @@ const char *sdkSymbol(const Event &); // fixed allowlist only; unknown codes rem
 void start(uint64_t boot_id, uint64_t robot_id);
 void poll();
 void session(uint32_t session_id);
-void queue(uint32_t bytes, uint64_t dropped_frames);
+void queue(uint32_t bytes, uint64_t dropped_frames, bool report_drop = true);
 void record(Detail, uint8_t source, uint8_t reason, int32_t sdk_code = 0);
 }
