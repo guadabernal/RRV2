@@ -6,6 +6,7 @@
 #include "protocol/session.h"
 #include "network/fleet_network.cpp"
 #include "app/runtime.cpp"
+#include "heartbeat_expectations.h"
 uint32_t nowMs=100;
 Esp ESP; Wifi WiFi; Ota ArduinoOTA; SerialPort Serial;
 static std::deque<uint8_t> incoming;
@@ -126,10 +127,10 @@ int main(int argc,char**argv){
   auto hello=frames();assert(hello.size()==1&&hello[0].version==1&&hello[0].kind==1&&hello[0].size==84);
   const uint32_t advertised=fleet::get(hello[0].payload,4);
 #if RRV2_PROTOCOL_MODE
-  assert(advertised==(7|fleet_contract::UPGRADE_CAPABILITY|(CAMERA_OV?fleet_contract::CAMERA_CAPABILITY:0)));
+  assert(advertised==fixture::helloCapabilities(7|fleet_contract::UPGRADE_CAPABILITY|(CAMERA_OV?fleet_contract::CAMERA_CAPABILITY:0)));
   assert(policy.receive_capacity()==4130);
 #else
-  assert(advertised==7&&policy.receive_capacity()==76);
+  assert(advertised==fixture::helloCapabilities(7)&&policy.receive_capacity()==76);
 #endif
   feed(command(0,1));poll();feed(command(2,2));poll();assert(configs==0&&drives==0);
   if(scenario=="legacy"||scenario=="required"){

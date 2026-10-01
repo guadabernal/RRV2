@@ -5,6 +5,7 @@
 #include <vector>
 #include "protocol/session.h"
 #include "network/fleet_network.cpp" // actual production caller; fake SDK only
+#include "../fixtures/wire/heartbeat_expectations.h"
 uint32_t nowMs=100;
 Esp ESP; Wifi WiFi; Ota ArduinoOTA;
 namespace fake {
@@ -144,7 +145,7 @@ constexpr uint32_t sendDeadlineMs = 5000, handshakeDeadlineMs = 4567;
   assert(policy.receive_capacity()==76);
   if(scenario=="legacy") {
     const auto hello=frames();assert(hello.size()==1 && hello[0].kind==fleet::HELLO && hello[0].size==84);
-    assert(fleet::get(hello[0].payload,4)==7 && memcmp(hello[0].payload+4,RRV2_FLEET_TOKEN,32)==0);
+    assert(fleet::get(hello[0].payload,4)==fixture::helloCapabilities(7) && memcmp(hello[0].payload+4,RRV2_FLEET_TOKEN,32)==0);
     welcome();feed(command(fleet::DRIVE,2));feed(command(fleet::DRIVE_SPEED,3));poll();
     assert(fake::drives==2 && fake::stops==1);
     feed(command(fleet::SENSORS,4));poll();assert(fleetSensorsWanted());
