@@ -293,7 +293,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T09b | network | todo | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
-| T05a | control | blocked | `task/T05a` | T04b, T21b, T21d |
+| T05a | control | in-progress | `task/T05a` | T04b, T21b, T21d |
 | T05b | control | todo | `task/T05b` | T05a |
 | T11a | control | todo | `task/T11a` | T05b |
 | T11b | control | todo | `task/T11b` | T11a |
@@ -304,7 +304,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T18d | control | todo | `task/T18d` | T18c |
 | T18e | control | todo | `task/T18e` | T18d |
 | T12a | mapping | done | `task/T12a` | T02g, T03b |
-| T12b | mapping | blocked | `task/T12b` | T12a, T21b, T21d |
+| T12b | mapping | in-progress | `task/T12b` | T12a, T21b, T21d |
 | T13a | mapping | todo | `task/T13a` | T12b, T11b |
 | T13b | mapping | todo | `task/T13b` | T13a |
 | T14a | mapping | todo | `task/T14a` | T15b |
@@ -315,7 +315,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T15a | mapping | todo | `task/T15a` | T13b |
 | T15b | mapping | todo | `task/T15b` | T15a |
 | T15c | mapping | todo | `task/T15c` | T14e |
-| T16a | navigation | in-progress | `task/T16a` | T02g, T03b |
+| T16a | navigation | review | `task/T16a` | T02g, T03b |
 | T16b | navigation | todo | `task/T16b` | T16a, T15c |
 | T16c | navigation | todo | `task/T16c` | T16b, T11c |
 | T17a | navigation | todo | `task/T17a` | T16c, T21b |

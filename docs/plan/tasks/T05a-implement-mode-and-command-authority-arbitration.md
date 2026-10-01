@@ -1,6 +1,6 @@
 # T05a – Implement mode and command authority arbitration
 
-Status: blocked | Lane: control | Branch: task/T05a
+Status: in-progress | Lane: control | Branch: task/T05a
 Depends on: T04b, T21b, T21d
 Original task: 5
 

@@ -1,6 +1,6 @@
 # T12b – Implement time domains odometry gaps and frames
 
-Status: blocked | Lane: mapping | Branch: task/T12b
+Status: in-progress | Lane: mapping | Branch: task/T12b
 Depends on: T12a, T21b, T21d
 Original task: 12
 
