@@ -170,8 +170,13 @@ protocol nor transport may convert successful queue admission to an active ACK.
 - `sample_stamp(kind:U8,sensor_index:U8,sample_seq:U32)->SampleStamp|None`
 
 `FeatureReplyBuffer` is caller-owned fixed storage for eight FeatureEvent values
-and 4096 total encoded bytes, with explicit count/used_bytes. Views borrow only
-for the callback; asynchronous owners copy within their separate admitted budgets.
+and 4096 total encoded bytes, with explicit count/used_bytes. Input views borrow only
+for the callback. Returned views must refer to caller-provided or owner-retained
+storage that remains alive and stable through the immediate synchronous consumer
+copy/encoding; returning pointers to stack temporaries is invalid. Copying a reply
+or disposition record does not copy its pointees. Before deferral, queuing, an
+await/drain barrier or producer-storage reuse, consumers copy backing content
+within their separately admitted byte budgets.
 One callback invocation returns ≤8 replies with combined encoded size≤4096;
 ordinary errors produce the documented typed rejection/ACK, while an invalid
 callback result closes/disarms. Synchronous firmware calls finish on the owning
