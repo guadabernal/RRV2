@@ -5,7 +5,8 @@ from collections import deque
 from dataclasses import dataclass, field
 import math
 
-from .odometry import Odometry, yaw_from_quat
+from .odometry import Odometry, count_delta, yaw_from_quat
+from rrv2.protocol.types import Code, Error, Ok
 
 # Explicit characterization marker: configured typed estimates are implemented.
 ESTIMATION_LIFECYCLE_VERSION = 1
@@ -23,6 +24,65 @@ class EstimationState:
     last_imu_at: float = 0
     imu_count: int = 0
     samples: deque = field(default_factory=lambda: deque(maxlen=40))
+
+    @property
+    def legacy_motion_unknown(self):
+        return getattr(self, '_legacy_unknown', False)
+
+    def inherit_legacy_gap(self, unknown):
+        if type(unknown) is not bool:
+            raise ValueError('invalid legacy quality')
+        if unknown:
+            self._legacy_unknown = True
+            self._legacy_restore_pending = False
+
+    def observe_legacy_state(self, profile, encoders, data, uptime_ms, now):
+        # Validate before any anchor/quality mutation; direct Odometry stays strict.
+        if (type(uptime_ms) is not int or not 0 <= uptime_ms < 2**32
+                or type(now) not in (int, float) or not math.isfinite(now) or now < 0
+                or any(type(data.get(k)) is not int or not -2**31 <= data[k] < 2**31
+                       for k in ('encoder_left', 'encoder_right', 'pwm_left', 'pwm_right'))):
+            return Error(Code.INVALID)
+        left, right = data['encoder_left'], data['encoder_right']
+        if not profile.calibrated or not encoders:
+            return Error(Code.NOT_READY) if self.legacy_motion_unknown else Ok(None)
+        previous = self.odom.previous
+        old_ms = previous[2] if previous is not None else getattr(self, '_legacy_uptime', None)
+        delta = None if old_ms is None else (uptime_ms - old_ms) & 0xffffffff
+        if delta is not None and not 0 < delta < 2**31:
+            return Error(Code.INVALID)
+        if previous is not None and profile.calibrated and encoders:
+            dl = count_delta(left, previous[0]) * math.pi * profile.wheel_diameter_left_m / profile.counts_per_rev_left
+            dr = count_delta(right, previous[1]) * math.pi * profile.wheel_diameter_right_m / profile.counts_per_rev_right
+            if max(abs(dl), abs(dr)) > profile.wheel_speed_at_full_pwm_mps * delta / 1000 * 2 + .005:
+                return Error(Code.INVALID)
+        gap = previous is not None and delta > 2000
+        restoring = getattr(self, '_legacy_restore_pending', False)
+        if profile.calibrated and encoders:
+            if gap or self.legacy_motion_unknown and not restoring:
+                self.odom.previous = (left, right, uptime_ms)
+                self.odom.previous_yaw = None
+                self._legacy_unknown = True
+            else:
+                # A reset prepares a fresh Odometry: this is a real first anchor,
+                # not integration of displacement or yaw across the missing span.
+                self.update_odometry(profile, encoders, data, uptime_ms, now)
+                if restoring:
+                    self._legacy_unknown = False
+                    self._legacy_restore_pending = False
+        self._legacy_uptime = uptime_ms
+        return Error(Code.NOT_READY) if self.legacy_motion_unknown else Ok(None)
+
+    def prepare_legacy_reset(self, profile):
+        replacement = Odometry(profile)
+        unknown = self.legacy_motion_unknown
+        def commit():
+            self.odom = replacement
+            self._legacy_unknown = unknown
+            self._legacy_restore_pending = unknown
+            if not unknown:
+                self._legacy_uptime = None
+        return commit
 
     def bind_record_sink(self, write):
         if getattr(self, '_record_sink', None) is not None or not callable(write):

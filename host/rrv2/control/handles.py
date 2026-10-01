@@ -63,3 +63,16 @@ def _protocol_identity(handle):
 
 
 ControlHandle.protocol_identity = property(_protocol_identity)
+
+
+def _legacy_motion_unknown(handle):
+    try:
+        value = handle.read('legacy_motion_unknown')
+    except KeyError:
+        return False  # explicit older injected reader adapter
+    if type(value) is not bool:
+        raise ValueError('invalid legacy localization quality')
+    return value
+
+
+ControlHandle.legacy_motion_unknown = property(_legacy_motion_unknown)

@@ -520,3 +520,273 @@ def test_real_runtime_tof_without_history_then_valid_projection_keeps_connection
             assert not s.ready
         finally:r.feed_eof();await t;await server.close()
     asyncio.run(run())
+
+# M1: actual legacy owner and composition; no fake localization-quality owner.
+from dataclasses import asdict
+import time
+from rrv2.config import Profile, ExploreConfig
+from rrv2.estimation.odometry import Odometry
+from rrv2.estimation.state import EstimationState
+from rrv2.runtime.session import Session
+from rrv2.navigation import Waypoint
+from rrv2.control.exploration import Explorer
+from peers import Peer, Writer
+
+
+def legacy_data(count=0, pwm=0):
+    return dict(encoder_left=count, encoder_right=count, pwm_left=pwm, pwm_right=pwm)
+
+
+@pytest.mark.parametrize('start', [100, 0xfffff800])
+def test_m1_gap_preserves_pose_and_requires_reset_plus_new_anchor(start):
+    p=Profile(calibrated=True); state=EstimationState(Odometry(p))
+    assert state.observe_legacy_state(p,True,legacy_data(),start,1)==Ok(None)
+    assert state.observe_legacy_state(p,True,legacy_data(10),(start+100)&0xffffffff,1.1)==Ok(None)
+    pose=asdict(state.odom.pose); steps=(state.odom.encoder_steps,state.odom.imu_steps)
+    for delta,count in [(3100,100),(3200,110),(3300,120)]:
+        assert state.observe_legacy_state(p,True,legacy_data(count),(start+delta)&0xffffffff,2)==Error(Code.NOT_READY)
+        assert asdict(state.odom.pose)==pose and (state.odom.encoder_steps,state.odom.imu_steps)==steps
+        assert state.odom.previous_yaw is None
+    state.inherit_legacy_gap(False); assert state.legacy_motion_unknown
+    commit=state.prepare_legacy_reset(p)
+    assert asdict(state.odom.pose)==pose
+    commit(); assert state.legacy_motion_unknown and state.odom.previous is None
+    assert state.observe_legacy_state(p,True,legacy_data(120),(start+3300)&0xffffffff,3)==Error(Code.INVALID)
+    assert state.legacy_motion_unknown and state.odom.previous is None
+    assert state.observe_legacy_state(p,True,legacy_data(130),(start+3400)&0xffffffff,3.1)==Ok(None)
+    assert not state.legacy_motion_unknown and asdict(state.odom.pose)==dict(x_m=0.,y_m=0.,heading_rad=0.)
+
+
+@pytest.mark.parametrize('delta,count', [(0,0),(-1,0),(2**31,0),(2**31+1,0),(3000,2**30),(100,2**30)])
+def test_m1_rejected_gap_candidate_is_atomic_and_direct_odometry_remains_strict(delta,count):
+    p=Profile(calibrated=True); state=EstimationState(Odometry(p))
+    state.observe_legacy_state(p,True,legacy_data(),100,1)
+    before=dict(state.odom.__dict__)
+    assert state.observe_legacy_state(p,True,legacy_data(count),(100+delta)&0xffffffff,2)==Error(Code.INVALID)
+    assert state.odom.__dict__==before and not state.legacy_motion_unknown
+    with pytest.raises(ValueError): state.odom.update(0,0,3100)
+    assert state.odom.__dict__==before
+
+
+@pytest.mark.parametrize('calibrated,encoders', [(False,True),(True,False),(False,False)])
+def test_m1_non_odometry_legacy_paths_keep_timestamp_compatibility(calibrated,encoders):
+    p=Profile(calibrated=calibrated); state=EstimationState(Odometry(p))
+    for stamp in [100,100,99,0xffffffff,0]:
+        assert state.observe_legacy_state(p,encoders,legacy_data(),stamp,1)==Ok(None)
+        assert state.odom.previous is None and not state.legacy_motion_unknown
+    state.inherit_legacy_gap(True)
+    assert state.observe_legacy_state(p,encoders,legacy_data(),0,2)==Error(Code.NOT_READY)
+    state.prepare_legacy_reset(p)()
+    assert state.observe_legacy_state(p,encoders,legacy_data(),0,3)==Error(Code.NOT_READY)
+
+
+@pytest.fixture
+def legacy_runtime(tmp_path):
+    server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+    s=Session(1,7,Writer(),Profile(calibrated=True),15,'fake','127.0.0.1',1,100,ready=True,speed_mode=True)
+    server.sessions[s.key]=s
+    yield server,s
+    server.recorder.close()
+
+
+async def legacy_state(server,s,uptime=100,count=0,pwm=0):
+    packet=wire.Packet(wire.STATE,s.robot_id,s.session_id,5,uptime,
+                       wire.STATE_DATA.pack(count,count,pwm,pwm,-50,0,10000,0))
+    result=await server._receive_state(s,packet,time.monotonic())
+    server._record_received(s,packet,result)
+    return result
+
+
+@pytest.mark.parametrize('motion',['waypoint','explore','stopping','idle'])
+def test_m1_real_runtime_gap_keeps_raw_telemetry_faults_once_and_blocks_projection(legacy_runtime,motion):
+    async def run():
+        server,s=legacy_runtime; commands=[]
+        async def send(handle,op,*args,**kwargs): commands.append(op)
+        server._send=send
+        await legacy_state(server,s,100); await legacy_state(server,s,200,10)
+        if motion=='explore':s.explorer=Explorer(ExploreConfig(),.14)
+        elif motion!='idle':s.goal=Waypoint(.5,0,time.monotonic(),status='stopping' if motion=='stopping' else 'moving')
+        s.resume_explore=ExploreConfig();s.explore_faulted=ExploreConfig();s.resume_sensors=True
+        before=asdict(s.odom.pose); trajectory=list(s.trajectory); history=list(s.map.poses)
+        await legacy_state(server,s,3200,100)
+        for stamp in [3300,3400]:
+            await legacy_state(server,s,stamp,110)
+            frame=sample(snapshot(),kind='imu',yaw=.4).payload
+            await server._receive_imu(s,wire.Packet(wire.IMU,1,7,8,stamp,frame),time.monotonic())
+            frame=sample(snapshot(),kind='tof').payload
+            await server._receive_tof(s,wire.Packet(wire.TOF,1,7,9,stamp,frame),time.monotonic())
+        assert s.connected and s.ready and s.uptime_ms==3400 and s.state['encoder_left']==110
+        assert s.last_state_at>0 and s.imu_count==2 and s.tofs
+        assert s.estimation.legacy_motion_unknown and asdict(s.odom.pose)==before
+        assert list(s.trajectory)==trajectory and list(s.map.poses)==history and s.map.frames==0
+        assert commands.count(wire.STOP)==(0 if motion=='idle' else 1)
+        assert s.status=='fault' and not s.control.acknowledgment_fault
+        assert s.explorer is None and s.resume_explore is None and s.explore_faulted is None and not s.resume_sensors
+        if s.goal:assert s.goal.status=='fault'
+        for action in [lambda:server.waypoint(s.key,.5,0),lambda:server.explore([s.key])]:
+            with pytest.raises(ValueError,match='unknown displacement'):await action()
+        view=server.snapshot()['robots'][0]
+        assert view['pose'] is None and view['goal_error_m'] is None and view['odometry_status']=='unknown-displacement'
+    asyncio.run(run())
+
+
+def test_m1_real_reset_atomic_failure_fresh_stopped_restore_and_new_anchor(legacy_runtime,monkeypatch):
+    async def run():
+        server,s=legacy_runtime
+        await legacy_state(server,s); await legacy_state(server,s,3100,100)
+        original=(s.odom,s.map,s.trajectory,getattr(s,'_map_query_generation',None))
+        for failure in ['moving','stale','outputs','pending','allocation']:
+            s.goal=None;s.state['pwm_left']=0;s.pending.clear();s.last_state_at=time.monotonic()
+            if failure=='moving':s.goal=Waypoint(.5,0,time.monotonic())
+            if failure=='stale':s.last_state_at-=1
+            if failure=='outputs':s.state['pwm_left']=1
+            if failure=='pending':s.pending[1]=(wire.STOP,time.monotonic(),'')
+            with monkeypatch.context() as patch:
+                if failure=='allocation':
+                    def fail(*args):raise MemoryError('synthetic')
+                    patch.setattr(s.mapping,'prepare_reset',fail)
+                with pytest.raises((ValueError,MemoryError)):await server.reset_map(s.key)
+            assert (s.odom,s.map,s.trajectory,getattr(s,'_map_query_generation',None))==original
+            assert s.estimation.legacy_motion_unknown
+        s.goal=None;s.pending.clear();s.last_state_at=time.monotonic()
+        await server.reset_map(s.key)
+        assert s.odom is not original[0] and s.map is not original[1] and s.trajectory is not original[2]
+        assert not s.trajectory and s.odom.previous is None and s.estimation.legacy_motion_unknown
+        with pytest.raises(ValueError,match='unknown displacement'):await server.waypoint(s.key,.5,0)
+        await server._receive_imu(s,wire.Packet(wire.IMU,1,7,9,3200,sample(snapshot(),kind='imu').payload),time.monotonic())
+        assert s.estimation.legacy_motion_unknown
+        await legacy_state(server,s,3200,110)
+        assert not s.estimation.legacy_motion_unknown and asdict(s.odom.pose)==dict(x_m=0.,y_m=0.,heading_rad=0.)
+        assert s.goal is None and s.explorer is None and not s.resume_explore
+        server.control._can_move(server._control_handle(s))
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('reused', [True,False])
+def test_m1_reconnect_inherits_negative_quality_and_old_callbacks_cannot_start_successor(legacy_runtime,reused):
+    async def run():
+        server,old=legacy_runtime
+        await legacy_state(server,old);await legacy_state(server,old,3100,100)
+        handle=server._control_handle(old);old.connected=False
+        old.resume_explore=old.explore_faulted=ExploreConfig();old.resume_sensors=True
+        new=Session(1,7 if reused else 8,Writer(),old.profile,15,'fake','127.0.0.1',1,3200,ready=True,speed_mode=True)
+        assert server._prepare_session(new,old,wire.Packet(wire.HELLO,1,new.session_id,1,3200,b''))
+        server.registry.register(new)
+        assert new.estimation.legacy_motion_unknown and new.resume_explore is None
+        await legacy_state(server,new,3300,110)
+        assert new.estimation.legacy_motion_unknown
+        await server.control._resume_explore(handle,ExploreConfig())
+        await server.control.state_received(handle,legacy_data())
+        await server.control.acknowledged(handle,1,0,wire.CONFIG,'profile')
+        with pytest.raises(ValueError,match='stale'):handle.reset()
+        assert new.explorer is None and new.goal is None and new.estimation.legacy_motion_unknown
+        assert not new.writer.frames and not new.writer.closed
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('kind',['waypoint','explore'])
+@pytest.mark.parametrize('change',['gap','replacement','gap_reset_anchor'])
+def test_m1_admission_rechecks_quality_and_generation_after_sensor_await(legacy_runtime,kind,change):
+    async def run():
+        server,s=legacy_runtime
+        await legacy_state(server,s);s.tof_at={i:time.monotonic() for i in range(3)}
+        entered=asyncio.Event();gate=asyncio.Event()
+        async def send(handle,op,*args,**kwargs):
+            if op==wire.SENSORS:entered.set();await gate.wait()
+        server._send=send
+        task=asyncio.create_task(server.waypoint(s.key,.5,0) if kind=='waypoint' else server.explore([s.key]))
+        await entered.wait()
+        if change=='replacement':
+            new=Session(1,7,Writer(),s.profile,15,'new','fake',1,100,ready=True,speed_mode=True)
+            server.registry.register(new)
+        else:
+            await legacy_state(server,s,3100,100)
+            if change=='gap_reset_anchor':
+                await server.reset_map(s.key);await legacy_state(server,s,3200,110)
+                assert not s.estimation.legacy_motion_unknown
+        gate.set()
+        with pytest.raises(ValueError):await task
+        assert s.goal is None and s.explorer is None
+        current=server.sessions[s.key]
+        assert current.goal is None and current.explorer is None
+    asyncio.run(run())
+
+
+def test_m1_scheduled_resume_captured_before_first_gap_cannot_run_after_recovery(legacy_runtime,monkeypatch):
+    async def run():
+        server,s=legacy_runtime;await legacy_state(server,s)
+        s.resume_explore=ExploreConfig();scheduled=[]
+        with monkeypatch.context() as patch:
+            patch.setattr('rrv2.control.mission.asyncio.create_task',lambda coroutine:scheduled.append(coroutine))
+            await server.control.acknowledged(server._control_handle(s),1,0,wire.CONFIG,'profile')
+        assert len(scheduled)==1 and s.control.localization_token is None
+        await legacy_state(server,s,3100,100)
+        await server.reset_map(s.key);await legacy_state(server,s,3200,110)
+        assert not s.estimation.legacy_motion_unknown
+        await scheduled[0]
+        assert s.explorer is None and not s.writer.frames and not s.writer.closed
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('mode',['controller','explore_step'])
+def test_m1_active_control_checks_quality_even_before_next_state_callback(legacy_runtime,mode):
+    async def run():
+        server,s=legacy_runtime;await legacy_state(server,s)
+        commands=[]
+        async def send(handle,op,*args,**kwargs):commands.append(op)
+        server._send=send
+        s.estimation.inherit_legacy_gap(True)
+        if mode=='controller':s.goal=Waypoint(.5,0,time.monotonic())
+        else:s.explorer=Explorer(ExploreConfig(),.14)
+        task=asyncio.create_task(server._controller(s))
+        try:
+            if mode=='explore_step':await server._explore_step(s,time.monotonic())
+            await asyncio.sleep(.16)
+            assert commands.count(wire.STOP)==1 and not any(op in (wire.DRIVE,wire.DRIVE_SPEED) for op in commands)
+            assert not s.writer.closed and s.status=='fault' and s.explorer is None
+        finally:task.cancel();await asyncio.gather(task,return_exceptions=True)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('field,value',[('encoder_left',True),('encoder_right',2**31),('pwm_left',None)])
+def test_m1_malformed_state_shape_cannot_latch_or_reanchor(field,value):
+    p=Profile(calibrated=True);state=EstimationState(Odometry(p))
+    state.observe_legacy_state(p,True,legacy_data(),100,1)
+    data=legacy_data();data[field]=value
+    assert state.observe_legacy_state(p,True,data,3100,2)==Error(Code.INVALID)
+    assert state.odom.previous==(0,0,100) and not state.legacy_motion_unknown
+
+
+def test_m1_real_transport_live_imu_three_second_state_gap_and_invalid_followup(tmp_path):
+    async def run():
+        p=Peer();profile=Profile(calibrated=True)
+        server=FleetServer(DEMO_TOKEN,{wire.robot_key(1):profile},capture_dir=tmp_path)
+        reader,writer=asyncio.StreamReader(),Writer();task=asyncio.create_task(server._accept(reader,writer))
+        reader.feed_data(p.hello(DEMO_TOKEN.encode(),capabilities=15).encode())
+        try:
+            await until(lambda:len(writer.frames)==1)
+            reader.feed_data(p.ack(2,1).encode());await until(lambda:len(writer.frames)==2)
+            reader.feed_data(p.ack(3,2).encode()+p.frame(wire.STATE,4,wire.STATE_DATA.pack(0,0,0,0,-50,0,10000,0),100).encode())
+            s=server.sessions[wire.robot_key(1)]
+            await until(lambda:s.odom.previous is not None)
+            seq=5;first_arrival=s.last_state_at
+            for n in range(30):
+                reader.feed_data(p.frame(wire.IMU,seq,sample(snapshot(),kind='imu').payload,100+n*100).encode())
+                seq+=1;await asyncio.sleep(.1)
+                assert not writer.closed and s.last_state_at==first_arrival
+            reader.feed_data(p.frame(wire.STATE,seq,wire.STATE_DATA.pack(100,100,0,0,-50,0,10000,0),3100).encode());seq+=1
+            await until(lambda:s.estimation.legacy_motion_unknown or writer.closed)
+            assert not writer.closed and s.ready and s.uptime_ms==3100 and s.imu_count==30
+            reader.feed_data(p.frame(wire.TOF,seq,sample(snapshot(),kind='tof').payload,3200).encode());seq+=1
+            reader.feed_data(p.frame(wire.STATE,seq,wire.STATE_DATA.pack(110,110,0,0,-50,0,10000,0),3200).encode());seq+=1
+            await until(lambda:s.uptime_ms==3200 or writer.closed)
+            assert not writer.closed and s.map.frames==0 and len(s.trajectory)==1
+            rows=[json.loads(line) for line in server.recorder.path.read_text().splitlines()]
+            after=[r for r in rows if r.get('event')=='rx' and r.get('uptime_ms',0)>=3100]
+            assert after and all(r['pose'] is None and r['odometry_status']=='unknown-displacement' for r in after)
+            before=s.odom.previous
+            reader.feed_data(p.frame(wire.STATE,seq,wire.STATE_DATA.pack(2**30,2**30,0,0,-50,0,10000,0),3300).encode())
+            await until(lambda:writer.closed)
+            assert s.odom.previous==before and s.estimation.legacy_motion_unknown
+        finally:reader.feed_eof();await task;await server.close()
+    asyncio.run(run())

@@ -21,6 +21,8 @@ from rrv2.protocol.features import ConfigResult, Sample, Event, CommandResult
 
 from rrv2.protocol.types import Code, Error, Ok, ReadOnlyJSON, freeze_json, uint, Identity, Revision
 
+_NO_LOCALIZATION_TOKEN = object()
+
 
 @dataclass(frozen=True)
 class ServiceCommand:
@@ -231,7 +233,7 @@ class MissionControl:
         s.event(text)
 
     def prepare_reconnect(self, s, previous: ControlState):
-        if s.config_snapshot is not None or previous.acknowledgment_fault:
+        if s.config_snapshot is not None or previous.acknowledgment_fault or s.legacy_motion_unknown or previous.localization_fault:
             s.control.resume_explore=None;s.control.resume_sensors=False
             return
         s.control.resume_explore = previous.explorer.cfg if previous.explorer else previous.explore_faulted
@@ -289,7 +291,37 @@ class MissionControl:
             s.control.goal.status, s.control.goal.reason = "fault", "connection lost"
         self.event(s, "offline; a waypoint will not resume, an exploration resumes if the robot is back within a minute")
 
+    def _check_localization(self, s, token=_NO_LOCALIZATION_TOKEN):
+        current = self.sessions.get(s.key)
+        if (current is None or current.control is not s.control or not s.connected
+                or token is not _NO_LOCALIZATION_TOKEN and token is not s.control.localization_token):
+            raise ValueError('stale localization admission')
+        if s.legacy_motion_unknown:
+            raise ValueError('unknown displacement; stopped origin reset required')
+
+    async def _localization_hold(self, s):
+        current = self.sessions.get(s.key)
+        if current is None or current.control is not s.control or not s.connected:
+            return
+        s.control.resume_explore = s.control.explore_faulted = None
+        s.control.resume_sensors = False
+        if s.control.localization_fault:
+            return
+        s.control.localization_fault = True
+        s.control.localization_token = object()
+        moving = s.control.explorer is not None or (s.control.goal and s.control.goal.status in ('moving', 'stopping'))
+        s.control.status = 'fault'
+        if moving:
+            try:
+                await self.halt(s, 'unknown displacement; stopped origin reset required', 'fault')
+            except (OSError, ValueError, asyncio.TimeoutError):
+                pass  # one best-effort STOP; transport still owns connection death
+            finally:
+                s.control.resume_explore = s.control.explore_faulted = None
+                s.control.resume_sensors = False
+
     def _can_move(self, s: ControlHandle):
+        self._check_localization(s)
         if s.control.acknowledgment_fault:
             raise ValueError(f"{s.key}: command acknowledgment fault; motion inhibited")
         identity = getattr(s, 'protocol_identity', None)
@@ -332,6 +364,7 @@ class MissionControl:
         cfg = config
         if not keys or len(keys) != len(set(keys)):
             raise ValueError("select unique robots")
+        captured = {key: (self.sessions[key], self.sessions[key].control.localization_token) for key in keys}
         for key in keys:
             s = self.sessions[key]
             if cfg is None:
@@ -342,9 +375,14 @@ class MissionControl:
             if not s.control.speed_mode:
                 raise ValueError(f"{s.key}: exploration needs the firmware wheel-speed loop (profile speed_control)")
         for key in keys:
-            await self.set_sensors(self.sessions[key], True)
+            s, token = captured[key]
+            self._check_localization(s, token)
+            await self.set_sensors(s, True)
+            self._check_localization(s, token)
         deadline = time.monotonic() + 4.0
         while True:   # the sensors wake from sleep in a few hundred ms; wait for a fresh frame from each
+            for s, token in captured.values():
+                self._check_localization(s, token)
             now = time.monotonic()
             stale = [k for k in keys if any(age > cfg.stale_s for age in self._explore_inputs(self.sessions[k], cfg, now)[1])]
             if not stale:
@@ -355,6 +393,8 @@ class MissionControl:
                 raise ValueError(f"{stale[0]}: no fresh frame from every sensor the explorer uses")
             await asyncio.sleep(.1)
         now = time.monotonic()
+        for s, token in captured.values():
+            self._check_localization(s, token)
         for key in keys:
             s = self.sessions[key]
             s.control.goal = None
@@ -367,10 +407,12 @@ class MissionControl:
     async def waypoint(self, key: str, x_m: float, y_m: float):
         s = self.sessions[key]
         self._can_move(s)
+        token = s.control.localization_token
         pose = s.pose
         if not all(math.isfinite(v) for v in (x_m, y_m)) or not .03 <= math.hypot(x_m - pose.x_m, y_m - pose.y_m) <= 2:
             raise ValueError("waypoint must be finite and 0.03–2 m from the current local pose")
         await self.set_sensors(s, True)
+        self._check_localization(s, token)
         s.control.goal = Waypoint(x_m, y_m, time.monotonic())
         s.control.goal.initial_distance_m = s.control.goal.error(pose)
         s.control.last_change = [time.monotonic()] * 2
@@ -456,6 +498,12 @@ class MissionControl:
         try:
             while s.connected and not self.closing:
                 await asyncio.sleep(.05)
+                current = self.sessions.get(s.key)
+                if current is None or current.control is not s.control:
+                    return
+                if s.legacy_motion_unknown:
+                    await self._localization_hold(s)
+                    continue
                 now = time.monotonic()
                 # Motion freshness and peer liveness are independent. Latch
                 # this captured control generation once; transport owns death.
@@ -501,18 +549,27 @@ class MissionControl:
             self.event(s, f"controller stopped: {str(exc) or type(exc).__name__}")
             s.close()
 
-    async def _resume_explore(self, s: ControlHandle, cfg: ExploreConfig):
+    async def _resume_explore(self, s: ControlHandle, cfg: ExploreConfig, *, token=_NO_LOCALIZATION_TOKEN):
         try:
+            token = s.control.localization_token if token is _NO_LOCALIZATION_TOKEN else token
             for _ in range(30):                       # fresh state first (the explorer's preflight needs it)
+                self._check_localization(s, token)
                 if s.state and time.monotonic() - s.last_state_at < .35:
                     break
                 await asyncio.sleep(.1)
+            self._check_localization(s, token)
             await self.explore([s.key], cfg)
             self.event(s, "exploration resumed after the reconnect")
         except (ValueError, OSError, asyncio.TimeoutError) as exc:
             self.event(s, f"exploration not resumed: {exc}")
 
     async def _explore_step(self, s: ControlHandle, now: float):
+        current = self.sessions.get(s.key)
+        if current is None or current.control is not s.control:
+            return
+        if s.legacy_motion_unknown:
+            await self._localization_hold(s)
+            return
         ex = s.control.explorer
         if now - s.last_state_at > .35:
             await self.halt(s, "telemetry timeout", "fault")
@@ -540,6 +597,11 @@ class MissionControl:
         if (current is None or current.control is not s.control or not s.connected
                 or s.control.acknowledgment_fault):
             return  # runtime retires that exact pending sequence; no late effects
+        if s.legacy_motion_unknown:
+            await self._localization_hold(s)
+            current = self.sessions.get(s.key)
+            if current is None or current.control is not s.control or not s.connected:
+                return
         s.control.last_command = f"{OP_NAMES[op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
         if result:
             if op == wire.SENSORS:
@@ -557,7 +619,7 @@ class MissionControl:
                 raise wire.WireError(f"command {command_seq} rejected: {result}")
         elif op == wire.WELCOME:
             s.mark_ready()
-            s.control.status = "idle" if s.profile.calibrated else "needs calibration"
+            s.control.status = 'fault' if s.legacy_motion_unknown else ("idle" if s.profile.calibrated else "needs calibration")
             if s.control.resume_sensors:
                 s.control.resume_sensors = False
                 await self.set_sensors(s, True)
@@ -569,7 +631,7 @@ class MissionControl:
             self.event(s, "wheel-speed control configured from the profile")
             if s.control.resume_explore is not None:
                 cfg, s.control.resume_explore = s.control.resume_explore, None
-                asyncio.create_task(self._resume_explore(s, cfg))
+                asyncio.create_task(self._resume_explore(s, cfg, token=s.control.localization_token))
 
     def observe_encoders(self, s, data, now):
         for i, name in enumerate(("encoder_left", "encoder_right")):
@@ -577,6 +639,13 @@ class MissionControl:
                 s.control.last_change[i] = now
 
     async def state_received(self, s, data):
+        current = self.sessions.get(s.key)
+        if current is None or current.control is not s.control:
+            return
+        if s.legacy_motion_unknown:
+            await self._localization_hold(s)
+            return
+        s.control.localization_fault = False
         if s.control.goal and s.control.goal.status == "stopping" and not any(data[k] for k in ("pwm_left", "pwm_right")):
             if not any(op == wire.STOP for op, _, _ in s.pending.values()):
                 s.control.goal.status = "reached" if s.control.goal.error(s.pose) <= s.profile.waypoint_tolerance_m else "fault"
