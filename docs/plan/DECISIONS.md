@@ -262,3 +262,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D124 (REQ-T04b-1, request11b9575): Extend the existing runtime activation callback with an explicitly supplied active snapshot/current identity while preserving the no-argument legacy path. Validate stopped/current/reentrancy constraints before atomic domain preparation/publication; control retains authenticated transaction/result correlation responsibility.
 
 - D125 (REQ-T20a-3, request4f71430): Execute the actual embedded camera page in Node.js for bounded polling/abort/recovery fault tests. Declare locally validated v26.5.0 as a test prerequisite in AGENTS and assign pinned clean-environment/CI provisioning to T21c; it adds no product runtime dependency and missing tools never silently skip coverage.
+
+- D126 (REQ-T21b-4, request99f5b0b): Align the foundation ownership characterization with the exact approved T21b transport query exception, requiring its completed T06b prerequisite. All other lane/shim rejection remains enforced; this grants no broader transport ownership.

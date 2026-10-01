@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-22 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a and T19b. Every accepted card was independently reviewed, rebased, fully tested and built for all twelve environments, ownership checked, merged and annotated. Clean worktrees were removed and leases released; branches remain for provenance. Canonical decisions run through D125.
+22 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a and T19b. Every accepted card was independently reviewed, rebased, fully tested and built for all twelve environments, ownership checked, merged and annotated. Clean worktrees were removed and leases released; branches remain for provenance. Canonical decisions run through D126.
 
 Latest accepted source is T06b `0762535a185ff93da8e2bceb1a5f82cffc1307fe`, merge `8a99a48e133a320b4dc53edb0e3a33a9af69dc9a`: **788 host tests passed**, 16 warnings, 103.66 seconds; all twelve firmware builds and ownership passed. The preceding T19b source `4f8d6a80c807c12e56ea2d70ad4b6de54efe1920`, merge `7710515a16958a26f5d77dc6af48d405d4b29116`, passed 759 tests and all builds. T04a source `15570c3d931d565f5baea765dab55524ed0b23cc`, merge `c61cfa44bbbc30faf0f6de800c99ed9439949797`, passed 691 tests/all builds. Persistent exact gate evidence lives in docs/plan/integration/<TaskID>.json and merged cards.
 
@@ -63,3 +63,6 @@ Use committed tools under scripts/agent, never /tmp copies. Read scripts/agent/R
 6. `scripts/agent/new-task.sh ID` serially reserves/creates an eligible task; publish ROADMAP in-progress and dispatch an existing worker. Never use both direct startup and helper for one task.
 
 `rrv2-plan-status.py` shows readiness/occupied lanes and updates ROADMAP; --card is only for quiescent authors. Coordination/helper tests total30; plan validator checks67 cards, original1–21 coverage, DAG, metadata, acceptance and overlap proof. Exact full host command/build flags remain in AGENTS. Fresh isolated environments use /Users/gbernal/.local/bin/uv, Python3.12 and declared requirements. Never copy ignored environments/private files. Check only private-header absence; all builds use non-operational credentials and never upload. Loopback permission is available here; historical17 sandbox failures are not product failures.
+
+
+T21b checkpoint76116b7 is QUIESCENT/clean, with896 passed and one stale boundary-test failure. All12 default and two opt-in builds passed. REQ4 receives only exact test_phase0_boundaries.py ownership and acceptance for the main-approved T21b transport query exception; rebase/resume and repeat full gates before review. This is pre-review compatibility work, not a failed submitted review. T12a now has59 new geometry tests plus37 unchanged characterizations passing, full author gates underway.
