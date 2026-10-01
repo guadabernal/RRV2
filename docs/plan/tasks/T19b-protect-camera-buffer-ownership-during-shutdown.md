@@ -1,6 +1,6 @@
 # T19b – Protect camera buffer ownership during shutdown
 
-Status: in-progress | Lane: camera | Branch: task/T19b
+Status: review | Lane: camera | Branch: task/T19b
 Depends on: T19a
 Original task: 19
 
@@ -75,9 +75,24 @@ Session boundary:
 
 ## Handoff Notes
 
-- Done: Read AGENTS/ROADMAP/card, camera/types contracts, accepted decisions/integration rules/source map/boundaries, actual camera source and SDK shape. Identified mandatory standalone Stamp mismatch and exact test adapter migrations before implementation. No implementation started.
-- Next: Integrator resolves exact owner amendment and contracts clarification/additive SDK adapter, rebases this quiescent branch and records main resolution SHAs; then implement one-slot generation-stamped leases, coherent snapshot, bounded queued drain and actual-source tests.
-- Gotchas: Do not invent fleet identity for local camera. Do not hide SDK fields behind production test fallbacks or weaken prior lifecycle assertions. T19a's existing idle-borrowed behavior must migrate explicitly. No tests/builds or physical claims yet for T19b.
-- Branch state: `task/T19b`, `/Users/gbernal/dev/RRV2-T19b`, base main `10c5c256ad676e38aacaa4a8a14acd5f88138608`; no implementation commit; intended clean tree after request commit. Outstanding REQ-T19b-1 and REQ-T19b-2. Author QUIESCENT.
+- Done: Implemented one explicit driver-backed FrameLease slot shared by public capture/release and HTTP delivery, nonreused lease IDs, separate capture-observation IDs, sensor generations, checked frame metadata/driver timestamps, absent optional fleet Stamp, atomic output-on-success, queued coalescing off/pause and two-second drain timeout without reclaiming borrowed memory. Stream continuation fences its original generation so pause cannot restart capture. Snapshot uses fixed atomic32 publication with three bounded attempts and an explicit unavailable marker. Preserved all prior lifecycle assertions and idle-since-return behavior; prior test edit is only the approved additive SDK adapter. Added 68 actual-source ownership tests and updated lifecycle docs/decision inbox. Author product checks all pass; submitted review, not done.
+- Next: Integrator reviews implementation `99234473eed85406070f5bff8f9a45e0ef372abb`, rebases onto current main, reruns the exact full gate and synchronized plan validator, then merges if accepted. T20a owns subsequent independent/adaptive delivery policy.
+- Gotchas: Snapshot failed/generation0/last_reason busy means unavailable; other zero fields must not be interpreted as sensor observations. Frame validation checks bounded JPEG framing, not a complete JPEG decode. SDK calls are not preempted; late returned frames are rejected and returned once. Off timeout retains the active driver/buffer until its owner releases; no physical shutdown or thermal guarantee is claimed. No fleet identity is fabricated and no hardware operated. Inherited optional Q005 HTTP route-registration hardening remains out of scope. Both requests resolved with main SHAs below; no unresolved owner/contract request.
+- Branch state: `task/T19b` at `/Users/gbernal/dev/RRV2-T19b`; original assignment base `10c5c256ad676e38aacaa4a8a14acd5f88138608`, rebased/resumed base main `3618ef8fcb362d7b03a9ed59702b8a5a13a13d5f`; implementation commit `99234473eed85406070f5bff8f9a45e0ef372abb`. No intended dirty/untracked files after this handoff commit; ignored local venv/build outputs only. All author test/build processes finished. Author QUIESCENT after handoff commit.
 
-Integrator resume annotation: requests resolved on main as specified above; branch rebased onto3618ef8. Original request-only handoff above is historical. Next: implement the existing acceptance criteria within the authoritative main Owns list, then replace handoff with exact implementation/check state. No new card or ownership widening authorized.
+### Author verification (2026-10-01)
+
+- Created isolated Python 3.12.13 environment with `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv`; installed declared requirements with `/Users/gbernal/.local/bin/uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`.
+- Exact full command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **759 passed, 16 warnings**, 123.71 seconds. Transient log `/tmp/rrv2-t19b-pytest.log`.
+- Focused same-flags run of `host/tests/camera/test_buffer_ownership.py host/tests/camera/test_lifecycle.py host/tests/foundation/test_firmware_lifecycle_seams.py`: **107 passed**, 10.02 seconds. New buffer tests contribute 68 cases: 33 scenarios each under DRAM/PSRAM ASan+UBSan, disabled build, and a ThreadSanitizer reader/writer stress run. Old camera/shared checks remain 39. Initial additive fake timestamp used a narrowing long-to-suseconds_t initializer on macOS; changed only that fake microsecond value to its bounded int representation, then all checks passed.
+- Tests cover immutable borrowed metadata/bytes during off/service; pause/drain with and without an intervening service tick; stale/double/wrong releases after reinit; full counters without wrap; byte limits and malformed/late metadata returned once; unchanged failure output; all three MJPEG send-failure stages; disconnect; generation-fenced pause; busy driver/release; unavailable publication fallback that changes no lifecycle/counters; and 10,000 capture/release iterations with concurrent coherent snapshot reads.
+- Confirmed private header absence with `test ! -e include/robot_local.h`, without reading/copying secrets. Build-only environment: `RRV2_OTA_PASSWORD=rrv2-build-check-only` and `PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'`.
+- `pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`: **all 12 SUCCESS**, 78.357 seconds, no upload target. Transient log `/tmp/rrv2-t19b-firmware.log`.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **30 passed**, 30.334 seconds.
+- `scripts/agent/check-ownership.sh T19b`: **PASS**, eight changed paths within main Owns. `git diff --check`: **PASS**.
+- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: expected branch-local **ERROR: ROADMAP/card metadata mismatch: T19b**, because base ROADMAP retains blocked while author status advances. This is not reported as a pass; the integrator runs the synchronized plan validator per AGENTS. No product check was skipped or waived.
+
+### Resolved request provenance
+
+- REQ-T19b-1 resolved by main `874888640d9f0331baf9ff36de1ed5b7ff2965c7`: narrow additive `test_lifecycle.py` SDK metadata/time adapter and lifecycle documentation ownership only. No edit to `lifecycle_harness.cpp` or new assertion-selection macro.
+- REQ-T19b-2 resolved by accepted T04a merge `c61cfa44bbbc30faf0f6de800c99ed9439949797`: native typed-output capture, mandatory truthful local acquisition ID/time, optional fleet Stamp and additive shared SDK fake. No shared protocol type or app wiring changes here.
