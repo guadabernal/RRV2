@@ -56,7 +56,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
-- Publish the sensors::snapshot(SensorSnapshot&, caller-capacity) equivalent of sensors.md at the acquisition boundary, with bounded caller-owned immutable sample backing, coherent config revision/acquisition stamps and no partial output on insufficient capacity. The exact overload must preserve the contract's bool snapshot interface. Add native consumer tests for capacity failure, stale/wrapped acquisition IDs, multiple independent snapshot readers and single I2C ownership; T13a may depend on this interface only after this card is done.
+- Publish sensors::snapshot(SensorSnapshot&) -> bool as specified in sensors.md at the acquisition boundary, with bounded caller-owned immutable sample backing, explicit capacity in the snapshot/storage contract, coherent config revision/acquisition stamps and no partial output on insufficient capacity. Add native consumer tests for capacity failure, stale/wrapped acquisition IDs, multiple independent snapshot readers and single I2C ownership; T13a may depend on this interface only after this card is done.
 - Inject delayed I2C calls and recovery failures; assert control/network consumers never block on driver locks.
 - Test one owner per bus, ordered config updates, sample timestamp semantics, and queue limits.
 - Keep real timing/bus stability claims pending hardware validation.
