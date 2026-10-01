@@ -404,3 +404,119 @@ def test_old_mapper_epoch_cannot_erase_current_map_or_history():
     current=mapping.map
     assert mapping.receive_feature(old,a)==Error(Code.STALE)
     assert mapping.map is current and mapping.frame_snapshot().odom.endswith(str(b.odom_epoch))
+
+
+def populated_mapping():
+    cfg=snapshot();est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg)
+    incoming=sample(cfg);estimate=est.observe(incoming).value
+    assert mapping.receive_feature(incoming,estimate)==Ok(None)
+    return cfg,est,mapping,incoming,estimate
+
+
+def assert_no_typed_mapping(mapping):
+    assert mapping.frame_snapshot() is None and mapping._history is None
+    assert mapping._typed_generation is None and mapping._observations=={}
+    assert not mapping._alignment_lost
+
+
+@pytest.mark.parametrize('replacement',['active','staged','absent','reset'])
+def test_mapping_publication_or_reset_retires_all_old_typed_metadata(replacement):
+    cfg,est,mapping,incoming,estimate=populated_mapping()
+    if replacement=='reset':mapping.reset(False)
+    else:
+        new=snapshot(epoch=2) if replacement=='active' else snapshot(active=False) if replacement=='staged' else None
+        before=mapping.__dict__.copy();commit=mapping.prepare_config(new)
+        assert mapping.__dict__==before
+        commit()
+    assert_no_typed_mapping(mapping)
+    assert mapping._retired_epoch==estimate.odom_epoch and not mapping.trajectory
+    if replacement in ('reset','active'):
+        active=mapping.config_snapshot
+        # Even re-publication of the prior revision cannot reopen retired epochs.
+        assert mapping.receive_feature(sample(active),replace(estimate,stamp=sample(active).stamp))==Error(Code.STALE)
+        fresh=create_estimator(active);new_sample=sample(active)
+        assert mapping.receive_feature(new_sample,fresh.observe(new_sample).value)==Ok(None)
+        assert mapping.frame_snapshot().odom.endswith(str(fresh.epoch))
+
+
+@pytest.mark.parametrize('operation',['publication','reset'])
+@pytest.mark.parametrize('fault',['geometry','allocation'])
+def test_failed_mapping_preflight_preserves_snapshots_history_and_trajectory(monkeypatch,operation,fault):
+    import rrv2.mapping.state as module
+    cfg,est,mapping,incoming,estimate=populated_mapping()
+    before=mapping.__dict__.copy();trajectory=tuple(mapping.trajectory);history=tuple(mapping._history.values)
+    def fail(*a,**kw):raise MemoryError('synthetic preflight')
+    monkeypatch.setattr(module,'geometry_from_snapshot' if fault=='geometry' else 'LiveMap',fail)
+    with pytest.raises(MemoryError):
+        if operation=='publication':mapping.prepare_config(snapshot(epoch=2))
+        else:mapping.reset(False)
+    assert mapping.__dict__==before
+    assert tuple(mapping.trajectory)==trajectory and tuple(mapping._history.values)==history
+    assert mapping.frame_snapshot() is before['_frames']
+
+
+def test_identical_snapshot_binding_preserves_current_typed_state():
+    cfg,est,mapping,_,_=populated_mapping();before=mapping.__dict__.copy()
+    mapping.bind_config(cfg)
+    assert mapping.__dict__==before
+
+
+def test_actual_runtime_publication_clears_frames_before_fresh_observation(tmp_path,monkeypatch):
+    cfg=snapshot();new=snapshot(epoch=2)
+    monkeypatch.setattr(config_runtime,'snapshot_for',lambda _:cfg)
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',1))
+        r,w,t=await connect(server)
+        try:
+            s=await finish_upgrade(server,r,w,features=1)
+            async def state(seq,n,config):
+                value=sample(config,n,1000000+n*100000,n*100)
+                r.feed_data(V.frame(2,seq,encode_measurement(2,value.payload,SampleStamp(n,value.stamp.acquired_us,config.revision))).encode())
+                await until(lambda:s.estimation.snapshot_estimate() is not None and s.estimation.snapshot_estimate().stamp.acquisition_id==n)
+            await state(8,1,cfg);old=s.estimation.snapshot_estimate();old_frames=s.mapping.frame_snapshot()
+            # Failure in mapping preparation leaves estimator publication untouched.
+            import rrv2.mapping.state as module
+            real=module.LiveMap
+            def fail(*a,**kw):raise MemoryError('synthetic allocation')
+            monkeypatch.setattr(module,'LiveMap',fail)
+            assert server._control_handle(s).activate_config(new,V.identity)==Error(Code.FAILED)
+            assert s.config_snapshot is cfg and s.estimation.snapshot_estimate() is old
+            assert s.mapping.frame_snapshot() is old_frames
+            monkeypatch.setattr(module,'LiveMap',real)
+            assert server._control_handle(s).activate_config(new,V.identity)==Ok(None)
+            assert s.estimation.snapshot_estimate() is None
+            assert_no_typed_mapping(s.mapping)
+            await state(9,2,new)
+            current=s.estimation.snapshot_estimate()
+            assert current.pose==Pose2(0.,0.,0.) and current.odom_epoch>old.odom_epoch
+            assert s.mapping.frame_snapshot().odom.endswith(str(current.odom_epoch))
+            assert not s.ready and s.controller is None
+        finally:r.feed_eof();await t;await server.close()
+    asyncio.run(run())
+
+
+def test_real_runtime_tof_without_history_then_valid_projection_keeps_connection(tmp_path,monkeypatch):
+    cfg=snapshot();monkeypatch.setattr(config_runtime,'snapshot_for',lambda _:cfg)
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',1))
+        r,w,t=await connect(server)
+        try:
+            s=await finish_upgrade(server,r,w,features=1)
+            seq=7
+            async def send(value):
+                nonlocal seq
+                seq+=1;kind=3 if value.kind=='tof' else 2
+                r.feed_data(V.frame(kind,seq,encode_measurement(kind,value.payload,SampleStamp(value.stamp.acquisition_id,value.stamp.acquired_us,cfg.revision))).encode())
+                await until(lambda:w.closed or s.rx_seq==seq)
+                assert not w.closed
+            await send(sample(cfg,kind='tof',us=900000))
+            assert s.estimation.snapshot_estimate() is None and s.mapping.frame_snapshot() is None
+            await send(sample(cfg,number=1,us=1000000))
+            await send(sample(cfg,number=2,us=1200000,counts=100))
+            await send(sample(cfg,kind='tof',number=2,us=950000))
+            assert s.mapping.map.frames==0
+            await send(sample(cfg,kind='tof',number=3,us=1100000))
+            assert s.mapping.map.frames==1 and s.mapping.frame_snapshot() is not None
+            assert not s.ready
+        finally:r.feed_eof();await t;await server.close()
+    asyncio.run(run())

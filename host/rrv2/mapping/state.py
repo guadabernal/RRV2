@@ -50,6 +50,8 @@ class MappingState:
         if stamp.acquired_us is None:
             return Error(Code.NOT_READY)
         generation = (stamp.identity, config.revision, estimate.odom_epoch)
+        if estimate.odom_epoch <= getattr(self, '_retired_epoch', 0):
+            return Error(Code.STALE)
         old_generation = getattr(self, '_typed_generation', None)
         if old_generation is not None and generation != old_generation and estimate.odom_epoch <= old_generation[2]:
             return Error(Code.STALE)
@@ -104,6 +106,21 @@ class MappingState:
                 self.record_result = Error(Code.FAILED)
         return Ok(None)
 
+    def _prepare_typed_clear(self):
+        # Allocate before any publication/reset mutation. Keep only a bounded
+        # high-water mark so a retired origin cannot be resurrected by replay.
+        generation = getattr(self, '_typed_generation', None)
+        floor = max(getattr(self, '_retired_epoch', 0), generation[2] if generation else 0)
+        observations = {}
+        def commit():
+            self._frames = None
+            self._history = None
+            self._typed_generation = None
+            self._observations = observations
+            self._alignment_lost = False
+            self._retired_epoch = floor
+        return commit
+
     def prepare_config(self, snapshot):
         # Prepare complete geometry/map before publication; commit only swaps pointers.
         from rrv2.config.snapshot import check_snapshot
@@ -112,7 +129,9 @@ class MappingState:
         geometry = geometry_from_snapshot(snapshot) if snapshot is not None else None
         replacement = self.map
         trajectory = self.trajectory
-        if configured and snapshot is not self.config_snapshot:
+        changed = configured and snapshot is not self.config_snapshot
+        clear_typed = self._prepare_typed_clear() if changed else None
+        if changed:
             replacement = (LiveMap(MapConfig(), geometry=geometry)
                            if snapshot is not None and snapshot.readiness == 'active' else None)
             trajectory = deque(maxlen=300)
@@ -121,6 +140,8 @@ class MappingState:
             self._configured_mode = configured
             self.map = replacement
             self.trajectory = trajectory
+            if clear_typed is not None:
+                clear_typed()
         return commit
 
     def bind_config(self, snapshot):
@@ -152,12 +173,17 @@ class MappingState:
             self.map, self.trajectory = previous.map, previous.trajectory
 
     def reset(self, calibrated):
-        self.trajectory.clear()
         if getattr(self, '_configured_mode', False):
-            self.map = (LiveMap(MapConfig(), geometry=geometry_from_snapshot(self.config_snapshot))
-                        if self._enabled(calibrated) else None)
+            replacement = (LiveMap(MapConfig(), geometry=geometry_from_snapshot(self.config_snapshot))
+                           if self._enabled(calibrated) else None)
         else:
-            self.map = LiveMap(MapConfig()) if calibrated else None
+            replacement = LiveMap(MapConfig()) if calibrated else None
+        clear_typed = self._prepare_typed_clear()
+        # Preserve legacy successful in-place clearing, but never clear before
+        # geometry/allocation preflight can fail.
+        self.trajectory.clear()
+        self.map = replacement
+        clear_typed()
 
     def observe_pose(self, uptime_ms, calibrated, encoders, pose):
         if self._enabled(calibrated) and encoders and self.map:
