@@ -61,6 +61,13 @@ Event sample() {
   return e;
 }
 int main(int argc, char **argv) {
+#if !defined(RRV2_NETWORK_DEADLINES_VERSION)
+  const uint32_t connectMs=1000, handshakeMs=2000, sendMs=1500;
+#elif RRV2_NETWORK_DEADLINES_VERSION == 1
+  const uint32_t connectMs=5000, handshakeMs=5000, sendMs=5000;
+#else
+#error Unsupported network deadline contract version
+#endif
   assert(argc == 2); const std::string mode = argv[1];
   if (mode == "ring" || mode == "zero" || mode == "budget" || mode == "isr") {
     const size_t capacity = mode == "zero" ? 0 : mode == "budget" ? 2 : 3;
@@ -115,8 +122,8 @@ int main(int argc, char **argv) {
   }
   assert(find(Detail::connect_attempt).reason == 1);
   if (mode == "connect-timeout") {
-    pollAt(1100); assert(connecting); pollAt(1101); assert(sock < 0);
-    assert(find(Detail::connect_timeout).reason == 3 && retryAt == 3101); return 0;
+    pollAt(100 + connectMs); assert(connecting); pollAt(101 + connectMs); assert(sock < 0);
+    assert(find(Detail::connect_timeout).reason == 3 && retryAt == 2101 + connectMs); return 0;
   }
   assert(sock >= 0 && !connecting);
   const uint32_t firstSession = guard.session;
@@ -216,13 +223,13 @@ int main(int argc, char **argv) {
   }
   if (mode == "send-stall") {
     guard.welcomed = true; sendError = EAGAIN; fleetSendLog(std::string(1500, 'q').c_str());
-    pollAt(1600); assert(sock >= 0); pollAt(1601); assert(sock < 0);
-    assert(find(Detail::send_stall).reason == 3 && retryAt == 3601); return 0;
+    pollAt(100 + sendMs); assert(sock >= 0); pollAt(101 + sendMs); assert(sock < 0);
+    assert(find(Detail::send_stall).reason == 3 && retryAt == 2101 + sendMs); return 0;
   }
   if (mode == "deadlines") {
-    pollAt(2100); assert(sock >= 0); pollAt(2101); assert(sock < 0);
-    assert(find(Detail::welcome_timeout).reason == 3 && retryAt == 4101);
-    pollAt(4100); assert(sock < 0); pollAt(4101); assert(sock >= 0);
+    pollAt(100 + handshakeMs); assert(sock >= 0); pollAt(101 + handshakeMs); assert(sock < 0);
+    assert(find(Detail::welcome_timeout).reason == 3 && retryAt == 2101 + handshakeMs);
+    pollAt(2100 + handshakeMs); assert(sock < 0); pollAt(2101 + handshakeMs); assert(sock >= 0);
     return 0;
   }
   if (mode == "redaction") {
