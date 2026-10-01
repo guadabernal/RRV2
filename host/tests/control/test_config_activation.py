@@ -220,7 +220,7 @@ extern Esp ESP;
     for name, content in files.items():
         (build / name).write_text(content)
     binary = build / 'sdk'
-    sources = ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'service.cpp']
+    sources = ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'service.cpp', 'arbiter.cpp']
     result = subprocess.run([shutil.which('clang++') or shutil.which('g++'), '-std=c++11',
         '-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations',
         '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-DRRV2_CONFIG_SDK_TEST',
@@ -826,7 +826,7 @@ inline bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp&){return 
         target = build/name; target.parent.mkdir(parents=True, exist_ok=True); target.write_text(content)
     source = build/'caller.cpp'; source.write_text(NATIVE_CONFIGURATION_CALLER)
     binary = build/'caller'
-    sources = ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp']
+    sources = ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp']
     result = subprocess.run([shutil.which('clang++') or shutil.which('g++'), '-std=c++11', '-O1',
         '-Wall','-Wextra','-Werror','-Wno-deprecated-declarations','-fsanitize=address,undefined',
         '-fno-omit-frame-pointer','-DRRV2_PROTOCOL_MODE=1','-DCAMERA_OV=0',

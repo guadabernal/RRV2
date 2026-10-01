@@ -7,6 +7,7 @@ constexpr size_t kDocumentBytes = 4608, kHistoryEntries = 32;
 constexpr size_t kInternalBudget = 49152, kValidationBudget = 16384;
 struct Values {
   uint32_t calibration_revision, connect_timeout_ms;
+  uint16_t remote_lease_ms, state_freshness_ms;
   int8_t motor_sign[2], encoder_sign[2];
   float kff, kp, ki;
   uint8_t min_pwm;

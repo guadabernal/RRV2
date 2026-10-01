@@ -12,6 +12,18 @@ void leaveConfiguration();
 void inhibitConfigurationMotion();
 bool captureMotorState(protocol::StateSample &);
 
+struct MotorDecision { bool stop=false, drive=false; int16_t left=0,right=0; uint16_t ms=0; };
+// Optional owner binding is inert until installed; absent binding rejects typed motion.
+struct AuthorityHooks {
+  protocol::Result (*request)(const protocol::FeatureRequest &,protocol::FeatureReplyBuffer &,bool,uint64_t,MotorDecision &);
+  void (*stop)(); bool (*tick)(uint64_t); void (*configured)(const configuration::Snapshot *);
+  void (*observe)(uint64_t,uint64_t); uint64_t (*now)();
+};
+void bindAuthority(AuthorityHooks);
+protocol::Result dispatchMotorAuthority(const protocol::FeatureRequest &,protocol::FeatureReplyBuffer &);
+void observeAuthorityState(uint64_t id,uint64_t at);
+protocol::Result withStoppedMotorProof(protocol::Result (*operation)(bool,void*),void *context);
+
 constexpr uint32_t kMotorMaxMs = 10000;
 
 // Composition calls these in order, with the legacy LED setup between them.

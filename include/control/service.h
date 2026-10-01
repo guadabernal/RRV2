@@ -1,7 +1,7 @@
 #pragma once
 #include "protocol/features.h"
-// Actual stopped configuration and truthful raw STATE owner support (bits 0|1).
-#define RRV2_CONTROL_CONFIG_FEATURES 0x00000003u
+// Actual stopped configuration, raw STATE, authority and correlated HEALTH (bits 0|1|2|3).
+#define RRV2_CONTROL_CONFIG_FEATURES 0x0000000fu
 namespace control {
 namespace configuration { struct Snapshot; }
 // Borrowed immutable active snapshot; valid until the next stopped activation.
@@ -12,4 +12,7 @@ protocol::Result dispatchFeature(const protocol::FeatureRequest &, protocol::Fea
 bool readRevision(protocol::Revision &);
 bool readPolicyConfig(protocol::PolicyConfig &);
 bool captureState(protocol::StateSample &);
+protocol::Result beginReset(protocol::ResetBarrier &);
+protocol::Result validateReset(const protocol::ResetBarrier &);
+protocol::Result finishReset(const protocol::ResetBarrier &,const protocol::Revision &);
 } // namespace control
