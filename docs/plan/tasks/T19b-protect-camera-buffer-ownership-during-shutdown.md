@@ -9,6 +9,8 @@ Owns (may edit):
 - `include/camera/**`
 - `host/tests/camera/test_buffer_ownership.py`
 - `host/tests/camera/buffer_harness.cpp`
+- `host/tests/camera/test_lifecycle.py`
+- `docs/camera/lifecycle.md`
 - `docs/plan/tasks/T19b-protect-camera-buffer-ownership-during-shutdown.md`
 - `docs/plan/decisions/T19b/DECISIONS.md`
 
@@ -54,6 +56,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 Acceptance criteria:
 - Test pause, idle timeout, send failure, disconnect, and reinit interleavings with outstanding buffers.
 - Assert each frame returned exactly once and no deinit while borrowed driver data is in use.
+- Preserve T19a idle timing: time since frame return controls idle shutdown; explicit requestOff/pause queues bounded drain. Prior lifecycle test changes are additive SDK metadata/time adapters only; preserve every existing behavior assertion.
 - Bound copies/queue memory and verify both PSRAM and no-PSRAM configurations compile.
 - Run the full tests and firmware build matrix from AGENTS.md; record commands, results, and any environmental blockers. A blocked check is not a pass.
 - `scripts/agent/check-ownership.sh T19b` succeeds; handoff and task-scoped decision notes are committed.
@@ -67,6 +70,7 @@ Session boundary:
 
 ## Blocked / Requests
 
+- Integrator REQ-T19b-1 resolution: exact prior camera test/docs paths granted above; no old harness assertion changes or lease-version selector are needed. Preserve idle-after-return semantics; explicit off/pause provides queued drain. REQ-T19b-2 contract/shared fake compatibility is assigned to existing T04a and remains pending its merge.
 - None at setup. Format new requests as `REQ-T19b-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
