@@ -598,3 +598,11 @@ Root reattached fully merged branch and fast-forwarded to main `1f196cd6bd86601f
 ### M11 independent acceptance
 
 Accepted merge `f1858adf1be860215305c5fddcc2db520ec3f9ef`, source `8e74e3adcd5629d00ebd3a84647f92bb831f816e`, tested main `7d5ad54b4a33e6a66a16d7b5ab30223e5108bf22`. Rootgate15898 passed2251host/16warnings413.27s, all12/ownership4 with stable clean refs. All4 submitted files byte-identical after clean rebase from author review098447a41e87319b07d40c1ad9cfeb93f7fcbb36. Fixture-only change; no new opt-in/production claim. CurrentT21d.json=M11, archivedM10andM10opt-in preserve priorproof. REQ-T09a-1 provider resolved; actual queue acceptance remains pending. No submitted correction quota used.
+
+## Supplemental M12 — priority-aware heartbeat fixture (in-progress)
+
+Resolve REQ-T09a-2 checkpoint48f223147290618fb686cce13c6f51a64af61c30. Initial/M1–M11 acceptance retained. T09a remains blocked/quiescent; T13a owns disjoint estimation paths.
+
+Exact editable scope: host/tests/fixtures/wire/native_callers.cpp heartbeat scenario only, strict queue-version selector and assertion helper; host/tests/contracts/test_network_queue_provider.py only independent helper/selector regressions; this card/inbox. No other historical Owns grant, production changes or unfinished queue imports. Preserve absent/0 exact final-frame assertion; only exact integer1 selects new-window semantics, malformed/unsupported values compile-fail.
+
+Acceptance: capture emitted-frame window before each injected heartbeat; require exactly one newly emitted ACK with exact original correlation/status/bytes/current v2 robot/boot/session identity and contiguous full transport sequence. Existing captureState=false permits no invented STATE. Only independently valid bounded/redacted UTF-8 LOG may trail the ACK. Preserve all six mode1/2 × controlfeatures0/3/15 cases and unchanged authentication, typedCalls/configs/drives/stops checks. Independent actual helper tests cover missing/duplicate/wrong correlation/status/identity/version/mutated ACK, reused old ACK outside window, unexpected/reordered frame, sequence gap, malformed/oversized/unredacted LOG; legacy rejects trailing LOG. Current-main fullhost/all12/coord/ownership independently pass before consumer resumption. No new card or product opt-in claim.
