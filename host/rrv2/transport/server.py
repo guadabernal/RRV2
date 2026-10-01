@@ -44,6 +44,8 @@ class TransportHooks:
     context: Callable | None = None
     effect: Callable | None = None
     features: Callable | None = None
+    prepare_recovery: Callable | None = None
+    recovered: Callable | None = None
 
 
 class ConnectionServer:
@@ -480,6 +482,18 @@ class ConnectionServer:
         binding = self._policies.get(id(s))
         return (s.connected and self.registry.sessions.get(s.key) is s and binding is not None
                 and binding[1] == identity and not binding[2])
+
+    def connection_generation(self, s):
+        """Retained current-object ownership only, including terminal cleanup.
+
+        This is not authentication, readiness, liveness or send permission.
+        """
+        link = self._links.get(id(s))
+        if (self.registry.sessions.get(s.key) is not s or id(s) not in self._policies
+                or link is None or type(link.generation) is not int
+                or not 0 < link.generation < 2**64):
+            return Error(Code.STALE)
+        return Ok(link.generation)
 
     def negotiated_identity(self, s):
         """Detached completion evidence for this exact current connection."""
