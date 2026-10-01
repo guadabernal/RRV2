@@ -1,60 +1,78 @@
 #include "sensors/service.h"
 #include "sensors/demand.h"
 #include "fleet_network.h"
-#include "esp32-hal-i2c.h"
+#include <atomic>
+#include <cstdarg>
+#include <ctype.h>
+#include <stdlib.h>
+#include <esp_timer.h>
 
-#define I2C_SDA_PIN   I2C1_SDA_PIN   // ToF bus, from the board file
-#define I2C_SCL_PIN   I2C1_SCL_PIN
 #ifndef I2C_HZ
-#define I2C_HZ        1000000UL   // fast-mode plus; three 8x8 frames per 100 ms do not fit at 400 kHz
+#define I2C_HZ 1000000UL
 #endif
 #define I2C_HZ_FALLBACK 400000UL
-#define WIRE_MAX_PACKET 128       // SparkFun default is 32; ESP32 Wire buffer is 128. Only settable AFTER begin().
-
-#define TOF_I2C_ADDR  0x29        // 7-bit (library DEFAULT_I2C_ADDR >> 1)
-
-#define FRAME_RANGING 0x01
-#define FRAME_RAW_MAX sensors::kFrameRawMax
+#define IMU_REPORT_MS 10
+#define IMU_IDLE_REPORT_MS 250
+#define FRAME_RANGING 1
 #define PROTOCOL_VERSION 1
-#define POLL_INTERVAL_MS 2
-
 namespace sensors {
 static Hooks hooks;
 static tofm::Fleet tofFleet;
 static SparkFun_VL53L5CX &tof = tofFleet.sensor[0];
-#define TOF_SWITCH_TIMEOUT_MS 3000    // boot waits this long for the ENABLE switch; loop() retries later
-#define TOF_RETRY_MS 3000             // how often loop() looks for sensors while none is online
-static VL53L5CX_ResultsData results;  // ~1.9 kB with 2 targets — keep global, not on the stack
-
-static Config cfg;
-static bool     tofOk = false;
-// BNO085 IMU (board file says whether it exists and on which pins). Handled by
-// src/sensors/imu_bno085.cpp in its own task; the loop forwards samples to the fleet
-// and answers the USB IMU command from the latest copy.
-#ifdef RRV2_IMU_WT901
-#define WT901_I2C_HZ 100000  // no external pull-ups on I2C line 2: the ESP32's internal ones at 100 kHz
-#define IMU_REPORT_MS 10     // WT901 polled at 100 Hz (each poll is a 24-byte burst, about 2.5 ms at 100 kHz); heading lag matters on the narrow track
-#else
-#define IMU_REPORT_MS 10
-#endif
-static bool     imuOk = false;
-static imu::Sample imuLast;
-static uint32_t i2cHz = I2C_HZ;
-static uint32_t seqNum = 0;
-static uint32_t lastPollMs = 0;
-// ---------------- little-endian putters ----------------
-static inline void putU8(uint8_t *p, size_t &o, uint8_t v)  { p[o++] = v; }
-static inline void putU16(uint8_t *p, size_t &o, uint16_t v) { p[o++] = v & 0xFF; p[o++] = v >> 8; }
-static inline void putI16(uint8_t *p, size_t &o, int16_t v)  { putU16(p, o, (uint16_t)v); }
-static inline void putU32(uint8_t *p, size_t &o, uint32_t v) {
-  p[o++] = v & 0xFF; p[o++] = (v >> 8) & 0xFF; p[o++] = (v >> 16) & 0xFF; p[o++] = (v >> 24) & 0xFF;
+static Config cfg, reported; // worker state versus loop-only completed mirror
+static VL53L5CX_ResultsData results;
+static bool tofOk=false, imuOk=false, sensorsActive=true;
+static bool ranging[tofm::N]={};
+static uint32_t idleSince=0,lastPoll=0,lastRetry=0,i2cHz=I2C_HZ;
+static uint32_t wireSeq[4]={};
+static uint64_t acquisitionIds[4]={},generation=1;
+static std::atomic<bool> begun(false),onlineCache(false),imuOnlineCache(false),bannerPending(false);
+static std::atomic<uint32_t> sequenceCache(0),busCache(I2C_HZ),presentCache(0),appliedRate(0);
+static TaskHandle_t ownerTask=nullptr;
+static QueueHandle_t logQueue=nullptr;
+struct TryGuard {
+  std::atomic_flag &flag; bool held;
+  explicit TryGuard(std::atomic_flag &f):flag(f),held(!f.test_and_set(std::memory_order_acquire)){}
+  ~TryGuard(){if(held)flag.clear(std::memory_order_release);}
+};
+static std::atomic_flag publicationLock=ATOMIC_FLAG_INIT,inputLock=ATOMIC_FLAG_INIT,commandLock=ATOMIC_FLAG_INIT;
+struct Input { bool valid=false,usb=false,legacy=false,updating=false,acquire=false; uint64_t independentUntil=0; };
+static Input input,ownerInput;
+struct Slot { uint8_t bytes[kSampleCapacity]; size_t size=0; SensorSample sample; SensorHealth health; uint32_t seq=0; };
+static Slot slots[4];
+static Config completedConfig;
+static uint64_t publishedGeneration=0;
+static std::atomic<bool> invalidPublication(true);
+static uint32_t failures[4]={},losses[4]={};
+static uint64_t sentIds[4]={}; // loop-owned delivery cursors
+static imu::Sample imuLast,imuPublished;
+static std::atomic<bool> imuPending(false);
+static std::atomic<uint8_t> recoveryRequested(0);
+static void increment(uint32_t &v){if(v!=UINT32_MAX)++v;}
+static void queueLog(const char *fmt,...){
+  if(!logQueue)return;char line[120];va_list ap;va_start(ap,fmt);vsnprintf(line,sizeof(line),fmt,ap);va_end(ap);
+  xQueueSend(logQueue,line,0);
 }
-
-// ---------------- ranging frame emission ----------------
-// Builds the v1 ranging payload (PROTOCOL.md §3.1) for any of the three
-// sensors into p; returns its length. Config fields describe position A's
-// settings, which B and C copy at boot (§3 config commands act on A only).
-size_t buildRangingPayload(uint8_t *p, const VL53L5CX_ResultsData &d, uint32_t seq,
+struct QueuedLog:Print { char line[120];size_t n=0;
+  size_t write(uint8_t c) override {if(c=='\n'){line[n]=0;queueLog("%s",line);n=0;}else if(n+1<sizeof(line))line[n++]=char(c);return 1;}
+};
+static QueuedLog driverLog;
+struct Command { char verb[8]={},args[97]={}; bool hasArgs=false; uint64_t ordinal=0;
+  usb::SensorCommandReply reply;Config config;uint8_t state=0; // free/queued/running/done
+};
+static Command commands[4];
+static uint8_t commandHead=0,commandCount=0;
+static uint64_t nextOrdinal=1;
+static bool ordinalsExhausted=false;
+static usb::SensorCommandReply *currentReply=nullptr;
+static void commandError(const char *s){if(currentReply){snprintf(currentReply->text,sizeof(currentReply->text),"%s",s);currentReply->success=false;}}
+static void ack(const char *s){commandError(s);}
+static void ackOk(const char *s){commandError(s);currentReply->success=true;}
+static inline void putU8(uint8_t *p,size_t &o,uint8_t v){p[o++]=v;}
+static inline void putU16(uint8_t *p,size_t &o,uint16_t v){p[o++]=v;p[o++]=v>>8;}
+static inline void putI16(uint8_t *p,size_t &o,int16_t v){putU16(p,o,uint16_t(v));}
+static inline void putU32(uint8_t *p,size_t &o,uint32_t v){for(unsigned i=0;i<4;++i)p[o++]=uint8_t(v>>(8*i));}
+static size_t buildPayload(const Config &cfg, uint8_t *p, const VL53L5CX_ResultsData &d, uint32_t seq,
                                   uint8_t ledState, uint8_t ledTransition) {
   size_t o = 0;
 
@@ -101,42 +119,18 @@ size_t buildRangingPayload(uint8_t *p, const VL53L5CX_ResultsData &d, uint32_t s
   return o;
 }
 
-// Position A: legacy USB stream plus fleet sensor 0.
-static void emitRangingFrame(const VL53L5CX_ResultsData &d,
-                             uint8_t ledState, uint8_t ledTransition) {
-  static uint8_t p[FRAME_RAW_MAX];
-  size_t o = buildRangingPayload(p, d, seqNum++, ledState, ledTransition);
-  // With no USB host attached the CDC write of a ~1 kB frame blocks in 64-byte
-  // chunks until each tx timeout, which was dragging the whole loop to ~8 Hz.
-  if (Serial) hooks.usbFrame(p, o);
-  fleetSendTof(0, p, o);
-}
-
-// Positions B and C: fleet only (sensor 1 and 2), own sequence counters.
-static uint32_t auxSeq[tofm::N] = {};
-static bool auxRanging[tofm::N] = {};
-static void emitAuxRangingFrame(int i, const VL53L5CX_ResultsData &d) {
-  static uint8_t p[FRAME_RAW_MAX];
-  size_t o = buildRangingPayload(p, d, auxSeq[i]++, 0, 0);
-  fleetSendTof(uint8_t(i), p, o);
-}
-
-// ---------------- sensor config ----------------
-// Setters/getters are only legal while ranging is stopped (the "config
-// dance", PROTOCOL.md §4.2). At boot that is guaranteed; command handlers go
-// through danceStop()/danceStart().
 static bool applySensorConfigTo(SparkFun_VL53L5CX &tof) {
   bool ok = true;
-  if (!tof.setResolution(cfg.resolution)) { hooks.log("cfg: setResolution(%u) FAILED", cfg.resolution); ok = false; }
-  if (!tof.setRangingFrequency(cfg.freq_hz)) { hooks.log("cfg: setRangingFrequency(%u) FAILED", cfg.freq_hz); ok = false; }
+  if (!tof.setResolution(cfg.resolution)) { queueLog("cfg: setResolution(%u) FAILED", cfg.resolution); ok = false; }
+  if (!tof.setRangingFrequency(cfg.freq_hz)) { queueLog("cfg: setRangingFrequency(%u) FAILED", cfg.freq_hz); ok = false; }
   if (!tof.setRangingMode(cfg.ranging_mode ? SF_VL53L5CX_RANGING_MODE::AUTONOMOUS
                                            : SF_VL53L5CX_RANGING_MODE::CONTINUOUS)) {
-    hooks.log("cfg: setRangingMode FAILED"); ok = false;
+    queueLog("cfg: setRangingMode FAILED"); ok = false;
   }
-  if (!tof.setSharpenerPercent(cfg.sharpener)) { hooks.log("cfg: setSharpenerPercent(%u) FAILED", cfg.sharpener); ok = false; }
+  if (!tof.setSharpenerPercent(cfg.sharpener)) { queueLog("cfg: setSharpenerPercent(%u) FAILED", cfg.sharpener); ok = false; }
   if (!tof.setTargetOrder(cfg.target_order ? SF_VL53L5CX_TARGET_ORDER::STRONGEST
                                            : SF_VL53L5CX_TARGET_ORDER::CLOSEST)) {
-    hooks.log("cfg: setTargetOrder FAILED"); ok = false;
+    queueLog("cfg: setTargetOrder FAILED"); ok = false;
   }
   return ok;
 }
@@ -154,38 +148,38 @@ static bool applySensorConfig() { return applySensorConfigTo(tof); }
 static void refreshConfigFromSensor() {
   uint8_t r = tof.getResolution();
   if (r == VL53L5CX_RESOLUTION_4X4 || r == VL53L5CX_RESOLUTION_8X8) cfg.resolution = r;
-  else hooks.log("cfg: getResolution read-back invalid (%u) — keeping %u", r, cfg.resolution);
+  else queueLog("cfg: getResolution read-back invalid (%u) — keeping %u", r, cfg.resolution);
 
   uint8_t f = tof.getRangingFrequency();
   if (f >= 1 && f <= 60) cfg.freq_hz = f;
-  else hooks.log("cfg: getRangingFrequency read-back invalid (%u) — keeping %u", f, cfg.freq_hz);
+  else queueLog("cfg: getRangingFrequency read-back invalid (%u) — keeping %u", f, cfg.freq_hz);
 
   uint8_t s = tof.getSharpenerPercent();
   if (s <= 99) cfg.sharpener = s;
-  else hooks.log("cfg: getSharpenerPercent read-back invalid (%u) — keeping %u", s, cfg.sharpener);
+  else queueLog("cfg: getSharpenerPercent read-back invalid (%u) — keeping %u", s, cfg.sharpener);
 
   SF_VL53L5CX_TARGET_ORDER to = tof.getTargetOrder();
   if (to == SF_VL53L5CX_TARGET_ORDER::STRONGEST) cfg.target_order = 1;
   else if (to == SF_VL53L5CX_TARGET_ORDER::CLOSEST) cfg.target_order = 0;
-  else hooks.log("cfg: getTargetOrder read-back ERROR — keeping %u", cfg.target_order);
+  else queueLog("cfg: getTargetOrder read-back ERROR — keeping %u", cfg.target_order);
 
   SF_VL53L5CX_RANGING_MODE rm = tof.getRangingMode();
   if (rm == SF_VL53L5CX_RANGING_MODE::AUTONOMOUS) cfg.ranging_mode = 1;
   else if (rm == SF_VL53L5CX_RANGING_MODE::CONTINUOUS) cfg.ranging_mode = 0;
-  else hooks.log("cfg: getRangingMode read-back ERROR — keeping %u", cfg.ranging_mode);
+  else queueLog("cfg: getRangingMode read-back ERROR — keeping %u", cfg.ranging_mode);
 
   uint32_t integ = tof.getIntegrationTime();
   if (integ >= 2 && integ <= 1000) cfg.integration_ms = (integ > 255) ? 255 : (uint8_t)integ;
-  else hooks.log("cfg: getIntegrationTime read-back invalid (%lu) — keeping %u",
+  else queueLog("cfg: getIntegrationTime read-back invalid (%lu) — keeping %u",
             (unsigned long)integ, cfg.integration_ms);
 }
 
 // -- the config dance ------------------------------------------------------
-bool danceStop() {
-  if (!tofOk) { hooks.ack("ERR sensor offline"); return false; }
+static bool ownerStop() {
+  if (!tofOk) { commandError("ERR sensor offline"); return false; }
   if (!tof.stopRanging()) {
-    hooks.log("cfg: stopRanging FAILED — configuration aborted");
-    hooks.ack("ERR stopRanging failed; configuration not applied");
+    queueLog("cfg: stopRanging FAILED — configuration aborted");
+    commandError("ERR stopRanging failed; configuration not applied");
     return false;
   }
   return true;
@@ -194,322 +188,275 @@ bool danceStop() {
 // Refresh + restart. Returns false when ranging could not be restarted, in
 // which case the sensor is marked offline (visible via BANNER: sensor_online=0)
 // — the host is never left silently waiting for frames that won't come.
-bool danceStart() {
+static bool ownerStart() {
   refreshConfigFromSensor();
   if (!tof.startRanging()) {
     tofOk = false;
-    hooks.log("cfg: startRanging FAILED after config change — sensor OFFLINE (BANNER shows sensor_online=0)");
+    queueLog("cfg: startRanging FAILED after config change — sensor OFFLINE (BANNER shows sensor_online=0)");
     return false;
   }
   return true;
 }
 
-// ---------------- setup / loop ----------------
-// The ToF assignment sequence runs in its own task so a sensor that stalls its
-// firmware upload can never block the main loop (Wi-Fi, fleet link, OTA, USB
-// commands keep running). Its log lines go through a queue and are printed by
-// the loop; when the task finishes, the loop applies the ranging configuration,
-// starts streaming, and prints the banner. Nothing else touches the ToF bus
-// while the task is busy.
-class QueuedLog : public Print {
- public:
-  QueueHandle_t q = nullptr; char line[120]; size_t n = 0;
-  size_t write(uint8_t c) override {
-    if (c == '\n') { line[n] = 0; if (q) xQueueSend(q, line, 0); n = 0; return 1; }
-    if (n < sizeof(line) - 1) line[n++] = (char)c;
-    return 1;
-  }
-};
-static QueuedLog tofLog;
-static volatile bool tofBusy = false, tofDone = false;
-static tofm::Result tofResult = tofm::SWITCH_TIMEOUT;
-static uint32_t tofTaskSwitchMs = 0, tofTaskStartedMs = 0;
-static TaskHandle_t tofTaskHandle = nullptr;
-static int tofKills = 0;                    // bring-ups abandoned this boot
-#define TOF_BRINGUP_TIMEOUT_MS 40000        // whole-sequence limit (safety net)
-#define TOF_UPLOAD_TIMEOUT_MS 20000         // one upload takes ~2-3 s; a stall abandoned earlier than this leaves the sensor mid-transfer and the retry stalls too
-#define TOF_MAX_KILLS 3
+#define CMD_LINE_MAX 96
+#define TAG_MAX 32
+#include "commands.inc"
 
-// ---- Sensor power: range only while a host is collecting ----
-// "Collecting" = a welcomed fleet host has sent SENSORS on (a connected host
-// alone leaves the robot idle), or a USB host has the port open with
-// streaming on. Otherwise the ToF sensors are stopped and put in the
-// VL53L5CX low-power mode (firmware and configuration are retained, so waking
-// takes milliseconds and no re-upload) and the IMU drops to a keep-alive rate:
-// without a WAKE line it can only be reconfigured inside its own INT windows,
-// so it must keep reporting slowly to be brought back to full rate.
-#define IMU_IDLE_REPORT_MS 250
-static bool tofRangingA = false;                 // sensor A currently ranging
-static bool auxReady[tofm::N] = {};              // B/C configured at bring-up (ranging state is auxRanging[])
-static bool sensorsActive = true;                // bring-up leaves everything running; loop idles it if nobody collects
-static uint32_t sensorsIdleSinceMs = 0;
-
-bool collecting() {
-  const bool independent=demandWanted(); // retire remote generation even with legacy/USB demand
-  return independent || fleetSensorsWanted() || ((bool)Serial && cfg.streaming);
+static void copyMirror(const Config &value){
+  const bool on=reported.led_on,blink=reported.led_blink;const uint8_t duty=reported.led_duty_cmd;
+  reported=value;reported.led_on=on;reported.led_blink=blink;reported.led_duty_cmd=duty;
 }
-
-static void setTofRanging(bool on) {
-  int ranging = 0, present = 0;
-  for (int i = 0; i < tofm::N; ++i) {
-    bool ready = i == 0 ? tofFleet.present[0] : auxReady[i];
-    if (!ready) continue;
-    ++present;
-    SparkFun_VL53L5CX &s = tofFleet.sensor[i];
-    bool ok = on ? (s.setPowerMode(SF_VL53L5CX_POWER_MODE::WAKEUP) && s.startRanging())
-                 : (s.stopRanging() && s.setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP));
-    if (i == 0) tofRangingA = on && ok; else auxRanging[i] = on && ok;
-    if (on && ok) ++ranging;
-    if (!ok) hooks.log("tof: sensor %c %s FAILED", tofm::NAME[i], on ? "wake/start" : "stop/sleep");
+static bool publishBoundary(){
+  TryGuard guard(publicationLock);if(!guard.held)return false;
+  for(unsigned i=0;i<4;++i){slots[i].size=0;slots[i].health.kind=i==3?SampleKind::imu:SampleKind::tof;
+    slots[i].health.sensor_id=i==3?0:uint8_t(i);slots[i].health.last_good_us={};
+    slots[i].health.state=(i==3?imuOk:(i<tofm::N&&tofFleet.present[i]))?SensorState::starting:SensorState::absent;
   }
-  if (on && present && !ranging) {
-    tofOk = false;   // nothing resumed: let the bring-up retry path rebuild the bus
-    hooks.log("tof: no sensor resumed ranging; bring-up will retry");
-  }
+  publishedGeneration=generation;completedConfig=cfg;
+  invalidPublication.store(false,std::memory_order_release);return true;
 }
-
-void serviceSensorPower() {
-  bool want = collecting();
-  if (tofBusy || fleetUpdating()) return;
-  uint32_t now = millis();
-  if (want == sensorsActive) { sensorsIdleSinceMs = 0; return; }
-  if (!want) {   // idle only after the host has been gone for a second (reconnects are not idle)
-    if (!sensorsIdleSinceMs) { sensorsIdleSinceMs = now; return; }
-    if (now - sensorsIdleSinceMs < 1000) return;
+bool snapshot(SensorSnapshot &out){
+  if((out.capacity&&!out.storage)||out.capacity>SIZE_MAX-size_t(reinterpret_cast<uintptr_t>(out.storage)))return false;
+  const uintptr_t begin=reinterpret_cast<uintptr_t>(out.storage),end=begin+out.capacity;
+  const uintptr_t object=reinterpret_cast<uintptr_t>(&out);
+  if(out.capacity&&begin<object+sizeof(out)&&end>object)return false;
+  TryGuard guard(publicationLock);if(!guard.held||invalidPublication.load(std::memory_order_acquire)||!publishedGeneration)return false;
+  size_t bytes=0;for(const auto &s:slots)bytes+=s.size;
+  if(bytes>out.capacity||(bytes&&!out.storage))return false;
+  SensorSnapshot next;next.storage=out.storage;next.capacity=out.capacity;next.configuration_generation=publishedGeneration;
+  size_t at=0;const int64_t now=esp_timer_get_time();
+  for(unsigned i=0;i<4;++i){
+    if(i>=tofm::N&&i!=3)continue;
+    next.health[next.health_count]=slots[i].health;
+    auto &h=next.health[next.health_count++];
+    if(h.state==SensorState::ready&&h.last_good_us.present&&
+       (now<0||uint64_t(now)<h.last_good_us.value||uint64_t(now)-h.last_good_us.value>500000))h.state=SensorState::stale;
+    if(!slots[i].size)continue;
+    auto &sample=next.samples[next.sample_count++];sample=slots[i].sample;
+    memcpy(out.storage+at,slots[i].bytes,slots[i].size);
+    sample.payload={out.storage+at,slots[i].size};at+=slots[i].size;
   }
-  sensorsIdleSinceMs = 0;
-  sensorsActive = want;
-  if (tofOk) setTofRanging(want);
-  if (imuOk) imu::setRate(want ? IMU_REPORT_MS : IMU_IDLE_REPORT_MS);
-  if (want) hooks.log("sensors: active — ToF ranging, IMU every %d ms (host collecting)", IMU_REPORT_MS);
-  else hooks.log("sensors: idle — ToF stopped and asleep, IMU every %d ms (no host collecting)", IMU_IDLE_REPORT_MS);
+  out=next;return true;
 }
-
-static void tofTaskFn(void *) {
-  // Firmware uploads run at 400 kHz (long back-to-back writes are the transfers
-  // most likely to trip the driver on a marginal bus); ranging runs at I2C_HZ.
+protocol::Result configure(const ConfigSnapshot &,const protocol::ResetBarrier &){return {protocol::Code::not_ready};}
+protocol::Submit requestRecovery(uint8_t sensor){
+  if(sensor>=tofm::N)return {false,0,0,{true,protocol::Code::invalid}};
+  if(!begun.load())return {false,0,0,{true,protocol::Code::not_ready}};
+  uint8_t old=recoveryRequested.fetch_or(uint8_t(1u<<sensor));
+  return {true,uint32_t(bool(old&(1u<<sensor))),0,{}};
+}
+protocol::Result submitUsbCommand(const char *verb,const char *args){
+  using protocol::Code;
+  if(!verb)return {Code::invalid};
+  size_t v=strnlen(verb,8),a=args?strnlen(args,97):0;
+  if(!v||v>=8||a>96||v+(args?1+a:0)>96)return {Code::invalid};
+  bool known=false;for(auto name:{"SHARP","ORDER","MODE","INTEG","FREQ","RES","TAG","START","STOP","IMURST"})if(strcmp(verb,name)==0)known=true;
+  if(!known)return {Code::unsupported};
+  if(!begun.load())return {Code::not_ready};
+  TryGuard guard(commandLock);if(!guard.held)return {Code::busy};
+  if(ordinalsExhausted)return {Code::closed};if(commandCount==4)return {Code::full};
+  auto &c=commands[(commandHead+commandCount)%4];
+  memcpy(c.verb,verb,v+1);if(args)memcpy(c.args,args,a+1);else c.args[0]=0;
+  c.hasArgs=args;c.ordinal=nextOrdinal;c.reply={};c.reply.ordinal=c.ordinal;c.state=1;
+  if(nextOrdinal==UINT64_MAX)ordinalsExhausted=true;else ++nextOrdinal;
+  ++commandCount;return {Code::ok};
+}
+bool takeUsbReply(usb::SensorCommandReply &out){
+  TryGuard guard(commandLock);if(!guard.held||!commandCount)return false;
+  auto &c=commands[commandHead];if(c.state!=3)return false;
+  out=c.reply;copyMirror(c.config);c.state=0;commandHead=(commandHead+1)%4;--commandCount;return true;
+}
+static void processCommand(){
+  // A running command owns its slot until the loop consumes its completion.
+  static int active=-1;static bool executed=false;
+  if(active<0){TryGuard guard(commandLock);if(!guard.held)return;
+    for(unsigned n=0;n<commandCount;++n){unsigned i=(commandHead+n)%4;if(commands[i].state==1){active=int(i);commands[i].state=2;break;}}
+  }
+  if(active<0)return;
+  Command &c=commands[active];
+  if(!executed){
+    currentReply=&c.reply;char *args=c.hasArgs?c.args:nullptr;
+    invalidPublication.store(true,std::memory_order_release);
+    if(generation==UINT64_MAX)ack("ERR sensor configuration generation exhausted");
+    else if(!strcmp(c.verb,"SHARP"))cmdSharp(args);
+    else if(!strcmp(c.verb,"ORDER"))cmdOrder(args);
+    else if(!strcmp(c.verb,"MODE"))cmdMode(args);
+    else if(!strcmp(c.verb,"INTEG"))cmdInteg(args);
+    else if(!strcmp(c.verb,"FREQ"))cmdFreq(args);
+    else if(!strcmp(c.verb,"RES"))cmdRes(args);
+    else if(!strcmp(c.verb,"TAG"))cmdTag(args);
+    else if(!strcmp(c.verb,"START")){cfg.streaming=true;ackOk("ACK START");}
+    else if(!strcmp(c.verb,"STOP")){cfg.streaming=false;ackOk("ACK STOP");}
+    else if(!strcmp(c.verb,"IMURST")){
+      const char *a=args?args:"";bool valid=true;
+      if(!strcasecmp(a,"LOW"))imu::hold(0);else if(!strcasecmp(a,"HIGH"))imu::hold(1);else if(!strcasecmp(a,"RUN"))imu::hold(-1);
+      else {ack("ERR usage: IMURST LOW|HIGH|RUN");valid=false;}
+      if(valid){char b[80];snprintf(b,sizeof(b),"ACK IMURST %s int=%d",a,imu::intLevel());ackOk(b);}
+    }
+    if(c.reply.success)++generation;
+    c.config=cfg;currentReply=nullptr;executed=true;
+    onlineCache.store(tofOk);appliedRate.store(tofOk?cfg.freq_hz:0);
+  }
+  if(!publishBoundary())return;
+  TryGuard guard(commandLock);if(!guard.held)return;
+  c.state=3;active=-1;executed=false;
+}
+static void failSample(unsigned i){
+  increment(failures[i]);TryGuard guard(publicationLock);if(!guard.held)return;
+  slots[i].health.state=SensorState::failed;slots[i].health.failures=failures[i];
+}
+static void publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t seq,uint64_t at){
+  if(!at||size>kSampleCapacity||acquisitionIds[i]==UINT64_MAX){failSample(i);return;}
+  // ID belongs to actual acquisition, even if a busy reader forces coalescing.
+  const uint64_t id=++acquisitionIds[i];
+  TryGuard guard(publicationLock);if(!guard.held){increment(losses[i]);return;}
+  if(invalidPublication.load()||publishedGeneration!=generation){increment(losses[i]);return;}
+  Slot &s=slots[i];if(s.size)increment(losses[i]);memcpy(s.bytes,bytes,size);s.size=size;s.seq=seq;
+  s.sample.kind=i==3?SampleKind::imu:SampleKind::tof;s.sample.sensor_id=i==3?0:uint8_t(i);
+  s.sample.acquisition_id=id;s.sample.acquired_us=at;s.sample.coalesced=losses[i];
+  s.health.state=SensorState::ready;s.health.last_good_us={true,at};s.health.failures=failures[i];
+}
+static Config tofConfig[tofm::N];
+static void initializeTof(uint32_t timeout){
+  invalidPublication.store(true);onlineCache.store(false);
   tofFleet.bus[0]->setClock(I2C_HZ_FALLBACK);
-  tofResult = tofm::assignAll(tofFleet, tofLog, tofTaskSwitchMs, true);
+  auto result=tofm::assignAll(tofFleet,driverLog,timeout,true);
   tofFleet.bus[0]->setClock(i2cHz);
-  tofDone = true;
-  tofTaskHandle = nullptr;
-  vTaskDelete(nullptr);
-}
-
-static void bringUpTof(uint32_t switchTimeoutMs) {
-  if (tofBusy || !RRV2_HAS_TOF || tofKills >= TOF_MAX_KILLS) return;
-  if (!tofLog.q) tofLog.q = xQueueCreate(48, 120);
-  tofOk = false; tofBusy = true; tofDone = false; tofTaskSwitchMs = switchTimeoutMs; tofTaskStartedMs = millis();
-  xTaskCreatePinnedToCore(tofTaskFn, "tof", 8192, nullptr, 1, &tofTaskHandle, 1);
-}
-
-// A sensor that stalls its firmware upload would hang the bring-up task inside
-// the I2C driver forever. After TOF_BRINGUP_TIMEOUT_MS the task is deleted and
-// the bus is rebuilt on a fresh driver instance (the old Wire object's mutex
-// may be held by the dead task, so it is never used again). Bounded per boot.
-static void abandonTofBringUp() {
-  if (tofTaskHandle) { vTaskDelete(tofTaskHandle); tofTaskHandle = nullptr; }
-  ++tofKills;
-  i2cDeinit(0);
-  tofm::busRecover(I2C_SDA_PIN, I2C_SCL_PIN, nullptr);
-  TwoWire *fresh = new TwoWire(0);
-  fresh->begin(I2C_SDA_PIN, I2C_SCL_PIN, i2cHz);
-  fresh->setTimeOut(20);
-  for (int i = 0; i < tofm::N; ++i) {
-#if defined(TOF_TOPOLOGY_PER_BUS)
-    if (i == 0)
-#endif
-      tofFleet.bus[i] = fresh;
-    tofFleet.present[i] = false;
-  }
-  tofBusy = false; tofDone = false; tofOk = false;
-  hooks.log("tof: bring-up abandoned after %lu s (a sensor stalled its firmware upload); I2C driver rebuilt; ToF offline (%d/%d attempts)",
-       (unsigned long)((millis() - tofTaskStartedMs) / 1000), tofKills, TOF_MAX_KILLS);
-  tofm::uploadStartedMs = 0;
-  if (tofKills >= TOF_MAX_KILLS) hooks.log("tof: giving up on the sensors until the next reboot");
-  hooks.banner();
-}
-
-// Called from loop(): drains the task's log lines and finishes the bring-up.
-void serviceTofBringUp() {
-  static char line[120];
-  // Hold the sequence's log lines until the fleet link is welcomed (or 20 s),
-  // so a boot watched from the fleet server still shows the whole sequence.
-  if (tofLog.q && !fleetOwnsMotors() && millis() < 20000 && !Serial) return;
-  while (tofLog.q && xQueueReceive(tofLog.q, line, 0) == pdTRUE) hooks.log("%s", line);
-  if (!tofBusy) return;
-  if (!tofDone) {
-    uint32_t up = tofm::uploadStartedMs;
-    if ((up && millis() - up > TOF_UPLOAD_TIMEOUT_MS) || millis() - tofTaskStartedMs > TOF_BRINGUP_TIMEOUT_MS) abandonTofBringUp();
-    return;
-  }
-  tofBusy = false;
-  int present = 0;
-  for (int i = 0; i < tofm::N; ++i) present += tofFleet.present[i] ? 1 : 0;
-  hooks.log("init: tof sequence %s, present=%d/%d", tofm::resultName(tofResult), present, tofm::N);
-  tofOk = (tofResult == tofm::OK || tofResult == tofm::SENSOR_MISSING) && present > 0;
-  if (tofOk) {
-    // Configure and start every present sensor. If anything fails at the
-    // ranging bus speed, drop to the fallback speed for this boot and try once
-    // more: a bus that uploads fine at 400 kHz may not be clean at 1 MHz.
-    for (int attempt = 0; attempt < 2; ++attempt) {
-      bool allOk = true;
-      if (tofFleet.present[0]) {
-        bool ok = applySensorConfig();
-        refreshConfigFromSensor();
-        ok = tof.startRanging() && ok;
-        if (!ok) allOk = false;
-        tofRangingA = ok;
-        hooks.log("init: sensor A at 0x%02X %s (I2C %lu Hz)", tofm::ADDR[0], ok ? "ranging (USB + fleet)" : "config/start FAILED", (unsigned long)i2cHz);
-      } else {
-        hooks.log("init: sensor A absent; USB ranging stream idle, other positions stream over the fleet link");
+  unsigned present=0;for(int i=0;i<tofm::N;++i)if(tofFleet.present[i])present|=1u<<i;
+  presentCache.store(present);tofOk=(result==tofm::OK||result==tofm::SENSOR_MISSING)&&present;
+  if(tofOk){
+    for(unsigned attempt=0;attempt<2;++attempt){bool all=true;
+      for(int i=0;i<tofm::N;++i){ranging[i]=false;if(!tofFleet.present[i])continue;
+        bool ok=applySensorConfigTo(tofFleet.sensor[i]);if(i==0)refreshConfigFromSensor();
+        ok=tofFleet.sensor[i].startRanging()&&ok;ranging[i]=ok;all=all&&ok;tofConfig[i]=cfg;
       }
-      for (int i = 1; i < tofm::N; ++i) {
-        auxReady[i] = auxRanging[i] = false;
-        if (!tofFleet.present[i]) continue;
-        bool ok = applySensorConfigTo(tofFleet.sensor[i]) && tofFleet.sensor[i].startRanging();
-        auxReady[i] = auxRanging[i] = ok;
-        if (!ok) allOk = false;
-        hooks.log("init: sensor %c at 0x%02X %s", tofm::NAME[i], tofm::ADDR[i], ok ? "ranging (fleet only)" : "config/start FAILED");
-      }
-      if (allOk || i2cHz == I2C_HZ_FALLBACK) break;
-      i2cHz = I2C_HZ_FALLBACK;
-      tofFleet.bus[0]->setClock(i2cHz);
-      hooks.log("init: retrying sensor config at %lu Hz", (unsigned long)i2cHz);
-    }
-    hooks.banner();
-    if (!sensorsActive) { setTofRanging(false); hooks.log("init: no host collecting; ToF sensors stopped and asleep"); }
-  } else {
-    hooks.log("init: VL53L5CX A NOT READY (SDA=%d SCL=%d) — ENABLE switch, wiring or power. Still answering commands.", I2C_SDA_PIN, I2C_SCL_PIN);
-    hooks.banner();
-  }
-}
-
-static void bringUpImu() {
-  imuOk = imu::begin(IMU_REPORT_MS);
-#ifdef RRV2_IMU_WT901
-  pinMode(I2C2_SDA_PIN, INPUT_PULLUP); pinMode(I2C2_SCL_PIN, INPUT_PULLUP);
-  Wire1.begin(I2C2_SDA_PIN, I2C2_SCL_PIN, WT901_I2C_HZ);   // the driver keeps the internal pull-ups on
-  Wire1.setTimeOut(20);
-  if (imuOk) hooks.log("init: WT901 on I2C line 2 (SDA=%d SCL=%d, %lu Hz, internal pull-ups), polled every %d ms; status lines follow as imu:",
-                  I2C2_SDA_PIN, I2C2_SCL_PIN, (unsigned long)WT901_I2C_HZ, IMU_REPORT_MS);
-#else
-  if (imuOk) hooks.log("init: BNO085 task started (SPI, reports every %d ms); status lines follow as imu:", IMU_REPORT_MS);
-#endif
-}
-
-void pollImu() {
-#ifdef RRV2_IMU_WT901
-  if (imuOk && !fleetUpdating()) imu::poll(Wire1, WT901_I2C_HZ);   // own bus (I2C line 2), nothing to share with the ToF
-#endif
-  while (const char *m = imu::takeLog()) hooks.log("imu: %s", m);
-  static bool wasOnline = false;
-  bool on = imu::online();
-  if (on != wasOnline) { wasOnline = on; fleetSetCapability(FLEET_CAP_IMU, on); }
-  if (on) {
-    static imu::Sample batch[32];
-    size_t n = imu::drain(batch, 32);
-    for (size_t i = 0; i < n; ++i) fleetSendImu(batch[i].seq, batch[i].q, batch[i].gyro, batch[i].accel, batch[i].accuracy);
-    if (n) imuLast = batch[n - 1];
-  }
-}
-
-void begin() {
-  demand_detail::table().rate=[](){return uint16_t(cfg.freq_hz);};
-  tofm::busRecover(I2C_SDA_PIN, I2C_SCL_PIN, nullptr);
-  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, I2C_HZ);   // frequency given to begin(), same path as the driver rebuild
-  Wire.setTimeOut(20);
-#if defined(TOF_TOPOLOGY_PER_BUS)
-  tofm::busRecover(I2C2_SDA_PIN, I2C2_SCL_PIN, nullptr);
-  Wire1.begin(I2C2_SDA_PIN, I2C2_SCL_PIN);
-  Wire1.setClock(I2C_HZ);
-  Wire1.setTimeOut(20);
-#endif
-
-  // begin() uploads ~84 kB of sensor firmware over I2C — a visible ~1-3 s
-  // pause here is NORMAL, not a hang. Use one clean attempt; if it fails,
-  // correct wiring/power and reset the board instead of continuing ambiguously.
-  hooks.log("init: VL53L5CX begin() (I2C %lu Hz) — uploads ~84 kB over I2C, takes a few seconds...",
-       (unsigned long)i2cHz);
-#ifdef RRV2_PIN_PATTERN
-  // Diagnostic build (-DRRV2_PIN_PATTERN=1 or 2): no sensor drivers; every
-  // sensor-facing line is parked at a fixed level so the connectors can be
-  // probed with a meter while the sensor boards are unplugged. Wi-Fi and the
-  // fleet link stay up, so the next OTA restores a normal build.
-  {
-    const int pins[] = {I2C1_SCL_PIN, I2C1_SDA_PIN, TOF_SEL_A_PIN, TOF_SEL_B_PIN, I2C2_SDA_PIN, I2C2_SCL_PIN,
-                        IMU_SCK_PIN, IMU_MISO_PIN, IMU_MOSI_PIN, IMU_CS_PIN, IMU_INT_PIN, IMU_RST_PIN};
-    const int lv1[]  = {0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0};
-    Wire.end();
-    for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]); ++i) {
-      int lv = (RRV2_PIN_PATTERN == 2) ? !lv1[i] : lv1[i];
-      pinMode(pins[i], OUTPUT); digitalWrite(pins[i], lv);
-      hooks.log("pattern%d: GPIO%d=%d", (int)RRV2_PIN_PATTERN, pins[i], lv);
+      if(all||i2cHz==I2C_HZ_FALLBACK)break;i2cHz=I2C_HZ_FALLBACK;tofFleet.bus[0]->setClock(i2cHz);
     }
   }
-#else
-  bringUpTof(TOF_SWITCH_TIMEOUT_MS);
-  bringUpImu();
-#endif
+  busCache.store(i2cHz);onlineCache.store(tofOk);appliedRate.store(tofOk?cfg.freq_hz:0);bannerPending.store(true);
+  lastRetry=millis();if(generation!=UINT64_MAX)++generation;else tofOk=false;
 }
-
-// Sensors that were off at boot (ENABLE switch, power) are brought up as soon
-// as they appear. The sequence blocks for ~8 s, so the fleet session is closed
-// first: motors coast, the host sees a clean disconnect, and the robot
-// reconnects with a new session afterwards.
-void retryTofIfAbsent() {
-#ifdef RRV2_PIN_PATTERN
-  return;   // diagnostic build: the select lines are parked for a meter
-#endif
-  static uint32_t last = 0;
-  if (!RRV2_HAS_TOF || tofOk || tofBusy || fleetUpdating() || tofKills >= TOF_MAX_KILLS) return;
-  uint32_t now = millis();
-  if (now - last < (tofKills >= 2 ? 60000u : (uint32_t)TOF_RETRY_MS)) return;   // one quick retry after the first rebuild, then back off
-  last = now;
-  if (!tofm::anySensor(tofFleet)) return;
-  hooks.log("tof: sensors detected after boot, running bring-up (fleet session closed meanwhile)");
-  fleetStopSession();
-  bringUpTof(500);
-}
-
-void acquire(uint32_t &profileTofUs) {
-  if (!tofOk || !cfg.streaming || !sensorsActive) return;
-
-  // Throttle only the I2C *polling*; emission is gated purely on data-ready,
-  // so exactly one telemetry frame goes out per new sensor frame.
-  uint32_t now = millis();
-  if (now - lastPollMs < POLL_INTERVAL_MS) return;
-  lastPollMs = now;
-
-  uint32_t tofStart = micros();
-  struct TofEnd { uint32_t start; uint32_t &total; ~TofEnd() { total += micros() - start; } } tofEnd{tofStart, profileTofUs};
-  // B and C first: their frames go to the fleet link only.
-  for (int i = 1; i < tofm::N; ++i) {
-    if (!auxRanging[i] || !tofFleet.sensor[i].isDataReady()) continue;
-    if (tofFleet.sensor[i].getRangingData(&results)) emitAuxRangingFrame(i, results);
+static void ownerPower(){
+  if(!ownerInput.valid||ownerInput.updating)return;
+  const int64_t at=esp_timer_get_time();
+  bool want=ownerInput.usb&&cfg.streaming;
+  want=want||ownerInput.legacy||(at>=0&&uint64_t(at)<ownerInput.independentUntil);
+  if(want==sensorsActive){idleSince=0;return;}
+  const uint32_t now=millis();if(!want){if(!idleSince){idleSince=now;return;}if(uint32_t(now-idleSince)<1000)return;}
+  idleSince=0;sensorsActive=want;unsigned resumed=0,present=0;
+  if(tofOk)for(int i=0;i<tofm::N;++i){if(!tofFleet.present[i])continue;++present;auto &s=tofFleet.sensor[i];
+    bool ok=want?(s.setPowerMode(SF_VL53L5CX_POWER_MODE::WAKEUP)&&s.startRanging()):(s.stopRanging()&&s.setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP));
+    ranging[i]=want&&ok;if(ranging[i])++resumed;if(!ok)failSample(i);
   }
-
-  if (!tofRangingA || !tof.isDataReady()) return;
-
-  if (tof.getRangingData(&results)) {
-    uint8_t frameLedState, frameTransition;
-    hooks.frameLed(frameLedState, frameTransition);
-    emitRangingFrame(results, frameLedState, frameTransition);
-  } else {
-    hooks.log("err: getRangingData failed (seq=%lu)", (unsigned long)seqNum);
+  if(want&&present&&!resumed){tofOk=false;onlineCache.store(false);}
+  if(imuOk)imu::setRate(want?IMU_REPORT_MS:IMU_IDLE_REPORT_MS);
+}
+static void acquireTof(){
+  if(!ownerInput.acquire||ownerInput.updating||!tofOk||!cfg.streaming||!sensorsActive)return;
+  const uint32_t now=millis();if(uint32_t(now-lastPoll)<2)return;lastPoll=now;
+  static uint8_t bytes[kSampleCapacity];
+  for(int n=1;n<=tofm::N;++n){const int i=n%tofm::N;
+    if(!ranging[i]||!tofFleet.sensor[i].isDataReady())continue;
+    if(!tofFleet.sensor[i].getRangingData(&results)){failSample(i);continue;}
+    const int64_t at=esp_timer_get_time();uint8_t state=0,transition=0,duty=0;
+    usb::captureFrameLed(state,transition,duty);
+    Config captured=i==0?cfg:tofConfig[i];captured.led_duty_cmd=duty;
+    if(i!=0){state=0;transition=0;}
+    uint32_t seq=wireSeq[i]++;size_t length=buildPayload(captured,bytes,results,seq,state,transition);
+    publishSample(i,bytes,length,seq,at<0?0:uint64_t(at));
+    if(i==0)sequenceCache.store(wireSeq[0]);
   }
 }
-
-void bind(const Hooks &value) { hooks = value; }
-Config &configuration() { return cfg; }
-SparkFun_VL53L5CX &primary() { return tof; }
-bool online() { return tofOk; }
-bool present(int position) { return tofFleet.present[position]; }
-uint32_t busHz() { return i2cHz; }
-uint32_t sequence() { return seqNum; }
-const imu::Sample &lastImu() { return imuLast; }
-}  // namespace sensors
-
-namespace sensors {
-bool sampleStamp(uint8_t, uint8_t, uint32_t, protocol::SampleStamp &) { return false; }
+static void ownerImu(){
+#ifdef RRV2_IMU_WT901
+  if(imuOk&&!ownerInput.updating)imu::poll(Wire1,100000);
+#endif
+  for(unsigned i=0;i<8;++i){const char *m=imu::takeLog();if(!m)break;queueLog("imu: %s",m);}
+  const bool on=imu::online();imuOnlineCache.store(on);if(!on)return;
+  imu::Sample batch[32];size_t count=imu::drain(batch,32);
+  // Consume a bounded second ring batch to coalesce legacy collaborators too.
+  imu::Sample last;if(count)last=batch[count-1];
+  size_t more=imu::drain(batch,32);if(more)last=batch[more-1];if(!count&&!more)return;
+  {TryGuard guard(publicationLock);if(guard.held){imuPublished=last;imuPending.store(true);}}
+  // Driver acquisition proof is distinct from a wrapping legacy millisecond field.
+  if(!last.acquired_us)return;
+  uint8_t bytes[45];size_t o=0;putU32(bytes,o,last.seq);
+  memcpy(bytes+o,last.q,16);o+=16;memcpy(bytes+o,last.gyro,12);o+=12;memcpy(bytes+o,last.accel,12);o+=12;bytes[o++]=last.accuracy;
+  publishSample(3,bytes,o,last.seq,last.acquired_us);
 }
+static void owner(void *){
+  tofm::busRecover(I2C1_SDA_PIN,I2C1_SCL_PIN,nullptr);Wire.begin(I2C1_SDA_PIN,I2C1_SCL_PIN,I2C_HZ);Wire.setTimeOut(20);
+#if defined(TOF_TOPOLOGY_PER_BUS)
+  tofm::busRecover(I2C2_SDA_PIN,I2C2_SCL_PIN,nullptr);Wire1.begin(I2C2_SDA_PIN,I2C2_SCL_PIN);Wire1.setClock(I2C_HZ);Wire1.setTimeOut(20);
+#endif
+  imuOk=imu::begin(IMU_REPORT_MS);
+#ifdef RRV2_IMU_WT901
+  pinMode(I2C2_SDA_PIN,INPUT_PULLUP);pinMode(I2C2_SCL_PIN,INPUT_PULLUP);
+  Wire1.begin(I2C2_SDA_PIN,I2C2_SCL_PIN,100000);Wire1.setTimeOut(20);
+#endif
+  if(RRV2_HAS_TOF)initializeTof(3000);
+  for(;;){
+    {TryGuard guard(inputLock);if(guard.held)ownerInput=input;}
+    if(invalidPublication.load())publishBoundary();
+    processCommand();ownerPower();ownerImu();acquireTof();
+    const bool retry=recoveryRequested.exchange(0)!=0;
+    if(!ownerInput.updating&&(retry||(!tofOk&&uint32_t(millis()-lastRetry)>=3000))){
+      lastRetry=millis();if(RRV2_HAS_TOF&&(retry||tofm::anySensor(tofFleet)))initializeTof(500);
+    }
+    vTaskDelay(1);
+  }
+}
+static void publishInput(bool enableAcquisition=false){
+  demandWanted(); // loop-owned current-session fence, never invoked by the worker
+  Input next;next.valid=true;next.usb=bool(Serial);next.legacy=fleetSensorsWanted();next.updating=fleetUpdating();
+  auto &demands=demand_detail::table();
+  next.independentUntil=demands.generation?demands.expires:0;
+  for(const auto &d:demands.entries)if(d.consumer_id&&d.expires_us>next.independentUntil)next.independentUntil=d.expires_us;
+  TryGuard guard(inputLock);if(guard.held){next.acquire=input.acquire||enableAcquisition;input=next;}
+}
+void begin(){
+  if(begun.exchange(true))return;
+  demand_detail::table().rate=[](){return uint16_t(appliedRate.load());};
+  logQueue=xQueueCreate(48,120);
+  if(!logQueue||xTaskCreatePinnedToCore(owner,"acquisition",8192,nullptr,1,&ownerTask,1)!=pdPASS){begun.store(false);onlineCache.store(false);}
+}
+void serviceTofBringUp(){
+  if(logQueue&&(fleetOwnsMotors()||millis()>=20000||Serial)){
+    char line[120];for(unsigned i=0;i<48&&xQueueReceive(logQueue,line,0)==pdTRUE;++i)hooks.log("%s",line);
+  }
+  {TryGuard guard(publicationLock);if(guard.held&&publishedGeneration)copyMirror(completedConfig);}
+  if(bannerPending.exchange(false))hooks.banner();
+}
+void retryTofIfAbsent(){publishInput();}
+void serviceSensorPower(){publishInput();}
+bool collecting(){return demandWanted()||fleetSensorsWanted()||(bool(Serial)&&reported.streaming);}
+void pollImu(){
+  publishInput();static bool wasOnline=false;bool on=imuOnlineCache.load();
+  if(on!=wasOnline){wasOnline=on;fleetSetCapability(FLEET_CAP_IMU,on);}
+  bool send=false;{TryGuard guard(publicationLock);if(guard.held&&imuPending.exchange(false)){imuLast=imuPublished;send=true;}}
+  if(on&&send)fleetSendImu(imuLast.seq,imuLast.q,imuLast.gyro,imuLast.accel,imuLast.accuracy);
+}
+void acquire(uint32_t &profile){
+  (void)profile;publishInput(true);
+  static uint8_t bytes[kSampleCapacity];
+  for(int n=1;n<=tofm::N;++n){const int i=n%tofm::N;size_t size=0;
+    {TryGuard guard(publicationLock);if(guard.held&&!invalidPublication.load()&&slots[i].size&&sentIds[i]!=slots[i].sample.acquisition_id){
+      size=slots[i].size;memcpy(bytes,slots[i].bytes,size);sentIds[i]=slots[i].sample.acquisition_id;}}
+    if(!size)continue;if(i==0&&Serial)hooks.usbFrame(bytes,size);fleetSendTof(uint8_t(i),bytes,size);
+  }
+}
+void bind(const Hooks &value){hooks=value;}
+Config &configuration(){return reported;}
+SparkFun_VL53L5CX &primary(){return tof;}
+bool danceStop(){return false;}
+bool danceStart(){return false;}
+bool online(){return onlineCache.load();}
+bool present(int position){return position>=0&&position<tofm::N&&(presentCache.load()&(1u<<position));}
+uint32_t busHz(){return busCache.load();}
+uint32_t sequence(){return sequenceCache.load();}
+const imu::Sample &lastImu(){return imuLast;}
+size_t buildRangingPayload(uint8_t *p,const VL53L5CX_ResultsData &d,uint32_t seq,uint8_t state,uint8_t transition){return buildPayload(reported,p,d,seq,state,transition);}
+// No applied canonical revision or captured wire identity exists yet. Never
+// manufacture a valid typed stamp from a delayed wrapping legacy sequence.
+bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp &){return false;}
+} // namespace sensors

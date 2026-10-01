@@ -12,6 +12,7 @@ class TwoWire;
 namespace imu {
 struct Sample {
   uint32_t seq = 0, ms = 0;
+  uint64_t acquired_us = 0; // checked driver observation; zero means unavailable
   float q[4] = {0, 0, 0, 1};     // rotation vector i j k real
   float gyro[3] = {0, 0, 0};     // rad/s, calibrated
   float accel[3] = {0, 0, 0};    // m/s^2

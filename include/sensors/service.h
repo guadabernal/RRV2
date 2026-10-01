@@ -1,4 +1,7 @@
 #pragma once
+#define RRV2_SENSOR_COMMAND_QUEUE_API 1
+#include "sensors/snapshot.h"
+#include "protocol/usb.h"
 namespace protocol { struct SampleStamp; }
 #include "sensors/tof_multi.h"
 #include "sensors/imu_bno085.h"
@@ -26,8 +29,8 @@ struct Config {
 
 
 // Composition callbacks retain the original USB/log and LED implementations.
-// Invoke bind before begin; all service calls remain on the main loop except
-// the existing ToF bring-up task and the driver's existing IMU task.
+// Invoke bind before begin. Lifecycle calls are nonblocking loop pumps; the
+// persistent acquisition worker alone performs I2C/configuration/recovery.
 struct Hooks {
   void (*log)(const char *, ...);
   void (*ack)(const char *);
@@ -35,6 +38,8 @@ struct Hooks {
   void (*usbFrame)(const uint8_t *, size_t);
   void (*frameLed)(uint8_t &state, uint8_t &transition);
 };
+protocol::Result submitUsbCommand(const char *verb, const char *args);
+bool takeUsbReply(usb::SensorCommandReply &out);
 bool sampleStamp(uint8_t kind, uint8_t sensor, uint32_t seq, protocol::SampleStamp &);
 void bind(const Hooks &hooks);
 void begin();
@@ -45,9 +50,9 @@ void pollImu();
 void acquire(uint32_t &profileTofUs);
 bool collecting();
 
-// Legacy USB commands run synchronously on the main loop. These compatibility
-// handles preserve their existing configuration dance and cached LED fields;
-// they are not concurrent configuration or snapshot interfaces.
+// configuration is a loop-only completed-result reporting mirror. Direct driver
+// adapters remain link-compatible but are not callable outside the owner task.
+// New consumers use detached snapshots and the bounded command API.
 Config &configuration();
 SparkFun_VL53L5CX &primary();
 bool danceStop();
