@@ -1,6 +1,6 @@
 # T02l – Define native session policy and owned action storage
 
-Status: in-progress | Lane: foundation | Branch: task/T02l
+Status: blocked | Lane: foundation | Branch: task/T02l
 Depends on: T02k
 Original task: 2
 
@@ -62,11 +62,18 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at creation. This card was narrowed by REQ-T02l-1; cumulative native caller criteria move intact to T02m; request exact paths/owner/interface/acceptance/dependency impact before expanding scope.
+- REQ-T02l-1 — Native ownership/executor sizing split (pending integrator).
+  - Target owner: integrator for serial foundation allocation; contracts/foundation for shared native interfaces.
+  - Audit: current directly affected production surface is 1155 lines across the assigned existing files; session/control-service files do not yet exist. A readable implementation needs approximately 150–190 lines of policy/credentials/context, 130–180 lines of deep-owned bounded action/event storage, 260–330 lines of real network executor/framing/typed completion/measurement binding, and 60–80 lines of application/domain hooks: 600–780 production lines before validation refinements. Tests additionally need separate real-network SDK and app-caller harnesses. Borrowed Frame payloads, Sample payload/stream, reservation path/zones, and diagnostic metrics must all survive producer reuse and drain barriers.
+  - Proposed split: narrow T02l to the independently verifiable header-only policy and bounded native ownership primitives in `include/protocol/session.h`, `include/protocol/features.h`, foundation native tests, SOURCE-MAP, and its task/inbox. Add serial T02m after T02l for the existing network/app/domain paths from this card, foundation caller tests, SOURCE-MAP and a new task/inbox; T02g depends on T02m. The policy/storage card must expose the complete callable surface needed by T02m, without enabling negotiation or changing running firmware.
+  - Proposed interface: `SessionPolicy(CredentialHooks)`, selected RX capacity/header/decode/encode, begin/received/tick/close, validated version selection, typed dispatch/event/measurement encoding and feature binding; fixed-capacity deep-copy storage for <=8 actions or replies and <=4096 encoded bytes. Ownership copies rebase every pointee, forbid copying/moving their own internal-pointer containers accidentally, and clear sensitive data on release. Policy header retains credential-layout selection, so T21b can extend auth/seal without network edits. ProtocolContext exposes detached identity/auth/stopped/time/connect-budget/config/capabilities without secrets. The audit must settle the currently absent native ConfigSnapshot representation using the bounded parsed-device equivalent allowed by types.md, within a contracts-owned header.
+  - Acceptance: T02l native unit tests poison/reuse producer buffers for all view-bearing unions, exercise exact bounds/atomic rejection, trap allocation, assert object/stack budgets, verify default v1 policy capacity76 and codecs, and verify default unsupported typed operations. T02m retains every current real network/app fake-policy, order/drain/failure, identity/auth/session, coherent/exact metadata, default ABI/guard/cadence, full regression and twelve-build requirement. Neither card declares the cumulative seam complete before T02m real-caller verification; no acceptance is dropped.
+  - Reason: independently testable storage and policy form a coherent prerequisite, whereas combining those ownership proofs with network partial-write lifecycle and application routing exceeds the explicit split trigger and risks unreadable compression.
+  - Dependency impact: serial foundation becomes T02k → T02l → T02m → T02g. All post-gate lanes remain blocked until T02g. No outside path edited; author is quiescent pending main amendment and resolution SHA.
 
 ## Handoff Notes
 
-- Done: Integrator created bounded serial prerequisite; no implementation started.
-- Next: Wait for dependencies done on main and exclusive assignment, then implement this card only.
-- Gotchas: Preserve default v1 behavior; typed scaffolding is not feature activation or physical validation.
-- Branch state: Created `task/T02l` from main `241af111051cc5ccfe312f3a02ca23c678966789` at `/Users/gbernal/dev/RRV2-T02l`. Start commit contains coordination only; no implementation yet.
+- Done: Read assigned rules/card/contracts and audited native scope. No production or test implementation. Committed REQ-T02l-1 proposes a serial policy/ownership prerequisite and native caller successor without dropping cumulative acceptance.
+- Next: Integrator resolves REQ-T02l-1 on main, amends card/graph, rebases this branch, and records resolution SHA before author resumes.
+- Gotchas: Preserve default v1 RX76/TX8192, Guard STOP+ACK failures, exact legacy callback ABI and all deadlines. Frame/event publication currently copies records only. Native ConfigSnapshot has no concrete definition yet; use only an explicitly approved bounded contracts-owned equivalent.
+- Branch state: `task/T02l`, worktree `/Users/gbernal/dev/RRV2-T02l`, base main `241af111051cc5ccfe312f3a02ca23c678966789`. Last implementation commit: none. Only this card and own decision inbox changed for the request; no intended untracked files. No tests/builds run: coordination/design request only. Author QUIESCENT pending amendment.
