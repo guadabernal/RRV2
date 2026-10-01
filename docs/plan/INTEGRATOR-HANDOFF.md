@@ -8,7 +8,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 Latest accepted source is T06b `0762535a185ff93da8e2bceb1a5f82cffc1307fe`, merge `8a99a48e133a320b4dc53edb0e3a33a9af69dc9a`: **788 host tests passed**, 16 warnings, 103.66 seconds; all twelve firmware builds and ownership passed. The preceding T19b source `4f8d6a80c807c12e56ea2d70ad4b6de54efe1920`, merge `7710515a16958a26f5d77dc6af48d405d4b29116`, passed 759 tests and all builds. T04a source `15570c3d931d565f5baea765dab55524ed0b23cc`, merge `c61cfa44bbbc30faf0f6de800c99ed9439949797`, passed 691 tests/all builds. Persistent exact gate evidence lives in docs/plan/integration/<TaskID>.json and merged cards.
 
-T01a and T02m each used one submitted-review documentation correction and passed. No other accepted card used a failed submitted-review cycle. Early implementation reviews are not failed submissions. Current main before this handoff is `1d4894e`; subsequent changes since the last gate are coordination only. No root gate or command session is running.
+T01a and T02m each used one submitted-review documentation correction and passed. No other accepted card used a failed submitted-review cycle. Early implementation reviews are not failed submissions. Current main before this handoff is `c5bda74`; subsequent changes since the last gate are coordination only. No root gate or command session is running.
 
 Foundation sequence (all done): T01a → T02a → T02b → T02c → T02d → T02e → T02f → T03a → T21a → T02h → T02i → T02j → T02k → T02l → T02m → T02g. PHASE0-REPORT and SOURCE-MAP preserve the boundary proof and migrated characterization references.
 
@@ -20,9 +20,11 @@ Runtime supports three child workers alongside the integrator. Reuse the existin
 |---|---|---|
 | task_worker_t03b | T21b, ../RRV2-T21b, task/T21b | Active; rebased onto ab6afc1 and resumed at a7d0bf4. Finish actual host/native opt-in, safe negotiated readiness, active config publication compatibility, shared camera fake, full suite/all default builds plus opt-in board builds. |
 | task_worker_t06a | T04b, ../RRV2-T04b, task/T04b | Active independent native implementation; rebased onto ab6afc1, resumed bfa7f77. Host publication integration blocked on T21b REQ-T04b-1. |
-| task_worker_t19a | T20a, ../RRV2-T20a, task/T20a | Active core delivery/tests, checkpoint4f71430; shared fake REQ2 awaits T21b merge. REQ3 Node environment resolution is main1d4894e. |
+| task_worker_t19a | T12a, ../RRV2-T12a, task/T12a | Assigned from6c2d9b5; calibrated geometry is required for T13a→T11c→teleop. T20a remains quiescent in its retained worktree. |
 
-Do not recreate these worktrees. ROADMAP marks T04b/T20a blocked for specific integration prerequisites while their authors continue independent owned work; their slots and lanes remain occupied. T21b is in-progress. No worker has submitted a final review for these cards yet.
+T20a remains clean and explicitly QUIESCENT at1e2d60febc1d9b13dc916e19fb296845ee9600fb in ../RRV2-T20a. Its58 new focused tests,100 prior camera checks, twelve builds, coordination30 and ownership pass; full host suite awaits T21b shared fake. REQ3 records main1d4894e. There are four retained worktrees but only three active workers. Serialize any return of task_worker_t19a to T20a with an explicit T12a handoff.
+
+Do not recreate these worktrees. ROADMAP marks T04b/T20a blocked for specific integration prerequisites while T04b continues independent native work and T20a is quiescent; their lanes remain occupied. T21b is in-progress. No worker has submitted a final review for these cards yet.
 
 After T21b merges, immediately rebase/annotate provider resolution SHAs and resume T04b and T20a for dependent implementation/full gates. Launch ready network T07a using the freed contracts worker; keep control and camera moving toward user priorities. Run packaging/shared fixture cards when their priority or concrete requests require them. Mapping/navigation start only for necessary teleop dependencies before remaining lower-priority work.
 
@@ -39,7 +41,7 @@ After T21b merges, immediately rebase/annotate provider resolution SHAs and resu
 
 T04b partition inspection: both installed 8MB/16MB tables have 20KiB NVS; CAM canonical fixture is 4,016 bytes. The 64KiB wire limit is not device admission capacity. Choose a smaller explicit document/workspace/ledger bound and runtime free-space admission, preserving known-good storage and headroom. No partition edit presumed. Native STOP observer can abort incomplete staging while preserving active configuration; nullable binder avoids a hard dependency from standalone motors.cpp characterization. No native shared fixture migration was required by its initial audit.
 
-T20a preserves SDK-completed late send success/served counters because sent bytes cannot be retracted; report late completion/backpressure separately and stop subsequent chunks/frames. Partial failure remains failure. SDK deadlines are not preemption or thermal proof. Existing 100 camera checks passed at its checkpoint; actual-source firmware and embedded-page JS tests are in progress. Full firmware matrix passed at checkpoint; no final complete-card claim yet.
+T20a preserves SDK-completed late send success/served counters because sent bytes cannot be retracted; report late completion/backpressure separately and stop subsequent chunks/frames. Partial failure remains failure. SDK deadlines are not preemption or thermal proof. Existing 100 camera checks passed at its checkpoint; 58 new actual-source firmware and embedded-page JS tests pass. Full firmware matrix passed at checkpoint; no final complete-card claim yet.
 
 ## Persistent execution rules
 
