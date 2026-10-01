@@ -275,6 +275,37 @@ def test_simulated_robot_stops_at_the_edge_of_the_ground(tmp_path):
     asyncio.run(scenario())
 
 
+def session_replacement_version(module=None):
+    if module is None:
+        import rrv2.transport.server as module
+    version = getattr(module, 'SESSION_REPLACEMENT_VERSION', 0)
+    assert type(version) is int and version in (0, 1), 'unknown session replacement version'
+    return version
+
+
+async def assert_quick_reconnect(version, first, second, robot, events, rays, x):
+    assert type(version) is int and version in (0, 1)
+    if version == 0:
+        assert second.map is first.map and second.odom is first.odom
+        await until(lambda: second.explorer is not None, 6)
+        await until(lambda: second.map.rays > rays, 10)
+        assert abs(second.odom.pose.x_m - x) < .2
+        assert any("resumed" in e for e in events)
+    else:
+        def fresh():
+            assert second.map is not first.map and second.odom is not first.odom
+            assert second.trajectory is not first.trajectory
+            assert second.goal is None and second.explorer is None
+            assert second.resume_explore is None and second.explore_faulted is None
+            assert not second.resume_sensors and robot.pwm == [0, 0]
+            assert not any(c[1] == second.session_id and c[2] in (wire.DRIVE, wire.DRIVE_SPEED)
+                           for c in robot.commands)
+            assert not any("resumed" in e for e in events)
+        fresh()
+        await asyncio.sleep(.15)
+        fresh()
+
+
 def test_exploration_and_map_survive_a_quick_reconnect(tmp_path):
     async def scenario():
         profiles = demo_profiles(1)
@@ -293,11 +324,8 @@ def test_exploration_and_map_survive_a_quick_reconnect(tmp_path):
             robot.writer.close()                                   # the Wi-Fi hiccup
             await until(lambda: server.sessions[key] is not first and server.sessions[key].ready)
             second = server.sessions[key]
-            assert second.map is first.map and second.odom is first.odom      # carried over
-            await until(lambda: second.explorer is not None, 6)             # exploration resumed by itself
-            await until(lambda: second.map.rays > rays, 10)
-            assert abs(second.odom.pose.x_m - x) < .2
-            assert any("resumed" in e for e in server.events)
+            await assert_quick_reconnect(session_replacement_version(), first, second,
+                                         robot, server.events, rays, x)
             await server.stop([key])
             await until(lambda: second.explorer is None)
         finally:

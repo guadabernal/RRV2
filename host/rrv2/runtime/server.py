@@ -40,11 +40,11 @@ from rrv2.protocol.negotiation import PolicyOptions
 from rrv2.protocol.session import create_policy
 from rrv2.config.snapshot import ConfigSnapshot
 from rrv2.config import runtime as config_runtime
-from rrv2.protocol.types import Code, Error, Ok
+from rrv2.protocol.types import Code, Error, Ok, freeze_json, uint
 from rrv2.protocol.features import (FeatureHooks, Sample, CommandResult, ConfigResult,
                                     Event, WireReservation, Estimate, Record)
 from rrv2.runtime.paths import ROOT, DEMO_TOKEN
-from rrv2.api.client import ClientAPI, ClientProfile, ClientRobot, MapReader
+from rrv2.api.client import ClientAPI, ClientProfile, ClientRobot, MapReader, ServiceEvent
 
 
 class FleetServer:
@@ -75,7 +75,8 @@ class FleetServer:
                              wire.IMU: self._receive_imu, wire.ACK: self._receive_ack,
                              wire.LOG: self._receive_log},
             received=self._record_received, stop=self.stop, closed=self._closed,
-            context=self._protocol_context, effect=self._protocol_effect, features=self._feature_hooks),
+            context=self._protocol_context, effect=self._protocol_effect, features=self._feature_hooks,
+            prepare_recovery=self._prepare_recovery, recovered=self._recovered),
             policy_factory=(None if protocol_options is None else
                             lambda credentials: create_policy(credentials, protocol_options)))
         self.control.bind_features(self._feature_sender)
@@ -224,6 +225,139 @@ class FleetServer:
                 self.control.prepare_reconnect(self._control_handle(s), old.control)
         return carried
 
+    @staticmethod
+    def _recovery_evidence(s, evidence):
+        data = freeze_json(evidence, max_bytes=1024)
+        if set(data) != {'event', 'identity', 'previous_identity', 'generation',
+                         'previous_generation', 'boot_relation', 'continuity', 'received_ns'}:
+            raise ValueError('invalid recovery envelope')
+        if data['event'] != 'session_recovery' or data['continuity'] != 'fresh':
+            raise ValueError('invalid recovery policy')
+        def identity(value):
+            if value['kind'] == 'legacy' and set(value) == {'kind', 'robot_id', 'session_id'}:
+                return LegacyIdentity(value['robot_id'], value['session_id'])
+            if value['kind'] == 'v2' and set(value) == {'kind', 'robot_id', 'boot_id', 'session_id'}:
+                return Identity(value['robot_id'], value['boot_id'], value['session_id'])
+            raise ValueError('invalid recovery identity')
+        current = identity(data['identity'])
+        previous = None if data['previous_identity'] is None else identity(data['previous_identity'])
+        if (current.robot_id, current.session_id) != (s.robot_id, s.session_id):
+            raise ValueError('candidate identity mismatch')
+        if previous is not None and previous.robot_id != current.robot_id:
+            raise ValueError('predecessor identity mismatch')
+        uint(data['generation'], 64)
+        if not data['generation']:
+            raise ValueError('invalid recovery generation')
+        prior = data['previous_generation']
+        if prior is not None:
+            uint(prior, 64)
+            if previous is None or not 0 < prior < data['generation']:
+                raise ValueError('invalid predecessor generation')
+        uint(data['received_ns'], 64)
+        relation = ('same_boot' if current.boot_id == previous.boot_id else 'changed_boot') \
+            if type(current) is Identity and type(previous) is Identity else 'unverified'
+        if data['boot_relation'] != relation:
+            raise ValueError('invalid boot relation')
+        return ServiceEvent('registry', s.key, data['received_ns'], data), current, previous
+
+    def _prepare_recovery(self, s, old, first, evidence):
+        """Prepare only a newly constructed candidate; never carry positive state."""
+        try:
+            event, identity, previous = self._recovery_evidence(s, evidence)
+            if (s is old or self.sessions.get(s.key) is not old
+                    or hasattr(s, '_recovery_event')):
+                return Error(Code.STALE)
+            if first.kind != wire.HELLO or (first.robot_id, first.session_id) != (s.robot_id, s.session_id):
+                return Error(Code.INVALID)
+            if (old is None) != (previous is None):
+                return Error(Code.INVALID)
+            if old is not None:
+                if (previous.robot_id, previous.session_id) != (old.robot_id, old.session_id):
+                    return Error(Code.INVALID)
+                prior = self.transport.connection_generation(old)
+                if isinstance(prior, Ok) and prior.value != event.data['previous_generation']:
+                    return Error(Code.STALE)
+                observed = self.transport.freshness(old)
+                if isinstance(observed, Ok) and (observed.value.identity != previous
+                        or observed.value.generation != event.data['previous_generation']):
+                    return Error(Code.STALE)
+                if any(getattr(s, name) is getattr(old, name) for name in
+                       ('control', 'estimation', 'mapping', 'odom', 'map', 'trajectory')):
+                    return Error(Code.INVALID)
+            if (s.controller is not None or s.goal is not None or s.explorer is not None
+                    or s.resume_explore is not None or s.explore_faulted is not None
+                    or s.resume_sensors or s.ready or s.speed_mode
+                    or s.config_snapshot is not None and s.config_snapshot.readiness == 'active'):
+                return Error(Code.INVALID)
+            if old is not None and self._legacy_motion_unknown(old):
+                inherit = getattr(s.estimation, 'inherit_legacy_gap', None)
+                if not callable(inherit) or self._legacy_sync(inherit, True) is not None:
+                    return Error(Code.FAILED)
+                if not self._legacy_motion_unknown(s):
+                    return Error(Code.FAILED)
+            s._recovery_event = event
+            return Ok(None)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return Error(Code.INVALID)
+        except Exception:
+            return Error(Code.FAILED)
+
+    def _recovered(self, s, evidence):
+        """Deliver optional owner notifications once, after current publication."""
+        try:
+            event, identity, _ = self._recovery_evidence(s, evidence)
+            if (getattr(s, '_recovery_event', None) != event
+                    or getattr(s, '_recovery_delivery', False)):
+                return Error(Code.STALE)
+            estimation = s.estimation  # never select a later owner after a callback
+            def current():
+                result = self.transport.freshness(s)
+                return (self.sessions.get(s.key) is s and isinstance(result, Ok)
+                        and result.value.identity == identity
+                        and result.value.generation == event.data['generation'])
+            if not current():
+                return Error(Code.STALE)
+            s._recovery_delivery = True  # errors cannot replay earlier notifications
+            for owner in (self.control, estimation):
+                if not current():
+                    return Error(Code.STALE)
+                absent = object()
+                callback = getattr(owner, 'recovered', absent)
+                if callback is absent:
+                    continue  # explicitly no consumer, no notification claim
+                if not callable(callback):
+                    return Error(Code.INVALID)
+                try:
+                    result = callback(event)
+                except Exception:
+                    return Error(Code.FAILED)
+                if inspect.isawaitable(result):
+                    if inspect.iscoroutine(result):
+                        result.close()
+                    return Error(Code.INVALID)
+                if not current():
+                    return Error(Code.STALE)
+                if type(result) is Error and type(result.code) is Code:
+                    return result
+                if type(result) is not Ok or result.value is not None:
+                    return Error(Code.INVALID)
+            if not current():
+                return Error(Code.STALE)
+            data = dict(event.data)
+            data.pop('event')
+            for name in ('identity', 'previous_identity'):
+                if data[name] is not None:
+                    data[name] = dict(data[name])
+            self.recorder.write(s.key, 'session_recovery', **data)
+            if not current():
+                return Error(Code.STALE)
+            self._services.publish('registry', s.key, lambda: event.data)
+            return Ok(None)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return Error(Code.INVALID)
+        except Exception:
+            return Error(Code.FAILED)
+
     def _registered(self, s, first, carried):
         self.recorder.write(s.key, "hello", session_id=s.session_id, seq=first.seq,
                             uptime_ms=first.uptime_ms, capabilities=s.capabilities,
@@ -345,8 +479,13 @@ class FleetServer:
             self.events.append(f"Connection rejected: {str(exc) or type(exc).__name__}")
 
     async def _disconnect(self, s):
+        generation = self.transport.connection_generation(s)
         await self.control.disconnect(self._control_handle(s))
-        self._services.publish('registry', s.key, lambda: dict(session_id=s.session_id, connected=False))
+        if (isinstance(generation, Ok) and self.sessions.get(s.key) is s
+                and self.transport.connection_generation(s) == generation
+                and getattr(s, '_offline_generation', None) != generation.value):
+            s._offline_generation = generation.value
+            self._services.publish('registry', s.key, lambda: dict(session_id=s.session_id, connected=False))
 
     async def _receive(self, s: Session, packet: wire.Packet):
         await self.transport.dispatch(s, packet)

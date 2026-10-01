@@ -140,3 +140,92 @@ including repeated wire IDs; exhaustion fails closed before reuse/wrap. This
 query renews no liveness, motion, authority, readiness or acquisition lease.
 T21d documents the seam and supplies absent-network SDK fakes only; T07b owns
 production implementation and actual negotiation/reconnect/exhaustion tests.
+
+### Candidate recovery composition (REQ-T08b-1)
+
+`TransportHooks` appends two optional synchronous callbacks, each defaulting to
+`None`: `prepare_recovery(session, previous, hello, evidence) -> Result[None]`
+and `recovered(session, evidence) -> Result[None]`. The runtime binds both; the
+legacy transport may ignore them. The existing three-argument `prepare_session`
+remains the legacy carry/resume compatibility path. A replacement implementation
+uses the new preparation instead, never both. T08b owns candidate admission,
+retirement, replacement serialization and invocation order; these hooks alone do
+not activate replacement or declare `SESSION_REPLACEMENT_VERSION=1`.
+
+`evidence: ReadOnlyJSON` is detached and frozen, with a canonical JSON limit of
+1024 bytes and exactly these fields:
+
+- `event: "session_recovery"`; `continuity: "fresh"`.
+- `identity`: either `{kind:"legacy", robot_id, session_id}` or
+  `{kind:"v2", robot_id, boot_id, session_id}`, with exactly those keys and the
+  shared identity widths. `previous_identity` has the same shape or is null.
+- `generation`: nonzero u64 host connection generation. `previous_generation`
+  is null when unavailable, otherwise a nonzero u64 strictly below `generation`
+  and accompanied by a predecessor identity. Generations cannot wrap or be reused.
+- `boot_relation`: `unverified` unless both identities are confirmed v2 identities;
+  then exactly `same_boot` or `changed_boot` according to their boot IDs.
+- `received_ns`: u64 original host monotonic receipt time, preserved verbatim.
+
+Only the network caller can attest a not-yet-published candidate's authenticated
+full identity and a historical predecessor no longer bound to transport. Runtime
+validates the candidate against HELLO and the predecessor's robot/session against
+the captured registry object. Available public retained-generation and freshness
+evidence must agree, including the predecessor's full boot/kind identity. An
+unavailable historical binding does not manufacture such evidence. Receipt time,
+IP address, uptime ordering/wrap, matching session IDs and even confirmed same
+boot provide no acquisition, localization, motion-continuity or carry permission.
+
+Preparation requires a fresh candidate with distinct control, estimation,
+mapping, odometry, map and trajectory owners, no active configuration snapshot,
+ready/controller/goal/exploration/manual continuation or sensor-resume intent.
+It carries no positive pose, map, trajectory, active configuration or intent.
+Only an actual predecessor's public sticky negative localization quality may be
+inherited through `inherit_legacy_gap(True)`; failure rejects preparation. Old
+owners, registry publication and authority remain untouched. Exact `Ok(None)` is
+preparation success, not authentication, readiness or successor publication.
+Malformed evidence/candidate state returns INVALID; stale identity/generation
+returns STALE; owner failure rejects the candidate. The caller discards failed
+candidates instead of reusing partially prepared objects.
+
+After publication, `recovered` requires the same frozen envelope and exact current
+registry object, public freshness identity and generation. It captures that
+session's estimation owner once, before callbacks. Optional synchronous
+`MissionControl.recovered(ServiceEvent)` then captured
+`EstimationState.recovered(ServiceEvent)` receive topic `registry`, robot key,
+original `received_ns` and the immutable envelope. An absent port explicitly
+means no consumer; it is not a claim that the owner processed recovery. Present
+ports must return exact `Ok(None)` or a typed `Error(Code)`; noncallable/malformed
+or awaitable outcomes reject with INVALID (returned coroutine objects are closed),
+exceptions with FAILED, and typed errors propagate. Current object/full identity/
+generation are checked before and after every callback. Replacement prevents
+later owner delivery and publication, even when wire IDs repeat. An attempted
+delivery is not replayable after partial notification or failure. Owners must not
+interpret this notification as authority, readiness or automatic mission resume.
+Only successful delivery records `session_recovery` and publishes the bounded
+registry service event. No controller start, second WELCOME, drive or ready
+transition occurs here.
+
+`ConnectionServer.connection_generation(session) -> Result[int]` is a synchronous
+retained-ownership query. It returns a nonzero u64 only for the exact registry-
+current captured object that still has both its link and policy binding. It also
+works during legitimate cleanup with `connected=False`, a closing writer or a
+failed policy binding. It is **not** authentication, liveness, send permission,
+readiness or successor identity evidence. Replaced, unregistered, retired or
+unbound objects return STALE; no allocation or generation rotation occurs.
+Runtime captures this result before awaited control disconnect and rechecks the
+same object/result immediately before publishing its once-per-generation offline
+event. A delayed obsolete cleanup cannot publish the successor offline.
+
+The replacement owner must serialize retirement more strongly than that event
+fence. Before retirement, proof or preparation failure leaves the old connection
+untouched. Retirement is irreversible: a bounded per-robot slot and one captured
+cleanup task are shared by normal and replacement finalizers. Retire old authority
+and finish predecessor owner cleanup exactly once while the registry still names
+the predecessor; only then publish the prepared successor atomically without an
+await. Old authority cleanup is wire-identity-keyed, so publishing earlier can
+revoke a same-ID successor. A late finalizer must not invoke cleanup again.
+Cleanup failure/timeout or candidate loss after retirement closes the candidate;
+it never resurrects the old authority or publishes around unfinished cleanup.
+Uncancellable cleanup retains its bounded slot until settled. T08b must implement
+and test those lifecycle races; this composition provider makes no such algorithm
+claim and does not inspect private transport or owner state to simulate one.

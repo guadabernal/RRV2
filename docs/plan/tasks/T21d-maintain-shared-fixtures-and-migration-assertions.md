@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -393,7 +393,7 @@ M6 status: done; original and M1–M5 acceptance remain done.
 
 - Accepted merge `5d1d9bd5e52043e348e1bd978ffa8bbda16ac36f`, source34718377ccf2b2f4fb8b075857e5895cbf9cf10b, testedmain1ca6d004fdd3457395e7c3c486decaa308aff767. Independent1904 tests/16warnings301.67s/all12/ownership4 stableclean. Prior gate52911 on0f63851b was terminated143 after a handoff-only author amendment changed HEAD; no result from it is accepted. Author explicitly quiesced again and replacement gate4129 completed0 on stable final refs. No product/ownership failure or submitted correction quota consumed. T21d.json=M6, preceding proofT21d-M5.json.
 
-## Supplemental M7 — candidate-safe recovery composition (assigned, in-progress)
+## Supplemental M7 — candidate-safe recovery composition (review)
 
 Resolve REQ-T08b-1 and the integrator clarification in its main card (requestfd8c318b8abd54f482a553ed7a2c1c491620b67d). T08b author explicitly quiescent; T11a remains concurrent in disjoint control paths. Initial/M1–M6 accepted baselines remain done. No new card or control/mapping implementation grant.
 
@@ -411,3 +411,18 @@ Mandatory acceptance:
 - Public generation query returns only exact registry-current retained-object ownership, including normal connected=False/closing/failed cleanup. Stale/replaced/unregistered/retired cannot see successor/old evidence. Test normal offline event once and old awaited cleanup suppressed after replacement without suppressing legitimate current disconnect. Runtime reads no private transport state.
 - Document the approved irreversible retirement phase: predecessor cleanup runs once and finishes before successor publication, to prevent wire-identity-keyed authority retirement from affecting successor. Network T08b alone implements bounded task/admission serialization and races; provider cannot claim it implemented. Proof/preparation failures leave old intact; later retirement failure never resurrects or publishes around unfinished cleanup.
 - Strict fixture migration independently exercises old/new/rejected selectors and rejects alias carry/automatic re-drive under1; preserve all unrelated shared assertions. Full host suite/all12/coordination/ownership and clean final review handoff required. No hardware claim or new scaffolding card.
+
+## M7 integrator start
+
+- Existing fully merged branch reattached and fast-forwarded to main `3b7f58d071405e5884d58bb2ea85fc0ab5710ee0`; contracts lease reserved. M6 evidence archived. Only exact M7 supplemental scope authorized; requester T08b quiescent, T11a independent. Implement required provider minimum, full host/all12/coordination/ownership and committed review; no worker commands after final QUIESCENCE.
+
+
+## M7 final author handoff
+
+- Done: Implemented only the five exact provider/fixture paths plus own notes. Optional synchronous recovery hooks use an exact frozen1024-byte envelope, validate public predecessor full identity/generation, preserve actual negative legacy-gap quality and reject positive owner/state carry. Captured optional typed owner callbacks are fenced before/after delivery, with no implicit readiness/controller/drive or second WELCOME. Retained generation permits legitimate terminal cleanup while obsolete/duplicate offline publication is suppressed. Strict old/new/invalid reconnect expectations preserve all legacy assertions; no consumer marker or replacement algorithm was introduced. Root reviewed source92036ab and reported no remaining blocker.
+- Done: Fresh locked Python3.12 project environment via `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups`; Nodev26.5.0. Provider plus exact legacy reconnect76 passed8.30s; broader provider/negotiated-runtime/all fleet119 passed122.29s (`/tmp/T21d-M7-focused.log`, `/tmp/T21d-M7-focused2.log`). One exploratory focused command named a nonexistent legacy-gap test path and collected no tests; corrected selection passed and the complete suite below ran unchanged.
+- Done: Exact `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` passed **2062 tests,16 warnings in267.02s**, exit0 (`/tmp/T21d-M7-pytest.log`). Confirmed private include/robot_local.h absent without reading/copying secrets; dummy-only prescribed flags and OTA password built all12 environments successfully70.521s (`/tmp/T21d-M7-builds.log`): rrv2,rrv2_wt901,rrv2_cam,rrv2_cam_nocam and all four OTA variants, bringup,conntest,tofinit,camtest. No upload/hardware/opt-in claim.
+- Done: Coordination unittest30 passed31.254s (`/tmp/T21d-M7-coordination.log`); ownership7 paths against authoritative main and diff whitespace passed (`/tmp/T21d-M7-ownership.log`, `/tmp/T21d-M7-diff.log`). Task-local validate-plan reports only `Done task has unfinished dependency: T05a` because accepted earlier T21d work is now supplemental review; this is not reported as a passed local validator. Integrator validates synchronized statuses on main (`/tmp/T21d-M7-plan.log`).
+- Next: Integrator rebase/review/independent fullhost/all12/ownership gate, merge if accepted, then resolve requester REQ-T08b-1 with accepted merge SHA and resume T08b. T08b alone must implement bounded candidate admission and irreversible once-only predecessor cleanup before successor publication; failed/unfinished cleanup must retain its bounded slot and never resurrect/publish around it. No dependent consumer behavior is claimed here.
+- Gotchas: Candidate/historical identity is explicitly network-attested where current public evidence is unavailable; received_ns remains host receipt only. Same boot/uptime wrap does not prove localization or carry. Optional absent recovery ports mean no consumer. The generation query is retained cleanup ownership, not authentication/liveness/readiness. Current legacy carry/resume remains selected by absent/0; provider declares no version1. All required processes have exited; no pending provider request, product failure or skipped gate. Earlier M1–M6 history is unchanged.
+- Branch state: `/Users/gbernal/dev/RRV2-T21d`, `task/T21d`; base main `3b7f58d071405e5884d58bb2ea85fc0ab5710ee0`; root startup `482b344846f7cf6704faa6446bd7356c210441fb`; last implementation `92036abae27824541f25121ef158f9ca609beced`. This final handoff commit contains only own card/inbox; all intended work committed, no dirty/untracked intended files, no active author test/build process. **REVIEW / QUIESCENT** after final commit; no further author commands, amendments or edits until reassigned.
