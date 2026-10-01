@@ -185,3 +185,38 @@ matching an authenticated durable RESULT before constructing the active snapshot
 reset fencing, persistence and the later activation/arming decision. This adapter
 is an atomic host input publication boundary; it does not prove device durability
 or grant authority merely because a snapshot was bound.
+
+## Configuration reachability and raw STATE admission
+
+In explicit native opt-in modes, app composition ORs the optional declaration
+`RRV2_CONTROL_CONFIG_FEATURES` from `control/service.h` into supported features.
+An absent declaration contributes zero; required features remain zero and default
+mode0 remains unchanged. T04b may declare exactly stamped-measurement/configuration
+bits0|1 only when its actual owner implements both, including truthful raw STATE
+with zero revision before activation. The provider adds no production declaration
+and tests this seam independently with a synthetic declared owner.
+
+`ControlHandle.read("protocol_identity")` returns the immutable current confirmed
+negotiated Identity, or None for legacy, negotiating, replaced, disconnected or
+closed sessions. It supplies no mutable policy, session or transport object.
+
+Runtime offers authenticated, decoded typed STATE to the existing asynchronous
+`control.receive_feature(sample)` before estimation. It captures the session and
+sample identity, checks both current transport binding and confirmed identity
+before invoking control, then repeats those checks after its await. An obsolete
+completion returns STALE before estimation/mapping or success. The control owner
+must also recheck its captured identity after its own awaits before mutating its
+own storage; runtime cannot undo mutations made inside a callback.
+
+Only `Ok(None)` admits raw STATE. `Error(UNSUPPORTED)` preserves the old estimator
+route; other control errors stop routing and are returned. Malformed callback
+results and exceptions produce FAILED without exposing exception text. Following
+control admission, estimation and mapping retain their existing semantics, except
+an estimator UNSUPPORTED may return the prior raw admission as `Ok(None)`. Other
+estimator/map errors remain errors. No calibrated Estimate, geometry, chassis
+transform, readiness or global Session freshness is manufactured by this adapter.
+
+T04b owns bounded raw stopped-evidence storage, acquisition and host-receipt
+freshness, identity/revision checks, candidate/RESULT correlation and retrying
+active publication only after the matching post-activation STATE. Zero-revision
+raw admission establishes neither an active configuration nor motion authority.

@@ -12,6 +12,11 @@ static std::deque<uint8_t> incoming;
 static std::vector<uint8_t> wire;
 static size_t sendLimit=10000,recvLimit=10000;
 static int drives=0,stops=0,configs=0,typedCalls=0,sockets=0;
+#ifdef TEST_CONTROL_CONFIG_FEATURES
+static constexpr uint64_t declaredFeatures=TEST_CONTROL_CONFIG_FEATURES;
+#else
+static constexpr uint64_t declaredFeatures=0;
+#endif
 namespace control {
 void createMotorMutex() {} void beginMotors() {} void motorService() {}
 void driveBoth(int,int,uint16_t) { ++drives; }
@@ -59,7 +64,7 @@ static std::vector<uint8_t> command(uint8_t op,uint32_t seq){
   fleet::header(b.data(),fleet::COMMAND,n,guard.id,guard.session,seq,nowMs);auto*p=b.data()+26;p[0]=op;
   memcpy(p+(op==6?1:fleet::tokenOffset(op)),RRV2_FLEET_TOKEN,32);
   if(op==1){p[1]=10;p[2]=20;fleet::put(p+3,100,2);}
-  if(op==6){fleet_contract::Offer o;o.min_version=o.max_version=2;assert(fleet_contract::encodeOffer(o,p+33,20));}
+  if(op==6){fleet_contract::Offer o;o.min_version=o.max_version=2;o.supported=declaredFeatures;assert(fleet_contract::encodeOffer(o,p+33,20));}
   return b;
 }
 static std::vector<fleet_contract::Frame> frames(){
@@ -71,7 +76,7 @@ static std::vector<fleet_contract::Frame> frames(){
   }return out;
 }
 static std::vector<uint8_t> confirm(uint64_t boot=0){
-  uint8_t p[20];fleet_contract::Offer o;o.min_version=o.max_version=2;assert(fleet_contract::encodeOffer(o,p,20));
+  uint8_t p[20];fleet_contract::Offer o;o.min_version=o.max_version=2;o.supported=declaredFeatures;assert(fleet_contract::encodeOffer(o,p,20));
   fleet_contract::Frame f;f.kind=8;f.version=2;f.robot_id=guard.id;f.session_id=guard.session;f.boot_id=boot?boot:bootId;f.seq=4;f.payload=p;f.size=20;
   std::vector<uint8_t>b(54);size_t n;assert(fleet_contract::encode(f,b.data(),b.size(),n));return b;
 }
@@ -110,7 +115,7 @@ int main(int argc,char**argv){
   assert(policy.version()==2&&deferred&&configs==0&&drives==0);
   poll();auto offers=frames();assert(offers.back().kind==8&&offers.back().version==2);
   fleet_contract::Offer selected;assert(fleet_contract::decodeOffer(offers.back().payload,offers.back().size,selected));
-  assert(selected.supported==0&&selected.required==0);
+  assert(selected.supported==declaredFeatures&&selected.required==0);
   if(scenario=="wrong-boot"){feed(confirm(bootId+1));poll();assert(sock<0&&typedCalls==0);return 0;}
   if(scenario=="timeout"||scenario=="partial")sendLimit=0;
   recvLimit=scenario=="partial"?1:10000;feed(confirm());

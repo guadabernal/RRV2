@@ -233,6 +233,27 @@ class FleetServer:
 
     async def _receive_feature(self, s, event):
         if isinstance(event, Sample):
+            control_admitted = False
+            if event.kind == 'state':
+                identity = event.stamp.identity
+                def current():
+                    return (type(identity) is Identity and self.transport.current(s, identity)
+                            and self.transport.negotiated_identity(s) == identity)
+                if not current():
+                    return Error(Code.STALE)
+                try:
+                    admission = await self.control.receive_feature(event)
+                except Exception:
+                    admission = Error(Code.FAILED)
+                if not current():
+                    return Error(Code.STALE)
+                if type(admission) is Ok and admission.value is None:
+                    control_admitted = True
+                elif type(admission) is Error:
+                    if admission.code != Code.UNSUPPORTED:
+                        return admission
+                else:
+                    return Error(Code.FAILED)
             if event.kind == 'tof':
                 estimate = s.estimation.snapshot_estimate()
                 if estimate is not None and type(estimate) is not Estimate:
@@ -243,6 +264,8 @@ class FleetServer:
                 raise ValueError('invalid feature estimate')
             if event.kind == 'state' and isinstance(estimate, Ok):
                 return s.mapping.receive_feature(event, estimate.value)
+            if control_admitted and isinstance(estimate, Error) and estimate.code == Code.UNSUPPORTED:
+                return Ok(None)  # raw control admission is not a calibrated estimate
             return estimate if isinstance(estimate, Error) else Ok(None)
         if isinstance(event, (CommandResult, ConfigResult)):
             return await self.control.receive_feature(event)
@@ -386,6 +409,7 @@ class FleetServer:
         readers = {
             "key": lambda: s.key, "session_id": lambda: s.session_id,
             "config_snapshot": lambda: s.config_snapshot,
+            "protocol_identity": lambda: self.transport.negotiated_identity(s),
             "profile": lambda: copy(s.profile), "connected": lambda: s.connected,
             "ready": lambda: s.ready and not getattr(s, '_protocol_deferred', False),
             "capabilities": lambda: s.capabilities,

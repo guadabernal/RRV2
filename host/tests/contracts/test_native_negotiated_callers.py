@@ -31,6 +31,19 @@ extern SerialPort Serial;
              'freertos/FreeRTOS.h': '#pragma once\ninline bool xPortInIsrContext() { return false; }\n',
              'esp_timer.h': '#pragma once\n#include "Arduino.h"\ninline int64_t esp_timer_get_time() { return int64_t(nowMs)*1000; }\n',
              'camera_stream.h': '#pragma once\nnamespace camera { inline bool boot() { return false; } inline const char* sensorName() { return "synthetic"; } inline void service() {} }\n',
+             'control/service.h': '''#pragma once
+#include "protocol/features.h"
+#ifdef TEST_CONTROL_CONFIG_FEATURES
+#define RRV2_CONTROL_CONFIG_FEATURES TEST_CONTROL_CONFIG_FEATURES
+#endif
+namespace control {
+using FeatureEmitter = protocol::Submit (*)(const protocol::FeatureEvent &);
+void bindFeatureEmitter(FeatureEmitter);
+protocol::Result dispatchFeature(const protocol::FeatureRequest &, protocol::FeatureReplyBuffer &);
+bool readRevision(protocol::Revision &); bool readPolicyConfig(protocol::PolicyConfig &);
+bool captureState(protocol::StateSample &);
+}
+''',
              'sensors/service.h': '''#pragma once
 #include "protocol/features.h"
 namespace sensors {
@@ -53,11 +66,13 @@ inline bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp&) { retur
               str(ROOT/'host/tests/fixtures/wire/native_callers.cpp'),
               str(ROOT/'src/network/diagnostics.cpp')]
     binaries = {}
-    for mode, camera in [(0, 0), (1, 0), (2, 1)]:
-        binary = build/f'callers-{mode}'
-        result = subprocess.run([*common, f'-DRRV2_PROTOCOL_MODE={mode}', f'-DCAMERA_OV={camera}', '-o', str(binary)], capture_output=True, text=True)
+    for mode, camera, declared in [(0, 0, False), (1, 0, False), (2, 1, False),
+                                    (0, 0, True), (1, 0, True), (2, 1, True)]:
+        binary = build/f'callers-{mode}-{declared}'
+        owner = ['-DTEST_CONTROL_CONFIG_FEATURES=3'] if declared else []
+        result = subprocess.run([*common, *owner, f'-DRRV2_PROTOCOL_MODE={mode}', f'-DCAMERA_OV={camera}', '-o', str(binary)], capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
-        binaries[mode] = binary
+        binaries[mode, declared] = binary
     invalid = subprocess.run([*common, '-DRRV2_PROTOCOL_MODE=3', '-DCAMERA_OV=0', '-o', str(build/'invalid')], capture_output=True, text=True)
     assert invalid.returncode != 0 and 'RRV2_PROTOCOL_MODE must be' in invalid.stderr
     return binaries
@@ -67,5 +82,11 @@ inline bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp&) { retur
     (1,'timeout'), (2,'timeout'), (1,'reject'), (2,'reject'),
     (1,'wrong-boot'), (1,'replay')])
 def test_actual_native_callers(native_callers, mode, scenario):
-    result = subprocess.run([str(native_callers[mode]), scenario], capture_output=True, text=True)
+    result = subprocess.run([str(native_callers[mode, False]), scenario], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+@pytest.mark.parametrize('mode', [0, 1, 2])
+def test_actual_app_compiled_configuration_owner_declaration(native_callers, mode):
+    result = subprocess.run([str(native_callers[mode, True]), 'legacy' if mode == 0 else 'upgrade'],
+                            capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

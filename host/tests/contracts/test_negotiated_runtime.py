@@ -23,7 +23,7 @@ async def connect(server,upgrade=True):
     await until(lambda:len(writer.frames)==1 or writer.closed)
     return reader,writer,task
 
-async def finish_upgrade(server,reader,writer,*,fragment=False):
+async def finish_upgrade(server,reader,writer,*,fragment=False,features=0):
     s=server.sessions[wire.robot_key(1)]
     assert s.controller is None and not s.ready
     assert server.transport.negotiated_identity(s) is None
@@ -34,7 +34,7 @@ async def finish_upgrade(server,reader,writer,*,fragment=False):
     reader.feed_data(P.frame(2,3,bytes(20)).encode()+P.ack(4,2).encode())
     await until(lambda:len(writer.frames)==3)
     assert writer.frames[-1].payload[0]==6
-    raw=P.ack(5,3).encode()+V.offer(6,0).encode()
+    raw=P.ack(5,3).encode()+V.offer(6,features).encode()
     if fragment:
         reader.feed_data(raw[:-10]);await asyncio.sleep(.01)
         assert len(writer.frames)==3

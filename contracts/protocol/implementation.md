@@ -96,3 +96,10 @@ an in-memory writer. The native caller fixture compiles actual app/network/polic
 sources with fake SDK and domain owners, checking legacy modes, required-version
 failure, partial writes/reads, both drain barriers, timeout, wrong boot, replay and
 failed configuration. Fixtures never claim physical readiness.
+
+The native app also consumes the optional control-owned
+`RRV2_CONTROL_CONFIG_FEATURES` declaration: absent means zero, present bits are
+ORed into supported features in explicit opt-in mode only, and required stays
+zero. Current inert control declares nothing. The configuration owner is
+responsible for declaring bits0|1 only with truthful stamped STATE and configuration
+support; compilation of a provider fake does not claim that production behavior.
