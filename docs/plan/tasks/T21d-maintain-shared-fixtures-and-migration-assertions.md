@@ -5,6 +5,8 @@ Depends on: T21c, T04b
 Original task: 21
 
 Owns (may edit):
+- `include/protocol/usb.h`
+- `src/protocol/usb.cpp`
 - `host/tests/control/test_authority.py`
 - `host/tests/control/test_config_activation.py`
 - `include/protocol/features.h`
@@ -436,3 +438,22 @@ Mandatory acceptance:
 ### M7 acceptance summary
 
 Accepted merge `a98967ebd51fae8b85f3c8acb2ac0785b33b1828`, sourceaa60d3ca5dc12f9bec950b0de257cf432d88e0c5, testedmain1cbf7c94aca3cbc409a353249e368962017aa105. Independent2093passed/16warnings321.39s, all12 builds, ownership7, clean stable refs. Clean rebase preserved all7 submitted files byte-identical authorreview934d084bc940e243cde6a9e89708f6b8c2ab531a. No changed native production source; no new opt-in proof required or claimed. Prior M6 proof archivedT21d-M6.json; currentT21d.json=M7. REQ-T08b-1 provider resolved; network consumer must implement actual candidate/once-only cleanup races.
+
+## Supplemental M8 — bounded USB acquisition-owner adapter (assigned, in-progress)
+
+Resolve exact REQ-T11b-1/-2 checkpointee09b245a80cc47c2f78c44cfb9aaf6c374585dd and root clarification in authoritative T11b card. T11b BLOCKED/QUIESCENT. T08b may continue concurrently in host transport/registry; none of those paths is granted by M8, regardless of historical Owns. Initial/M1–M7 remain accepted. No new card/schema/protocol redesign or sensor/control production grant.
+
+Exact scope only:
+- contracts/interfaces/sensors.md: concrete native snapshot backing/capacity/local acquisition identity/time/applied-generation and optional proof rules; exact worker command/reply and LED boundary contracts from requests1/2. Keep host/wire Sample/Stamp semantics unchanged.
+- include/protocol/usb.h and src/protocol/usb.cpp: optional bounded SensorCommandAdapter submit/takeReply and reply value, bind API, exact ten requested commands routing, bounded deferred readback ACK/error path and worker-safe tiny LED capture synchronization/deferred logging. Unbound baseline stays exact; no direct driver fallback once bound. Keep other commands unchanged.
+- src/app/runtime.cpp: only bind actual sensor submitUsbCommand/takeUsbReply when the real public RRV2_SENSOR_COMMAND_QUEUE_API declaration equals1. Absent/0 legacy, malformed/unknown rejects. No runtime source lists, mode advertisement, network/control/camera activation or new scheduling here.
+- host/tests/foundation/test_firmware_adapters.py and test_sensor_extraction.py: exact public adapter/task/queue/critical-section/clock support and strict old/new acquisition expectation selection; preserve payload/command/clamp/readback/ACK/topology/demand/power assertions. Old recovery/upload_timeout exact branch remains; worker branch forbids forced kill/reinit around live bus calls. SDK fakes must record actual calls, never hide a second owner.
+- host/tests/contracts/test_acquisition_provider.py (new): independent actual USB/app/provider/strict selector tests, including absent/0/1/malformed declaration; explicit synthetic owner is not proof of future real sensor behavior.
+- Own card/inbox only. All other historical Owns paths are outside M8 scope, especially host transport/runtime-server/control and actual sensor implementation/tests owned T11b.
+
+Mandatory acceptance:
+- Snapshot document fixes four slots (threeToF/oneIMU), per-payload4096/aggregate16384 caller capacity, kind+slot health identity, detached bytes and failure-no-partial-publication. Local nonreused acquisition IDs/monotonic driver-observation time and owner-applied generation remain truthful offline; optional full Stamp/calibratedRevision only with genuine captured proof. No fake active hash/UTC/hardware exposure claim, no timer-stack large buffer.
+- Bound USB path queues copied at-most96-byte input, preserves TAG case and serial applied-state validation, total4 outstanding commands/replies with reserved completion capacity, at most4 completed reply drains/poll. Admission is not success; ACK/count occurs only real successful readback completion. Full/busy/closed/malformed outcomes fail without direct-driver fallback. Verify bounded terminated replies and no unsolicited/duplicate/unadmitted success. Owner callback contracts must explicitly define FIFO lifetime; no unbounded IDs or queue introduced.
+- Test actual production adapter/app with synthetic owner: no direct sensor calls after binding, delayed applied-state ACK, full/failure, four-outstanding boundary, bounded drains, source-input lifetime, non-sensor commands and unbound legacy exact behavior. Actual real worker queue/bus/snapshot proof remains T11b. Never import unmerged sensor source or claim fake-call proof is physical evidence.
+- LED capture remains acquisition-before-blink; synchronization protects tiny shared LED state only, never driver/network/Serial calls; loop receives deferred failure reporting. Preserve frame field meaning and existing hardware-absent behavior.
+- Shared migration independently preserves old branch and tests strict declaration selection/new expectation failure cases. Do not relax existing safety/byte/debounce assertions or global timing. Requests for additional shared paths must be exact and justified. Full host/all12/coordination/ownership plus actual Plusmode1/CAMmode2 builds required for changed native provider; commit complete handoff and explicit no-process QUIESCENCE. Author must not issue commands/edits after that handoff.

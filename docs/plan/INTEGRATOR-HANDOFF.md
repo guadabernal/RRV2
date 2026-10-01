@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6 and M7 are also independently accepted. Canonical decisions through D270; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6 and M7 are also independently accepted. Canonical decisions through D272; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -106,3 +106,9 @@ Author934d084bc940e243cde6a9e89708f6b8c2ab531a explicitly REVIEW/QUIESCENT; sour
 ## M7 accepted; network resumes
 
 M7 mergea98967ebd51fae8b85f3c8acb2ac0785b33b1828, sourceaa60d3ca5dc12f9bec950b0de257cf432d88e0c5, testedmain1cbf7c94aca3cbc409a353249e368962017aa105. Rootgate17955 exit0:2093passed321.39s/all12/ownership7 stableclean, clean rebase7byteidentical. No submitted correction quota. Commit acceptance, remove/releaseT21d, then rebase/resume retainedT08b worker_t06a (card mirrored in-progress/resolution). T11b request-onlyee09b245a80cc47c2f78c44cfb9aaf6c374585dd BLOCKED/QUIESCENT; mirror and route exact requests1/2 through M8, exact same-lane fixturegrant3. No rootgate remains.
+
+## M8 routing / current active work
+
+T08b resumed worker_t06a, retained tree rebased to acceptance4d3a9c7, HEAD0e5ae5728b61cb2d87e1a7eec5cb6d671c9d03ae. Two inspected documentation-only conflicts preserved complete mirrored main card and source inbox byte-identical; no product changes lost. T11b blocked/quiescentee09b245 mirrored with exact approved same-lane fixturegrant and M8 routing. T21d M7 accepted/removed/released; archiveT21d-M7.json now preserves proof. Next attach fullymerged retainedT21d, ff-onlymain/reservecontracts/startcard; assignworker_t03b exact M8 only. M8 and activeT08b production paths disjoint. No rootgate active.
+
+M8 authoritative metadata validation passed67cards/all21/no concurrent overlaps; root isolated Python3.12 boundary suite91passed2.12s. No product/test assertion changed by routing.
