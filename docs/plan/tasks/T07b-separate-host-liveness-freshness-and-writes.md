@@ -1,6 +1,6 @@
 # T07b – Separate host liveness freshness and writes
 
-Status: review | Lane: network | Branch: task/T07b
+Status: done | Lane: network | Branch: task/T07b
 Depends on: T07a, T21d, T05a, T12b
 Original task: 7
 
@@ -211,3 +211,13 @@ Q011 is optional and deferred: current shared contract plus `host/tests/contract
 - Next: Integrator independently reviews/rebases/gates this review HEAD, merges and releases the lane. No required owner follow-up or unresolved request remains; downstream T05b may use the now-tested current-session query after acceptance. No more source edits while quiescent.
 - Gotchas: Link proof is raw valid protocol connectivity, not readiness/localization/owner acceptance; receipt clocks never imply known acquisition freshness. Legacy old hosts cannot send the new capability-aware heartbeat and may still hit native10s idle expiry. Host5s drain bound is a bounded operation, not measurement of physical progress. Firmware retained diagnostic replay remains assigned T09a; this card does not fetch that ring. Optional Q011 omitted-callback cancellation behavior stays explicitly deferred and unchanged. No hardware/radio/motion or physical-calibration result is claimed. All REQ1–7 are resolved by recorded main SHAs, including final T21d M5 `72270ec9bd961fec08e4cd2f2bb974c5296afa93`.
 - Branch state: `/Users/gbernal/dev/RRV2-T07b`, `task/T07b`; accepted base `a1cfdd91410dd9015fad7fa5a919be12d41d3989`; preserved rebased implementation `44e285e685b85367a6159b4084b3ec3d972aa20f`; resume start `a487b426329c616adafcd8ff0f7d1c93561b657d`; final source/tests/decision commit **`7a951f4c41a6e2e89b2d51563fd9d8b96bbc5348`**. This following handoff-only commit records review status and exact checks. No dirty/untracked intended files after commit, no running task-owned test/build sessions, no outstanding requests. **REVIEW / QUIESCENT**.
+
+## Integrator acceptance
+
+- Accepted source `58b38f7c05c34a110f9131718f55bee1d31478ed`; tested main `5525e621ea594ae2763ed7143a1191511bf79c65`; merge `f62119dbe6be09b6838ff113b89fc8aef98b8b87`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T07b.json`. Physical evidence remains pending where applicable.
+
+### Independent native opt-in verification
+
+- Accepted merge `f62119dbe6be09b6838ff113b89fc8aef98b8b87` also has actual `rrv2` mode1 (7.74s) and `rrv2_cam` mode2 (7.69s) builds from source58b38f7c05c34a110f9131718f55bee1d31478ed and tested main5525e621ea594ae2763ed7143a1191511bf79c65. Proof T07b-opt-in.json; independent full1902 tests/16warnings244.95s/all12/ownership8 stableclean. No physical claims.

@@ -1,6 +1,6 @@
 # T08a – Implement firmware reconnect state machines
 
-Status: todo | Lane: network | Branch: task/T08a
+Status: ready | Lane: network | Branch: task/T08a
 Depends on: T07b
 Original task: 8
 

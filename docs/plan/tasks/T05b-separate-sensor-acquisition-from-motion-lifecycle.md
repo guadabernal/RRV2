@@ -114,3 +114,7 @@ Session boundary:
 - Checks: `scripts/agent/check-ownership.sh T05b`:2 owned documentation paths; `git diff --check`:passed. `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`:30 passed18.687s (`/tmp/rrv2-t05b-request-coordination.log`). Every task process has exited; no full host/firmware result is claimed for this request-only checkpoint.
 
 - Accepted T21d M3 merge `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076` resolves REQ-T05b-1 and the docs/shared SDK part of REQ-T05b-2. Production native current-session query still requires accepted T07b; retain blocked worktree.
+
+## Native provider resolution
+
+- Accepted T07b merge `f62119dbe6be09b6838ff113b89fc8aef98b8b87` resolves remaining REQ-T05b-2 native current-session query, with actual-source active-v2/false-unchanged/repeated-ID/generation-exhaustion regressions and all12+2optin builds. Together with T21d M3, REQ1/2 are now fully resolved. Retained request-only branch may rebase/resume when explicitly assigned; consume the public query, never private network state. No acceptance is waived.

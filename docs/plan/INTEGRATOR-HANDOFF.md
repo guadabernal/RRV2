@@ -4,17 +4,17 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2, M3, M4 and M5 are also independently accepted. Canonical decisions through D242; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+36 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a and T07b. T21d supplemental M1, M2, M3, M4 and M5 are also independently accepted. Canonical decisions through D248; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T21d M5 accepted merge `72270ec9bd961fec08e4cd2f2bb974c5296afa93`, source f95199f9e1867664ea51e63c902df0c26005fe79, testedmain62b553912e9d9fa38b316b4c50a2a354158a6bee. Independent1867 tests/16warnings189.85s/all12/ownership8 stableclean; gate21841 completed0. T21d.json=M5, M4 proof archived. D242 latest canonical decision. Acceptance committeda1cfdd9; T21d tree removed and lease released. No root gate running.
+T07b accepted merge `f62119dbe6be09b6838ff113b89fc8aef98b8b87`, source58b38f7c05c34a110f9131718f55bee1d31478ed, testedmain5525e621ea594ae2763ed7143a1191511bf79c65. Independent1902 tests/16warnings244.95s/all12/ownership8, stableclean; root gate7376 completed0. Actual Plusmode1/CAMmode2 separately passed7.74s/7.69s, proofT07b-opt-in.json. One inspected status-only rebase conflict; all eight submitted files verified byte-identicala3009944. Accepted consumer includes all review corrections. No independent failure quota used.
 
-T07b ACTIVE after explicit resumption: worker_t06a, retained `/Users/gbernal/dev/RRV2-T07b`, task/T07b, basea1cfdd9, rebased source44e285e685b85367a6159b4084b3ec3d972aa20f, startup a487b42, main statusb5260d7. Two inspected card-only conflicts restored complete authoritative main; four product paths/two new tests/inbox verified byte-identical23f71ac. All seven requests resolved. Add marker1/comment correction, reproduce/fix valid-receipt false-silence and assess mixed-disposition ordering in owned transport; exact review at bottom. Final fullhost/all12/2optin/coordination/ownership required; no submitted gate quota used.
+Commit acceptance, remove/release T07b, then rebase/resume retained T05b85f12c8 request-only branch and start new T08a. Both dependency-ready in distinct lanes; assign worker_t19a T05b, worker_t06a T08a. T05b REQ1/2 now fully resolved by T21d M3 and accepted T07b; full request resolution appended main. T08a has exact additional network retry harness Owns, see its card; shared foundation remains read-only. worker_t03b is QUIESCENT/free after bounded read-only audit.
 
-Workers: task_worker_t03b QUIESCENT accepted M5; task_worker_t06a ACTIVE on T07b; task_worker_t19a QUIESCENT after read-only host review with T05b retained blocked85f12c8b7e38ea3550a97f86a20aecea81cd5503. T05b remains request-only until accepted T07b query. After T07b merge resolve REQ-T05b-2, resume retained T05b and launch new T08a in parallel. All later cards follow dependencies; no new cards. Three children plus root runtime limit.
+T21d M5 accepted merge72270ec9bd961fec08e4cd2f2bb974c5296afa93, sourcef95199f9e1867664ea51e63c902df0c26005fe79, testedmain62b553912e9d9fa38b316b4c50a2a354158a6bee; independent1867/all12/ownership8. Acceptancea1cfdd9; tree removed/lease released. T21d.json=M5 with prior proofs archived. D248 latest canonical decision. No root gate running. Continue until nothing runnable; no new cards.
 
 ## Recent acceptance and request provenance
 
