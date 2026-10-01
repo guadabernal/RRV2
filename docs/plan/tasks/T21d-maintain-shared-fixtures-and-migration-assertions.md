@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -490,3 +490,13 @@ T08b BLOCKED/QUIESCENTc690460 pending this accepted provider. T11b remains block
 - Gotchas: Development compile failures were corrected and rerun: explicit Result construction, the old fake function named usb colliding with the new namespace include, and overload comparison requiring the preserved two-output function cast (the latter run6failed/176passed/52setup errors in `/tmp/T21d-M8-focused2.log`, followed by234passed31.40s). Initial frozen full d27636c independently passed2152tests/16warnings361.93s (`/tmp/T21d-M8-pytest.log`), but pre-submission review still found three future-consumer fixture gaps. Correction0eeb9a5 explicitly masks inherited real declarations for synthetic cases while separately testing the actual header, adds shared integration-time setter/removes duplicate injections, and sets not-ready before worker START can advance acquisition. Six independent regressions plus corrected full suite passed; no assertions waived or unmerged consumer source imported.
 - Next: Integrator review/rebase/independent fullhost/all12/twooptin/ownership gate and merge if accepted; then resolve T11b REQ1/2 and T08b REQ2 with accepted merge SHA and resume consumers. T11b supplies real bounded worker/queue/bus/snapshot proof and its separately granted prior demand fixture adaptation. Configured sensor projection/stopped proof remains explicitly unavailable/NOT_READY and tracked by canonical Q013; no fabricated calibration/hash/boot/acquisition/physical evidence or private owner workaround.
 - Branch state: `/Users/gbernal/dev/RRV2-T21d`, `task/T21d`. Initial base `c38255ae36f123c1f8f33850adc03d72c3b98f37`, root startup `4a609e84d4356b1421c4d9114be897d405219697`; current amended base `31c31268aebf772283384bbe7a8ae923a2e9dbe5`, root resume checkpoint `c9db205a192d9a754cae9bb903e5369b0e8b6d82`. Production implementation `d27636cc64766165cabab9ee4b563689d3968434`; last fixture implementation `0eeb9a5b0f9e19b720568f04e07a582245ec942e`. This final card/inbox-only handoff commits all intended work; clean afterward, no intended untracked files, all author test/build/coordination processes exited. **M8 REVIEW / QUIESCENT** after final commit. No further commands, amendments or edits until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `ae63fe22ee2f57e7afc08dd88df45433591c1fbb`; tested main `413efb3fcf2f935600bb4b89fda3bef104c2f519`; merge `230ec364523f0816a40a5f973f86c886813d03d3`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M8 independent acceptance
+
+Accepted merge `230ec364523f0816a40a5f973f86c886813d03d3`; source `ae63fe22ee2f57e7afc08dd88df45433591c1fbb`; tested main `413efb3fcf2f935600bb4b89fda3bef104c2f519`. Independent exact2158 tests/16warnings340.43s, all12 firmware builds, ownership11 and clean stable refs. Actual Plusmode1/CAMmode2 builds7.32s/7.21s passed on the same source/main. Clean rebase preserved all11 submitted files byte-identical author6663b164685132dbda0a653c34a49ec937e053d6. Prior M7 gate and M1 opt-in proofs archived; current T21d.json and T21d-opt-in.json are M8. No submitted correction quota consumed. REQ-T08b-2 and REQ-T11b-1/-2 provider work resolved; actual consumer acceptance remains required. Physical evidence and Q013 configured acquisition proof remain pending.

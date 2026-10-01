@@ -1,6 +1,6 @@
 # T11b – Isolate acquisition timing from networking
 
-Status: blocked | Lane: control | Branch: task/T11b
+Status: in-progress | Lane: control | Branch: task/T11b
 Depends on: T11a
 Original task: 11
 
@@ -128,3 +128,7 @@ Bound LED capture samples a tiny synchronized cache of confirmed physical drive/
 ### M8 coherent frame-duty clarification
 
 Ranging byte14 is commanded LED duty even when the LED is off; the old two-output capture callback cannot supply it without reading the mutable reporting mirror. Approved additive public usb::captureFrameLed(state,transition,commandedDuty) overload atomically captures all three under the same tiny cache lock, while retaining the exact two-output ABI. Commanded duty is distinct from confirmed applied duty (OFF plus DUTY255 reports command255/applied0). T11b uses the coherent public capture at acquisition and preserves those values in retained sample bytes, never rereads duty during delayed serialization. M8 supplies actual overload tests and native fixture support within its existing scope.
+
+## Integrator M8 provider resolution and resumption
+
+Accepted provider main merge `230ec364523f0816a40a5f973f86c886813d03d3` (T21d M8), independently2158 host tests/all12/2optin/ownership11. REQ-T11b-1/-2 provider resolved. REQ-T11b-3 exact same-lane fixture grant is present on this main: demand_sensor_binary/four native scenarios/strict selection only. Implement actual bounded acquisition owner, copied commands/reserved results, coherent snapshot publication and captured LED duty using the accepted interfaces. Preserve offline truth and Q013 NOT_READY where calibrated projection/stopped proof is absent. All consumer acceptance/gates remain required. Retained author was explicitly QUIESCENT during this amendment. Resume only after integrator rebase of existing task tree onto acceptance main; no new startup or outside-path grant.

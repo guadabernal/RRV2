@@ -1,6 +1,6 @@
 # T08b – Replace authenticated stale host sessions safely
 
-Status: blocked | Lane: network | Branch: task/T08b
+Status: in-progress | Lane: network | Branch: task/T08b
 Depends on: T08a
 Original task: 8
 
@@ -144,3 +144,7 @@ Before final submission after provider resolution, address root review of checkp
 - Cancelling old receive task is not joining it. A cancellation-resistant in-flight domain callback must finish before successor publication, with bounded waiting and retained retirement slot. Avoid deadlock from old finalizer joining the same cleanup task. Test paused callback ignoring cancellation, old maintenance and late finalizer; no post-publication old domain mutation.
 - set_version is earlier than completed negotiated active_identity. Historical recovery_identity must retain only confirmed v2 boot proof, otherwise legacy/unverified. Test disconnect after offer/selected-version but before confirmation, followed by new connection; no same_boot/changed_boot claim from unconfirmed predecessor.
 - Keep all existing required simultaneous/same-ID authority/loss/exception/timeout/overflow/manual-redrive/legacy-duplicate tests and full gates. These are fixes within original acceptance/owned paths, not new tasks or provider permission.
+
+## Integrator M8 provider resolution and resumption
+
+Accepted provider main merge `230ec364523f0816a40a5f973f86c886813d03d3` (T21d M8), independently2158 host tests/all12/2optin/ownership11. REQ-T08b-2 provider resolved. Actual absent-map regression is now supported without bypassing required-owner alias checks. Resume owned candidate/retirement work, including the two root review requirements already recorded: join cancellation-resistant old receive callbacks before successor publication; record historical boot identity only after completed negotiation, not set_version. Full consumer acceptance/gates remain required. Retained author was explicitly QUIESCENT during this amendment. Resume only after integrator rebase of existing task tree onto acceptance main; no new startup or outside-path grant.

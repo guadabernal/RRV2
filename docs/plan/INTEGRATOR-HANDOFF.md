@@ -4,20 +4,21 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6 and M7 are also independently accepted. Canonical decisions through D276; QUESTIONS Q001–Q013. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6, M7 and M8 are also independently accepted. Canonical decisions through D282; QUESTIONS Q001–Q013. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-39/67 cards accepted. T21d M8 author REVIEW/QUIESCENT at6663b164685132dbda0a653c34a49ec937e053d6, corrected source0eeb9a5b0f9e19b720568f04e07a582245ec942e. Exact final2158host/16warnings286.15s, focused240/36.01s, ownership11/diff clean. All12+Plusmode1/CAMmode2 author builds retained on production-identical d27636cc64766165cabab9ee4b563689d3968434; final source independent root gate remains required. Coordination30 inputs unchanged. Three future-consumer fixture defects corrected and independently reviewed; no remaining source-review blocker or submitted correction quota. Author and read-only reviewer explicitly quiescent, no processes. Primary T21d remains done; supplemental M8 review.
+39/67 cards accepted; supplemental T21d M8 now accepted merge230ec364523f0816a40a5f973f86c886813d03d3, sourceae63fe22ee2f57e7afc08dd88df45433591c1fbb, testedmain413efb3fcf2f935600bb4b89fda3bef104c2f519. Rootgate66520 exact2158/16warnings340.43s/all12/ownership11 stableclean, actual Plusmode1/CAMmode2 7.32s/7.21s. All11 files byte-identical after clean rebase. Canonical D001–D282; Q001–Q013. No rootgate or submitted correction pending.
 
-Next rebase retained ../RRV2-T21d onto this review main, verify all11 submitted files byte-identical, run exact independent host/all12/ownership and actual2optin on stable refs, finish once. T21d-M7.json archives previous gate; preserve old M1 opt-in proof before overwriting. Append M8 accepted decisions from D277, mark maintenance done, resolve requesters with exact merge SHA and resume both retained trees after inspected rebase. No main changes during root gate through merge.
+Next commit this acceptance, remove cleanT21d/releasecontracts (retainbranch), then rebase retained T08b/T11b sequentially. Inspect expected card-only conflicts, preserve complete authoritative main mirrors/handoffs/grants and original source/test/inbox bytes. Main requesters now in-progress with provider resolution SHA; resume existing workers, no new startup.
 
-- worker_t06a T08b BLOCKED/QUIESCENTc69046011258d78664b720bf46ce35485d2ce2e6, source75a161f248f5c1560ee792670e7c1ca006585a5d. Main mirrors REQ2 map=None repair and root review: bounded join of cancellation-resistant old receive callback before successor; prior boot proof only after completed negotiation. No startup repetition; resume after M8 acceptance/rebase.
-- worker_t19a T11b BLOCKED/QUIESCENTee09b245a80cc47c2f78c44cfb9aaf6c374585dd, no product changes. Main mirrors REQ1/2 snapshot/USB provider and exact REQ3 test_sensor_policy.py grant, D273–274/276 clarification. Temporary read-only M8 fixture review complete/quiescent. Resume real acquisition worker after M8 merge/rebase. Q013 requires actual configured projection/stopped proof before T13a/T11c readiness; no fabricated Stamp/calibration.
+- worker_t06a T08b QUIESCENTc69046011258d78664b720bf46ce35485d2ce2e6, source75a161f248f5c1560ee792670e7c1ca006585a5d. Fix cancellation-resistant receive join before successor and confirmed-only previous boot evidence, then complete acceptance/fullgates.
+- worker_t19a T11b QUIESCENTee09b245a80cc47c2f78c44cfb9aaf6c374585dd, request-only. Exact REQ3 prior demand fixture grant on main, M8 concrete snapshot/USB/app/sharedfixture accepted. Implement real bounded worker, no fabricated calibration/proof; Q013 remains required before downstream configured readiness.
+- worker_t03b M8 finished/quiescent, available aftercleanup for later contracts request. At most3children plusroot.
 
-At most3 children plus root. Continue runnable work, no scaffolding splits, hardware remains pending. Canonical D001–D276/Q001–Q013. All11 M8 paths manually reviewed against exact9 provider paths+card/inbox, historical broad Owns not a grant.
+Continue until nothing runnable; priority network/camera/teleop dependencies. No scaffolding splits, pushes, secrets or hardware. Physical validation remains pending.
 
 ## Recent acceptance and request provenance
 

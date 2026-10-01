@@ -511,3 +511,12 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D275 (REQ-T08b-2, source75a161f/checkpointc690460): Correct accepted M7's optional-map alias check in existing M8 exact runtime/provider-test scope. Two absent maps are not shared mutable ownership; require all actual owner adapters and present maps to remain distinct. Real default-profile regression supplements the earlier calibrated-only coverage, preserving missing calibration/readiness rather than fabricating maps.
 
 - D276 (M8 frame-byte review): Add a three-output acquisition LED capture overload for coherent state, transition and commanded duty; retain the old two-output ABI. Ranging byte14 reports commanded duty even while off, so cache it separately from confirmed applied duty under one tiny lock. Delayed serialization must preserve the captured triple rather than read mutable loop configuration.
+
+## Accepted T21d M8 decisions (sourceae63fe22ee2f57e7afc08dd88df45433591c1fbb; merge230ec364523f0816a40a5f973f86c886813d03d3)
+
+- D277 (M8-D1): A boot-lifetime USB adapter reserves four FIFO completion slots with nonreused U64 ordinals; malformed or divergent replies fail closed without driver fallback. Admission is not applied success.
+- D278 (M8-D2/D7): Worker LED capture atomically records confirmed drive/transition and distinct commanded duty, then requests a coalesced main-loop blink. Preserve the two-output ABI and acquisition-time bytes; no driver/send under the tiny cache lock.
+- D279 (M8-D3): Ordinal exhaustion rejects new admissions while draining the already-reserved final completion; never reuse identity or discard valid final work.
+- D280 (M8-D4): Strict legacy/worker fixture branches advance actual parked task stacks explicitly, preserving byte/power/demand assertions and forbidding forced bus-owner replacement while a call remains live. Synthetic fixture proof is separate from actual consumer proof.
+- D281 (M8-D5): Absent optional maps do not alias mutable owners. Continue rejecting shared present maps and every required-owner alias; no change to candidate replacement policy.
+- D282 (M8-D6): Native snapshots use four detached slots and bounded caller backing with truthful local acquisition IDs, driver observation time and applied generation. Optional Stamp/calibration requires genuine proof; unavailable typed configuration remains NOT_READY under Q013.
