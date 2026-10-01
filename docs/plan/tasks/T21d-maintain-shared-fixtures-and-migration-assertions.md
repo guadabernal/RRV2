@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -588,3 +588,13 @@ Root reattached fully merged branch and fast-forwarded to main `1f196cd6bd86601f
 - Next: Integrator review/rebase/independent fullhost/all12/ownership gate, merge if accepted, then resolve T09a REQ-T09a-1 with accepted provider SHA and resume actual queue implementation. No outstanding author request or skipped product check.
 - Gotchas: No version1 production marker introduced; actual queue ordering, scheduling, pressure, copied ownership and diagnostic delivery remain T09a acceptance. LOG is checked against its existing public wire contract, not an invented diagnostic schema. Earlier initial/M1–M10 acceptance remains unchanged. All author setup/test/build/coordination processes have exited; physical evidence remains unclaimed.
 - Branch state: `/Users/gbernal/dev/RRV2-T21d`, `task/T21d`; base main `1f196cd6bd86601f02fd4c6a759f36071cce8fb0`; root startup `abae306ce778690eeb59aad903b8758daaf02c19`; last implementation `d5f98f334c2ea4d661cff75358df259e68ecf1cb`. This final own-card/inbox handoff commits all intended remaining changes; no intended dirty/untracked files or active author processes remain. **M11 REVIEW / QUIESCENT** after final commit. No further commands, amendments or edits until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `8e74e3adcd5629d00ebd3a84647f92bb831f816e`; tested main `7d5ad54b4a33e6a66a16d7b5ab30223e5108bf22`; merge `f1858adf1be860215305c5fddcc2db520ec3f9ef`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M11 independent acceptance
+
+Accepted merge `f1858adf1be860215305c5fddcc2db520ec3f9ef`, source `8e74e3adcd5629d00ebd3a84647f92bb831f816e`, tested main `7d5ad54b4a33e6a66a16d7b5ab30223e5108bf22`. Rootgate15898 passed2251host/16warnings413.27s, all12/ownership4 with stable clean refs. All4 submitted files byte-identical after clean rebase from author review098447a41e87319b07d40c1ad9cfeb93f7fcbb36. Fixture-only change; no new opt-in/production claim. CurrentT21d.json=M11, archivedM10andM10opt-in preserve priorproof. REQ-T09a-1 provider resolved; actual queue acceptance remains pending. No submitted correction quota used.

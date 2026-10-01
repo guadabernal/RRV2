@@ -1,6 +1,6 @@
 # T09a – Implement firmware message-aware outgoing queues
 
-Status: blocked | Lane: network | Branch: task/T09a
+Status: in-progress | Lane: network | Branch: task/T09a
 Depends on: T08b
 Original task: 9
 
@@ -103,3 +103,7 @@ Quiescent checkpoint e1c2d973f641b09108bbc638a41cd22f27802910 preserved. REQ-T09
 ## Integrator REQ-T09a-1 routing
 
 Assigned existing contracts T21d M11 with exact two shared fixture/test paths. Preserve original absent/0 final-position assertion, strict integer1 priority-aware exact completion/ACK identity/bytes/correlation/order and full contiguous sequence checks; malformed/unsupported selectors reject. No unfinished queue import into provider, no source-list or protocol change. T09a remains blocked/quiescent until accepted merge and rebase; source audits/full checks still required.
+
+## Integrator REQ-T09a-1 resolution and resumption
+
+Provider resolved at accepted main merge `f1858adf1be860215305c5fddcc2db520ec3f9ef` (T21d M11), independently2251host/all12/ownership4. Exact completion helper retains legacy assertion and strictly validates new-window priority-aware ACK/result identity/bytes/correlation/order/sequence and bounded UTF-8 LOG. Resume retained checkpointe1c2d973f641b09108bbc638a41cd22f27802910 after integrator rebase; no new startup or ownership expansion. Root preliminary source audit found no additional demonstrated blocker, but final tests must include valid explicit reserved sequence+uptime preservation, final declaration behavior and actual RAM accounting. Document strict STATE priority throughput tradeoff without claiming fair delivery across sensor streams. Complete all original acceptance/fullhost/all12/actualPlusmode1/CAMmode2/coordownership/handoff.
