@@ -260,3 +260,60 @@ int main(){
     result,binary=shared.compile_source(tmp_path,source)
     assert result.returncode==0,result.stderr
     subprocess.run([str(binary)],check=True,timeout=10)
+
+
+@pytest.mark.parametrize('sanitizer',['address,undefined','thread'])
+def test_actual_sensor_guards_ownership_and_coherent_copy(tmp_path,sanitizer):
+    # Compile the exact production guard/lock definitions, with no SDK side
+    # effects or replacement guard implementation. Existing actual-worker
+    # suites separately exercise these locks in snapshot/configuration paths.
+    service=(ROOT/'src/sensors/service.cpp').read_text()
+    definitions=service[service.index('struct TryLock {'):service.index('struct Input {')]
+    definitions+='\n'+next(line for line in service.splitlines() if line=='static TryLock configLock;')
+    source=r"""
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#include <thread>
+#include <new>
+#include <cstdlib>
+static thread_local bool forbidAllocation=false;
+void *operator new(size_t n){assert(!forbidAllocation);if(void *p=malloc(n))return p;throw std::bad_alloc();}
+void *operator new[](size_t n){return operator new(n);}
+void operator delete(void *p) noexcept{free(p);} void operator delete[](void *p) noexcept{free(p);}
+"""+definitions+r"""
+struct Payload { uint64_t sequence=0,opposite=UINT64_MAX; uint32_t words[32]={}; };
+int main(){
+ static_assert(alignof(TryLock)>=alignof(uint32_t),"naturally aligned");
+ static_assert(sizeof(publicationLock)+sizeof(inputLock)+sizeof(commandLock)+sizeof(configLock)==16,"four word locks");
+ for(auto *lock:{&publicationLock,&inputLock,&commandLock,&configLock}) {
+   assert(!lock->test_and_set());
+   {TryGuard rejected(*lock);assert(!rejected.held);}
+   // Destruction of a failed guard must not unlock somebody else's ownership.
+   assert(lock->test_and_set());lock->clear();
+   {TryGuard held(*lock);assert(held.held);
+     std::thread reader([&]{forbidAllocation=true;TryGuard rejected(*lock);assert(!rejected.held);forbidAllocation=false;});
+     reader.join();assert(lock->test_and_set());
+   }
+   assert(!lock->test_and_set());lock->clear();
+ }
+ Payload shared;std::atomic<bool> start{false};std::atomic<unsigned> reads{0},writes{0};
+ auto writer=[&]{while(!start.load())std::this_thread::yield();forbidAllocation=true;
+   for(unsigned i=0;i<20000;++i){TryGuard guard(publicationLock);if(!guard.held)continue;
+     ++shared.sequence;shared.opposite=~shared.sequence;for(auto &v:shared.words)v=uint32_t(shared.sequence);++writes;
+   }forbidAllocation=false;};
+ std::thread a(writer),b(writer);
+ std::thread reader([&]{while(!start.load())std::this_thread::yield();forbidAllocation=true;
+   for(unsigned i=0;i<30000;++i){Payload detached;{TryGuard guard(publicationLock);if(!guard.held)continue;detached=shared;}
+     assert(detached.opposite==~detached.sequence);for(auto v:detached.words)assert(v==uint32_t(detached.sequence));++reads;
+   }forbidAllocation=false;});
+ start.store(true);a.join();b.join();reader.join();assert(reads&&writes);
+}
+"""
+    source=source.replace('#include <thread>','#include <thread>\n#include <initializer_list>')
+    cpp=tmp_path/'sensor_guard.cpp';cpp.write_text(source);binary=tmp_path/'sensor_guard'
+    result=subprocess.run([shutil.which('clang++') or 'g++','-std=c++11','-Wall','-Wextra','-Werror','-pthread',
+        f'-fsanitize={sanitizer}','-fno-omit-frame-pointer',str(cpp),'-o',str(binary)],capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+    result=subprocess.run([str(binary)],capture_output=True,text=True,timeout=30)
+    assert result.returncode==0,result.stdout+result.stderr

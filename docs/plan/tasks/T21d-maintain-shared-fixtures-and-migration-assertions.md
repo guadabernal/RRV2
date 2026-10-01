@@ -925,3 +925,5 @@ Evidence: rootobjdump of retainedPlus src/sensors/service.cpp.o shows TryGuard b
 ## M16 amended resumption after root rebase
 
 REQ-T21d-M16-1 is approved and resolved by main 73b33e76facbbeb8e90be2aa75d0b7575594dfb3. Root inspected all four replay conflicts and preserved complete approved card/history. All seven non-card submitted source/test/inbox files remain byte-identical to checkpoint 4a2ad9aa581a6a2345bf849524fd83f0ba5bfded. Resume the six original assigned provider paths plus the exact sensor TryGuard/four-lock definitions, with tests in the already-owned provider test. Run complete final fullhost/all12/Plus1/CAM2/coordination/ownership and record target guard/resource proof before review. Main original T21d remains done; this branch-local in-progress state is supplemental M16. No author process is active at handoff.
+
+REQ-T21d-M16-1 author resolution: main **73b33e76facbbeb8e90be2aa75d0b7575594dfb3**, root resumption677f86d. Applying only the approved TryGuard/four-lock definitions; tests remain in the assigned new provider test.

@@ -36,12 +36,24 @@ static std::atomic<bool> begun(false),onlineCache(false),imuOnlineCache(false),b
 static std::atomic<uint32_t> sequenceCache(0),busCache(I2C_HZ),presentCache(0),appliedRate(0);
 static TaskHandle_t ownerTask=nullptr;
 static QueueHandle_t logQueue=nullptr;
+// Byte atomic_flag becomes a retry loop on Xtensa. Each guard acquisition
+// instead performs one aligned word CAS; failed guards never release the lock.
+struct TryLock {
+  std::atomic<uint32_t> value{0};
+  bool test_and_set(std::memory_order order=std::memory_order_seq_cst) {
+    uint32_t expected=0;
+    return !value.compare_exchange_strong(expected,1,order,std::memory_order_relaxed);
+  }
+  void clear(std::memory_order order=std::memory_order_seq_cst) { value.store(0,order); }
+};
+static_assert(__atomic_always_lock_free(sizeof(uint32_t),nullptr),"snapshot guard CAS must be lock-free");
+static_assert(sizeof(TryLock)==sizeof(uint32_t),"four fixed word guards");
 struct TryGuard {
-  std::atomic_flag &flag; bool held;
-  explicit TryGuard(std::atomic_flag &f):flag(f),held(!f.test_and_set(std::memory_order_acquire)){}
+  TryLock &flag; bool held;
+  explicit TryGuard(TryLock &f):flag(f),held(!f.test_and_set(std::memory_order_acquire)){}
   ~TryGuard(){if(held)flag.clear(std::memory_order_release);}
 };
-static std::atomic_flag publicationLock=ATOMIC_FLAG_INIT,inputLock=ATOMIC_FLAG_INIT,commandLock=ATOMIC_FLAG_INIT;
+static TryLock publicationLock,inputLock,commandLock;
 struct Input { bool valid=false,usb=false,legacy=false,updating=false,acquire=false; uint64_t independentUntil=0; };
 static Input input,ownerInput;
 struct Slot { uint8_t bytes[kSampleCapacity]; size_t size=0; SensorSample sample; SensorHealth health; uint32_t seq=0; };
@@ -51,7 +63,7 @@ static_assert(sizeof(slots)<=20*1024,"snapshot publication memory budget");
 static Config completedConfig;
 static uint64_t publishedGeneration=0;
 static protocol::Optional<protocol::Revision> calibratedRevision={};
-static std::atomic_flag configLock=ATOMIC_FLAG_INIT;
+static TryLock configLock;
 struct Application {
   ConfigSnapshot config;
   protocol::ResetBarrier barrier={};
