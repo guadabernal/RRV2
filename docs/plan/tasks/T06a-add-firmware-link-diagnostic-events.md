@@ -1,6 +1,6 @@
 # T06a – Add firmware link diagnostic events
 
-Status: in-progress | Lane: network | Branch: task/T06a
+Status: blocked | Lane: network | Branch: task/T06a
 Depends on: T02g
 Original task: 6
 
@@ -70,12 +70,12 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T06a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- REQ-T06a-1 | target owner: contracts (integrator-coordinated existing owner amendment) | exact path: `host/tests/foundation/test_native_network_binding.py` | reason: actual-network tests compile production `fleet_network.cpp` against a minimal fake SDK and currently do not link the new required `src/network/diagnostics.cpp`. SDK event capture cannot be implemented while keeping the full suite compiling without extending these test-only adapters. | proposed interface: extend fake `Esp` with `getMinFreeHeap()`; fake `WiFi.h` with `WiFiEvent_t`/`WiFiEventInfo_t`, station START/STOP/CONNECTED/DISCONNECTED/GOT_IP/LOST_IP enum constants, `wifi_sta_disconnected.reason`, and a storing or no-op `onEvent(void (*)(WiFiEvent_t, WiFiEventInfo_t))`; supply `esp_system.h` with `esp_reset_reason()` and numeric reset enum values; supply `freertos/FreeRTOS.h` with `xPortInIsrContext()` false in task context. Link `src/network/diagnostics.cpp` into both existing native harness executable builds. Keep separate network object stack/no-allocation checks and every existing assertion unchanged. | acceptance: all 22 existing native-network scenarios compile/pass with actual diagnostic object linked; full host suite remains passing. Network-owned new tests will exercise callbacks, overflow/replay, credentials and ISR rejection, not merely no-op adapter behavior. | dependency impact: no new card/dependency; blocks T06a integration implementation until owner change lands on main. | resolution: pending.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T06a` from main `d85e145e7c52eb70992a456e9bf5549447f83295` at `/Users/gbernal/dev/RRV2-T06a`. Start commit contains coordination only; no implementation yet.
+- Done: Read assigned contract/current production network/SDK and shared fake caller; identified required fake SDK compatibility update without any connection-policy change. No production implementation yet.
+- Next: Integrator routes REQ-T06a-1 to contracts owner; after resolution on main, rebase and implement the bounded local ring and SDK/TCP hooks with owned actual-source tests.
+- Gotchas: No Wi-Fi SDK credentials or packet contents belong in events. Existing bootId is reused. Foundation test ownership is contracts; no permission inferred from request.
+- Branch state: Base main `d85e145e7c52eb70992a456e9bf5549447f83295`, branch `task/T06a`, worktree `/Users/gbernal/dev/RRV2-T06a`. This request commit contains only the owned card; no implementation/test commands run and no intended untracked files. Request REQ-T06a-1 pending. Author QUIESCENT pending integrator resolution.
