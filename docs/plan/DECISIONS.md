@@ -264,3 +264,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D125 (REQ-T20a-3, request4f71430): Execute the actual embedded camera page in Node.js for bounded polling/abort/recovery fault tests. Declare locally validated v26.5.0 as a test prerequisite in AGENTS and assign pinned clean-environment/CI provisioning to T21c; it adds no product runtime dependency and missing tools never silently skip coverage.
 
 - D126 (REQ-T21b-4, request99f5b0b): Align the foundation ownership characterization with the exact approved T21b transport query exception, requiring its completed T06b prerequisite. All other lane/shim rejection remains enforced; this grants no broader transport ownership.
+
+- D127 (REQ-T04b-2, request ed491d4): Make configuration reachable through an absent-by-default control feature declaration and current-identity/raw STATE routing. Raw stopped evidence is separate from calibrated estimation; fence awaited dispatch against session replacement, retain zero default feature support until its owner lands, and avoid requiring an active config to obtain the evidence needed to activate one.
