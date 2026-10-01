@@ -66,3 +66,5 @@ T21d M14 temporarily owns only the exact mapping state/live_map admission/applic
 ## Serialized M16 publication query exception
 
 Existing T21d M16 owns only include/control/service.h and src/control/service.cpp for REQ-T13a-3 bounded committed-configuration query/publication, plus its exact docs/fixture/provider test paths. T11bM1 isaccepted/control lane free, and no other control work launches until M16accepted. T13a requester isquiescent. This does not authorize general control/motor/parser changes or future concurrent edits; normal control ownership resumes after supplementalacceptance.
+
+M16 exact additional native sensor exception: src/sensors/service.cpp TryGuard/four private lock definitions only, to eliminate verified target subwordCAS retries on the snapshot path; newproviderfile owns tests. No sensor driver/scheduling/publicAPI change, and normal sensorownership resumesafteracceptance.
