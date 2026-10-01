@@ -290,14 +290,14 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
 | T07b | network | done | `task/T07b` | T07a, T21d, T05a, T12b |
-| T08a | network | review | `task/T08a` | T07b |
-| T08b | network | todo | `task/T08b` | T08a |
+| T08a | network | done | `task/T08a` | T07b |
+| T08b | network | ready | `task/T08b` | T08a |
 | T09a | network | todo | `task/T09a` | T08b |
 | T09b | network | todo | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
 | T05a | control | done | `task/T05a` | T04b, T21b, T21d |
-| T05b | control | in-progress | `task/T05b` | T05a, T07b |
+| T05b | control | review | `task/T05b` | T05a, T07b |
 | T11a | control | todo | `task/T11a` | T05b |
 | T11b | control | todo | `task/T11b` | T11a |
 | T11c | control | todo | `task/T11c` | T11b, T13a |

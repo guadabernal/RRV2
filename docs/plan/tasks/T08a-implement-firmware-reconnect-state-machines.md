@@ -1,6 +1,6 @@
 # T08a – Implement firmware reconnect state machines
 
-Status: review | Lane: network | Branch: task/T08a
+Status: done | Lane: network | Branch: task/T08a
 Depends on: T07b
 Original task: 8
 
@@ -130,3 +130,9 @@ Session boundary:
 - Next: Integrator independently reviews/rebases/gates/merges this review branch and releases the lane. Concurrent T05b consumes the unchanged public current-session query; no cross-owner source change or dependency remains. No further author commands or edits after this explicit quiescence unless reassigned.
 - Gotchas: The pinned Arduino2.0.17 / IDF4.4.7 source (`WiFiGeneric.cpp:1077–1094`) performs one unconditional bootstrap subattempt despite recurring auto-reconnect false; modeled and documented, never claimed suppressed. `WiFi.disconnect(false,false)` failure causes bounded retry without a new app begin; this card does not add a driver power-cycle/reset escalation. Actual radio operation, SDK task scheduling latency and conference recovery remain physical qualification work; seeded fakes/builds are not hardware evidence. Fresh boot IDs rely on fresh entropy; identical injected entropy is intentionally reproducible, not falsely claimed globally unique. Local diagnostic operator replay remains T09a.
 - Branch state: existing `/Users/gbernal/dev/RRV2-T08a`, `task/T08a`; accepted base `44e6edcd7de31ac164cbf9ea53578ae19e1ce312`, resume start `d78eadf` after request-only rebase. Final implementation/tests/inbox commit **`874d9c63c6ffd96e3f4cc3b73e3e432a00c9c803`**. This following handoff-only commit sets review and records exact outcomes. No dirty/untracked intended files after commit, no unresolved requests, no running task-owned build/test processes. **REVIEW / QUIESCENT**.
+
+## Integrator acceptance
+
+- Accepted source `4e7aaabb7621407fbd47eff2bf1b3188f03d2437`; tested main `9a2e2b2c9c15197c275d15efbb296654576406c8`; merge `7fd046923766c6e2c631ed15ecd417fb46bc1172`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T08a.json`. Physical evidence remains pending where applicable.
