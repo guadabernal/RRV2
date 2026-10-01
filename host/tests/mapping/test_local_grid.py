@@ -266,7 +266,7 @@ int main(int argc,char **argv){
  assert(!control::validateReset(state.barrier).ok());assert(sensors::demandWanted());
  bool occupied=false;for(auto v:bytes)if(v>0)occupied=true;assert(occupied);
  const uint64_t epoch=out.odom_epoch,revision=out.grid_revision;
- if(mode=="contention"){lock.test_and_set();unavailableGrid();lock.clear();assert(estimation::snapshot(out));}
+ if(mode=="contention"){lock.store(1,std::memory_order_release);unavailableGrid();assert(lock.load()==1);lock.store(0,std::memory_order_release);assert(estimation::snapshot(out));}
  if(mode=="capacity"){out.capacity=575;auto before=out;assert(!estimation::snapshot(out)&&!memcmp(&out,&before,sizeof(out)));}
  if(mode=="stale"){nowMs+=201;unavailableGrid();}
  if(mode=="stale_odom"){

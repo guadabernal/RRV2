@@ -39,12 +39,17 @@ struct State {
   bool started=false, configured=false, ready=false, pending=false, cancelled=false, demand=false;
 };
 static State state;
-static std::atomic_flag lock=ATOMIC_FLAG_INIT;
-constexpr size_t ownerBytes=sizeof(State)+sizeof(lock)+stackReserve;
+// Xtensa byte test_and_set retries a subword CAS. An aligned word strong CAS
+// performs one attempt; a failed reader never waits or releases another owner.
+alignas(uint32_t) static std::atomic<uint32_t> lock{0};
+static_assert(__atomic_always_lock_free(sizeof(uint32_t),nullptr),"grid word guard must be lock-free");
+static_assert(sizeof(lock)==4&&alignof(decltype(lock))>=4,"grid guard storage/alignment");
+constexpr size_t ownerBytes=sizeof(State)+sizeof(lock)+(alignof(State)-1)+stackReserve;
 static_assert(ownerBytes<=32768,"grid owner plus stack reserve exceeds default budget");
 struct Guard {
-  bool held;Guard():held(!lock.test_and_set(std::memory_order_acquire)){}
-  ~Guard(){if(held)lock.clear(std::memory_order_release);}
+  bool held;
+  Guard(){uint32_t expected=0;held=lock.compare_exchange_strong(expected,1,std::memory_order_acquire,std::memory_order_relaxed);}
+  ~Guard(){if(held)lock.store(0,std::memory_order_release);}
 };
 bool revisionEqual(const protocol::Revision &a,const protocol::Revision &b){
   return a.config_epoch==b.config_epoch&&a.calibration_revision==b.calibration_revision&&protocol::equal(a.active_hash,b.active_hash);
@@ -194,6 +199,9 @@ bool snapshot(GridSnapshot &out){
     }
     if(!healthy)return false;
   }
+  // Read linearization point: only the full committed control revision is
+  // current proof. No loop-owned parser/arbiter access from snapshot readers.
+  if(!control::configurationMatches(state.requested.local.revision))return false;
   if(!state.grids[state.active].snapshot(now,out))return false;
   out.grid_revision=state.publication;out.odom_epoch=state.epoch;out.status=LocalStatus::ready;out.estimate=estimate;out.estimate.status=LocalStatus::ready;return true;
 }
