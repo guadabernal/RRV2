@@ -1,6 +1,6 @@
 # T21e – Build reusable network fault simulator
 
-Status: ready | Lane: validation | Branch: task/T21e
+Status: review | Lane: validation | Branch: task/T21e
 Depends on: T02g, T21b
 Original task: 21
 
@@ -74,7 +74,15 @@ Session boundary:
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T21e` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Done: Preserved baseline SimRobot and added bounded fake-time FaultLink, a stopped-only legacy/negotiated ProtocolPeer, loopback-only FaultProxy and reusable system documentation. Delay/jitter/loss/bandwidth, half-open links, stale ACKs, reconnect scripts, current identity/replay rejection and public real host policy/FleetServer compatibility are covered. All 45 focused tests pass, including queue exhaustion, EOF/cancellation, concurrent close, callback-before-first-turn and startup/close/restart races. Isolated Python 3.12.13 environment installed using `UV_PROJECT_ENVIRONMENT=host/.venv uv sync --locked --python 3.12 --all-groups`. Final exact full host suite: 1268 passed, 16 warnings in 145.92 s (exit 0). All 12 dummy-credential firmware builds passed in 83.474 s; coordination 30, ownership 7 paths and diff checks passed.
+- Next: Integrator review/rebase/independent gates/merge. Author work and checks are complete. Author is QUIESCENT after the final handoff commit; all test/build sessions have exited.
+- Gotchas: Application frame loss is not TCP packet loss/retransmission. Exact deterministic thresholds use explicit fake monotonic time; live loopback scheduling/accept order is not deterministic. ProtocolPeer only models stopped transport and acquisition stamps, never actuator behavior, calibration, persistent configuration or authority. Logical frame/byte caps exclude bounded Python/asyncio/kernel overhead, documented explicitly. No production private internals, OS network modification, physical device action, secrets read/copied or baseline simulator edits. Plan validator reports only expected T21e ROADMAP/card status mismatch. No outstanding requests.
+- Branch state: `task/T21e` in `/Users/gbernal/dev/RRV2-T21e`, base main `749b13b67ece06f88555b696d00a31b6e9d1cdfa`; last implementation commit `c17a380b55ae5951214fe4389a08762ad7add043`; final HEAD is the commit containing this review handoff. Only owned simulation modules, exact system test, docs, inbox and task card changed. Final logs `/tmp/T21e-pytest-final.log` and `/tmp/T21e-builds.log`. Earlier full suite also passed 1266 tests before the final two lifecycle regressions were added; the final run includes all 45 new tests. No active process touches this worktree; tracked/untracked state is clean after this handoff commit. Ignored isolated environment/build outputs remain local; no intended untracked file omitted.
+
+### Exact author checks
+
+- `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups` — isolated Python 3.12.13, all 50 declared locked packages installed.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` — final 1268 passed, 16 warnings; exit 0. Focused `host/tests/system/test_fault_harness.py` — 45 passed.
+- Private-header absence check `test ! -e include/robot_local.h` passed. Using `RRV2_OTA_PASSWORD=rrv2-build-check-only` and all three exact non-operational `PLATFORMIO_BUILD_FLAGS` from AGENTS.md: `host/.venv/bin/pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest` — 12 succeeded; exit 0. Subsequent lifecycle changes touched only Python simulation/tests, with firmware build inputs unchanged. No upload or physical validation.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m unittest discover -s scripts/agent -p 'test_*.py'` — 30 passed. `scripts/agent/check-ownership.sh T21e` — 7 paths allowed. `git diff --check` — passed.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python scripts/agent/validate-plan.py` — expected branch-local result only: `ROADMAP/card metadata mismatch: T21e`. Integrator validates the synchronized ledger in its gate; task author did not edit ROADMAP.
