@@ -298,8 +298,8 @@ def test_bounded_contenders_cancel_before_reservation_and_replacement(tmp_path):
         try:
             w.gate=asyncio.Event();send=server.control.feature_sender(V.identity)
             jobs=[asyncio.create_task(send(authority_request(),assigned=lambda m:assigned.append(m) or Ok(None))) for _ in range(20)]
-            await until(lambda:len(assigned)==1 and sum(j.done() for j in jobs)==12)
-            assert server.transport._slots[id(s)].contenders==8
+            await until(lambda:len(assigned)==1 and sum(j.done() for j in jobs)==13)
+            assert server.transport._slots[id(s)].contenders==7
             assert all(j.result()==Error(Code.BUSY) for j in jobs if j.done())
             jobs[1].cancel()
             with pytest.raises(asyncio.CancelledError):await jobs[1]

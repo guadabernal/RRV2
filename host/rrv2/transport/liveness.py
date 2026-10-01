@@ -2,6 +2,7 @@
 import asyncio
 from dataclasses import dataclass, field
 from rrv2.protocol.types import Identity, LegacyIdentity
+from .backpressure import PriorityAdmission
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,9 +31,10 @@ class Link:
 
 @dataclass
 class Slot:
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    admission: PriorityAdmission = field(default_factory=lambda: PriorityAdmission(8, 8*4642, priority_bytes=4642))
     owner: asyncio.Task | None = None
     contenders: int = 0
+    ordinary: int = 0
     preparing: asyncio.Task | None = None
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     retain: int = 0
