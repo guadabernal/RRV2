@@ -42,7 +42,11 @@ void next(){advance(uint64_t(stats().interval_ms)*1000);}
 void slow(){advance(450000);}
 void late(){advance(2100000);}
 void pauseSend(){assert(!locked&&frameBorrowed); assert(camera::requestOff().accepted); camera::service(); assert(frameBorrowed&&driverAllocated);}
-void activeSend(){assert(camera::configureDelivery({1,1000,true,true}).code==Code::busy); assert(stats().active); camera::service();}
+void activeSend(){
+#if CAMERA_OV
+ camera::DeliveryAttempt attempt{}; assert(camera::beginDelivery(attempt).code==Code::busy);
+#endif
+ assert(camera::configureDelivery({1,1000,true,true}).code==Code::busy); assert(stats().active); camera::service();}
 int main(int argc,char **argv){
  assert(argc==3); std::string s=argv[1]; psram=std::string(argv[2])=="1";
  if(!CAMERA_OV){camera::DeliveryStats out{}; out.completed=77;
@@ -76,6 +80,7 @@ int main(int argc,char **argv){
  }else if(s=="partial"||s=="late-failure"||s=="late-success"){
   sendOk=s=="late-success"; if(s!="partial")sendHook=late;
   assert(request()==(sendOk?ESP_OK:ESP_FAIL)); assert(returns==1&&!frameBorrowed);
+  assert(response.size()==(sendOk?4u:2u));
   assert(camera::framesServed()==(sendOk?1u:0u)); assert(stats().completed==(sendOk?1u:0u));
   assert(stats().failed==(sendOk?0u:1u)&&stats().late_requests==(s=="partial"?0u:1u));
   sendHook=nullptr; sendOk=true; next(); assert(request()==ESP_OK);
@@ -97,6 +102,11 @@ int main(int argc,char **argv){
  }else if(s=="pause"){
   sendHook=pauseSend; assert(request()==ESP_OK&&!driverAllocated&&!frameBorrowed&&returns==1);
   sendHook=nullptr; next(); assert(request()==ESP_OK&&returns==2&&headers.at("X-Camera-Generation")=="3");
+ }else if(s=="snapshot-busy"){
+  camera::DeliveryStats out{};out.completed=999; locked=true;
+  assert(camera::deliverySnapshot(out).code==Code::busy&&out.completed==999);
+  assert(camera::configureDelivery({1,500,false,false}).code==Code::busy);
+  locked=false; assert(stats().interval_ms==500&&stats().completed==0);
  }else if(s=="active"){
   sendHook=activeSend; assert(request()==ESP_OK&&!stats().active&&returns==1);
  }else if(s=="single"||s=="on-demand"){
@@ -105,10 +115,13 @@ int main(int argc,char **argv){
   assert(request()==ESP_OK&&returns==1); assert(driverAllocated==(s=="single"));
   next(); assert(request()==ESP_OK&&returns==2);
   assert(inits==(s=="single"?2:3));
- }else if(s=="stream-deadline"||s=="stream-partial"){
+ }else if(s=="stream-deadline"||s=="stream-partial"||s=="stream-completed-late"){
   sendHook=s=="stream-deadline"?late:nullptr; failChunk=s=="stream-partial"?2:0;
+  if(s=="stream-completed-late")sendHook=[](){if(chunks==3)late();};
   assert(request("/stream:0")==ESP_FAIL&&returns==1);
-  assert(chunks==(s=="stream-deadline"?1:2)&&camera::framesServed()==0);
+  assert(chunks==(s=="stream-deadline"?1:s=="stream-partial"?2:3));
+  assert(camera::framesServed()==(s=="stream-completed-late"?1u:0u));
+  assert(stats().late_requests==(s=="stream-partial"?0u:1u));
   sendHook=nullptr; next(); assert(request()==ESP_OK&&returns==2);
  }else if(s=="counters"){
 #if CAMERA_OV
@@ -143,6 +156,7 @@ inline camera_fb_t *esp_camera_fb_get(){
     http=http.replace('httpd_resp_set_type(httpd_req_t *, const char *) { assert(!locked); }', 'httpd_resp_set_type(httpd_req_t *, const char *s) { assert(!locked); type=s; }')
     http=http.replace('httpd_resp_set_hdr(httpd_req_t *, const char *, const char *) { assert(!locked); }', 'httpd_resp_set_hdr(httpd_req_t *, const char *k, const char *v) { assert(!locked); borrowedHeaders[k]=v; assert(borrowedHeaders.size()<=8); }')
     http=http.replace('assert(!locked); response.assign', 'assert(!locked); for(auto &h:borrowedHeaders)headers[h.first]=h.second; response.assign')
+    http=http.replace("if (sendHook) sendHook();", "if (sendHook) sendHook(); if(!sendOk)response.resize(response.size()/2);")
     http=http.replace('++chunks; return httpd_resp_send(r, b, n);', '++chunks; if(chunks==failChunk)return ESP_FAIL; return httpd_resp_send(r, b, n);')
     for name,contents in {"Arduino.h":arduino,"esp_camera.h":camera,"esp_http_server.h":http,"esp_timer.h":'#pragma once\n#include "Arduino.h"\ninline int64_t esp_timer_get_time(){return int64_t(nowUsFake);}',"delivery.cpp":HARNESS}.items():
         (build/name).write_text(contents)
@@ -161,7 +175,7 @@ def binary(tmp_path_factory):
 
 
 @pytest.mark.parametrize("psram",[0,1],ids=["dram","psram"])
-@pytest.mark.parametrize("scenario",["config","rate","pressure","fixed-rate","partial","late-failure","late-success","stale-next","stale-bound","aged","invalid","oversize","capture-late","pause","active","single","on-demand","stream-deadline","stream-partial","counters"])
+@pytest.mark.parametrize("scenario",["config","rate","pressure","fixed-rate","partial","late-failure","late-success","stale-next","stale-bound","aged","invalid","oversize","capture-late","pause","snapshot-busy","active","single","on-demand","stream-deadline","stream-partial","stream-completed-late","counters"])
 def test_delivery(binary,psram,scenario):
     result=subprocess.run([str(binary),scenario,str(psram)],capture_output=True,text=True,timeout=10)
     assert result.returncode==0,result.stderr
@@ -180,7 +194,7 @@ const elements={v:{src:''},st:{textContent:''},play:{},pause:{}};
 const context={document:{getElementById:id=>elements[id]},performance:{now:()=>now},
  window:{addEventListener:()=>{}},navigator:{sendBeacon:()=>{}},AbortController,Uint8Array,Blob,BigInt,
  URL:{createObjectURL:()=>{const u='blob:'+urls.length;urls.push(u);return u;},revokeObjectURL:u=>revoked.push(u)},
- Image:class{decode(){++decodes;if(holdDecode)return new Promise(r=>finishDecode=r);return rejectDecode?Promise.reject(Error('decode')):Promise.resolve();}},
+ Image:class{decode(){++decodes;if(holdDecode)return new Promise(r=>finishDecode=r);if(scenario==='decode-late'&&decodes===2)now+=500;return rejectDecode?Promise.reject(Error('decode')):Promise.resolve();}},
  setTimeout:(fn,ms)=>{const id=++serial;timers.set(id,{fn,at:now+ms,ms});return id;},clearTimeout:id=>timers.delete(id),
  fetch:(url,options)=>{if(url==='/off')return Promise.resolve({});++calls;lastSignal=options.signal;
   const answer=answers.shift();assert(answer,'unexpected request');return answer();}};
@@ -200,7 +214,7 @@ function value(expression){return vm.runInContext(expression,context);}
 (async()=>{
  if(scenario==='retry-limit'){
   for(let i=0;i<5;++i)answers.push(()=>Promise.reject(Error('offline')));
-  elements.play.onclick();await flush();for(let i=0;i<4;++i){assert([...timers.values()][0].ms>0);await fire();}
+  elements.play.onclick();await flush();for(let i=0;i<4;++i){assert.equal([...timers.values()][0].ms,[1000,2000,4000,4000][i]);await fire();}
   assert.equal(calls,5);assert.equal(timers.size,0);assert.equal(value('running'),false);assert.equal(urls.length,0);
  }else if(scenario==='deadline'){
   reply('1',{hang:true});reply('2');elements.play.onclick();await flush();await fire();
@@ -209,9 +223,10 @@ function value(expression){return vm.runInContext(expression,context);}
   holdDecode=true;reply('1');elements.play.onclick();await flush();assert(finishDecode);
   elements.pause.onclick();await flush();finishDecode();await flush();
   assert.equal(elements.v.src,'');assert.deepEqual(revoked,['blob:0']);assert.equal(timers.size,0);
- }else if(scenario==='latest'){
-  reply('9007199254740993');reply('9007199254740994');elements.play.onclick();await flush();
-  assert.equal(elements.v.src,'blob:0');assert.equal([...timers.values()][0].ms,500);
+ }else if(scenario==='latest'||scenario==='latest-one'){
+  const config=scenario==='latest-one'?{headers:{'X-Camera-Interval-Ms':'1000'}}:{};
+  reply('9007199254740993',config);reply('9007199254740994',config);elements.play.onclick();await flush();
+  assert.equal(elements.v.src,'blob:0');assert.equal([...timers.values()][0].ms,scenario==='latest-one'?1000:500);
   await fire();assert.equal(elements.v.src,'blob:1');assert.deepEqual(revoked,['blob:0']);assert.equal(calls,2);
  }else{
   reply('1');elements.play.onclick();await flush();assert.equal(elements.v.src,'blob:0');
@@ -230,7 +245,7 @@ function value(expression){return vm.runInContext(expression,context);}
 '''
 
 
-@pytest.mark.parametrize("scenario",["retry-limit","deadline","pause-decode","latest","interrupted","oversize","invalid","length","stale","metadata","decode"])
+@pytest.mark.parametrize("scenario",["retry-limit","deadline","pause-decode","latest","latest-one","interrupted","oversize","invalid","length","stale","metadata","decode","decode-late"])
 def test_browser_complete_frame_recovery(binary,tmp_path,scenario):
     page=subprocess.run([str(binary),"page","0"],capture_output=True,text=True,timeout=10,check=True).stdout
     script=page.split("<script>")[1].split("</script>")[0]
