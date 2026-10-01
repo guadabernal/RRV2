@@ -117,3 +117,31 @@ succeed. Broader moving/in-flight legacy reset rejection belongs to T05b and its
 actual asynchronous set_demand API migration; absent-owner defaults are unchanged.
 Reset cannot restart missions, clear unrelated authority/ACK faults, or claim a
 new fresh anchor. Legacy zero-PWM observation is not physical stopping evidence.
+
+### Committed native revision query (REQ-T13a-3)
+
+`include/control/service.h` exposes
+`bool control::configurationMatches(const protocol::Revision &expected)`.
+This cross-task query compares both U32 revision fields and all32 active-hash
+bytes against the complete actually committed configuration. It returns false
+before configuration, during tentative activation/recovery/rollback, on cache
+contention or mismatch, and after failed recovery or ambiguous/failed rollback.
+Successful rollback restores only the actual previous revision. Existing
+`readRevision`, `readLocalConfig` and borrowed `activeConfiguration` remain
+loop-only; this query does not make their parser/Engine state cross-task safe.
+
+A fixed cache (at most64 bytes) uses one atomic try-lock attempt, with no reader
+retry, allocation, parser, storage, driver or motor-lock access. Writer entry
+tries that lock once before the existing stopped motor barrier; cache contention
+or failed motor entry preserves the previous proof. The cache stays locked
+throughout the transaction. Candidate motor publication alone is not commitment:
+only final Engine active state at publication leave populates the cache, after
+commit/recovery/rollback resolution; motor barrier release precedes reader
+availability. The lock order is cache then motor; readers acquire only cache.
+No extra publication identity/counter is introduced.
+
+Success is a linearization point for a caller's detached revision-tagged copy,
+not a guarantee that configuration remains active after return, a motion grant,
+or physical calibration evidence. Callers still require their own coherent
+observation, reset, boot, age and capacity checks. Contention is unavailable proof,
+not permission to return stale ready state.

@@ -11,19 +11,41 @@
 #include <new>
 #include <type_traits>
 #include <initializer_list>
+#include <atomic>
 namespace control {
 namespace {
 using namespace configuration;
-static_assert(sizeof(Engine)+sizeof(NvsStorage)+sizeof(DocumentValidation)+kValidationBudget+4096<=kInternalBudget, "configuration total memory budget");
+static_assert(sizeof(Engine)+sizeof(NvsStorage)+sizeof(DocumentValidation)+kValidationBudget+4096+64<=kInternalBudget, "configuration total memory budget");
 NvsStorage storage;
+Engine *engine = nullptr;
+// Only this cache is cross-task. Engine, NVS and the parser remain loop-owned.
+// Lock order is cache -> motor; readers never acquire the motor lock.
+struct CommittedRevision {
+  std::atomic_flag lock = ATOMIC_FLAG_INIT;
+  protocol::Revision revision = {};
+  bool present = false;
+} committedRevision;
+static_assert(sizeof(CommittedRevision) <= 64, "committed revision cache bound");
 struct MotorPublication : Publication {
-  bool enter() override { return enterConfiguration(); }
+  bool enter() override {
+    if (committedRevision.lock.test_and_set(std::memory_order_acquire)) return false;
+    if (enterConfiguration()) return true;
+    committedRevision.lock.clear(std::memory_order_release);
+    return false; // Failed entry preserves the previous committed proof.
+  }
   bool publish(const Snapshot *snapshot) override { return publishConfiguration(snapshot); }
-  void leave() override { leaveConfiguration(); }
+  void leave() override {
+    // publish(candidate) precedes durable selection. Only the final Engine
+    // state after commit/recovery/rollback may become a reader-visible proof.
+    const auto *active = engine ? engine->active() : nullptr;
+    committedRevision.revision = active ? active->revision : protocol::Revision{};
+    committedRevision.present = active != nullptr;
+    leaveConfiguration();
+    committedRevision.lock.clear(std::memory_order_release);
+  }
 } publication;
 std::aligned_storage<sizeof(DocumentValidation),alignof(DocumentValidation)>::type validationMemory;
 std::aligned_storage<sizeof(Engine),alignof(Engine)>::type engineMemory;
-Engine *engine = nullptr;
 bool recovered = false;
 uint64_t acquisition = 0;
 Arbiter arbiter;
@@ -148,6 +170,15 @@ protocol::Result dispatchFeature(const protocol::FeatureRequest &request, protoc
   if(request.kind!=protocol::RequestKind::config)return dispatchMotorAuthority(request,out);
   if(!engine || !recovered)return {protocol::Code::not_ready};
   return engine->request(request.config,out);
+}
+bool configurationMatches(const protocol::Revision &expected) {
+  if (committedRevision.lock.test_and_set(std::memory_order_acquire)) return false;
+  const bool matches = committedRevision.present &&
+    committedRevision.revision.config_epoch == expected.config_epoch &&
+    committedRevision.revision.calibration_revision == expected.calibration_revision &&
+    protocol::equal(committedRevision.revision.active_hash, expected.active_hash);
+  committedRevision.lock.clear(std::memory_order_release);
+  return matches;
 }
 const configuration::Snapshot *activeConfiguration() { return engine?engine->active():nullptr; }
 protocol::Result readLocalConfig(configuration::LocalConfig &out) {

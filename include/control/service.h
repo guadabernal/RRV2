@@ -12,6 +12,10 @@ protocol::Result dispatchFeature(const protocol::FeatureRequest &, protocol::Fea
 // Loop-only detached projection; failure leaves output unchanged.
 protocol::Result readLocalConfig(configuration::LocalConfig &);
 bool readRevision(protocol::Revision &);
+// Cross-task, bounded try-once committed-revision proof. False while unavailable,
+// tentative or contended. No parser/motor access; success is a linearization
+// point, not a promise that the revision remains active after this call.
+bool configurationMatches(const protocol::Revision &);
 bool readPolicyConfig(protocol::PolicyConfig &);
 bool captureState(protocol::StateSample &);
 protocol::Result beginReset(protocol::ResetBarrier &);

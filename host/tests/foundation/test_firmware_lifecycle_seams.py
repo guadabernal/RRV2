@@ -214,6 +214,7 @@ namespace control {
 namespace configuration { struct LocalConfig; }
 protocol::Result readLocalConfig(configuration::LocalConfig &) { return {protocol::Code::not_ready}; }
 bool readRevision(protocol::Revision &) { return false; }
+bool configurationMatches(const protocol::Revision &) { return false; }
 bool captureState(protocol::StateSample &) { return false; }
 protocol::Result beginReset(protocol::ResetBarrier &) { abort(); }
 protocol::Result validateReset(const protocol::ResetBarrier &) { return {protocol::Code::not_ready}; }
