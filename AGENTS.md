@@ -6,6 +6,12 @@ Read this file, then [docs/plan/ROADMAP.md](docs/plan/ROADMAP.md), then your ass
 
 This setup commit creates planning and coordination files only. A card existing is not authorization to start it: dependencies must be done on main and the integrator must assign it. Do not implement unassigned tasks, operate robots, or expand a task to fix unrelated findings.
 
+## Current autonomous-run priorities
+
+The user's latest instruction supersedes older per-card sizing/split paragraphs: do not create more scaffolding splits or prerequisite cards. Implement the smallest coherent change that meets every assigned acceptance criterion. Record optional follow-ups in your card for the integrator to collect in docs/plan/QUESTIONS.md. Required acceptance is never waived; use a committed handoff to continue the same card across sessions if necessary, and request exact owner/contract amendments for required outside-path work.
+
+After T02g, prioritize network resilience (T06–T09), camera recovery (T19–T20), and standalone teleop (T18, with its control prerequisites). Advance mapping/navigation only as required to unblock those goals before scheduling their remaining work. Dependencies and exclusive ownership still apply. The integrator must move the temporary integration helpers into scripts/agent and document them immediately after T02g merges, before parallel scheduling.
+
 ## Worktree and ownership
 
 - Work only in your assigned `../RRV2-Txxa` worktree on `task/Txxa`. Never merge into main, push main, edit another worktree, or amend another agent's commits.

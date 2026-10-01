@@ -194,3 +194,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 
 - D087 (REQ-T02g-2): Add the missing numeric map-query route as a bounded inert adapter during the serial gate; typed values are protocol-owned, behavior is mapping-owned, and runtime-scoped current inputs plus reset/replacement fencing prevent cross-server/global state. Default queries remain unsupported until T15c.
 - D088 (REQ-T02g-3): Require T11b sensor snapshot publication before T13a local grids; owner-first ordering avoids premature consumers or mutable driver access without implementing acquisition behavior at the gate.
+
+- D089 (latest user steering): Stop scaffolding/prerequisite card splits; implement minimum complete acceptance within existing cards, preserve optional follow-ups in QUESTIONS.md, persist integration helpers after T02g, and prioritize network/camera/teleop with necessary dependencies before remaining mapping/navigation work.
