@@ -93,6 +93,17 @@ inline bool credentialField(const fleet_contract::Frame &f, Optional<size_t> &ou
   return true;
 }
 
+// Structural recognition only. The consumer must separately require advertised
+// capability, completed startup, authentication, current identity and fresh seq.
+inline bool canonicalHeartbeat(const fleet_contract::Frame &f) {
+  if(!fleet_contract::valid(f) || f.kind!=fleet::COMMAND || f.uptime_ms ||
+     f.size!=(f.version==1?37u:93u) || f.payload[0]!=fleet::WELCOME)return false;
+  const size_t credential=f.version==1?5:1;
+  for(size_t i=1;i<f.size;++i)
+    if((i<credential||i>=credential+32)&&f.payload[i])return false;
+  return true;
+}
+
 } // namespace protocol
 #include "protocol/device_policy.h"
 namespace protocol {

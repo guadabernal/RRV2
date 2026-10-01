@@ -71,10 +71,10 @@ def test_actual_wire_raw_and_active_state_reaches_control_without_estimate(tmp_p
 @pytest.mark.parametrize('control_result,estimator_result,expected,route', [
     ('ok', 'unsupported', Ok(None), ['control', 'estimator']),
     ('unsupported', 'unsupported', Error(Code.UNSUPPORTED), ['control', 'estimator']),
-    ('ok', 'error', Error(Code.NOT_READY), ['control', 'estimator']),
+    ('ok', 'error', Ok(None), ['control', 'estimator']),  # domain NOT_READY, receipt only
     ('unsupported', 'estimate', Ok(None), ['control', 'estimator', 'mapper']),
     ('ok', 'estimate', Ok(None), ['control', 'estimator', 'mapper']),
-    ('ok', 'map_error', Error(Code.NOT_READY), ['control', 'estimator', 'mapper']),
+    ('ok', 'map_error', Ok(None), ['control', 'estimator', 'mapper']),  # no projection success
     ('error', 'estimate', Error(Code.BUSY), ['control']),
     ('none', 'estimate', Error(Code.FAILED), ['control']),
     ('truthy', 'estimate', Error(Code.FAILED), ['control']),

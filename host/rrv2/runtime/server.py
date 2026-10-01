@@ -274,6 +274,9 @@ class FleetServer:
 
     async def _receive_feature(self, s, event):
         if isinstance(event, Sample):
+            def receipt(result):
+                # Missing estimation/history is a domain outcome, not peer death.
+                return Ok(None) if type(result) is Error and result.code == Code.NOT_READY else result
             control_admitted = False
             if event.kind == 'state':
                 identity = event.stamp.identity
@@ -299,15 +302,15 @@ class FleetServer:
                 estimate = s.estimation.snapshot_estimate()
                 if estimate is not None and type(estimate) is not Estimate:
                     raise ValueError('invalid detached estimate')
-                return s.mapping.receive_feature(event, estimate)
+                return receipt(s.mapping.receive_feature(event, estimate))
             estimate = s.estimation.receive_feature(event)
             if not isinstance(estimate, (Ok, Error)) or isinstance(estimate, Ok) and type(estimate.value) is not Estimate:
                 raise ValueError('invalid feature estimate')
             if event.kind == 'state' and isinstance(estimate, Ok):
-                return s.mapping.receive_feature(event, estimate.value)
+                return receipt(s.mapping.receive_feature(event, estimate.value))
             if control_admitted and isinstance(estimate, Error) and estimate.code == Code.UNSUPPORTED:
                 return Ok(None)  # raw control admission is not a calibrated estimate
-            return estimate if isinstance(estimate, Error) else Ok(None)
+            return receipt(estimate) if isinstance(estimate, Error) else Ok(None)
         if isinstance(event, (CommandResult, ConfigResult)):
             return await self.control.receive_feature(event)
         if isinstance(event, WireReservation):

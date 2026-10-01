@@ -81,6 +81,13 @@ class NegotiatedState {
       add(ActionKind::resume_start);phase_=Phase::finishing;return finish();
     }
     if(phase_!=Phase::active)return fail();
+    // Only an explicitly selected post-startup canonical WELCOME is transport
+    // keepalive. It never dispatches to an owner or emits a STOP action.
+    if((selected_.supported&fleet_contract::KEEPALIVE_FEATURE) && frame.kind==fleet::COMMAND &&
+       frame.size==93 && frame.payload[0]==fleet::WELCOME) {
+      if(!canonicalHeartbeat(frame))return reject(frame,fleet::INVALID);
+      ack(frame.seq,fleet::OK,2);return finish();
+    }
     FeatureRequest request={};auto code=feature_wire::decodeRequest(frame,identity_,credentials_.authenticate,scratch_,request);
     if(code!=Code::ok)return reject(frame,code==Code::unauthorized?fleet::UNAUTHORIZED:fleet::INVALID);
     if(!permits(request))return reject(frame,fleet::INVALID);
@@ -106,7 +113,9 @@ class NegotiatedState {
     Identity id=r.kind==RequestKind::config?r.config.meta.identity:r.kind==RequestKind::authority?r.authority.meta.identity:r.kind==RequestKind::motion?r.motion.meta.identity:r.reservation.meta.identity;
     if(!same(id,identity_))return {Code::stale};
     if(r.kind==RequestKind::motion&&(r.motion.opcode==MotionOpcode::drive||r.motion.opcode==MotionOpcode::drive_speed)&&!fresh(r.motion,last_now_))return {Code::stale};
-    return r.kind==RequestKind::reservation?features_.navigation(r.reservation,out):features_.control(r,out);
+    if(r.kind==RequestKind::reservation)return features_.navigation(r.reservation,out);
+    FeatureRequest admitted=r;admitted.selected_features=selected_.supported;
+    return features_.control(admitted,out);
   }
   Result encode_event(const FeatureEvent&e,fleet_contract::Frame&out){used_=0;return event(e,out);}
   Result encode_measurement(uint8_t kind,Bytes payload,const SampleStamp&stamp,fleet_contract::Frame&out){

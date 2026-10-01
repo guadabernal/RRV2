@@ -770,7 +770,10 @@ def test_actual_runtime_configuration_transaction(tmp_path, monkeypatch, case):
             assert await server.control.service_command(ServiceCommand(session.key, 'configure', transaction, {'action':'status'})) == Ok(snapshot)
             assert await server.control.service_command(ServiceCommand(session.key, 'configure', transaction+10, {'action':'abort'})) == Error(Code.CONFLICT)
             assert not session.ready and session.controller is None and not writer.closed
-            assert session.estimation.snapshot_estimate() is None
+            from rrv2.estimation import state as estimation_module
+            from peers import assert_estimation_lifecycle
+            assert_estimation_lifecycle(estimation_module, session.estimation, snapshot,
+                                        V.identity, acquisition, acquisition*1000)
             with pytest.raises(ValueError, match='authority support'):
                 server.control._can_move(server._control_handle(session))
         finally:

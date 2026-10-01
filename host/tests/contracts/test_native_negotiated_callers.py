@@ -92,3 +92,17 @@ def test_actual_app_compiled_configuration_owner_declaration(native_callers, mod
     result = subprocess.run([str(native_callers[mode, declared]), 'legacy' if mode == 0 else 'upgrade'],
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize('mode', [1, 2])
+@pytest.mark.parametrize('declared', [0, 3, 15])
+def test_actual_app_protocol_keepalive_independent_of_control_features(native_callers, mode, declared):
+    result = subprocess.run([str(native_callers[mode, declared]), 'heartbeat'], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize('mode', [1, 2])
+@pytest.mark.parametrize('declared', [0, 3, 15])
+def test_actual_stop_reply_selection_before_first_grant(native_callers, mode, declared):
+    result = subprocess.run([str(native_callers[mode, declared]), 'context'], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

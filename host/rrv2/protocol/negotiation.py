@@ -2,7 +2,7 @@
 from dataclasses import dataclass, replace
 import fleet_protocol as wire
 from .contracts import (Frame, Offer, HEADER, UPGRADE_CAPABILITY, CAMERA_CAPABILITY,
-                        KNOWN_FEATURES, decode_frame, decode_offer)
+                        KNOWN_FEATURES, KEEPALIVE_FEATURE, decode_frame, decode_offer)
 from .types import Identity, LegacyIdentity, Ok, Error, Code, require, uint
 from .features import (Action, Disposition, CommandResult, ConfigRequest, ConfigResult,
                        AuthorityRequest, MotionRequest, WireReservation, Sample, Event)
@@ -11,7 +11,7 @@ from . import feature_wire
 
 # Path transport is explicitly unassigned; bit7 depends on that absent bit6.
 IMPLEMENTED_FEATURES = KNOWN_FEATURES & ~((1 << 6) | (1 << 7))
-DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1}
+DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1, 9: 0}
 
 
 def dependencies(mask):
@@ -42,7 +42,7 @@ def select_offer(local, peer, capabilities):
     if capabilities & 3 != 3:
         selected &= ~((1 << 2) | (1 << 6) | (1 << 7))
     # Remove optional features whose dependencies were not selected.
-    for _ in range(9):
+    for _ in range(10):
         for bit, needed in DEPENDENCIES.items():
             if selected & needed != needed:
                 selected &= ~(1 << bit)
@@ -71,6 +71,7 @@ class NegotiatedPolicy(SessionPolicy):
         self.close()
 
     def close(self):
+        self._heartbeat_reset()
         self.version = 1
         self.phase = 'new'
         self.identity = None
@@ -104,6 +105,7 @@ class NegotiatedPolicy(SessionPolicy):
 
     def begin(self, context):
         if self.phase != 'new': return self._fail()
+        super().begin(context)
         self.identity = context.identity
         self.last_now = context.now_us
         if not context.authenticated: return self._fail()
@@ -167,7 +169,7 @@ class NegotiatedPolicy(SessionPolicy):
             return Error(Code.INVALID)
 
     def received(self, context, frame):
-        if self.phase == 'legacy': return Disposition()
+        if self.phase == 'legacy': return super().received(context, frame)
         try:
             self._time(context)
             frame.encode()
@@ -206,6 +208,8 @@ class NegotiatedPolicy(SessionPolicy):
                 self.phase = 'active'
                 return self._result((Action('resume_start'),))  # runtime releases only the negotiation barrier
             require(self.phase == 'active' and frame.version == 2 and frame.boot_id == self.identity.boot_id)
+            if self._heartbeat_ack(context, frame):
+                return self._result()
             if frame.kind == 6:
                 require(len(frame.payload) <= 1024); frame.payload.decode('utf-8')
                 return self._result()  # no credential-bearing arbitrary text publication
@@ -247,6 +251,19 @@ class NegotiatedPolicy(SessionPolicy):
             return self._result()
         except ValueError:
             return self._fail()
+
+    def _heartbeat_binding(self, context):
+        if self.phase == 'legacy':
+            return super()._heartbeat_binding(context)
+        if self.phase != 'active':
+            return Error(Code.NOT_READY)
+        if not self.selected.supported & KEEPALIVE_FEATURE:
+            return Error(Code.UNSUPPORTED)
+        if context.now_us < self.last_now:
+            return Error(Code.INVALID)
+        if not context.authenticated or context.identity != self.identity:
+            return Error(Code.STALE)
+        return Ok(self.identity)
 
     def active_identity(self):
         return self.identity if self.phase == 'active' else None

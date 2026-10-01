@@ -61,7 +61,10 @@ inline bool valid(const WireReservation &v) {
   return v.action == ReservationAction::request || v.action == ReservationAction::deny ? !v.grant_id && !v.expires_us : v.grant_id != 0;
 }
 enum class RequestKind : uint8_t { invalid, config, authority, motion, reservation };
-struct FeatureRequest { RequestKind kind; union { ConfigRequest config; AuthorityRequest authority; MotionRequest motion; WireReservation reservation; }; };
+struct FeatureRequest { RequestKind kind; union { ConfigRequest config; AuthorityRequest authority; MotionRequest motion; WireReservation reservation; };
+  // Native-only, borrowed policy context; never authority or wire data.
+  uint64_t selected_features = 0;
+};
 inline bool valid(const FeatureRequest &v) {
   switch (v.kind) { case RequestKind::config: return valid(v.config); case RequestKind::authority: return valid(v.authority);
     case RequestKind::motion: return valid(v.motion); case RequestKind::reservation: return valid(v.reservation); default: return false; }

@@ -8,7 +8,9 @@ BOOT = struct.Struct("<Q")
 OFFER = struct.Struct("<BBHQQ")
 UPGRADE_CAPABILITY = 1 << 31
 CAMERA_CAPABILITY = 1 << 4
-KNOWN_FEATURES = (1 << 9) - 1
+KEEPALIVE_CAPABILITY = 1 << 5
+KEEPALIVE_FEATURE = 1 << 9
+KNOWN_FEATURES = (1 << 10) - 1
 
 
 class ContractError(ValueError):

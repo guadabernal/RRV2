@@ -72,3 +72,24 @@ Until those owner implementations are bound, runtime rejects the existing reset
 closure for an active configured snapshot before mutating odometry, map or query
 generation. Unconfigured legacy and validated/staged configuration cancellation
 paths retain their existing behavior. There is no speculative runtime success hook.
+
+
+### Native selected reply context (T21d M1)
+
+`FeatureRequest.selected_features` is a native-only uint64_t field, default zero.
+Wire decoding resets it to zero; RequestMeta and all wire payloads are unchanged.
+After active/current-identity/permission/freshness admission, NegotiatedState
+copies the request and overwrites this field with its own current selected mask
+before invoking the existing control callback. Input caller values are never
+trusted and the input is unchanged. The context is borrowed immutable for that
+call; it is not authority, freshness, readiness or proof of a stopped transition.
+No binary-layout ABI compatibility is asserted for this additive native record.
+
+An owner may emit HEALTH only when selected bit3 is present. Zero context permits
+only replies that require no optional feature. Authenticated STOP admission is
+independent of optional capabilities: synthetic provider tests use ACK only on
+masks0/3 and correlated ACK+HEALTH on mask15 before any grant. The control owner
+supplies actual stopped-state evidence; this provider neither issues that proof
+nor infers selection from a previous grant. Direct legacy callers remain zero
+unless they pass through trusted policy dispatch. Policies share no selection
+state; close and new negotiation replace context even when wire IDs repeat.
