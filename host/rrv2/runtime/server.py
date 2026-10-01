@@ -34,6 +34,8 @@ from rrv2.runtime.session import Session
 from rrv2.runtime.services import Services, redact
 from rrv2.config import runtime as config_runtime
 from rrv2.protocol.types import Code, Error, Ok
+from rrv2.protocol.features import (FeatureHooks, Sample, CommandResult, ConfigResult,
+                                    Event, WireReservation, Estimate)
 from rrv2.runtime.paths import ROOT, DEMO_TOKEN
 from rrv2.api.client import ClientAPI, ClientProfile, ClientRobot, MapReader
 
@@ -60,7 +62,9 @@ class FleetServer:
             packet_handlers={wire.STATE: self._receive_state, wire.TOF: self._receive_tof,
                              wire.IMU: self._receive_imu, wire.ACK: self._receive_ack,
                              wire.LOG: self._receive_log},
-            received=self._record_received, stop=self.stop, closed=self._closed))
+            received=self._record_received, stop=self.stop, closed=self._closed,
+            context=self._protocol_context, effect=self._protocol_effect, features=self._feature_hooks))
+        self.control.bind_features(self._feature_sender)
 
     async def start(self, bind: str = "0.0.0.0", port: int = 7447):
         await self.transport.start(bind, port, self._accept)
@@ -150,7 +154,71 @@ class FleetServer:
                                connected=s.connected, capabilities=s.capabilities))
 
     async def _started(self, s):
-        await self.control.started(self._control_handle(s), lambda: self._controller(s))
+        await self.control.started(self._control_handle(s), lambda: self._controller(s),
+                                   defer=getattr(s, '_protocol_deferred', False))
+
+    def _protocol_context(self, s):
+        return self.control.protocol_stopped(self._control_handle(s)), s.config_snapshot
+
+    async def _protocol_effect(self, s, effect):
+        if effect == 'stop':
+            await self.control.halt(self._control_handle(s), 'protocol stop')
+        elif effect == 'defer_start':
+            s._protocol_deferred = True
+            if s.controller:
+                s.controller.cancel()
+                await asyncio.gather(s.controller, return_exceptions=True)
+                s.controller = None
+        elif effect == 'resume_start' and getattr(s, '_protocol_deferred', False):
+            s._protocol_deferred = False
+            self.control.start_controller(self._control_handle(s), lambda: self._controller(s))
+            pending, s._protocol_acks = getattr(s, '_protocol_acks', []), []
+            for args in pending:
+                await self.control.acknowledged(self._control_handle(s), *args)
+
+    def _feature_sender(self, identity):
+        # Capture the session now: a later completion must never find its replacement.
+        s = self.sessions.get(wire.robot_key(identity.robot_id))
+        async def send(value, *, completion=False):
+            if s is None or not self.transport.current(s, identity):
+                return Error(Code.STALE)
+            return await self.transport.submit_feature(s, value, completion=completion)
+        return send
+
+    def _feature_hooks(self, s):
+        return FeatureHooks(control=self.control.dispatch_feature,
+                            navigation=self._services.dispatch_feature,
+                            received=lambda event: self._receive_feature(s, event))
+
+    async def _receive_feature(self, s, event):
+        if isinstance(event, Sample):
+            if event.kind == 'tof':
+                estimate = s.estimation.snapshot_estimate()
+                if estimate is not None and type(estimate) is not Estimate:
+                    raise ValueError('invalid detached estimate')
+                return s.mapping.receive_feature(event, estimate)
+            estimate = s.estimation.receive_feature(event)
+            if not isinstance(estimate, (Ok, Error)) or isinstance(estimate, Ok) and type(estimate.value) is not Estimate:
+                raise ValueError('invalid feature estimate')
+            if event.kind == 'state' and isinstance(estimate, Ok):
+                return s.mapping.receive_feature(event, estimate.value)
+            return estimate if isinstance(estimate, Error) else Ok(None)
+        if isinstance(event, (CommandResult, ConfigResult)):
+            return await self.control.receive_feature(event)
+        if isinstance(event, WireReservation):
+            return await self._services.receive_feature(event)
+        if isinstance(event, Event):
+            data = dict(identity=asdict(event.identity), received_ns=event.received_ns,
+                        utc_ns=event.utc_ns, event_id=event.event_id, occurred_us=event.occurred_us,
+                        category=event.category, reason=event.reason, source=event.source,
+                        sdk_code=event.sdk_code, reset_reason=event.reset_reason,
+                        metrics=[dict(id=m.id, value=m.value) for m in event.metrics])
+            self.recorder.write(s.key, 'health', session_id=s.session_id, data=data)
+            self._services.publish('health', s.key, lambda: data)
+            if event.category == 5:
+                return await self.control.receive_feature(event)
+            return Ok(None)
+        return Error(Code.UNSUPPORTED)
 
     def _connection_error(self, s, exc):
         if s:
@@ -166,7 +234,7 @@ class FleetServer:
         await self.transport.dispatch(s, packet)
 
     async def _receive_state(self, s: Session, packet: wire.Packet, now: float):
-        if not s.ready:
+        if not s.ready and not getattr(s, '_protocol_welcomed', False):
             raise wire.WireError("state before welcome ACK")
         data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
         self.control.observe_encoders(self._control_handle(s), data, now)
@@ -203,7 +271,16 @@ class FleetServer:
         if pending is None:
             raise wire.WireError("ACK references an unknown command")
         op, _, purpose = pending
-        await self.control.acknowledged(self._control_handle(s), command_seq, result, op, purpose)
+        args = (command_seq, result, op, purpose)
+        if getattr(s, '_protocol_deferred', False) and result == 0 and op in (wire.WELCOME, wire.CONFIG):
+            pending = getattr(s, '_protocol_acks', [])
+            if len(pending) >= 8:
+                raise wire.WireError('deferred ACK limit')
+            s._protocol_acks = pending + [args]
+            if op == wire.WELCOME:
+                s._protocol_welcomed = True
+        else:
+            await self.control.acknowledged(self._control_handle(s), *args)
         return data
 
     async def _receive_log(self, s: Session, packet: wire.Packet, now: float):
@@ -269,7 +346,8 @@ class FleetServer:
             "key": lambda: s.key, "session_id": lambda: s.session_id,
             "config_snapshot": lambda: s.config_snapshot,
             "profile": lambda: copy(s.profile), "connected": lambda: s.connected,
-            "ready": lambda: s.ready, "capabilities": lambda: s.capabilities,
+            "ready": lambda: s.ready and not getattr(s, '_protocol_deferred', False),
+            "capabilities": lambda: s.capabilities,
             "pending": lambda: MappingProxyType(dict(s.pending)),
             "last_state_at": lambda: s.last_state_at,
             "state": lambda: MappingProxyType(dict(s.state)),

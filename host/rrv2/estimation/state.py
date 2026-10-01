@@ -21,6 +21,14 @@ class EstimationState:
     imu_count: int = 0
     samples: deque = field(default_factory=lambda: deque(maxlen=40))
 
+    def receive_feature(self, sample):
+        """Inert typed input; future estimators consume the bound immutable config."""
+        from rrv2.protocol.types import Code, Error
+        return Error(Code.UNSUPPORTED)
+
+    def snapshot_estimate(self):
+        return None
+
     def prepare_config(self, snapshot):
         # Pure preflight; commit must remain a non-failing pointer swap, no effects.
         from rrv2.config.snapshot import check_snapshot

@@ -19,6 +19,11 @@ class MappingState:
     tof_at: dict = field(default_factory=dict)
     tof: dict | None = None
 
+    def receive_feature(self, sample, estimate):
+        """Inert typed input; config prepare remains pure/non-failing commit only."""
+        from rrv2.protocol.types import Code, Error
+        return Error(Code.UNSUPPORTED)
+
     def prepare_config(self, snapshot):
         # Pure preflight; commit must remain a non-failing pointer swap, no effects.
         from rrv2.config.snapshot import check_snapshot
