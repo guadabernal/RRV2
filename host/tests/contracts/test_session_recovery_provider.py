@@ -326,3 +326,19 @@ def test_retained_generation_query_limits(tmp_path,case):
             link.generation=generation;server.registry.register(s);s.connected=True
             r.feed_eof();await t;await server.close()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('calibrated',[False,True])
+@pytest.mark.parametrize('alias',[None,'control','estimation','mapping','odom','trajectory','map'])
+def test_recovery_optional_absent_map_is_not_a_shared_owner(server,calibrated,alias):
+    old=Session(1,7,Writer(),Profile(calibrated=calibrated),0,'synthetic','127.0.0.1',1,10)
+    new=Session(1,8,Writer(),Profile(calibrated=calibrated),0,'synthetic','127.0.0.1',1,10)
+    server.registry.register(old)
+    if alias is not None:setattr(new,alias,getattr(old,alias))
+    result=server._prepare_recovery(new,old,hello(new),evidence(previous=LegacyIdentity(1,7)))
+    allowed=alias is None or alias=='map' and not calibrated
+    assert result==(Ok(None) if allowed else Error(Code.INVALID))
+    assert server.sessions[old.key] is old and old.connected and not old.writer.closed
+    if not calibrated:assert new.map is old.map is None
+    elif alias is None:assert new.map is not old.map
+    assert not new.ready and new.controller is None and not new.writer.frames

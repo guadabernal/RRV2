@@ -17,11 +17,12 @@ ARDUINO = r'''
 #include <vector>
 #include <string>
 #define OUTPUT 1
-struct portMUX_TYPE { int held=0; };
+#include <mutex>
+struct portMUX_TYPE { std::mutex mutex; int held=0; };
 #define portMUX_INITIALIZER_UNLOCKED {}
-inline int &criticalDepth() { static int value=0; return value; }
-inline void portENTER_CRITICAL(portMUX_TYPE *mux) { assert(!mux->held); ++mux->held; ++criticalDepth(); }
-inline void portEXIT_CRITICAL(portMUX_TYPE *mux) { assert(mux->held==1); --mux->held; --criticalDepth(); }
+inline int &criticalDepth() { static thread_local int value=0; return value; }
+inline void portENTER_CRITICAL(portMUX_TYPE *mux) { mux->mutex.lock(); assert(!mux->held); ++mux->held; ++criticalDepth(); }
+inline void portEXIT_CRITICAL(portMUX_TYPE *mux) { assert(mux->held==1); --mux->held; --criticalDepth(); mux->mutex.unlock(); }
 #define INPUT_PULLUP 2
 #define OUTPUT_OPEN_DRAIN 3
 #define HIGH 1
@@ -46,14 +47,78 @@ struct Print {
 };
 struct SerialType { bool open = true; explicit operator bool() const { return open; } };
 extern SerialType Serial;
-inline QueueHandle_t xQueueCreate(int count, int size) { assert(count == 48 && size == 120); return (void *)1; }
-inline int xQueueSend(QueueHandle_t, void *, int) { return 1; }
-inline int xQueueReceive(QueueHandle_t, void *, int) { return 0; }
-extern void (*taskFn)(void *);
-inline void xTaskCreatePinnedToCore(void (*fn)(void *), const char *, int stack, void *, int pri, TaskHandle_t *handle, int core) {
- assert(stack == 8192 && pri == 1 && core == 1); taskFn = fn; *handle = (void *)2; events.push_back("task");
+// Deterministic SDK scheduler: only an explicitly advanced task runs. A yield
+// parks the actual task stack; no restarting function/hidden second owner.
+#include <condition_variable>
+#include <thread>
+#include <memory>
+#include <deque>
+#include <array>
+using BaseType_t=int; using UBaseType_t=unsigned; using TickType_t=uint32_t;
+#define pdFALSE 0
+#define pdPASS 1
+#define pdMS_TO_TICKS(value) (value)
+#define portMAX_DELAY 0xffffffffu
+namespace fake {
+struct Task;
+inline Task *&current(){static thread_local Task *value=nullptr;return value;}
+struct Exit {};
+struct Task {
+ void (*fn)(void *); void *arg; std::thread thread; std::mutex mutex;
+ std::condition_variable cv; bool permit=false,parked=false,done=false,stop=false;
+ Task(void (*f)(void *),void *a):fn(f),arg(a){}
+ ~Task(){ {std::lock_guard<std::mutex> lock(mutex);stop=true;permit=true;cv.notify_all();} if(thread.joinable())thread.join(); }
+};
+inline std::vector<std::unique_ptr<Task>> &tasks(){static std::vector<std::unique_ptr<Task>> value;return value;}
+inline void yield(){
+ Task *task=current();if(!task)return;
+ std::unique_lock<std::mutex> lock(task->mutex);task->parked=true;task->cv.notify_all();
+ task->cv.wait(lock,[&]{return task->permit;});task->permit=false;task->parked=false;
+ if(task->stop)throw Exit{};
 }
-inline void vTaskDelete(TaskHandle_t handle) { if (handle) events.push_back("delete"); }
+inline void step(unsigned count=1){
+ assert(!current());
+ for(unsigned i=0;i<count;++i)for(auto &entry:tasks()){
+  Task *task=entry.get();std::unique_lock<std::mutex> lock(task->mutex);
+  if(task->done)continue;
+  if(!task->thread.joinable())task->thread=std::thread([task]{
+   current()=task;try{task->fn(task->arg);}catch(const Exit &){}
+   std::lock_guard<std::mutex> lock(task->mutex);task->done=true;task->cv.notify_all();current()=nullptr;
+  });
+  else {task->permit=true;task->parked=false;task->cv.notify_all();}
+  assert(task->cv.wait_for(lock,std::chrono::seconds(2),[&]{return task->parked||task->done;}));
+ }
+}
+struct Queue { size_t capacity,size;std::deque<std::vector<uint8_t>> items;std::mutex mutex; };
+inline std::vector<std::unique_ptr<Queue>> &queues(){static std::vector<std::unique_ptr<Queue>> value;return value;}
+}
+inline void vTaskDelay(TickType_t){fake::yield();}
+inline TaskHandle_t xTaskGetCurrentTaskHandle(){return fake::current();}
+inline QueueHandle_t xQueueCreate(int count,int size){
+ assert(count>0&&count<=48&&size>0&&size<=1024&&fake::queues().size()<8);
+ std::unique_ptr<fake::Queue> q(new fake::Queue);q->capacity=count;q->size=size;
+ auto result=q.get();fake::queues().push_back(std::move(q));return result;
+}
+inline int xQueueSend(QueueHandle_t handle,const void *data,int wait){
+ assert(wait==0);auto q=static_cast<fake::Queue *>(handle);std::lock_guard<std::mutex> lock(q->mutex);
+ if(q->items.size()==q->capacity)return pdFALSE;
+ auto p=static_cast<const uint8_t *>(data);q->items.emplace_back(p,p+q->size);return pdTRUE;
+}
+inline int xQueueReceive(QueueHandle_t handle,void *out,int wait){
+ assert(wait==0);auto q=static_cast<fake::Queue *>(handle);std::lock_guard<std::mutex> lock(q->mutex);
+ if(q->items.empty())return pdFALSE;memcpy(out,q->items.front().data(),q->size);q->items.pop_front();return pdTRUE;
+}
+extern void (*taskFn)(void *);
+inline int xTaskCreatePinnedToCore(void (*fn)(void *),const char *,int stack,void *arg,int pri,TaskHandle_t *handle,int core){
+ assert(stack==8192&&pri==1&&core==1&&fake::tasks().size()<4);
+ std::unique_ptr<fake::Task> task(new fake::Task(fn,arg));taskFn=fn;*handle=task.get();
+ fake::tasks().push_back(std::move(task));events.push_back("task");return pdPASS;
+}
+inline void vTaskDelete(TaskHandle_t handle){
+ if(handle){events.push_back("delete");auto task=static_cast<fake::Task *>(handle);assert(!task->thread.joinable());}
+ else if(fake::current())throw fake::Exit{};
+}
+
 '''
 WIRE = r'''
 #pragma once
@@ -138,8 +203,33 @@ void fleetSetCapability(uint32_t, bool);
 void fleetSendTof(uint8_t, const uint8_t *, size_t);
 void fleetSendImu(uint32_t, const float *, const float *, const float *, uint8_t);
 '''
+# This declaration is read after the real service header, never supplied by a test
+# to select production behavior. Standalone helper tests supply synthetic headers.
+ACQUISITION_EXPECTATIONS = r'''
+#include <type_traits>
+#ifdef RRV2_SENSOR_COMMAND_QUEUE_API
+static_assert(std::is_same<decltype(RRV2_SENSOR_COMMAND_QUEUE_API),int>::value,"integer acquisition API required");
+static_assert(RRV2_SENSOR_COMMAND_QUEUE_API==0||RRV2_SENSOR_COMMAND_QUEUE_API==1,"unknown acquisition API");
+constexpr int acquisitionVersion=RRV2_SENSOR_COMMAND_QUEUE_API;
+#else
+constexpr int acquisitionVersion=0;
+#endif
+inline void assertImuDelivery(int version,uint32_t latest,bool emitted32,bool emitted35){
+ assert(version==0||version==1);
+ if(version==0)assert(latest==32&&emitted32&&!emitted35);
+ else assert(latest==35&&!emitted32&&emitted35);
+}
+inline void assertLiveOwnerTimeout(int version,bool deleted,bool recovered,bool busRebegun,bool online){
+ assert(version==0||version==1);
+ if(version==1)assert(!deleted&&!recovered&&!busRebegun&&!online);
+ else assert(deleted&&recovered&&busRebegun&&!online);
+}
+'''
+
 HARNESS = r'''
 #include "sensors/service.h"
+#include "protocol/usb.h"
+''' + ACQUISITION_EXPECTATIONS + r'''
 #include <algorithm>
 #include <iostream>
 #include <cstdarg>
@@ -161,8 +251,8 @@ bool fleetUpdating() { return updating; }
 bool fleetOwnsMotors() { return owns; }
 void fleetStopSession() { events.push_back("session-stop"); }
 void fleetSetCapability(uint32_t cap, bool on) { assert(cap == 1); events.push_back(on ? "imu-on" : "imu-off"); }
-void fleetSendTof(uint8_t position, const uint8_t *p, size_t n) { positions.push_back(position); samples.emplace_back(p,p+n); events.push_back("fleet:"+std::to_string(position)); }
-void fleetSendImu(uint32_t seq, const float *, const float *, const float *, uint8_t) { events.push_back("imu:"+std::to_string(seq)); }
+void fleetSendTof(uint8_t position, const uint8_t *p, size_t n) { assert(!fake::current()&&!criticalDepth()); positions.push_back(position); samples.emplace_back(p,p+n); events.push_back("fleet:"+std::to_string(position)); }
+void fleetSendImu(uint32_t seq, const float *, const float *, const float *, uint8_t) { assert(!fake::current()&&!criticalDepth()); events.push_back("imu:"+std::to_string(seq)); }
 namespace tofm {
 volatile uint32_t uploadStartedMs = 0;
 Fleet::Fleet() { for (int i=0;i<N;++i) { sensor[i].id=i; bus[i]=&Wire; } }
@@ -183,14 +273,34 @@ const char *takeLog() { return nullptr; }
 void poll(TwoWire &, uint32_t) {}
 size_t drain(Sample *out, size_t max) { size_t n=std::min(max,imuSamples.size()); std::copy_n(imuSamples.begin(),n,out); imuSamples.erase(imuSamples.begin(),imuSamples.begin()+n); return n; }
 }
-void logger(const char *fmt, ...) { char buf[512]; va_list args; va_start(args,fmt); vsnprintf(buf,sizeof(buf),fmt,args); va_end(args); events.push_back(std::string("log:")+buf); }
-void ack(const char *s) { events.push_back(s); }
-void banner() { ++banners; events.push_back("banner"); }
-void usb(const uint8_t *, size_t) { events.push_back("usb"); }
+void logger(const char *fmt, ...) { assert(!fake::current()&&!criticalDepth()); char buf[512]; va_list args; va_start(args,fmt); vsnprintf(buf,sizeof(buf),fmt,args); va_end(args); events.push_back(std::string("log:")+buf); }
+void ack(const char *s) { assert(!fake::current()&&!criticalDepth()); events.push_back(s); }
+void banner() { assert(!fake::current()&&!criticalDepth()); ++banners; events.push_back("banner"); }
+void usbFrame(const uint8_t *, size_t) { assert(!fake::current()&&!criticalDepth()); events.push_back("usb"); }
 void led(uint8_t &state, uint8_t &transition) { state=1; transition=1; events.push_back("led"); }
+uint8_t capturedLedDuty=255;  // synthetic cache set only while the task is parked
+namespace usb {
+// Synthetic acquisition callback only; real USB cache/concurrency is proved by
+// test_acquisition_provider. No production driver calls or delayed field rewrite.
+void captureFrameLed(uint8_t &state,uint8_t &transition,uint8_t &duty){
+ led(state,transition);duty=capturedLedDuty;
+}
+}
+void ownerStep(){if(acquisitionVersion==1)fake::step(16);}
+void power(){sensors::serviceSensorPower();if(acquisitionVersion==1){ownerStep();sensors::serviceSensorPower();}}
+void acquire(uint32_t &us){sensors::acquire(us);if(acquisitionVersion==1){ownerStep();sensors::acquire(us);}}
+void pollImu(){sensors::pollImu();if(acquisitionVersion==1){ownerStep();sensors::pollImu();}}
+void setStream(bool value){
+#if defined(RRV2_SENSOR_COMMAND_QUEUE_API) && RRV2_SENSOR_COMMAND_QUEUE_API==1
+ assert(sensors::submitUsbCommand(value?"START":"STOP",nullptr).ok());ownerStep();
+ usb::SensorCommandReply reply;assert(sensors::takeUsbReply(reply)&&reply.success);
+#else
+ sensors::configuration().streaming=value;
+#endif
+}
 void start(bool finish=true) {
- sensors::bind({logger, ack, banner, usb, led}); sensors::begin();
- assert(taskFn); if(finish) { taskFn(nullptr); sensors::serviceTofBringUp(); assert(sensors::online()); }
+ sensors::bind({logger, ack, banner, usbFrame, led}); sensors::begin();
+ assert(taskFn); if(finish) { if(acquisitionVersion==1)ownerStep();else taskFn(nullptr); sensors::serviceTofBringUp(); assert(sensors::online()); }
  events.clear();
 }
 bool has(const std::string &s) { return std::find(events.begin(),events.end(),s)!=events.end(); }
@@ -207,42 +317,63 @@ int main(int argc,char **argv) {
   for(size_t i=0;i<n;++i) printf("%02x",out[i]); puts(""); return 0;
  }
  if(scenario=="demand") {
-  for(int bits=0;bits<8;++bits) { demand=bits&1; Serial.open=bits&2; sensors::configuration().streaming=bits&4; assert(sensors::collecting()==bool((bits&1)||((bits&2)&&(bits&4)))); }
+  if(acquisitionVersion==1)start();
+  for(int bits=0;bits<8;++bits) { demand=bits&1; Serial.open=bits&2; setStream(bits&4); assert(sensors::collecting()==bool((bits&1)||((bits&2)&&(bits&4)))); }
  } else if(scenario=="power") {
   start(); Serial.open=false;
-  sensors::serviceSensorPower(); assert(events.empty()); nowMs+=999; sensors::serviceSensorPower(); assert(events.empty()); ++nowMs;
-  sensors::serviceSensorPower(); assert(has("rate:250"));
+  power(); assert(events.empty()); nowMs+=999; power(); assert(events.empty()); ++nowMs;
+  power(); assert(has("rate:250"));
   for(int i=0;i<tofm::N;++i) assert(index("stop:"+std::to_string(i))<index("sleep:"+std::to_string(i)));
-  events.clear(); demand=true; updating=true; sensors::serviceSensorPower(); assert(events.empty()); updating=false; sensors::serviceSensorPower(); assert(has("rate:10"));
+  events.clear(); demand=true; updating=true; power(); assert(events.empty()); updating=false; power(); assert(has("rate:10"));
   for(int i=0;i<tofm::N;++i) assert(index("wake:"+std::to_string(i))<index("start:"+std::to_string(i)));
-  events.clear(); demand=false; nowMs=0xfffffff0; sensors::serviceSensorPower(); nowMs=983; sensors::serviceSensorPower(); assert(events.empty()); nowMs=984; sensors::serviceSensorPower(); assert(has("rate:250"));
+  events.clear(); demand=false; nowMs=0xfffffff0; power(); nowMs=983; power(); assert(events.empty()); nowMs=984; power(); assert(has("rate:250"));
  } else if(scenario=="busy_power") {
   start(false); Serial.open=false; sensors::serviceSensorPower(); nowMs+=2000; sensors::serviceSensorPower(); assert(events.empty());
  } else if(scenario=="wake_failure") {
-  start(); Serial.open=false; sensors::serviceSensorPower(); nowMs+=1000; sensors::serviceSensorPower();
+  start(); Serial.open=false; power(); nowMs+=1000; power();
   for(int i=0;i<tofm::N;++i) fleet->sensor[i].powerOk=false;
-  demand=true; events.clear(); sensors::serviceSensorPower(); assert(!sensors::online()); assert(!has("start:0")); assert(has("rate:10"));
+  demand=true; events.clear(); power(); assert(!sensors::online()); assert(!has("start:0")); assert(has("rate:10"));
  } else if(scenario=="acquisition" || scenario=="partial") {
   if(scenario=="partial") mask=2; start(); uint32_t profile=0;
-  sensors::acquire(profile); assert(positions== (mask==2?std::vector<int>{1}:std::vector<int>{1,2,0}));
+  acquire(profile); assert(positions== (mask==2?std::vector<int>{1}:std::vector<int>{1,2,0}));
   for(auto &p:samples) { assert(u32(p,2)==0); assert(u32(p,6)==100); }
   if(mask==7) { assert(index("led")<index("usb")); assert(index("usb")<index("fleet:0")); assert(samples.back()[13]==1 && samples.back()[15]==1); }
-  size_t first=samples.size(); sensors::acquire(profile); assert(samples.size()==first); ++nowMs; sensors::acquire(profile); assert(samples.size()==first);
-  ++nowMs; Serial.open=false; sensors::acquire(profile); assert(samples.size()==first*2); assert(u32(samples.back(),2)==1);
-  sensors::configuration().streaming=false; nowMs+=2; sensors::acquire(profile); assert(samples.size()==first*2);
-  sensors::configuration().streaming=true; for(int i=0;i<tofm::N;++i) fleet->sensor[i].ready=false;
-  nowMs+=2; sensors::acquire(profile); assert(samples.size()==first*2);
+  size_t first=samples.size(); acquire(profile); assert(samples.size()==first); ++nowMs; acquire(profile); assert(samples.size()==first);
+  ++nowMs; Serial.open=false; acquire(profile); assert(samples.size()==first*2); assert(u32(samples.back(),2)==1);
+  setStream(false); nowMs+=2; acquire(profile); assert(samples.size()==first*2);
+  setStream(true); for(int i=0;i<tofm::N;++i) fleet->sensor[i].ready=false;
+  nowMs+=2; acquire(profile); assert(samples.size()==first*2);
  } else if(scenario=="recovery") {
+  if(acquisitionVersion==1){
+   start(false);nowMs=40101;sensors::serviceTofBringUp();sensors::retryTofIfAbsent();
+   assertLiveOwnerTimeout(1,has("delete"),has("recover"),has("bus-begin"),sensors::online());
+   assert(assignments==0);ownerStep();sensors::serviceTofBringUp();assert(sensors::online());
+   assert(std::count(events.begin(),events.end(),"task")==0);
+  }else{
   start(false); nowMs=40100; sensors::serviceTofBringUp(); assert(!has("delete")); ++nowMs; sensors::serviceTofBringUp();
   assert(index("delete")<index("recover")); assert(index("recover")<index("bus-begin")); assert(index("bus-begin")<index("banner"));
   events.clear(); sensors::retryTofIfAbsent(); assert(index("discover")<index("session-stop")); assert(index("session-stop")<index("task"));
   taskFn(nullptr); assert(assignedTimeout==500); sensors::serviceTofBringUp(); assert(sensors::online());
+  }
  } else if(scenario=="upload_timeout") {
+  if(acquisitionVersion==1){
+   start(false);tofm::uploadStartedMs=100;nowMs=20101;sensors::serviceTofBringUp();
+   assertLiveOwnerTimeout(1,has("delete"),has("recover"),has("bus-begin"),sensors::online());
+   assert(tofm::uploadStartedMs==100);
+  }else{
   start(false); tofm::uploadStartedMs=100; nowMs=20100; sensors::serviceTofBringUp(); assert(!has("delete")); ++nowMs; sensors::serviceTofBringUp(); assert(has("delete")); assert(tofm::uploadStartedMs==0);
+  }
  } else if(scenario=="imu") {
   start(); imuOnline=true; for(int i=0;i<35;++i) { imu::Sample s; s.seq=i+1; s.ms=i+99; imuSamples.push_back(s); }
-  sensors::pollImu(); assert(has("imu-on")); assert(has("imu:32") && !has("imu:33")); assert(sensors::lastImu().seq==32 && sensors::lastImu().ms==130);
-  events.clear(); sensors::pollImu(); assert(!has("imu-on") && has("imu:35")); imuOnline=false; sensors::pollImu(); assert(has("imu-off"));
+  if(acquisitionVersion==1){
+   pollImu();assert(has("imu-on"));assertImuDelivery(1,sensors::lastImu().seq,has("imu:32"),has("imu:35"));
+   assert(sensors::lastImu().ms==133);
+   events.clear();pollImu();assert(!has("imu-on")&&!has("imu:35"));
+   imuOnline=false;pollImu();assert(has("imu-off"));
+  }else{
+   sensors::pollImu(); assert(has("imu-on")); assert(has("imu:32") && !has("imu:33")); assert(sensors::lastImu().seq==32 && sensors::lastImu().ms==130);
+   events.clear(); sensors::pollImu(); assert(!has("imu-on") && has("imu:35")); imuOnline=false; sensors::pollImu(); assert(has("imu-off"));
+  }
  } else { assert(false); }
  std::cout<<scenario<<" passed\n";
 }
@@ -289,6 +420,9 @@ def compile_native(build, name, source, production, defines):
                           "esp32-hal-i2c.h": '#include "Arduino.h"\ninline void i2cDeinit(int) {}',
                           "board_config.h": '#pragma once\n#include "boards/plus.h"\n'}.items():
         (build / file).write_text(content)
+    (build / 'freertos').mkdir(exist_ok=True)
+    for header in ('FreeRTOS.h','task.h','queue.h'):
+        (build/'freertos'/header).write_text('#pragma once\n#include "Arduino.h"\n')
     if name.startswith("topology"):
         board = ('#pragma once\n#define TOF_TOPOLOGY_PER_BUS 1\n#define TOF_COUNT 2\n#define TOF_ENABLE_PIN 9\n'
                  if name.endswith("per_bus") else

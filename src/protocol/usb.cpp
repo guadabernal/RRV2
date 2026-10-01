@@ -90,16 +90,17 @@ static bool     ledPwmOk = false;      // always false on RRV2 (no LED hardware)
 
 // Binding and correlation are loop-owned; only ledCache crosses tasks.
 static SensorCommandAdapter sensorCommands = {};
-static bool commandsBound = false, commandsFault = false, commandCallback = false;
+static bool commandsBound = false, commandsFault = false, commandCallback = false, ordinalsExhausted = false;
 static uint64_t nextOrdinal = 1, pendingOrdinals[4] = {};
 static uint8_t pendingHead = 0, pendingCount = 0;
 static portMUX_TYPE ledMux = portMUX_INITIALIZER_UNLOCKED;
-struct LedCache { bool drive=false, transition=false, blink=false, requested=false; uint8_t duty=0; };
+struct LedCache { bool drive=false, transition=false, blink=false, requested=false; uint8_t duty=0, commandedDuty=255; };
 static LedCache ledCache;
 static void publishLed() {
   portENTER_CRITICAL(&ledMux);
   ledCache.transition |= ledCache.drive != ledDriveOn || ledCache.duty != ledAppliedDuty;
   ledCache.drive = ledDriveOn; ledCache.duty = ledAppliedDuty; ledCache.blink = cfg.led_blink;
+  ledCache.commandedDuty = cfg.led_duty_cmd;
   if (!ledCache.blink) ledCache.requested = false;
   portEXIT_CRITICAL(&ledMux);
 }
@@ -645,9 +646,10 @@ static bool sensorVerb(const char *verb) {
   return false;
 }
 static void submitSensorCommand(const char *verb, const char *args) {
-  if (commandsFault || commandCallback || !nextOrdinal) {
+  if (commandsFault || commandCallback) {
     commandsFault = true; ack("ERR sensor command adapter closed"); return;
   }
+  if (ordinalsExhausted) { ack("ERR sensor command ordinals exhausted"); return; }
   if (pendingCount == 4) { ack("ERR sensor command queue full"); return; }
   commandCallback = true;
   protocol::Result result = sensorCommands.submit(verb, args);
@@ -658,7 +660,8 @@ static void submitSensorCommand(const char *verb, const char *args) {
   }
   if (result.code == protocol::Code::ok) {
     pendingOrdinals[(pendingHead + pendingCount) % 4] = nextOrdinal;
-    ++pendingCount; ++nextOrdinal;  // unsigned exhaustion0 permanently blocks admission
+    ++pendingCount;
+    if (nextOrdinal == UINT64_MAX) ordinalsExhausted = true; else ++nextOrdinal;
   } else if (uint8_t(result.code) <= uint8_t(protocol::Code::timeout)) {
     ack("ERR sensor command not admitted");
   } else {
@@ -788,10 +791,15 @@ void pollCommands() {
 
 // The callback stays at the original successful A-read point, before emission.
 void captureFrameLed(uint8_t &frameLedState, uint8_t &frameTransition) {
+  uint8_t ignored;
+  captureFrameLed(frameLedState, frameTransition, ignored);
+}
+void captureFrameLed(uint8_t &frameLedState, uint8_t &frameTransition, uint8_t &commandedDuty) {
   if (commandsBound) {
     // Acquisition-time last confirmed drive, then a bounded/coalesced request.
     // No driver/Serial/network operation; the loop applies the next transition.
     portENTER_CRITICAL(&ledMux);
+    commandedDuty = ledCache.commandedDuty;
     frameLedState = ledCache.drive ? 1 : 0;
     frameTransition = ledCache.transition ? 1 : 0;
     ledCache.transition = false;
@@ -801,6 +809,7 @@ void captureFrameLed(uint8_t &frameLedState, uint8_t &frameTransition) {
   }
   // Capture the LED state this frame was (predominantly) integrated under
   // BEFORE the blink toggle below, which belongs to the NEXT frame.
+  commandedDuty = cfg.led_duty_cmd;
   frameLedState = ledDriveOn ? 1 : 0;
   frameTransition = ledTransitionPending ? 1 : 0;
   ledTransitionPending = false;

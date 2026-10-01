@@ -31,4 +31,7 @@ void logf(const char *format, ...);
 void ack(const char *text);
 void printBanner();
 void captureFrameLed(uint8_t &state, uint8_t &transition);
+// Worker snapshot: commanded duty is captured atomically with confirmed drive
+// and transition; OFF with commanded255 still reports255, not applied0.
+void captureFrameLed(uint8_t &state, uint8_t &transition, uint8_t &commandedDuty);
 }  // namespace usb

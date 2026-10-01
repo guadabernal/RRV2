@@ -98,3 +98,131 @@ reconfiguring a driver. Actual sampling remains at its configured rate. Any live
 independent demand prevents idle; empty aggregate retains the explicit existing
 one-second debounce, ToF sleep and 250ms IMU idle policy. No physical rate/power
 or thread-safety guarantee follows from fake SDK tests.
+
+### Native detached acquisition snapshot (REQ-T11b-1)
+
+The common stamped `Sample` above remains unchanged. A native acquisition owner
+also operates offline, before any authenticated fleet binding or applied calibrated
+configuration exists. Its local `SensorSnapshot` is a separate owner value, not a
+partially invented wire Sample. The sensor owner defines the concrete native types:
+
+- Caller-provided `uint8_t *storage` and `size_t capacity`, four fixed sample
+  metadata slots and four fixed health slots, with bounded counts. At most three
+  ToFs and one IMU; STATE remains control-owned, never a fifth slot. Each payload
+  is at most4096 bytes;16384 bytes of aggregate caller capacity is sufficient.
+- Each `SensorSample` has kind+slot, nonzero U64 local `acquisition_id`, checked U64
+  monotonic `acquired_us`, detached payload view into that caller's storage, and
+  an optional full `protocol::Stamp`. Health is keyed by kind+slot too, so ToF0
+  and IMU0 cannot overwrite one another. Keep complete configured targets,
+  quality/status and ranging/IMU payload fields, not only reduced ranges.
+- A nonzero U64 owner-applied `configuration_generation` identifies one coherent
+  local publication. An optional applied/calibrated `protocol::Revision` is absent
+  until genuine validated sensor projection/calibration proof exists.
+
+Local acquisition IDs belong to this running owner/boot and stream. Increment only
+on admitted acquisition; configuration and recovery never reset them. Never wrap,
+reuse or derive them from wrapping wire sequences. Exhaustion fails closed.
+`acquired_us` records checked monotonic driver observation/completion time at
+acquisition, not later drain/serialization time, UTC or a claimed exposure instant.
+A full optional Stamp requires an actual captured fleet binding; a sample cannot
+acquire a newer session identity merely because telemetry was delayed. Missing
+boot, session or calibrated revision stays explicitly absent. Control's active
+hash, a structurally valid ResetBarrier or USB's requested/reporting settings do
+not constitute applied acquisition/calibration proof.
+
+Snapshot publication contains exactly one complete applied generation; retire
+old-generation samples at the configuration boundary. Latest-per-stream storage
+coalesces with bounded saturating loss counters. Readers get detached metadata and
+bytes, with no retained driver pointers, driver lock or mutation shared between
+readers. Invalid arguments, insufficient capacity or unavailable coherent
+publication return false with **all caller metadata and backing bytes unchanged**.
+Validate capacity/coherence before copying any visible output. Synchronization is
+bounded publication synchronization only; no driver/I2C/send occurs under it.
+These fixed bounds still require a compiled/runtime memory budget. Allocate large
+caller backing outside timer stacks;16384 is a capacity bound, not a mandatory
+stack allocation.
+
+Driver-applied legacy settings and successful readback advance only the local
+configuration generation. `configuration()` becomes a loop-owned completed-result
+reporting mirror; workers do not read it as a concurrently mutable input. Typed
+`configure(ConfigSnapshot, ResetBarrier)` returns NOT_READY until an actual
+validated sensor projection and control-issued stopped authority exist. Consumers
+requiring calibrated/configured data must reject missing proof; truthful offline
+acquisition alone does not grant mapping/navigation readiness. T11b implements
+and tests real owner buffers, clocks, generation boundaries and bus ownership;
+provider synthetic tests prove none of the physical acquisition claims.
+
+### Optional bounded USB owner commands (REQ-T11b-2)
+
+`usb::bindSensorCommands(const SensorCommandAdapter&) -> protocol::Result` binds
+once for the boot, before polling/worker start. Adapter function pointers are
+`submit(const char *verb,const char *args)->protocol::Result` and
+`takeReply(SensorCommandReply&)->bool`. `SensorCommandReply` contains a nonzero
+U64 `ordinal`, `char text[256]` with a NUL within the array, and `bool success`.
+Success text starts `ACK `, failure text starts `ERR `; neither contains CR/LF.
+No code retains a borrowed input or reply pointer. Calls are nonblocking,
+synchronous and nonreentrant on the main loop; task synchronization and copied
+command storage belong to the acquisition owner. Partial/missing callback binding
+fails closed; later binding attempts return CONFLICT and cannot restore fallback.
+
+The bound path routes exactly SHARP, ORDER, MODE, INTEG, FREQ, RES, TAG, START,
+STOP and IMURST, including invalid arguments, before any legacy driver handling.
+Uppercase the verb only; preserve TAG case and original argument bytes. The
+accepted complete input line is at most96 bytes. Owner copies borrowed strings
+before returning success, reserves reply capacity before acceptance, and validates
+commands serially against applied state in FIFO order. Existing clamps, setters,
+restart/readback, error/success text and START/STOP/TAG semantics remain owner
+obligations. At most four commands plus completed replies are outstanding in total.
+Queue full/busy/closed or any failed admission produces no hidden completion,
+configuration mutation or success count. Admission never means applied readback.
+
+Both parties start accepted-submission ordinals at1, increment only on exact valid
+successful admission, and never reset/wrap/reuse them. Four expected FIFO ordinals
+are the USB side's entire correlation storage. Reaching U64_MAX closes further
+admission while allowing the already-reserved final completion to drain. No
+unbounded identity history or ID allocation is introduced. Each accepted command
+has exactly one FIFO completion; unsuccessful application still returns its matching
+ordinal with failure text. `takeReply` transfers one complete result and updates
+only the loop's completed reporting mirror. Returning false means no completion.
+
+One poll drains at most four replies. Only a matching admitted FIFO head with a
+valid terminated reply can retire its slot; success calls the existing ACK/count
+path once, errors never increment the count. Unsolicited, duplicate, out-of-order,
+malformed reply, invalid Result or reentrant callback permanently faults the bound
+adapter; never consume another command's slot, infer success or call direct sensor
+drivers as fallback. CFG/BANNER report the last completed loop mirror, and IMU
+inspection uses coherent cached diagnostics without bus I/O. Other commands retain
+their existing behavior. Unbound USB retains the exact legacy synchronous path.
+
+App selects this binding only from the actual public sensor header's integer
+`RRV2_SENSOR_COMMAND_QUEUE_API`: absent/0 is legacy,1 declares implemented
+`sensors::submitUsbCommand` / `sensors::takeUsbReply`; malformed/unknown declarations
+fail compilation. The provider does not declare1 for an unimplemented owner.
+Synthetic-owner tests exercise actual USB/app dispatch independently; T11b must
+prove real copied inputs, reserved capacity, applied readback and single bus owner.
+
+### Acquisition-time LED capture and deferred main-loop effects
+
+When bound, `captureFrameLed` captures the tiny cache's last confirmed physical
+drive and pending transition at the actual acquisition boundary, consumes that
+transition flag, then requests the next blink. The request is a single coalesced
+boolean: repeated captures while the loop is stalled cannot grow a queue or claim
+unapplied transitions. Main LED commands and physical completion update the cache
+under the same tiny synchronization; disabling blink cancels pending intent.
+Main polling performs the deferred hardware toggle and failure logging, then
+publishes confirmed cache state. No lock covers LEDC/I2C/Serial/network operations,
+and worker capture performs none of them. Failed toggles cannot be represented as
+successful drive changes. No one-toggle-per-acquisition or physical timing guarantee
+is claimed. Capture fields are never recomputed at delayed telemetry serialization.
+Unbound mode retains the exact legacy immediate capture-before-blink behavior;
+RRV2's hardware-absent LED behavior and frame field meaning remain unchanged.
+
+The additive public
+`usb::captureFrameLed(uint8_t &state,uint8_t &transition,uint8_t &commandedDuty)`
+overload captures all three fields under that same cache lock. The existing
+two-output callback ABI is preserved and delegates while discarding duty. The
+worker uses the three-output value for the frame's original commanded-duty field
+(offset14); it must not read the main-loop `configuration()` mirror or call a
+separate uncorrelated getter. Commanded duty is distinct from applied drive duty:
+OFF with DUTY255 still captures state0/commanded255 even though applied duty is0.
+Later LED commands never rewrite bytes retained with an earlier acquisition.

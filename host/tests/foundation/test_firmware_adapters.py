@@ -31,11 +31,12 @@ ARDUINO = r'''
 #include <string>
 class Print;
 #define OUTPUT 1
-struct portMUX_TYPE { int held=0; };
+#include <mutex>
+struct portMUX_TYPE { std::mutex mutex; int held=0; };
 #define portMUX_INITIALIZER_UNLOCKED {}
-inline int &criticalDepth() { static int value=0; return value; }
-inline void portENTER_CRITICAL(portMUX_TYPE *mux) { assert(!mux->held); ++mux->held; ++criticalDepth(); }
-inline void portEXIT_CRITICAL(portMUX_TYPE *mux) { assert(mux->held==1); --mux->held; --criticalDepth(); }
+inline int &criticalDepth() { static thread_local int value=0; return value; }
+inline void portENTER_CRITICAL(portMUX_TYPE *mux) { mux->mutex.lock(); assert(!mux->held); ++mux->held; ++criticalDepth(); }
+inline void portEXIT_CRITICAL(portMUX_TYPE *mux) { assert(mux->held==1); --mux->held; --criticalDepth(); mux->mutex.unlock(); }
 #define LOW 0
 #define HIGH 1
 extern uint32_t nowMs;
@@ -129,6 +130,12 @@ SparkFun_VL53L5CX sensor;
 imu::Sample sample;
 FleetSpeedConfig speed = {{1,-1},{-1,1},0,0,0,0};
 namespace sensors {
+#if defined(RRV2_SENSOR_COMMAND_QUEUE_API) && RRV2_SENSOR_COMMAND_QUEUE_API==1 && !defined(RRV2_ACQUISITION_CUSTOM_OWNER)
+// Explicit inert owner in the composition fixture; actual worker lives in its
+// own source fixture. Never switch a bound failed admission back to drivers.
+protocol::Result submitUsbCommand(const char *,const char *) { return {protocol::Code::unsupported}; }
+bool takeUsbReply(usb::SensorCommandReply &) { return false; }
+#endif
 bool sampleStamp(uint8_t kind, uint8_t sensor, uint32_t seq, protocol::SampleStamp &out) {
  assert(kind == 7 && sensor == 0 && seq == 987); out.acquisition_id = 876; return true;
 }
@@ -136,7 +143,7 @@ Config &configuration() { return config; }
 SparkFun_VL53L5CX &primary() { return sensor; }
 void bind(const Hooks &h) {
  assert(h.log == usb::logf && h.ack == usb::ack && h.banner == usb::printBanner);
- assert(h.usbFrame == usb::sendFrame && h.frameLed == usb::captureFrameLed);
+ assert(h.usbFrame == usb::sendFrame && h.frameLed == static_cast<void (*)(uint8_t &,uint8_t &)>(usb::captureFrameLed));
  hooks = h; events.push_back("bind");
 }
 void begin() { events.push_back("sensors-begin"); }
