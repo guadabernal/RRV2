@@ -1,6 +1,6 @@
 # T13b – Create per-robot submaps and outage buffers
 
-Status: todo | Lane: mapping | Branch: task/T13b
+Status: ready | Lane: mapping | Branch: task/T13b
 Depends on: T13a
 Original task: 13
 

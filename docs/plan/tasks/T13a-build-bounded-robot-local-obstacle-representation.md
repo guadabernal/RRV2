@@ -1,6 +1,6 @@
 # T13a – Build bounded robot-local obstacle representation
 
-Status: review | Lane: mapping | Branch: task/T13a
+Status: done | Lane: mapping | Branch: task/T13a
 Depends on: T12b, T11b
 Original task: 13
 
@@ -239,3 +239,9 @@ Final linker sizes (bytes, from the exact successful builds):
 
 
 - Final full regression: exact AGENTS command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` passed **2818 tests,16 warnings in438.45s**, exit0 (`/tmp/T13a-final-full.log`) on source d6b066da011855c74f68c0b56ca51bcf910afbde. All12 builds, both actual opt-ins, focused277, coordination30, target guard/ABI checks and ownership8 pass as recorded. All required software acceptance is complete; all requests resolved. Branch-local status is **review**, never done. Final handoff is documentation-only, with exact review SHA returned to integrator. Full/test/build/coordination processes have exited; no owned process remains. Final clean/diff/ownership verification precedes explicit QUIESCENT; no further commands or amendments afterward until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `2a47c4f7431a1e66c95d34b24c9ca1413f84e577`; tested main `2cdefd623711aa3bfeeeebe6de52378bd7293005`; merge `5a4397ad1d1a7c6809654b3b4824d1114aa7aead`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T13a.json`. Physical evidence remains pending where applicable.

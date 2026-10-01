@@ -72,3 +72,7 @@ M16 exact additional native sensor exception: src/sensors/service.cpp TryGuard/f
 ## Supplemental M17 radio provider ownership
 
 Existing T21d exclusively owns the eleven exact REQ-T10a-1 paths listed in its M17 section, including temporary control/configuration.h and config_validation.cpp only for detached validated radio projection. Control lane remains free/reserved until provider integration. T13a owns estimation only and may continue. T10a owns five exact existing network test builders solely to emit the accepted shared esp_wifi.h fixture after provider acceptance; no contracts edit of those builders. All original dependency ancestry and zero-overlap checks remain intact.
+
+### M17 / T13b concurrent scope verification
+
+T13b may start after accepted T13a to complete Q015 network processing isolation. Effective M17 scope is only its eleven enumerated provider paths (protocol/features, control configuration/validation/service, three interface docs, one new contracts test, three shared/control fixture files) plus its own notes. It excludes all historical mapping grants. T13b edits only its mapping/estimation paths, own submap test/card/inbox. Their effective path intersection is empty. Serialized direct startup is authorized because the generic launcher conservatively compares cumulative historical T21d Owns; no other task or main merge authority is granted. T10a remains blocked/quiescent for native consumption; T11c stays reserved until M17 control changes land.
