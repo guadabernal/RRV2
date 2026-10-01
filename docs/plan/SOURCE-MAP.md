@@ -754,3 +754,47 @@ only migrates its fake-read injection from wire.read_packet to read_frame and
 converts the same input packets to Frame; its timeout, bytes, lifecycle order and
 state assertions are unchanged. No robot, camera, radio, physical stopping or
 calibration result is established by these software checks.
+
+## T02l native policy and bounded ownership prerequisite
+
+`include/protocol/session.h` supplies the inert header-only `protocol::SessionPolicy`,
+`CredentialHooks`, `ProtocolContext`, `makeContext`, `credentialField`,
+`OwnedDisposition`, and `OwnedReplies`. Running firmware does not yet include this
+policy; real network/application binding and partial-write execution are T02m.
+No v2 advertisement, authority/config activation, sensor metadata generation or
+changed runtime deadline is enabled by this card.
+
+The default policy selects RX76, v1 command lengths37/39/50, and unchanged envelope
+encoding; typed dispatch/encoding/version selection remain unsupported. Framing
+preserves legacy zero/wrong robot/session IDs and unknown commands for the existing
+CommandGuard STOP+ACK result path. Private credential callbacks use protocol-owned
+reserved token layouts; sealed output may only alter the token slice. Contexts
+contain detached identity/status/time/config/capabilities and no frame/secret.
+
+`include/protocol/features.h` adds the approved bounded `PolicyConfig` projection,
+`ConfigReadiness` enum and `FeatureHooks.read_config` false/unchanged default.
+The projection is not a full parsed configuration or proof of activation. Context
+construction requires a matching robot ID and valid owner-provided projection;
+active needs nonzero config epoch/calibration revision/hash. Unknown config stays
+absent with an explicit 5000 ms policy budget fallback, independent of legacy
+network deadlines. Local connected identity may carry the network-owned stable
+boot value before version selection; policy never creates clocks or identities.
+
+Owned containers validate every item before mutation, enforce eight items/4096
+encoded bytes, and copy all pointees into their own bounded storage. Metadata
+arrays have native type alignment. Copy/move is disabled; self-aliasing record or
+backing inputs are rejected atomically. Only active records are read/copied;
+uninitialized unused action slots are not inspected. Clear/replacement/destruction
+wipe the sensitive byte arena. These objects require static/owner storage, not
+large loop-stack locals. Actual object bytes and callback stack frames are
+separate budgets from encoded bytes.
+
+`host/tests/foundation/test_native_session_policy.py` compiles
+`native_session_policy.cpp` with allocation traps, AddressSanitizer and
+UndefinedBehaviorSanitizer. Checks cover selected framing/legacy guard inputs,
+exact v1 output, private token layout and sealing invariants, absent/invalid config,
+unsupported output preservation, every event/action union, poisoned/reused source
+buffers, maximal native metric/zone arrays, exact wire bounds, atomic rejection,
+aliasing, alignment and sensitive release. Separate compiler stack-usage checks
+cap each native helper frame at512 bytes; object-size assertions bound static
+storage. These are unit/software checks, not real-caller or physical validation.

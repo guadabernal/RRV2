@@ -263,3 +263,78 @@ Canonical Sample Stamp.stream labels (REQ-T02j-3) are `state`, `imu`, and
 slot mapping from sensors.md. Parsers derive the label from the validated kind
 and sensor index; they never merge distinct ToF acquisition sequences into a
 single `tof` stream or guess identity from configuration array order.
+
+## Native policy/ownership prerequisite and caller split (REQ-T02l-1)
+
+T02l establishes `include/protocol/session.h` and the PolicyConfig projection
+specified in types.md. T02m binds the real firmware network/application callers;
+T02g requires T02m's actual-caller tests before declaring this seam complete.
+The earlier cumulative T02l caller requirements in this document are allocated
+to T02m, without removal. Header-only unit tests alone do not prove reachability.
+
+Native `ProtocolContext.config` is `Optional<PolicyConfig>` by value.
+`makeContext(identity, authenticated, stopped, now_us, capabilities, hooks, out)`
+asks `hooks.read_config` once, validates any successful result and matching robot,
+and sets the projection's connect budget or the explicit 5000 ms fallback. Invalid
+successful owner output fails without publishing a context; false means absent,
+even if a faulty callback wrote its output. The default callback itself leaves
+its output untouched. T02m binds `read_config` to the control-owned inert
+`readPolicyConfig(PolicyConfig&)->bool`; `read_revision` remains separate.
+Neither lookup manufactures readiness from schema validity or telemetry.
+
+Local context identity may be a connected `Identity` before v2 is selected if the
+network owner knows its boot identity. Parser version is independent policy state;
+a boot field in a local context never advertises or selects v2. The network-owned
+boot value lasts across reconnects and must not be regenerated per connection.
+T06a supplies diagnostic boot ownership; the policy does not generate identities
+or clocks. A legacy identity remains valid when boot identity is unknown.
+
+`SessionPolicy` is a header-only connection value with `receive_capacity()`,
+`version()`, `header_size(Bytes,uint16_t&)`, `decode(Bytes,Frame&)`,
+`encode(Frame,uint8_t*,capacity,written)`, `authenticate(Frame)`,
+`bind_features(FeatureHooks)`, `begin`, `received`, `tick`, `close`,
+`select_version(Frame)`, `dispatch(FeatureRequest,FeatureReplyBuffer&)`,
+`encode_event(FeatureEvent,Frame&)`, and
+`encode_measurement(kind,Bytes,SampleStamp,Frame&)`. Status-bearing operations
+return native Result; failed decode/header/typed operations leave output unchanged,
+while encode sets written=0 and does not write bytes on failure. The default
+selects v1/RX76, accepts only legacy command lengths37/39/50, emits empty legacy
+dispositions, and leaves typed/version operations unsupported. Legacy receive
+framing deliberately preserves zero/wrong identity and unknown-op inputs for
+CommandGuard's existing STOP+result ACK path. It does not authenticate or dispatch
+those inputs; T02m must keep that order. Negotiated codecs remain strict.
+
+`CredentialHooks.authenticate(const Frame&)->bool` and
+`seal(const Frame&,Frame&)->bool` are private network callbacks. Protocol-owned
+`credentialField(Frame,Optional<size_t>&)->bool` identifies the exact validated
+reserved token slice (absent for noncredential layouts), including dormant
+negotiated layouts. Callback storage borrows until immediate consumption; no
+callback returns a stack-temporary view. Encoding validates the selected version,
+asks seal, and rejects changes outside the reserved token slice or any envelope
+field before writing. The policy retains no secret bytes. Private callback owners
+release/clear their temporary sealed storage after consumption; no raw frames or
+credentials enter ProtocolContext, typed owners, snapshots or diagnostics.
+Complete semantic validation and negotiation remain T21b, and the presence of a
+credential layout does not activate that version or feature.
+
+`OwnedDisposition` and `OwnedReplies` admit borrowed Disposition/FeatureReplyBuffer
+records into noncopyable, nonmovable fixed storage. Limits are eight items and
+4096 **full encoded** bytes, independently checked against the published count and
+used_bytes. A first pass validates every record, size, and source view. Inputs
+whose records or pointees alias the destination container are explicitly rejected
+without changing it; callers may not republish the container's own view. A second
+pass copies only active records, rebasing frame payloads, sample stream/payload,
+reservation path/zones, and diagnostic metrics. Native Id/Metric arrays use typed,
+aligned slots rather than casting a byte arena. Container views remain borrowed
+from that owner until its next successful admission, clear or destruction.
+
+Wire size differs from native memory size. On the tested 64-bit native ABI the
+objects are bounded by 9216 bytes for OwnedDisposition and 8704 for OwnedReplies;
+both include their own 4096-byte arena plus eight native metadata/value slots.
+Production callers must place these containers in static or explicit owner
+storage, not on the MCU loop stack. Admission uses two passes without a second
+container or heap allocation; helper stack frames are checked separately.
+Successful replacement, clear and destruction erase the private payload arena
+with volatile writes. Failed admission leaves the previous owned value intact.
+T02m must admit/copy before producer reuse or any partial-write/drain barrier and
+must release sensitive storage after use or teardown.

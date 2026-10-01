@@ -89,3 +89,22 @@ The two feature modules provide `RequestMeta`, `ConfigRequest`,
 `Disposition` and `FeatureHooks`. Native declarations also use namespace
 `protocol`; their tag enums distinguish the same closed alternatives. Python
 `event_size` and native `encodedSize` name the bounded wire-size checks, not codecs.
+
+REQ-T02l-1 native policy projection (T02l): `protocol::PolicyConfig` lives in
+`include/protocol/features.h`. It contains only `robot_id:U64`, `revision:Revision`,
+`readiness:ConfigReadiness`, and `connect_timeout_ms:U32` (100..60000 inclusive).
+Native `ConfigReadiness` uses the six names above. Robot ID must be nonzero;
+`active` additionally requires nonzero configuration epoch, calibration revision,
+and active hash. Context construction requires the projection's robot ID to
+match its identity. Other readiness values do not imply activation, authority or
+motion permission; the projection cannot prove persistence or safety. A schema
+validation result must never be relabelled active. Absent data remains absent.
+
+This is a detached, bounded protocol input, **not** the full device equivalent of
+ConfigSnapshot. Full resolved fields, calibration consistency and activation
+remain owned by configuration/control; later projection expansion is a contracts
+change. `FeatureHooks.read_config(PolicyConfig&)->bool` defaults to false without
+changing its output. `read_revision` keeps its existing independent meaning.
+`ProtocolContext.config` is an optional by-value projection. Its connect budget
+is the validated projection value when present, otherwise the explicitly named
+5000 ms policy fallback; this fallback changes no existing runtime deadline.
