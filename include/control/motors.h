@@ -3,6 +3,14 @@
 #include "fleet_network.h"  // Existing FleetSpeedConfig contract; no wire change.
 
 namespace control {
+namespace configuration { struct Snapshot; }
+// Configuration owner binds once after motor setup; default observer is absent.
+void bindConfigurationStop(void (*observer)());
+bool enterConfiguration();
+bool publishConfiguration(const configuration::Snapshot *);
+void leaveConfiguration();
+void inhibitConfigurationMotion();
+bool captureMotorState(protocol::StateSample &);
 
 constexpr uint32_t kMotorMaxMs = 10000;
 

@@ -2,6 +2,7 @@
 #include <esp_timer.h>
 #include "board_config.h"
 #include "control/motors.h"
+#include "control/configuration.h"
 
 namespace control {
 
@@ -49,6 +50,9 @@ static uint32_t motStopAt[2] = {0, 0};  // [0]=R, [1]=L; 0 = no deadline armed
 static volatile int8_t motorPct[2] = {0, 0};
 static SemaphoreHandle_t motorMutex;
 static esp_timer_handle_t motorTimer;
+static void (*configurationStop)() = nullptr;
+static bool configurationSelected = false;
+static bool configurationBarrier = false;
 
 // Caller holds motorMutex. pct: -100..100, 0 = coast. Slow decay both ways:
 // the driving pin is held high and the other pin carries the inverted PWM
@@ -128,6 +132,7 @@ static void speedStep() {   // called from the 10 ms timer only
 
 void driveSpeed(int16_t leftCps, int16_t rightCps, uint16_t ms) {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
+  if (configurationSelected) { xSemaphoreGive(motorMutex); return; }
   uint32_t deadline = millis() + ms;
   motStopAt[0] = motStopAt[1] = deadline ? deadline : 1;
   bool wasSpeed = speedMode[0] && speedMode[1];
@@ -139,6 +144,7 @@ void driveSpeed(int16_t leftCps, int16_t rightCps, uint16_t ms) {
 
 void configureSpeed(const FleetSpeedConfig &c) {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
+  if (configurationSelected) { xSemaphoreGive(motorMutex); return; }
   spdCfg = c;
   speedFault[0] = speedFault[1] = false; speedFaultLogged[0] = speedFaultLogged[1] = false;
   integ[0] = integ[1] = 0;
@@ -151,10 +157,12 @@ void stopAllMotors() {
   speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
   setMotor(false, 0); setMotor(true, 0);
   xSemaphoreGive(motorMutex);
+  if (configurationStop) configurationStop();
 }
 
 void driveBoth(int left, int right, uint16_t ms) {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
+  if (configurationSelected) { xSemaphoreGive(motorMutex); return; }
   uint32_t deadline = millis() + ms;
   motStopAt[0] = motStopAt[1] = deadline ? deadline : 1;
   speedMode[0] = speedMode[1] = false;
@@ -221,9 +229,52 @@ void beginMotors() {
 
 }
 
+// Activation owns this mutex from stopped verification through durable selection.
+// The independent watchdog may wait only after outputs/targets are proven zero.
+void bindConfigurationStop(void (*observer)()) { configurationStop = observer; }
+bool enterConfiguration() {
+  if (!motorMutex) return false;
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
+  if (motorPct[0] || motorPct[1] || targetCps[0] || targetCps[1] || speedMode[0] || speedMode[1]) {
+    xSemaphoreGive(motorMutex); return false;
+  }
+  motStopAt[0] = motStopAt[1] = 0;
+  configurationBarrier = true;
+  return true;
+}
+bool publishConfiguration(const configuration::Snapshot *snapshot) {
+  if (!configurationBarrier) return false;
+  if (snapshot) {
+    const auto &v = snapshot->values;
+    spdCfg = {{v.motor_sign[0],v.motor_sign[1]}, {v.encoder_sign[0],v.encoder_sign[1]}, v.kff,v.kp,v.ki,v.min_pwm};
+    configurationSelected = true;
+  }
+  // A rollback to unconfigured never revives old remote motor leases.
+  integ[0] = integ[1] = 0; opposedMs[0] = opposedMs[1] = 0;
+  speedFault[0] = speedFault[1] = speedFaultLogged[0] = speedFaultLogged[1] = false;
+  return true;
+}
+void leaveConfiguration() { configurationBarrier = false; xSemaphoreGive(motorMutex); }
+bool captureMotorState(protocol::StateSample &sample) {
+  if (!motorMutex) return false;
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
+  sample.encoder_left = readEnc(encL); sample.encoder_right = readEnc(encR);
+  sample.pwm_left = motorPct[1]; sample.pwm_right = motorPct[0];
+  xSemaphoreGive(motorMutex); return true;
+}
+void inhibitConfigurationMotion() {
+  xSemaphoreTake(motorMutex, portMAX_DELAY);
+  configurationSelected = true;
+  motStopAt[0] = motStopAt[1] = 0;
+  speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
+  setMotor(false,0);setMotor(true,0);
+  xSemaphoreGive(motorMutex);
+}
+
 // Legacy single-wheel MOT deliberately does not leave speed mode.
 void driveSingle(bool left, int pct, uint32_t ms) {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
+  if (configurationSelected) { xSemaphoreGive(motorMutex); return; }
   uint32_t deadline = millis() + ms;
   motStopAt[left ? 1 : 0] = deadline ? deadline : 1;
   setMotor(left, pct);
