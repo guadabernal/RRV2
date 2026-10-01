@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2 and M3 are also independently accepted. Canonical decisions through D236; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2 and M3 are also independently accepted. Canonical decisions through D237; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -12,13 +12,15 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 
 T12b M1 accepted merge22d8a4f2d123b02367b34d87701017e7bb45a6f1, source690848bb1458daa49c1152ec908d95bed8309740, testedmaincdaab48780eafa9c332116a5fb129da07365cd4c. Independent1804 tests/16warnings188.64s/all12/ownership8, stable clean refs; gate57849 completed0. Current T12b.json is M1; initial proof archived. No root gate running. Acceptance coordination213dbb7 committed; tree removed/lease released.
 
-T12b acceptance committed213dbb7, tree removed and lease released. Retained request-only T07b rebased cleanly onto213dbb7 after one inspected card-only conflict; complete authoritative main card retained all request history/resolutions/dependencies/Owns, inbox identical, no product work to lose. Resumption commitb42a9ef sets localin-progress. Root publishes ROADMAP in-progress then resumes task_worker_t06a. REQ1/2/3/4/5 all resolved. T05b remains blocked/quiescent85f12c8 until T07b current-session native query independently lands.
+T12b acceptance committed213dbb7, tree removed/lease released. T07b resumedb42a9ef and produced initial unfinished source/request checkpointc541b09a2989c240686e6fae080122855b628685, BLOCKED/QUIESCENT. REQ1–5 resolved; new REQ6 names two exact shared assertions incompatible with accepted5s writes/whole-command serialization. Targeted62passed/3failed (two provider cases, one owned message mismatch fixed but awaiting rerun); no full/build claim, no submitted quota. Entire card/inbox copied to main, no product copied. Existing tree has source now; preserve it on later rebase.
+
+T21d M4 assigned exact fixture-only scope on main; initial/M1/M2/M3 evidence archived (new T21d-M3.json). Next root reattaches fully merged task/T21d and ff-only current main, reserves contracts lane, commits local startup, dispatches task_worker_t03b. T07b stays quiescent throughout because historical owner allowlists overlap; no provider/product parallel edit. T05b remains quiescent until accepted T07b query. No root gate running.
 
 | Worker | Next task | State |
 |---|---|---|
-| task_worker_t06a | T07b | ACTIVE on resumedb42a9ef/base213dbb7; host resilience and exact native query. |
-| task_worker_t19a | T05b | QUIESCENT after T12b acceptance; wait accepted T07b query. |
-| task_worker_t03b | none | QUIESCENT; available for independent bounded work. |
+| task_worker_t03b | T21d M4 | Assign after serialized root startup; exact three shared test files only. |
+| task_worker_t06a | T07b | BLOCKED/QUIESCENT c541b09a; unfinished source retained, REQ6 provider pending. |
+| task_worker_t19a | T05b | BLOCKED/QUIESCENT85f12c8; wait accepted T07b query. |
 
 Priority remains network T06–T09, completed camera goals, and control/standalone teleop T18. Mapping advances for teleop prerequisites; navigation successors wait T15c. Runtime supports three child workers plus root, within user's up-to-four-worker limit. Reuse these workers via followup_task; no child delegation.
 

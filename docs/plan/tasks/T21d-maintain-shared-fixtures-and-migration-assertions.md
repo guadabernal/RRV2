@@ -289,3 +289,13 @@ REQ-T21d-M3-2 is approved exactly as proposed above: only test_phase0_boundaries
 ### M3 integrator acceptance
 
 - Accepted merge `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076`, source `7617822a9909c3077ac690cb15ba0a33518792cc`, tested main `3a3ac5fcf4d60834d35b1951251114d5a84802c0`. Independent1769 tests/16warnings184.98s, all12 firmware builds and ownership16 passed. Current T21d.json is M3; initial/M1/M2 proof archives retain exact provenance. No native product changes or additional opt-in claim. REQ4 command caller and T05b fixtures/docs resolved; real legacy gap and native session-query consumers remain required.
+
+## Maintenance M4 — REQ-T07b-6 exact transport expectation migration
+
+M4 status: in-progress; original and M1/M2/M3 accepted baselines remain done.
+
+- Exact M4 editable scope is only `host/tests/contracts/test_authority_provider.py` (concurrent assigned-request case), `host/tests/contracts/test_negotiated_runtime.py` (stalled upgrade-write case), `host/tests/contracts/test_host_transport_migration.py` (independent migration selectors/negative tests), this card and its decision inbox. No production, protocol, runtime, shared global helper or other fixture changes are assigned. Broad historical Owns entries do not expand this maintenance scope.
+- Consume REQ-T07b-6 checkpoint c541b09a2989c240686e6fae080122855b628685 exactly. Already-approved public HOST_DEADLINES_VERSION absent/0 keeps precise old expectations;1 checks whole-command serialization through drain and5s default write budget; unknown/non-int rejects. Test both branches and invalid declarations independently on current main, without importing unmerged source.
+- Concurrent version1 case: first blocked drain permits only first assignment/write, other calls remain pending before reservation. Release, complete all three under a bound, verify exact distinct increasing receipt/wire sequences and identities. Retain version0 concurrent-before-drain assertions. No permissive timing fallback or token exposure.
+- Stalled upgrade version1 case: at measured3s still open, identity/ready absent and barrier held; without drain release, close within a bounded margin past5s (up to7s total) with barrier never released. Version0 preserves existing short-close assertion. Do not extend shared until or negotiation/motion deadlines.
+- Full host/all12/coordination/ownership and explicit REVIEW/QUIESCENT required, then independent root rebase/gate. Existing T07b implementation remains BLOCKED/QUIESCENT during this owner work; root resolves REQ6 with accepted main SHA before resumption. No new card and no physical validation claim.
