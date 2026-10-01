@@ -51,3 +51,9 @@ Send concise progress about every60seconds; waits at most55seconds. Keep main/cu
 ## Resource audit follow-up
 
 T13aworker19 read-onlyauditcomplete/QUIESCENT e402b01e, noedits. Maincardretains exactcompilerchains; Q016/T21g captures pendingphysicalstackhigh-water/libraryunknowns andfinalmatrixresourceevidence. M16worker03active; T09bworker06fullsuiteactive/all12+coordgreen. No rootgate currently.
+
+## T09b independent gate window; M16 author paused
+
+T09b REVIEW/QUIESCENT32f7b881c5385743ffb99960ca699fdabf651633 on36bd78f, full2696/410.46s/all12/82.816s/coord30/ownership9; no blockers. Root mirror/rebase then fullgate, holdmainfixed throughmerge; hostonly no newopt-ins.
+
+M16 authorcorrected newcache frombyteatomic_flag to aligned32CAS at777e2d3;185focused/30.97s, targetPlus/CAMquery32Bframe/cache48B/oneS32C1Inoretry, all12corrected31.615s. Freshfullinterrupted286pass19.24s/exit2 awaiting exactadditionalsharedguardgrant; notfinalproof/failurequota. Root verified accepted sensor TryGuard has byteCASbackedges0x55→0x41/0x66→0x2d inT13aPlusobject, so bounded sensor-snapshot callee also requires minimal32CASguard. Worker03 writingquiescentcheckpoint now. AfterT09bmerge, amend sameM16 only src/sensors/service.cpp TryGuard/fourlockdefinitions plus testsinsidealreadyownednewproviderfile; no drivers/scheduling/publicAPI or otheratomics sweeps. T13a ownGuard also needs sameownerfixafterproviderresume (budget+3B); recordmandatoryin itscard. No newcard.
