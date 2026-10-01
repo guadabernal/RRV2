@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-27 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a and T21c. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D157; questions Q001–Q010.
+27 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a and T21c. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D158; questions Q001–Q010.
 
 Recent accepted proofs:
 
@@ -17,46 +17,27 @@ Foundation completed: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T2
 
 ## Immediate continuation
 
-No root tool/gate process is running at this edit. Main was55f58ab before this handoff edit. T21c needs its one correction, then root rebase/full independent gate before integration. Root has reviewed packaging, wheel/CLI tests, pins, native fixture and camera contract; only the ownership characterization below failed. Do not merge until it passes.
-
-Runtime fits three children plus integrator. Reuse existing workers via followup_task; retained thread limit prevents fresh spawns. Workers never spawn children. Their names do not identify their current task.
+Latest queue snapshot after interruption recovery: T21c merged, tree removed and lease released. Main dispatch is d6f6bee after provider amendment4e8483a. No integration gate is currently running. Coordination unit tests session5266 was started; poll if still active. Accepted count27, canonical decisions through D158.
 
 | Worker | Current task | Exact state |
 |---|---|---|
-| task_worker_t03b | T21c | Active correction from `8c8935a35ef9fe704a7b21af1bae5ed98132dbca`, rebased main7aaa755. Exact shared characterization grant; all original packaging/provider acceptance retained. |
-| task_worker_t19a | T12b | Assigned existing teleop prerequisite in helper-created ../RRV2-T12b, task/T12b, base `7aaa755ed2d0f94414d81553036d8377c22fbf86`; main dispatch55f58ab. Keep T20b separately quiescent. |
-| task_worker_t06a | T05a | QUIESCENT blocked `0b27630`, no implementation; REQ1 awaits T21d, REQ2 source-link grant resolved main43b38c6. Ready to take existing T21d when T21c lands. |
-| retained | T07a | QUIESCENT blocked `310aaa1`; no production edits. REQ1 waits T21c native deadline fixture. |
-| retained | T20b | QUIESCENT blocked `d58d57ff0fac831eb6dbab56678e36020ca3fb31`, sourcee400ec7. Independent JPEG/cache work:58 tests/coord30/ownership7 pass; no full final gates. REQ1 waits T21c camera contract. |
+| task_worker_t03b | T07a | ACTIVE, retained branch resumed2804f01 after rebase main4f20ec2; REQ1 resolved by T21c merge in its card. Firmware-only deadlines and liveness, preserve short motion leases. |
+| task_worker_t19a | T20b | ACTIVE, retained branch resumed9e73e8c after rebase main4f20ec2; independent implementation retained, camera identity/health provider resolved in card. |
+| task_worker_t06a | T21d | ACTIVE, helper-created from4e8483a; main dispatchd6f6bee. Authority correlation and minimum Record/reset/recording provider acceptance. |
+| retained | T05a | QUIESCENT blocked0b27630, no implementation. REQ1 waits T21d; REQ2 source-link grant resolved43b38c6. Main additionally specifies control-owned reset-barrier proof/issuance; rebase before resuming. |
+| retained | T12b | QUIESCENT blocked95b09a4, no implementation. Rebased maind6f6bee, exact latest request copied main4e8483a; append-only inbox retained. Depends T21d; wait actual provider merge. |
 
-After T21c lands: remove/release its tree; resume T07a with task_worker_t03b, create T21d for task_worker_t06a, and prioritize T20b resumption. Ask task_worker_t19a for a clean bounded T12b checkpoint/quiescence if it is not finished, then resume camera. T12b remains necessary for T13a→T11c→teleop, but camera/network/control take priority. Do not recreate retained worktrees or discard partial work. Source cards/ROADMAP determine actual eligibility.
+All three child slots occupied. Runtime supports root plus3, reuse those workers via followup_task; no child delegation. Keep networking, camera and control/teleop prerequisites prioritized. T16a and T21e are ready only if a slot opens with higher-priority lanes blocked; do not ignore them if nothing else runs.
 
-## T21c one correction and provider obligations
+T21c corrected gate passed1179tests/16warnings137.97s/all12/ownership15; proof docs/plan/integration/T21c.json; accepted coordination4f20ec2. One correction used only for metadata ownership characterization, no assertion waived. Hosted CI remains unexecuted because never pushed. Locked setup is now documented in docs/development.md; use isolated environments.
 
-Independent review1 source `98256899820f6e9a9876002f32aaa9d5bdbe2a84`, tested main `43b38c67d19ccda6039c259b1d45f06583a208c8`: **1 failed,1,155 passed,16 warnings,138.20s**, all12 firmware builds/14-path ownership passed. Root session89071 exited1; proof `docs/plan/integration/T21c-review1.json`.
+T07a interpretation approved: complete decoded/authenticated current-identity newly sequenced traffic can prove transport activity even when a domain rejects an operation. It never renews authority/freshness. Malformed framing/auth/legacy guard failures and stale/replayed sequences cannot refresh; handshake remains independently bounded. No private v2 payload parser/shared API expansion. Worker records/tests this distinction.
 
-The sole failure is `test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims` in foundation/test_phase0_boundaries.py. Integrator main43b38c6 added the exact T21d transport receipt ownership exception, but the test only recognizes the earlier T21b exception. No product/packaging failure was seen. Main7aaa755 grants T21c only that exact characterization file, with strict synthetic negative tests; retain all old assertions. Require exact T21d/card/lane/file, its T21c prerequisite, completed prior T06b owner and T07b depending on T21d. A planned T21d/currently reviewed T21c need not already be done to validate planned ownership. **This is the single submitted-review correction attempt.** If the next corrected independent submission fails, block with evidence and move to other runnable work per user. T01a/T02m each used one older documentation correction; no other recent submissions used one.
+T21d provider scope: read full main T05a/T12b requests and its amended card. Optional synchronous assigned(RequestMeta) after real sequence reservation/before writer handoff; omitted path unchanged, fail closed on invalid callback, no sequence rollback, captured-session recheck/cancellation isolation. Structural inert Grant; authority bit2 requires bits0|1|3; frozen bytes/mask3/default preserved. Existing control feature declaration may advertise15 only once T05a implements it; no app macro. Remote device mode remains conservative, host mode change stops/reacquires.
 
-Original T21c implementation remains required: Hatchling wheel/sdist, Python3.12, explicit runtime/UI/analysis/test/firmware selections and uv lock; hashed compatibility requirements; byte-identical offline bundled schema validation and actual CLI outside checkout; Node26.5.0 provisioned; pinned CI tools/action SHAs verified with upstream refs; full host and12 dummy-only builds, no upload/framework upgrade. Preserve espressif32 7.0.1/Arduino2.0.17/IDF4.4.7; pin SparkFun1.0.3. Exact schema.py grant is resource discovery only. Hosted CI has not run because nothing was pushed.
+Main4e8483a adds exact protocol/features.py for frozen Record and accepts T12b minimum: shared ResetBarrier is structural only; trusted control-issued proof/current revision and estimator consumption; snapshot/reset can return None before new samples; optional captured-session bind_record_sink serializes original immutable record to existing synchronous JSONL with truthful flush/not-fsync semantics. Active configured origin reset without proof rejects before map/query/odom mutations; staging config and unconfigured legacy cancellation behavior preserved. No timestamp hook (original Stamp already exists), no carry hook (typed connection discontinuity and host-scoped source provenance). T05a owns issuance/proof, T12b actual algorithms/callers. No speculative runtime success adapter. Requests are assigned but unresolved until independent provider lands.
 
-T21c providers:
-
-- REQ-T07a-1: exact native_network_binding.cpp keeps all22 scenarios. Absent RRV2_NETWORK_DEADLINES_VERSION retains original1500/2000ms; version1 selects5s no-send-progress and independent fixture-configured4567ms handshake; unknown version rejects. Other identity/drain/storage/reconnect assertions remain. Constants are inside original main to preserve T06b harness-prefix reuse. T07a owns its prior diagnostics_harness.cpp timing migration separately.
-- REQ-T20b-1: exact camera.md now passes immutable Identity|LegacyIdentity into CaptureClient.capture. This is host registry association, **not HTTP content authentication**. Distinct immutable HostCameraHealth has host-only time/counters/unknowns; native CameraHealth/FrameLease unchanged. Nonreused host address/connection generations fence every old completion/cache/subscription on replacement/disconnect, including repeated wire IDs and stale callbacks. No invented device boot/power/thermal state. Real caller tests belong to T20b after provider merge.
-
-## Other active work and provider plan
-
-T05a request `add3fe3` is copied to main while author quiescent; metadata grant43b38c6 adds prior test_config_activation.py only additive arbiter.cpp source linking, preserving all prior assertions. Branch rebase conflicts were resolved from authoritative main (which already contained exact request/handoff); inbox retained. Current clean blocked branch0b27630 records REQ2 resolution. REQ1 remains unresolved.
-
-Existing T21d is amended on main for exact implementation paths: transport/server.py and runtime/server.py (assigned sequence callback only), Python/native protocol types (inert Grant), negotiation.py/policy_options.h (authority dependency), fleet-v2.md plus original interfaces/tests/fixtures. T05a and T07b now depend on T21d. Firmware-only T07a remains concurrent. Overlap proof regenerated: all21 pairs zero; contracts/control3, contracts/mapping6, contracts/navigation4, contracts/network6. No new card.
-
-Required provider: optional synchronous `assigned(RequestMeta)` after actual outgoing sequence reservation and before writer handoff/drain. Omitted callback unchanged. Reject callback Error/malformed/exception/awaitable before bytes; consume reserved sequences, never reuse; recheck captured current session. Assignment is not delivery. Cancel/failure after assignment closes only captured connection and cannot mutate replacement; cancellation before assignment cannot later write. Test actual early receipt, concurrency, failed drain and reused identities. Structural inert Grant has valid Identity/nonzero owner,epoch,expiry/active Revision with no clock/liveness claims. Authority bit2 requires bits0|1|3; transitive paths inherit dependency, frozen bytes stay unchanged. Reuse existing owned control feature declaration; no new app macro. Host modes require stop/reacquire; mode-less device remote grant remains conservative manual/remote, local autonomy later T11c. See full T05a request and T21d acceptance before implementing.
-
-T20b independent checkpoint includes bounded complete HTTP response/JPEG framing parsing, real fragmented loopback/truncation/deadline/cancellation tests, immutable existing Jpeg values, latest-only capped subscriptions and generation-clearing races. It does not yet implement amended CaptureClient, HostCameraHealth or runtime binding. Actual RuntimePorts can support camera-owned explicit validated activation and loopback-only viewer; default factory stays inert. Finish actual association/replacement/fanout/viewer tests after provider merge, then full gates.
-
-T12b scope is existing time/frame/odometry gap work in owned estimation/mapping. Read accepted T12a geometry and exact contracts; no private guessed timestamps/shared edits. Preserve a clean checkpoint if camera priority requires pausing, never call partial acceptance done.
-
-T07a planned5s connect, independent5s handshake from TCP success,5s send-no-progress,10s peer silence; honor existing active connect_timeout_ms projection. Only complete admitted framed/authenticated packets count link activity. Motor lease/freshness remains short and separate. Q008 records unprojected JSON write/idle/heartbeat fields for T10a/T21d; do not silently claim all config timing fields applied.
+Main metadata: T05a and T07b depend on T21d; T12b now also depends T21d. Firmware T07a remains concurrent; shared transport exception receipt-only. All21 overlap pairs zero; contracts/mapping now4 after T12b serialization. No new cards or splits.
 
 ## Accepted behavior constraints
 
@@ -82,9 +63,3 @@ Use committed scripts/agent helpers, not /tmp:
 6. `scripts/agent/new-task.sh ID` serially creates/reserves from main; publish ROADMAP in-progress and dispatch. Never also direct-create. `rrv2-plan-status.py` lists ready/occupied; --card only quiescent.
 
 Exact pytest/dummy flags/twelve environments in AGENTS. Fresh isolated Python3.12 and current declared dependencies; check private-header absence only, never copy private files/environments. Loopback permitted; old17 sandbox failures are not product defects. All hardware outcomes stay pending. Coordination suite30 tests; plan67 cards/all21 lane-pair overlaps zero. Q001–3 physical/GUI, Q004 firmware diagnostic delivery, Q005 optional route registration, Q006 client diagnostics, Q007 camera boot, Q008 timing projection, Q009 config client exposure, Q010 legacy mapping migration.
-
-Correction1 now REVIEW/QUIESCENT `3a969d204a404a1f876d2862d5c035a04782867c` (implementation177a0b6):1179tests/16warnings140.50s,all12builds36.173s,coord30/ownership15pass. Root reviewed additive exact exception and23 synthetic cases; old T21b assertions preserved. Next rebase/current-main independent gate; one correction used. T12b author narrowing exact shared Record/ResetBarrier/snapshot-None plus optional record/reset binding request; no code yet. Root prefers explicit typed connection discontinuity, not new carry hook, and forbids treating legacy reset as a proven stopped barrier. Await committed request before existing T21d amendment.
-
-## Latest continuation (supersedes earlier queue snapshots)
-
-T21c corrected independent gate passed: source682187134b131278ce6ad28b0cd726fffda9a546/main e3800b7b71c05cda0917b3dece83299107f9f555,1179tests/16warnings137.97s,all12builds/ownership15. Merged 4cbb85125a25d3e9c6b50d90708d63ead4655d7a; proof T21c.json. No active gate. Next remove/release T21c, resume retained T07a and T20b with request resolution at this merge. T12b is QUIESCENT blocked a127725; reconcile its minimum Record/ResetBarrier/reset/recording request into existing T21d before dispatch. No new card.
