@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import FrozenInstanceError, asdict, fields
+from dataclasses import MISSING, FrozenInstanceError, asdict, fields
 import importlib
 import json
 import math
@@ -26,6 +26,21 @@ from rrv2.control.state import ControlState
 from rrv2.estimation import Odometry, Pose
 from rrv2.estimation.state import EstimationState
 from rrv2.navigation import Waypoint
+
+
+def assert_ack_timeout_outcome(session, state_type):
+    """REQ-T05a-4: select by the real dataclass declaration, never latch value."""
+    declaration = next((item for item in fields(state_type)
+                        if item.name == 'acknowledgment_fault'), None)
+    if declaration is None:
+        assert session.writer.closed and session.goal.reason == "command acknowledgment timeout"
+        return
+    assert declaration.type in (bool, 'bool')
+    assert declaration.default is False and declaration.default_factory is MISSING
+    assert session.writer.closed is False
+    assert session.control.acknowledgment_fault is True
+    assert session.control.status == session.status == session.goal.status == 'fault'
+    assert session.goal.reason == "command acknowledgment timeout"
 
 
 class Writer:
@@ -274,7 +289,7 @@ def test_controller_legacy_period_freshness_and_ack_deadlines(fleet, monkeypatch
         assert sleeps and all(delay == .05 for delay in sleeps)
         assert [command[1] for command in commands] == ([] if expected is None else [expected])
         if pending_age == 1.501:
-            assert s.writer.closed and s.goal.reason == "command acknowledgment timeout"
+            assert_ack_timeout_outcome(s, ControlState)
     asyncio.run(scenario())
 
 
@@ -300,3 +315,64 @@ def test_odometry_errors_do_not_advance_anchor_or_pose():
         with pytest.raises(ValueError, match=error):
             odom.update(*values)
         assert odom.previous == (0, 0, 10) and asdict(odom.pose) == asdict(Pose())
+
+
+@pytest.mark.parametrize('mode', ['legacy', 'boolean', 'future_boolean'])
+def test_ack_timeout_adapter_accepts_exact_old_and_new_outcomes(mode):
+    from dataclasses import make_dataclass
+    from types import SimpleNamespace
+    declared = mode != 'legacy'
+    annotation = 'bool' if mode == 'future_boolean' else bool
+    state_type = make_dataclass('State', [('acknowledgment_fault', annotation, False)] if declared else [])
+    session = SimpleNamespace(writer=SimpleNamespace(closed=not declared),
+                              control=SimpleNamespace(acknowledgment_fault=True, status='fault'),
+                              status='fault', goal=SimpleNamespace(status='fault', reason='command acknowledgment timeout'))
+    # Even an instance attribute on the old value cannot select the new branch.
+    assert_ack_timeout_outcome(session, state_type)
+    session.writer.closed = declared
+    with pytest.raises(AssertionError):
+        assert_ack_timeout_outcome(session, state_type)
+    session.writer.closed = not declared
+    session.goal.reason = 'different failure'
+    with pytest.raises(AssertionError):
+        assert_ack_timeout_outcome(session, state_type)
+
+
+@pytest.mark.parametrize('failure', ['closed', 'missing_latch', 'false_latch', 'false_latch_legacy_close', 'integer_latch',
+                                     'control_status', 'session_status', 'goal_status', 'missing_reason'])
+def test_ack_timeout_adapter_new_declaration_never_falls_back(failure):
+    from dataclasses import make_dataclass
+    from types import SimpleNamespace
+    state_type = make_dataclass('State', [('acknowledgment_fault', bool, False)])
+    session = SimpleNamespace(writer=SimpleNamespace(closed=False),
+                              control=SimpleNamespace(acknowledgment_fault=True, status='fault'),
+                              status='fault', goal=SimpleNamespace(status='fault', reason='command acknowledgment timeout'))
+    if failure == 'closed':session.writer.closed = True
+    elif failure == 'missing_latch':del session.control.acknowledgment_fault
+    elif failure in ('false_latch', 'false_latch_legacy_close', 'integer_latch'):
+        # A value-driven selector would incorrectly accept this as old behavior.
+        session.control.acknowledgment_fault = 1 if failure == 'integer_latch' else False
+        session.writer.closed = failure == 'false_latch_legacy_close'
+    elif failure == 'control_status':session.control.status = 'moving'
+    elif failure == 'session_status':session.status = 'moving'
+    elif failure == 'goal_status':session.goal.status = 'moving'
+    else:del session.goal.reason
+    with pytest.raises((AssertionError, AttributeError)):
+        assert_ack_timeout_outcome(session, state_type)
+
+
+@pytest.mark.parametrize('declaration', ['wrong_type', 'true_default', 'integer_default', 'factory', 'required'])
+def test_ack_timeout_adapter_rejects_unknown_field_declarations(declaration):
+    from dataclasses import field, make_dataclass
+    from types import SimpleNamespace
+    spec = {'wrong_type': ('acknowledgment_fault', int, False),
+            'true_default': ('acknowledgment_fault', bool, True),
+            'integer_default': ('acknowledgment_fault', bool, 0),
+            'factory': ('acknowledgment_fault', bool, field(default_factory=lambda: False)),
+            'required': ('acknowledgment_fault', bool)}[declaration]
+    state_type = make_dataclass('State', [spec])
+    session = SimpleNamespace(writer=SimpleNamespace(closed=False),
+                              control=SimpleNamespace(acknowledgment_fault=True, status='fault'),
+                              status='fault', goal=SimpleNamespace(status='fault', reason='command acknowledgment timeout'))
+    with pytest.raises(AssertionError):
+        assert_ack_timeout_outcome(session, state_type)
