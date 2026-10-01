@@ -19,6 +19,7 @@ Owns (may edit):
 - `src/app/runtime.cpp`
 - `host/tests/foundation/test_firmware_lifecycle_seams.py`
 - `host/tests/foundation/test_phase0_boundaries.py`
+- `host/tests/foundation/test_host_policy_binding.py`
 - `docs/plan/tasks/T21b-implement-negotiated-protocol-compatibility.md`
 - `docs/plan/decisions/T21b/DECISIONS.md`
 
@@ -50,6 +51,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Resolve REQ-T21b-5 with only the exact host policy fixture migration: Selected fake supplies explicit matching active negotiation identity and the typed STATE expectation becomes control→estimator→mapper. Preserve all other identity, drain, legacy/default and detached-estimate assertions. New stale/unsupported/failure routing tests remain in contracts-owned tests.
 - Resolve REQ-T04b-2 (request ed491d4): in existing opted-in app selection OR the optional control-owned RRV2_CONTROL_CONFIG_FEATURES declaration into supported bits; absent means zero, required remains zero, default legacy unchanged. Tests exercise actual app with absent declaration and a fake implemented owner declaring exactly stamp+config bits0|1; production owner remains inert until T04b lands.
 - REQ-T04b-2 host provider: add immutable current negotiated identity through ControlHandle.read("protocol_identity"). Offer authenticated typed STATE to control.receive_feature before estimation, fencing captured session/identity before and after awaited callback. Ok(None) is admission; Unsupported preserves old estimator routing; other errors stop routing; malformed/raised callbacks fail. Successful control admission may replace estimator Unsupported with Ok(None), never inventing a calibrated estimate. Test zero-revision and active-revision samples, exact return semantics, wrong/replaced/closed identities, paused callback replacement/disconnect, no stale estimator/map/replacement mutation. Document T04b raw freshness/correlation responsibilities in config-transaction.md and prove independently before consumer merge.
 - Resolve REQ-T21b-4 with only the exact T21b/contracts/host/rrv2/transport/server.py boundary-test exception, requiring its explicit T06b dependency and completed provider. Preserve all other cross-lane and compatibility-shim assertions; test unrelated grants remain rejected.

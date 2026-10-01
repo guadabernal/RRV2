@@ -266,3 +266,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D126 (REQ-T21b-4, request99f5b0b): Align the foundation ownership characterization with the exact approved T21b transport query exception, requiring its completed T06b prerequisite. All other lane/shim rejection remains enforced; this grants no broader transport ownership.
 
 - D127 (REQ-T04b-2, request ed491d4): Make configuration reachable through an absent-by-default control feature declaration and current-identity/raw STATE routing. Raw stopped evidence is separate from calibrated estimation; fence awaited dispatch against session replacement, retain zero default feature support until its owner lands, and avoid requiring an active config to obtain the evidence needed to activate one.
+
+- D128 (REQ-T21b-5, request01f033c): Migrate the selected-policy characterization to explicit active identity and control-first raw STATE routing while preserving its existing drain, identity, legacy and detached-estimate checks. This is the precise test adaptation for D127, not permission to weaken unrelated behavior assertions.
