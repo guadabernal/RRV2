@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -224,7 +224,7 @@ M2 status: done; initial and M1 accepted baselines remain archived.
 
 ## Maintenance M3 — congestion and acquisition providers
 
-M3 status: blocked; initial/M1/M2 accepted baselines remain archived. T07b request9aac6513 and T05b request85f12c8b authors are explicitly QUIESCENT. No requester implementation exists.
+M3 status: review; initial/M1/M2 accepted baselines remain archived. T07b request9aac6513 and T05b request85f12c8b authors are explicitly QUIESCENT. No requester implementation exists.
 
 Implement only the following existing-request providers, independently passing on current main. No wire/schema expansion, new cards or feature behavior owned by consumers.
 
@@ -265,3 +265,17 @@ Implement only the following existing-request providers, independently passing o
 ### M3 boundary amendment approval
 
 REQ-T21d-M3-2 is approved exactly as proposed above: only test_phase0_boundaries.py's cross-lane ownership characterization plus narrow positive/negative synthetic cases. This extends the explicit M3 scope exception; every unrelated assertion remains required. Require exact T12b mapping card/three control files and serialized T05a(done control)→T12b→T07b(network)→T05b(control), reject missing/duplicate/wrong lane/path/dependency and directory/shim grants. No production changes or acceptance waiver. Resume after rebase; author records this main approval SHA in request resolution and reruns full gates. This development failure does not consume a submitted independent-gate correction.
+
+- REQ-T21d-M3-2 resolution: main approval `17ad98834f3b4f2d257397b1b53999f93fbbb086`; resumed clean HEAD `73d694e4723177a5925acb943b9c3ff92e480eff`. Exact characterization implementation and complete new gates now authorized; no other scope changes.
+
+
+### M3 final author handoff
+
+- Done: All four M3 providers and approved boundary correction are complete. Whole-command slot entry precedes actual reservation/record/pending construction; serialization implementation stays T07b. The three exact set_demand-selected fixture migrations retain absent-API behavior and independently enforce new per-profile/default layout, missing-center and reset expectations. Demand bool/TTL documentation, native/Python byte checks, deterministic timer and false/unchanged current-session SDK fakes pass without unmerged acquisition code. Optional legacy observation/quality/inheritance/reset ports preserve raw telemetry while omitting located pose/projection, expose quality separately from readiness, and prepare both owners before atomic publication. Real gap detection/control consumption remains T12b M1.
+- Done: REQ-T21d-M3-1 is resolved at main9be2d83881742b5cbf643d44d3211f598f2eb498; REQ-T21d-M3-2 is resolved at main17ad98834f3b4f2d257397b1b53999f93fbbb086. Exact ownership characterization now permits only T12b mapping's mission.py/handles.py/state.py with unique done-control T05a and explicit T12b→T05a, network T07b→T12b, control T05b→T07b dependencies. Twenty-five new synthetic positive/planned/reviewed and strict negative cases retain every earlier exception and generic lane/shim rejection. Focused boundary suite91 passed1.80s.
+- Done: After rebase, locked isolated environment rechecked with `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups` (50 packages, local editable project; Python3.12.13, Nodev26.5.0). Final exact `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **1769 passed,16 warnings in187.22s**, log `/tmp/T21d-M3-review-pytest.log`. The earlier1743pass/1metadatafailure remains documented; no waiver or skipped test. Last implementation b3a67d9735dc227f9e364db666890f52da69e029 was tested unchanged.
+- Done: Private include/robot_local.h remained absent; all12 exact AGENTS dummy firmware environments passed again in13.800s (`/tmp/T21d-M3-review-builds.log`). Command: `host/.venv/bin/pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`, exact non-operational AGENTS OTA/build flags. Earlier complete unchanged-firmware build78.613s is preserved. No firmware production change, additional opt-in claim, upload, hardware use or secret copying.
+- Done: Final coordination `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m unittest discover -s scripts/agent -p 'test_*.py'`:30 passed20.500s (`/tmp/T21d-M3-review-coordination.log`). Ownership16 paths and `git diff 17ad98834f3b4f2d257397b1b53999f93fbbb086 --check` pass. Plan validator reports only supplemental task-local `Done task has unfinished dependency: T05a`; the integrator validates synchronized main. All author test/build tool sessions exited successfully.
+- Next: Integrator review/rebase/independent full gate and supplemental merge; then record accepted provider resolution for requester T07b/T05b and resume the serialized T12b M1 real gap/control owner. No outgoing request or author blocker remains. Incoming request completion on main is the integrator's responsibility; requester trees were not edited.
+- Gotchas: Provider hooks and fake-owner tests prove composition, not bounded network scheduling, sensor-demand implementation, actual sticky-gap detection or physical safety. Unknown quality never fabricates local/world alignment or acquisition age. Reset preparation is non-mutating; prepared commits are trusted synchronous/non-failing/non-reentrant. Absent APIs retain legacy behavior; broader moving/in-flight reset rejection remains T05b. No permanent readiness suppression or automatic mission replay is introduced. Simulation/build results are not physical robot evidence.
+- Branch state: `task/T21d` at `/Users/gbernal/dev/RRV2-T21d`; original M3 base bedb687b8369e044f942797239fe59d0510ef0cc, final rebase base **17ad98834f3b4f2d257397b1b53999f93fbbb086**, resumed implementation73d694e4723177a5925acb943b9c3ff92e480eff, last implementation **b3a67d9735dc227f9e364db666890f52da69e029**. This final handoff-only commit follows the tested source. Clean after commit, no intended untracked files, no active task test/build processes. **M3 REVIEW / QUIESCENT**, no further author writes until reassigned.

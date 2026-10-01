@@ -93,3 +93,27 @@ supplies actual stopped-state evidence; this provider neither issues that proof
 nor infers selection from a previous grant. Direct legacy callers remain zero
 unless they pass through trusted policy dispatch. Policies share no selection
 state; close and new negotiation replace context even when wire IDs repeat.
+
+### Legacy localization-quality admission (T21d M3 / T12b M1)
+
+Runtime supplies `ControlHandle.read('legacy_motion_unknown')` as an exact bool,
+separate from ready and raw STATE freshness. An old absent owner supplies False;
+malformed quality is rejected. This is no new motion grant, boot identity, typed
+barrier or proof of physical stopping. T12b M1 supplies the real control consumer:
+unknown displacement blocks new waypoint/explore, faults pose-dependent motion
+once, suppresses goal-reached claims and clears all automatic resume caches.
+Recheck after sensor-start awaits and captured-session replacement. Fresh
+STATE/IMU/ACK or reconnect never clears the unknown latch. STOP and raw telemetry
+remain available; do not reuse the unrelated acknowledgment-fault latch.
+
+The existing control-mediated reset callback rejects active configured snapshots
+without their accepted proof path. For the new optional legacy reset pair it
+checks current captured session and, **only when localization is invalid or
+awaiting restoration**, fresh stopped/no-output/no-pending control evidence via
+config_stopped before and after both preparations. Capture that restoration was
+required before preparation so a collaborator cannot bypass proof by changing
+quality. No pointer/quality/query publication occurs before both preparations
+succeed. Broader moving/in-flight legacy reset rejection belongs to T05b and its
+actual asynchronous set_demand API migration; absent-owner defaults are unchanged.
+Reset cannot restart missions, clear unrelated authority/ACK faults, or claim a
+new fresh anchor. Legacy zero-PWM observation is not physical stopping evidence.

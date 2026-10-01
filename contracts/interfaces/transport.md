@@ -107,3 +107,36 @@ are not fabricated as heartbeat success. The first WELCOME ACK still takes its
 original legacy path. Native v2 policy recognizes only the negotiated canonical
 request, emits ACK with no STOP/control/authority effect, and retains all prior
 short motion/freshness validation. Legacy native consumption remains T07b.
+
+### Whole-command reservation boundary (T21d M3 / REQ-T07b-4)
+
+`ConnectionServer.command_slot(session)` is a public async context manager with
+no yielded value. Runtime enters it before `begin_command`, then constructs the
+packet, pending correlation and redacted record using that actual assigned
+sequence, and retains it through awaited `write_command`. Signatures and sequence
+ownership remain unchanged. The initial compatibility provider is inert; T07b
+implements bounded per-captured-connection admission and uses the same boundary
+for feature, heartbeat and policy writes. A drain-only lock is insufficient.
+
+Admission must precede reservation. Cancellation/replacement before admission
+creates no sequence, pending entry, record, assigned callback or write. Hold the
+slot through encode/seal, handoff and drain; release on every exit, recheck current
+connection around awaits, and bound contenders. Nested network helpers must not
+deadlock their owning task; failure/STOP cleanup cannot wait for another owner
+while retaining a slot. A slow peer cannot hold another peer's slot. Never rewrite
+recorded sequences or roll back consumed policy sequence state. Accepted assigned
+send cancellation semantics remain unchanged.
+
+### Native captured-session acquisition query (REQ-T05b-2)
+
+Network owner T07b provides `bool fleetCurrentSession(protocol::Identity &identity,
+uint64_t &generation)`. It is a bounded synchronous loop-owned read, with no
+allocation, driver/network operation or policy pointer exposure. True means this
+current authenticated, fully negotiated active v2 connection; outputs are a
+valid detached Identity and nonzero connection generation. False leaves **both**
+outputs unchanged, including boot/legacy/partial negotiation/retired/unavailable
+states. Generation is process/boot-local and advances per admitted connection,
+including repeated wire IDs; exhaustion fails closed before reuse/wrap. This
+query renews no liveness, motion, authority, readiness or acquisition lease.
+T21d documents the seam and supplies absent-network SDK fakes only; T07b owns
+production implementation and actual negotiation/reconnect/exhaustion tests.

@@ -227,3 +227,17 @@ idle connection can still hit T07a's10s peer-silence deadline and reconnect.
 Existing actual-source tests retain that boundary; no sustained idle old-host
 interoperability or radio reliability is claimed. TCP keepalive and outbound
 telemetry do not renew the native application peer deadline.
+
+### SENSORS acquisition projection (REQ-T05b-2 clarification)
+
+The existing COMMAND SENSORS suffix `<BH>` remains bool demand plus U16 TTL_ms;
+no field/layout/opcode change. With selected bit8, the acquisition owner admits
+on only with TTL1..5000ms and off only with TTL0. All unrelated generic motion
+fields (owner_id, authority_epoch, config_epoch, observed_state_id, active_hash)
+and left/right are zero. The host projects at most eight owner-local consumers
+into this one captured-session aggregate; consumer IDs, kinds and requested rates
+are never encoded. Bounds/admission are acquisition-owner semantics, not a claim
+that the structural codec enforces the complete demand policy. ACK is admission
+only. See sensors.md for independent local/remote/USB lifetime and transport.md
+for generation fencing. V1 retains its existing aggregate on/off representation,
+with no fabricated wire TTL or authority guarantee.

@@ -219,6 +219,10 @@ extern Esp ESP;
         'mbedtls/sha256.h': crypto}
     for name, content in files.items():
         (build / name).write_text(content)
+    # Standalone control has no authenticated network; preserve both out arguments.
+    network_stub = build / 'network_stub.cpp'
+    network_stub.write_text('#include "protocol/types.h"\n'
+        'bool fleetCurrentSession(protocol::Identity &, uint64_t &) { return false; }\n')
     binary = build / 'sdk'
     sources = ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'service.cpp', 'arbiter.cpp']
     result = subprocess.run([shutil.which('clang++') or shutil.which('g++'), '-std=c++11',
@@ -226,7 +230,7 @@ extern Esp ESP;
         '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-DRRV2_CONFIG_SDK_TEST',
         '-I', str(build), '-I', str(ROOT / 'include'),
         *(str(ROOT / 'src/control' / s) for s in sources),
-        str(ROOT / 'host/tests/control/config_harness.cpp'), *libraries, '-o', str(binary)],
+        str(ROOT / 'host/tests/control/config_harness.cpp'), str(network_stub), *libraries, '-o', str(binary)],
         text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     return binary

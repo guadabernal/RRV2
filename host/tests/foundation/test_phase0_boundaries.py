@@ -186,6 +186,28 @@ def test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims():
                     dependencies = re.search(r'^Depends on: (.*)$', successor, re.MULTILINE)
                     assert dependencies and "T21d" in dependencies.group(1).split(", ")
                     expected = "contracts"
+                # REQ-T21d-M3-2: three exact legacy-quality control ports, with
+                # completed prior owner and the entire approved serialization.
+                elif (path.name == "T12b-implement-time-domains-odometry-gaps-and-frames.md"
+                        and lane == "mapping" and owned in (
+                            "host/rrv2/control/mission.py", "host/rrv2/control/handles.py",
+                            "host/rrv2/control/state.py")):
+                    assert len(list(path.parent.glob("T12b-*.md"))) == 1
+                    dependencies = re.search(r'^Depends on: (.*)$', text, re.MULTILINE)
+                    assert dependencies and "T05a" in dependencies.group(1).split(", ")
+                    for task, required_lane, predecessor, status in (
+                            ("T05a", "control", None, "done"),
+                            ("T07b", "network", "T12b", "[a-z-]+"),
+                            ("T05b", "control", "T07b", "[a-z-]+")):
+                        cards = list(path.parent.glob(task + "-*.md"))
+                        assert len(cards) == 1
+                        related = cards[0].read_text()
+                        assert re.search(r'^Status: ' + status + r' \| Lane: ' + required_lane + r' \|',
+                                         related, re.MULTILINE)
+                        if predecessor:
+                            dependencies = re.search(r'^Depends on: (.*)$', related, re.MULTILINE)
+                            assert dependencies and predecessor in dependencies.group(1).split(", ")
+                    expected = "mapping"
                 assert lane == expected, f"{path.name}: {owned} belongs to {expected}"
             if owned.startswith("host/fleet_"):
                 assert owned == "host/fleet_protocol.py" and lane == "contracts"
@@ -280,3 +302,55 @@ def test_legacy_launcher_help_is_headless_and_cwd_independent(tmp_path):
                             cwd=tmp_path, check=True, capture_output=True, text=True, timeout=30)
     assert "--headless" in result.stdout and "--demo" in result.stdout
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("case", [
+    "approved_planned", "approved_review", "other_card", "other_lane", "other_file",
+    "directory", "legacy_shim", "additional_grant", "duplicate_owner",
+    "missing_dependency", "dependency_substring", "missing_provider", "duplicate_provider",
+    "wrong_provider_lane", "unfinished_provider", "missing_network", "duplicate_network",
+    "wrong_network_lane", "missing_network_dependency", "network_dependency_substring",
+    "missing_control", "duplicate_control", "wrong_control_lane",
+    "missing_control_dependency", "control_dependency_substring",
+])
+def test_legacy_quality_exception_requires_exact_serialization(tmp_path, monkeypatch, case):
+    cards = tmp_path / "docs/plan/tasks"
+    cards.mkdir(parents=True)
+    name = "T12b-implement-time-domains-odometry-gaps-and-frames.md"
+    lane, dependency = "mapping", "T05a"
+    paths = ["host/rrv2/control/mission.py", "host/rrv2/control/handles.py", "host/rrv2/control/state.py"]
+    if case == "other_card": name = "T12a-example.md"
+    elif case == "other_lane": lane = "contracts"
+    elif case == "other_file": paths = ["host/rrv2/control/authority.py"]
+    elif case == "directory": paths = ["host/rrv2/control/**"]
+    elif case == "legacy_shim": paths = ["host/fleet_server.py"]
+    elif case == "additional_grant": paths.append("host/rrv2/control/authority.py")
+    elif case == "missing_dependency": dependency = "T21d"
+    elif case == "dependency_substring": dependency = "T05a-extra"
+    def card(filename, status, lane, dependency="none", paths=()):
+        (cards / filename).write_text(
+            f"Status: {status} | Lane: {lane} | Branch: task/{filename.split('-')[0]}\n"
+            f"Depends on: {dependency}\n\nOwns (may edit):\n"
+            + "".join(f"- `{path}`\n" for path in paths) + "\n")
+    card(name, "review" if case == "approved_review" else "todo", lane, dependency, paths)
+    if case == "duplicate_owner": card("T12b-duplicate.md", "todo", "mapping", "T05a")
+    if case != "missing_provider":
+        card("T05a-example.md", "review" if case == "unfinished_provider" else "done",
+             "mapping" if case == "wrong_provider_lane" else "control")
+    if case == "duplicate_provider": card("T05a-duplicate.md", "done", "control")
+    if case != "missing_network":
+        card("T07b-example.md", "blocked", "contracts" if case == "wrong_network_lane" else "network",
+             "T21d" if case == "missing_network_dependency" else
+             "T12b-extra" if case == "network_dependency_substring" else "T12b")
+    if case == "duplicate_network": card("T07b-duplicate.md", "todo", "network", "T12b")
+    if case != "missing_control":
+        card("T05b-example.md", "blocked", "network" if case == "wrong_control_lane" else "control",
+             "T05a" if case == "missing_control_dependency" else
+             "T07b-extra" if case == "control_dependency_substring" else "T07b")
+    if case == "duplicate_control": card("T05b-duplicate.md", "todo", "control", "T07b")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    if case.startswith("approved_"):
+        test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()
+    else:
+        with pytest.raises(AssertionError):
+            test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()
