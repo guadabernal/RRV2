@@ -159,3 +159,20 @@ fabricated Estimate or invokes mapping; STATE invokes mapping only with an actua
 Estimate. ToF retains the existing snapshot path, including None, so mapping may
 truthfully reject missing history. Other errors, malformed results, exceptions,
 UNSUPPORTED compatibility and transport/session fences retain their prior behavior.
+
+### Optional atomic legacy reset preparation (T21d M3)
+
+`MappingState.prepare_reset(calibrated:bool)->Callable[[],None]` prepares a fresh
+map, trajectory and cleared frame/history/observation state without live mutation.
+Its synchronous non-failing/non-reentrant allocation-free commit pairs with
+estimation.prepare_legacy_reset. Runtime prepares both before either publication
+or query-generation rotation. Preparation failure preserves all old pointers,
+history, quality and generation. Both absent retains the exact old reset path
+(including its historic generation behavior); a partial pair fails closed.
+This optional pair supersedes the earlier rotate-before-effects rule only for
+owners that implement it. No success/reset event is published on failed preparation.
+
+Unknown legacy displacement suppresses observe_pose, trajectory append and ToF
+projection, while raw telemetry remains available. Mapping.receive_frame receives
+anchored=False; it may retain the unprojected observation but cannot manufacture a
+pose. Explicit reset removes old origin/history together and does not resume motion.

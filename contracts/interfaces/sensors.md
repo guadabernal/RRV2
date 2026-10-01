@@ -65,3 +65,36 @@ STATE and IMU use sensor_id=0 in their respective separate stream namespaces.
 Thus equal per-sensor acquisition IDs on different ToFs remain distinct under
 (robot, boot, stream, acquisition_id). This labels metadata only; it changes no
 wire field, clock policy or existing legacy sampling behavior.
+
+### Bounded independent demand projection (REQ-T05b-2)
+
+Host control retains at most eight local consumers per captured robot connection.
+Consumer ID, kind and requested minimum rate are owner-local, not wire fields.
+They aggregate into one SENSORS boolean/TTL demand. For v2 bit8 must be selected;
+unsupported peers receive no typed fallback. Existing SENSORS carries only bool
+and U16 TTL: on requires 1..5000ms, off requires 0ms. Set owner_id,
+authority_epoch, config_epoch, observed_state_id, active_hash and left/right to
+zero. ACK of the actual assigned sequence means admission, not physical sampling
+or health. Legacy projection retains existing on/off bytes without a wire TTL
+guarantee; disconnect retires its existing aggregate.
+
+The owner-local maximum TTL defaults to 5000ms and policy may only reduce it to
+1..5000ms. Do not derive it from unrelated network/motion schema fields. Native
+storage admits at most eight independent local entries, one separate remote
+aggregate, and existing USB/legacy inputs. STOP, takeover, release or expiry
+removes only its own contribution. Explicit USB collection and local safety,
+mapping, recording, calibration and viewer demand remain independent.
+
+Typed remote admission requires `fleetCurrentSession` (transport.md) to match
+RequestMeta.identity and captures its generation. Every collecting/service tick
+retires that remote aggregate when the query becomes unavailable/different;
+wire identity equality alone cannot preserve it across reconnect. TTL also
+bounds lifetime. No bus work occurs in the query/network callback. Mutation stays
+on the acquisition owner loop; independent-task synchronization remains T11b.
+
+Validate minimum rate against the existing compiled/configured acquisition rate;
+reject unattainable requests rather than promising them or concurrently
+reconfiguring a driver. Actual sampling remains at its configured rate. Any live
+independent demand prevents idle; empty aggregate retains the explicit existing
+one-second debounce, ToF sleep and 250ms IMU idle policy. No physical rate/power
+or thread-safety guarantee follows from fake SDK tests.

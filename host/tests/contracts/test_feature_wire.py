@@ -103,3 +103,18 @@ def test_no_error_value_or_token_leaks():
     def bad_auth(_):raise RuntimeError('secret-unprintable')
     with pytest.raises(ContractError,match='^invalid feature payload$'):
         codec.decode_request(f,ID,bad_auth)
+
+
+@pytest.mark.parametrize('demand,ttl', [(False, 0), (True, 1), (True, 300), (True, 5000)])
+def test_acquisition_aggregate_uses_only_existing_bool_ttl(native, demand, ttl):
+    # Consumer-table/rate/TTL admission belongs to T05b; this pins its exact wire projection.
+    from rrv2.protocol.features import MotionRequest, RequestMeta
+    value = MotionRequest(RequestMeta(ID, 5), 'sensors', 0, 0, 0, 0, bytes(32),
+                          lease_ms=ttl, demand=demand)
+    kind, payload = codec.encode_request(value)
+    expected = struct.pack('<B32sQQIQ32sBH', wire.SENSORS, TOKEN, 0, 0, 0, 0,
+                           bytes(32), demand, ttl)
+    assert kind == wire.COMMAND and payload == expected and len(payload) == 96
+    f = frame(kind, payload)
+    assert codec.decode_request(f, ID, lambda _: True) == value
+    assert native_result(native, 'request', f) == f'{kind} {payload.hex()}'

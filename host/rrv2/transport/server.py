@@ -6,6 +6,7 @@ background subscriptions, new recovery policy or a concurrent snapshot API.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 import hmac
 import inspect
@@ -92,6 +93,15 @@ class ConnectionServer:
             self.diagnostics.received(epoch, frame.seq, (26 if frame.version == 1 else 34) + len(frame.payload), ack,
                 observed_ns=receipt[2] if receipt is not None else None,
                 measurement_epoch=receipt[1] if receipt is not None else None)
+
+    @asynccontextmanager
+    async def command_slot(self, s: TransportSession):
+        """Whole-command admission boundary; T07b supplies bounded serialization.
+
+        No reservation occurs here in the compatibility provider. Callers retain
+        the slot from before begin_command until write_command exits.
+        """
+        yield
 
     def begin_command(self, s: TransportSession):
         if not s.connected:

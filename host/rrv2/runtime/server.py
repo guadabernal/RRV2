@@ -12,6 +12,7 @@ from copy import copy, deepcopy
 from types import MappingProxyType
 from dataclasses import asdict, replace
 from pathlib import Path
+import inspect
 import re
 import time
 
@@ -141,16 +142,17 @@ class FleetServer:
         self.recorder.write(session.key, "event", session_id=session.session_id, text=text)
 
     async def _send(self, s: Session, op: int, left=0, right=0, purpose=""):
-        self.transport.begin_command(s)
-        payload = command_payload(s.profile, op, left, right, self.token)
-        packet = wire.Packet(wire.COMMAND, s.robot_id, s.session_id, s.tx_seq, s.uptime_ms, payload)
-        s.pending[s.tx_seq] = (op, time.monotonic(), purpose)
-        s.last_command = f"{OP_NAMES[op]} #{s.tx_seq} ({left}, {right}) — waiting for ACK"
-        # Tokens are never written to disk or displayed in snapshots.
-        self.recorder.write(s.key, "tx", session_id=s.session_id, seq=s.tx_seq,
-                            uptime_ms=s.uptime_ms, op=op, left=left, right=right,
-                            unit="cps" if op == wire.DRIVE_SPEED else "pwm", lease_ms=300, purpose=purpose)
-        await self.transport.write_command(s, packet)
+        async with self.transport.command_slot(s):
+            self.transport.begin_command(s)
+            payload = command_payload(s.profile, op, left, right, self.token)
+            packet = wire.Packet(wire.COMMAND, s.robot_id, s.session_id, s.tx_seq, s.uptime_ms, payload)
+            s.pending[s.tx_seq] = (op, time.monotonic(), purpose)
+            s.last_command = f"{OP_NAMES[op]} #{s.tx_seq} ({left}, {right}) — waiting for ACK"
+            # Tokens are never written to disk or displayed in snapshots.
+            self.recorder.write(s.key, "tx", session_id=s.session_id, seq=s.tx_seq,
+                                uptime_ms=s.uptime_ms, op=op, left=left, right=right,
+                                unit="cps" if op == wire.DRIVE_SPEED else "pwm", lease_ms=300, purpose=purpose)
+            await self.transport.write_command(s, packet)
 
     async def _accept(self, reader, writer):
         await self.transport.accept(reader, writer)
@@ -207,11 +209,19 @@ class FleetServer:
         # This policy belongs to the application, never the transport registry.
         carried = old is not None and not old.connected and old.last_state_at and \
             time.monotonic() - old.last_state_at < 60 and first.uptime_ms >= old.uptime_ms
+        unknown = old is not None and self._legacy_motion_unknown(old)
+        if unknown:
+            inherit = getattr(s.estimation, 'inherit_legacy_gap', None)
+            if not callable(inherit) or self._legacy_sync(inherit, True) is not None:
+                raise wire.WireError('legacy quality carry unavailable')
+            if not self._legacy_motion_unknown(s):
+                raise wire.WireError('legacy quality carry rejected')
         if carried:
             s.odom = old.odom
             s.mapping.carry_from(old.mapping)
             s.odom.previous = s.odom.previous_yaw = None
-            self.control.prepare_reconnect(self._control_handle(s), old.control)
+            if not unknown:
+                self.control.prepare_reconnect(self._control_handle(s), old.control)
         return carried
 
     def _registered(self, s, first, carried):
@@ -341,18 +351,51 @@ class FleetServer:
     async def _receive(self, s: Session, packet: wire.Packet):
         await self.transport.dispatch(s, packet)
 
+    @staticmethod
+    def _legacy_sync(callback, *args):
+        value = callback(*args)
+        if inspect.isawaitable(value):
+            if inspect.iscoroutine(value):
+                value.close()
+            raise wire.WireError('asynchronous legacy owner port')
+        return value
+
+    @staticmethod
+    def _legacy_motion_unknown(s):
+        if hasattr(s.estimation, 'observe_legacy_state') and not hasattr(s.estimation, 'legacy_motion_unknown'):
+            raise wire.WireError('missing legacy localization quality')
+        value = getattr(s.estimation, 'legacy_motion_unknown', False)
+        if type(value) is not bool:
+            raise wire.WireError('invalid legacy localization quality')
+        return value
+
     async def _receive_state(self, s: Session, packet: wire.Packet, now: float):
         if not s.ready and not getattr(s, '_protocol_welcomed', False):
             raise wire.WireError("state before welcome ACK")
         data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
         self.control.observe_encoders(self._control_handle(s), data, now)
-        s.estimation.update_odometry(s.profile, s.capabilities & wire.ENCODERS, data, packet.uptime_ms, now)
-        s.mapping.observe_pose(packet.uptime_ms, s.profile.calibrated,
-                               s.capabilities & wire.ENCODERS, PoseReader(s.odom.pose))
+        observe = getattr(s.estimation, 'observe_legacy_state', None)
+        if not hasattr(s.estimation, 'observe_legacy_state'):
+            s.estimation.update_odometry(s.profile, s.capabilities & wire.ENCODERS, data, packet.uptime_ms, now)
+        else:
+            if not callable(observe):
+                raise wire.WireError('invalid legacy observation port')
+            result = self._legacy_sync(observe, s.profile, s.capabilities & wire.ENCODERS,
+                                       data, packet.uptime_ms, now)
+            if type(result) is Error:
+                if result.code != Code.NOT_READY or not self._legacy_motion_unknown(s):
+                    raise wire.WireError('legacy observation rejected')
+            elif type(result) is not Ok or result.value is not None:
+                raise wire.WireError('invalid legacy observation result')
+        unknown = self._legacy_motion_unknown(s)
+        if not unknown:
+            s.mapping.observe_pose(packet.uptime_ms, s.profile.calibrated,
+                                   s.capabilities & wire.ENCODERS, PoseReader(s.odom.pose))
         s.state = data
         s.uptime_ms = packet.uptime_ms  # command freshness is anchored to actual state samples
         s.estimation.record_arrival(now)
-        s.mapping.record_position(s.odom.pose.x_m, s.odom.pose.y_m)
+        if not unknown:
+            s.mapping.record_position(s.odom.pose.x_m, s.odom.pose.y_m)
         await self.control.state_received(self._control_handle(s), data)
         return data
 
@@ -360,7 +403,8 @@ class FleetServer:
         if not s.ready or not s.capabilities & wire.TOF_SENSOR:
             raise wire.WireError("unadvertised ToF stream")
         data = wire.unpack_tof(packet.payload)
-        s.mapping.receive_frame(data, packet.uptime_ms, now, s.odom.previous is not None)
+        s.mapping.receive_frame(data, packet.uptime_ms, now,
+                                s.odom.previous is not None and not self._legacy_motion_unknown(s))
         return data
 
     async def _receive_imu(self, s: Session, packet: wire.Packet, now: float):
@@ -397,9 +441,11 @@ class FleetServer:
         return data
 
     def _record_received(self, s: Session, packet: wire.Packet, data: dict):
+        unknown = self._legacy_motion_unknown(s)
+        quality = dict(odometry_status='unknown-displacement') if unknown else {}
         self.recorder.write(s.key, "rx", session_id=s.session_id, seq=packet.seq,
                             uptime_ms=packet.uptime_ms, kind=packet.kind, data=data,
-                            pose=asdict(s.odom.pose) if s.profile.calibrated else None)
+                            pose=asdict(s.odom.pose) if s.profile.calibrated and not unknown else None, **quality)
 
         topic = {wire.STATE: 'state', wire.TOF: 'tof', wire.IMU: 'imu'}.get(packet.kind)
         if topic:
@@ -454,6 +500,7 @@ class FleetServer:
             "key": lambda: s.key, "session_id": lambda: s.session_id,
             "config_snapshot": lambda: s.config_snapshot,
             "protocol_identity": lambda: self.transport.negotiated_identity(s),
+            "legacy_motion_unknown": lambda: self._legacy_motion_unknown(s),
             "profile": lambda: copy(s.profile), "connected": lambda: s.connected,
             "ready": lambda: s.ready and not getattr(s, '_protocol_deferred', False),
             "capabilities": lambda: s.capabilities,
@@ -470,9 +517,38 @@ class FleetServer:
         def reset():
             if s.config_snapshot is not None and s.config_snapshot.readiness == 'active':
                 raise ValueError('active configuration reset requires control proof')
-            s._map_query_generation = object()  # invalidate even None-to-None or failed reset
-            s.odom = Odometry(s.profile)
-            s.mapping.reset(s.profile.calibrated)
+            prepare_estimation = getattr(s.estimation, 'prepare_legacy_reset', None)
+            prepare_mapping = getattr(s.mapping, 'prepare_reset', None)
+            if not hasattr(s.estimation, 'prepare_legacy_reset') and not hasattr(s.mapping, 'prepare_reset'):
+                if self._legacy_motion_unknown(s):
+                    raise ValueError('legacy localization reset unavailable')
+                s._map_query_generation = object()  # exact absent-owner legacy behavior
+                s.odom = Odometry(s.profile)
+                s.mapping.reset(s.profile.calibrated)
+            else:
+                if not callable(prepare_estimation) or not callable(prepare_mapping):
+                    raise ValueError('incomplete legacy reset ports')
+                def current():
+                    return (not self.closing and s.connected and self.sessions.get(s.key) is s
+                            and not getattr(s.writer, 'is_closing', lambda: False)())
+                if not current():
+                    raise ValueError('stale legacy reset')
+                restoring = self._legacy_motion_unknown(s)
+                if restoring and not self.control.config_stopped(self._control_handle(s)):
+                    raise ValueError('legacy localization reset requires fresh stopped evidence')
+                commits = (self._legacy_sync(prepare_estimation, s.profile),
+                           self._legacy_sync(prepare_mapping, s.profile.calibrated))
+                if not all(callable(commit) and not inspect.iscoroutinefunction(commit)
+                           and not inspect.iscoroutinefunction(getattr(commit, '__call__', None))
+                           for commit in commits):
+                    raise ValueError('invalid legacy reset preparation')
+                if not current():
+                    raise ValueError('stale legacy reset')
+                if restoring and not self.control.config_stopped(self._control_handle(s)):
+                    raise ValueError('legacy localization reset requires fresh stopped evidence')
+                for commit in commits:
+                    self._legacy_sync(commit)  # prepared owner commits are synchronous/non-failing
+                s._map_query_generation = object()
             self._services.publish('reset', s.key, lambda: dict(session_id=s.session_id))
 
         def activate_config(snapshot=None, identity=None):
@@ -543,6 +619,8 @@ class FleetServer:
         now = time.monotonic()
         robots = []
         for s in self.sessions.values():
+            unknown = self._legacy_motion_unknown(s)
+            quality = dict(odometry_status='unknown-displacement') if unknown else {}
             rate = (len(s.samples) - 1) / (s.samples[-1] - s.samples[0]) if len(s.samples) > 1 else 0
             robots.append(dict(robot_id=s.key, session_id=s.session_id, name=s.profile.name,
                                peer=s.peer, firmware=s.firmware, connected=s.connected, ready=s.ready,
@@ -552,11 +630,12 @@ class FleetServer:
                                status=s.status, state=s.state.copy(), tof=s.tof,
                                tofs=dict(s.tofs), tof_ages_s={k: now - v for k, v in s.tof_at.items()},
                                imu=s.imu, imu_age_s=now - s.last_imu_at if s.last_imu_at else None, imu_count=s.imu_count,
-                               pose=asdict(s.odom.pose) if s.profile.calibrated else None,
+                               pose=asdict(s.odom.pose) if s.profile.calibrated and not unknown else None,
                                heading_enc_rad=s.odom.enc_heading_rad, heading_imu_steps=s.odom.imu_steps,
                                heading_encoder_steps=s.odom.encoder_steps,
                                goal=asdict(s.goal) if s.goal else None,
-                               goal_error_m=s.goal.error(s.odom.pose) if s.goal else None,
+                               goal_error_m=s.goal.error(s.odom.pose) if s.goal and not unknown else None,
+                               **quality,
                                profile=asdict(s.profile), trajectory=list(s.trajectory),
                                explore=dict(state=s.explorer.state, turns=s.explorer.turns, backups=s.explorer.backups,
                                             cliffs=s.explorer.cliffs, ranges_mm=dict(s.explorer.ranges),

@@ -83,3 +83,40 @@ fabricated Estimate or invokes mapping; STATE invokes mapping only with an actua
 Estimate. ToF retains the existing snapshot path, including None, so mapping may
 truthfully reject missing history. Other errors, malformed results, exceptions,
 UNSUPPORTED compatibility and transport/session fences retain their prior behavior.
+
+### Optional legacy missing-displacement adapter (T21d M3 / T12b M1)
+
+The owner may expose synchronous
+`observe_legacy_state(profile,encoders,data,uptime_ms,now)->Result[None]` plus
+read-only exact-bool `legacy_motion_unknown`. API absence preserves the existing
+strict `update_odometry` caller. Present malformed/partial ports fail closed.
+Only exact Ok(None) or Error is accepted: NOT_READY must agree with unknown=True
+and means raw observation receipt without usable displacement. Other errors and
+strict malformed/jump/rollback exceptions remain failures. Ok alone cannot clear
+unknown. No typed Sample/500ms semantics change.
+
+T12b recognizes only a validated forward uint32 half-range interval exceeding
+2s as the legacy recoverable gap. Preserve strict public Odometry.update errors;
+no broad ValueError suppression or string matching. Retain the last known pose
+without integrating missing motion; validate/reanchor owned counters/time and
+latch unknown until explicit safe reset. Fresh STATE/IMU, a heartbeat or a new
+connection cannot restore localization. Arbitrary local origin never implies
+world alignment or bounded acquisition age.
+
+`inherit_legacy_gap(unknown:bool)->None` synchronously applies sticky OR, never
+clears quality, and runs before any legacy mission carry. This carries only
+negative evidence, not typed time/pose continuity. Missing required inheritance
+fails closed. Runtime admits original raw STATE/uptime/arrival while unknown,
+keeps Session.ready/telemetry availability, skips pose/history/trajectory insertion,
+and prevents ToF projection. Recording and public snapshots omit valid pose
+(pose=None), label odometry_status='unknown-displacement', and snapshots omit
+located goal error. Absent/false quality preserves the existing output shape.
+
+`prepare_legacy_reset(profile)->Callable[[],None]` prepares replacements without
+mutating any live state; the returned commit is synchronous, non-failing,
+non-reentrant and allocation-free. Pair it with mapping.prepare_reset before
+either commit. Preparation exception/malformed callable leaves prior pointers,
+quality and query generation unchanged. Async functions/callable objects are
+invalid commits. Runtime does not promise rollback after a trusted commit
+violates its non-failing contract. T12b owns actual reset/anchor behavior:
+restoration still needs a real new anchor, never an invented fresh estimate.

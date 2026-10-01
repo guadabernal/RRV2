@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import MISSING, FrozenInstanceError, asdict, fields
 import importlib
+import inspect
 import json
 import math
 from pathlib import Path
@@ -20,6 +21,7 @@ import fleet_navigation
 import fleet_protocol as wire
 from fleet_server import DEMO_TOKEN, FleetServer, Session, load_profiles
 from rrv2.config import ExploreConfig, Profile
+from rrv2.control.mission import MissionControl
 from rrv2.control.commands import command_payload
 from rrv2.control.exploration import Explorer
 from rrv2.control.state import ControlState
@@ -41,6 +43,66 @@ def assert_ack_timeout_outcome(session, state_type):
     assert session.control.acknowledgment_fault is True
     assert session.control.status == session.status == session.goal.status == 'fault'
     assert session.goal.reason == "command acknowledgment timeout"
+
+
+def demand_api(owner_type):
+    """REQ-T05b-1: actual async API declaration selects policy, never its value."""
+    absent = object()
+    method = inspect.getattr_static(owner_type, 'set_demand', absent)
+    if method is absent:
+        return False
+    assert inspect.isfunction(method) and inspect.iscoroutinefunction(method), 'invalid set_demand declaration'
+    return True
+
+
+def assert_group_outcome(first, second, *, modern, missing, error, commands):
+    if modern and missing:
+        assert isinstance(error, ValueError)
+        assert first.explorer is second.explorer is first.goal is second.goal is None
+        assert 2 <= len(commands) <= 4
+        assert all(c[1] == wire.SENSORS and c[2] in (0, 1) and c[3] == 0 for c in commands)
+        assert not first.sensors_on and not second.sensors_on
+        return
+    assert error is None
+    if modern:
+        assert first.explorer.cfg is not second.explorer.cfg
+        assert (first.explorer.cfg.sensor_left, first.explorer.cfg.sensor_center,
+                first.explorer.cfg.sensor_right) == (0, -1, 2)
+        assert (second.explorer.cfg.sensor_left, second.explorer.cfg.sensor_center,
+                second.explorer.cfg.sensor_right) == (2, 1, 0)
+    else:
+        assert first.explorer.cfg is second.explorer.cfg
+        assert (second.explorer.cfg.sensor_left, second.explorer.cfg.sensor_center,
+                second.explorer.cfg.sensor_right) == (0, -1, 2)
+    assert [command[1:4] for command in commands] == [(wire.SENSORS, 1, 0)] * 2
+
+
+def reset_snapshot(s, commands):
+    return (s.odom, s.map, s.trajectory, tuple(s.trajectory), asdict(s.odom.pose),
+            s.goal, s.explorer, s.goal.status if s.goal else None, s.sensors_on, tuple(commands))
+
+
+def assert_reset_outcome(s, before, commands, error, *, modern):
+    if modern:
+        assert isinstance(error, ValueError)
+        assert reset_snapshot(s, commands) == before
+    else:
+        assert error is None
+        assert s.odom is not before[0] and asdict(s.odom.pose) == asdict(Pose())
+        assert s.map is not before[1] and not s.trajectory
+        assert s.goal is before[5] and s.explorer is before[6] and s.sensors_on
+        assert commands == [] and s.goal.status == "moving"
+
+
+def assert_waypoint_outcome(s, original, *, modern, replace_origin, error, rejected):
+    if modern and replace_origin:
+        assert isinstance(error, ValueError) and rejected == [True]
+        assert s.goal is None and s.odom.pose is original and original.x_m == .1
+    else:
+        assert error is None
+        assert s.goal.initial_distance_m == pytest.approx(.4)
+        assert s.odom.pose.x_m == (0 if replace_origin else .1)
+        assert s.sensors_on and s.goal.status == 'moving'
 
 
 class Writer:
@@ -159,18 +221,31 @@ def test_domain_owners_legacy_aliases_and_detached_inputs(fleet):
     assert pose.x_m == .2 and handle.pose.x_m == 0
 
 
-def test_group_explore_reuses_first_profile_config(fleet):
+@pytest.mark.parametrize('missing_center', [True, False])
+def test_group_explore_reuses_first_profile_config(fleet, monkeypatch, missing_center):
     async def scenario():
         first = robot(fleet, 1, tof_left=0, tof_center=-1, tof_right=2)
         second = robot(fleet, 2, tof_left=2, tof_center=1, tof_right=0)
-        # The second profile's center is absent. Group preflight still uses the first layout.
-        second.tof_at.pop(1)
+        if missing_center:
+            second.tof_at.pop(1)
         commands = capture_commands(fleet)
-        await fleet.explore([first.key, second.key])
-        assert first.explorer.cfg is second.explorer.cfg
-        assert (second.explorer.cfg.sensor_left, second.explorer.cfg.sensor_center,
-                second.explorer.cfg.sensor_right) == (0, -1, 2)
-        assert [command[1:4] for command in commands] == [(wire.SENSORS, 1, 0)] * 2
+        modern = demand_api(MissionControl)
+        # Advance only the owner-loop clock during wake waits; no four-second sleep.
+        clock = [time.monotonic()]
+        monkeypatch.setattr('rrv2.control.mission.time', type('Clock', (), {'monotonic': staticmethod(lambda: clock[0]),
+            'monotonic_ns': staticmethod(lambda: int(clock[0] * 1e9))}))
+        async def sleep(delay):
+            assert 0 < delay <= .2
+            clock[0] += delay
+            assert clock[0] - first.last_state_at <= 4.3
+        monkeypatch.setattr('rrv2.control.mission.asyncio.sleep', sleep)
+        error = None
+        try:
+            await fleet.explore([first.key, second.key])
+        except ValueError as exc:
+            error = exc
+        assert_group_outcome(first, second, modern=modern, missing=missing_center,
+                             error=error, commands=commands)
     asyncio.run(scenario())
 
 
@@ -179,33 +254,48 @@ def test_waypoint_keeps_original_live_pose_across_sensor_drain(fleet, replace_or
     async def scenario():
         s = robot(fleet)
         original = s.odom.pose
+        modern = demand_api(MissionControl)
+        rejected = []
         async def drain():
             original.x_m = .1
             if replace_origin:
-                await fleet.reset_map(s.key)
+                before = reset_snapshot(s, s.writer.packets)
+                try:
+                    await fleet.reset_map(s.key)
+                except ValueError:
+                    assert modern and reset_snapshot(s, s.writer.packets) == before
+                    rejected.append(True)
+                    raise
         s.writer.on_drain = drain
-        await fleet.waypoint(s.key, .5, 0)
-        assert s.goal.initial_distance_m == pytest.approx(.4)
-        assert s.odom.pose.x_m == (0 if replace_origin else .1)
-        assert s.sensors_on and s.goal.status == "moving"
+        error = None
+        try:
+            await fleet.waypoint(s.key, .5, 0)
+        except ValueError as exc:
+            error = exc
+        # Another loop turn cannot start hidden continuation after failed preflight.
+        await asyncio.sleep(0)
+        assert_waypoint_outcome(s, original, modern=modern, replace_origin=replace_origin,
+                                error=error, rejected=rejected)
+
     asyncio.run(scenario())
 
 
 def test_reset_during_motion_preserves_goal_explorer_sensor_and_commands(fleet):
     async def scenario():
         s = robot(fleet)
-        goal = s.goal = Waypoint(.5, 0, time.monotonic())
-        explorer = s.explorer = Explorer(ExploreConfig(cliff_detect=False), .14)
+        s.goal = Waypoint(.5, 0, time.monotonic())
+        s.explorer = Explorer(ExploreConfig(cliff_detect=False), .14)
         s.sensors_on = True
         s.odom.pose.x_m = .2
         s.trajectory.append((.2, 0))
-        old_odom, old_map = s.odom, s.map
         commands = capture_commands(fleet)
-        await fleet.reset_map(s.key)
-        assert s.odom is not old_odom and asdict(s.odom.pose) == asdict(Pose())
-        assert s.map is not old_map and not s.trajectory
-        assert s.goal is goal and s.explorer is explorer and s.sensors_on
-        assert commands == [] and goal.status == "moving"
+        before = reset_snapshot(s, commands)
+        error = None
+        try:
+            await fleet.reset_map(s.key)
+        except ValueError as exc:
+            error = exc
+        assert_reset_outcome(s, before, commands, error, modern=demand_api(MissionControl))
     asyncio.run(scenario())
 
 
@@ -376,3 +466,84 @@ def test_ack_timeout_adapter_rejects_unknown_field_declarations(declaration):
                               status='fault', goal=SimpleNamespace(status='fault', reason='command acknowledgment timeout'))
     with pytest.raises(AssertionError):
         assert_ack_timeout_outcome(session, state_type)
+
+
+@pytest.mark.parametrize('declaration', [None, False, 1, lambda: None, property(lambda self: None), staticmethod(lambda: None)])
+def test_demand_selector_rejects_malformed_presence(declaration):
+    class Owner:
+        set_demand = declaration
+    with pytest.raises(AssertionError):
+        demand_api(Owner)
+
+
+def test_demand_selector_exact_absent_and_async_declarations():
+    class Old:
+        pass
+    class New:
+        async def set_demand(self, *args):
+            raise AssertionError('selector must not invoke')
+    assert demand_api(Old) is False and demand_api(New) is True
+
+
+@pytest.mark.parametrize('modern', [False, True])
+def test_group_assertion_branches_with_synthetic_owners(modern):
+    from types import SimpleNamespace as NS
+    cfg = ExploreConfig(sensor_left=0, sensor_center=-1, sensor_right=2)
+    other = ExploreConfig(sensor_left=2, sensor_center=1, sensor_right=0)
+    first = NS(explorer=NS(cfg=cfg), goal=None, sensors_on=True)
+    second = NS(explorer=NS(cfg=other if modern else cfg), goal=None, sensors_on=True)
+    commands = [('a', wire.SENSORS, 1, 0), ('b', wire.SENSORS, 1, 0)]
+    assert_group_outcome(first, second, modern=modern, missing=False, error=None, commands=commands)
+    if modern:
+        second.explorer.cfg = cfg
+        with pytest.raises(AssertionError):
+            assert_group_outcome(first, second, modern=True, missing=False, error=None, commands=commands)
+        first.explorer = second.explorer = None
+        first.sensors_on = second.sensors_on = False
+        assert_group_outcome(first, second, modern=True, missing=True, error=ValueError(), commands=commands)
+        first.explorer = NS(cfg=cfg)
+        with pytest.raises(AssertionError):
+            assert_group_outcome(first, second, modern=True, missing=True, error=ValueError(), commands=commands)
+
+
+@pytest.mark.parametrize('modern', [False, True])
+def test_reset_assertion_branches_and_mutation_rejection(fleet, modern):
+    s = robot(fleet)
+    s.goal = Waypoint(.5, 0, time.monotonic())
+    s.explorer = Explorer(ExploreConfig(cliff_detect=False), .14)
+    s.sensors_on = True
+    s.trajectory.append((1, 2))
+    before = reset_snapshot(s, [])
+    if not modern:
+        s.odom = Odometry(s.profile)
+        s.mapping.reset(True)
+    assert_reset_outcome(s, before, [], ValueError() if modern else None, modern=modern)
+    if modern:
+        s.odom = Odometry(s.profile)
+        with pytest.raises(AssertionError):
+            assert_reset_outcome(s, before, [], ValueError(), modern=True)
+
+
+@pytest.mark.parametrize('modern,replace_origin', [(False, False), (False, True), (True, False), (True, True)])
+def test_waypoint_assertion_branches(fleet, modern, replace_origin):
+    s = robot(fleet)
+    original = s.odom.pose
+    original.x_m = .1
+    blocked = modern and replace_origin
+    if not blocked:
+        s.goal = Waypoint(.5, 0, time.monotonic(), initial_distance_m=.4)
+        s.sensors_on = True
+        if replace_origin:
+            s.odom = Odometry(s.profile)
+    assert_waypoint_outcome(s, original, modern=modern, replace_origin=replace_origin,
+                           error=ValueError() if blocked else None, rejected=[True] if blocked else [])
+    if blocked:
+        s.goal = Waypoint(.5, 0, time.monotonic())
+        with pytest.raises(AssertionError):
+            assert_waypoint_outcome(s, original, modern=True, replace_origin=True,
+                                   error=ValueError(), rejected=[True])
+        s.goal = None
+        s.odom = Odometry(s.profile)
+        with pytest.raises(AssertionError):
+            assert_waypoint_outcome(s, original, modern=True, replace_origin=True,
+                                   error=ValueError(), rejected=[True])

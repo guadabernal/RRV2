@@ -118,10 +118,13 @@ struct SparkFun_VL53L5CX {
  bool isConnected() { return true; }
 };
 '''
+TIMER = '#pragma once\n#include "Arduino.h"\ninline int64_t esp_timer_get_time(){return int64_t(millis())*1000;}\n'
 NETWORK = r'''
 #pragma once
 #include "Arduino.h"
+#include "protocol/types.h"
 #define FLEET_CAP_IMU 1
+inline bool fleetCurrentSession(protocol::Identity &, uint64_t &) { return false; }
 bool fleetSensorsWanted();
 bool fleetUpdating();
 bool fleetOwnsMotors();
@@ -277,6 +280,7 @@ def compile_native(build, name, source, production, defines):
     for file, content in {"Arduino.h": ARDUINO, "Wire.h": WIRE,
                           "SparkFun_VL53L5CX_Library.h": SPARK,
                           "fleet_network.h": NETWORK,
+                          "esp_timer.h": TIMER,
                           "esp32-hal-i2c.h": '#include "Arduino.h"\ninline void i2cDeinit(int) {}',
                           "board_config.h": '#pragma once\n#include "boards/plus.h"\n'}.items():
         (build / file).write_text(content)
@@ -333,3 +337,29 @@ def test_driver_topology(tmp_path, topology):
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "topology passed"
+
+
+def test_additive_sdk_timer_and_absent_current_session(tmp_path):
+    # Exercise the shared fake itself without relying on future acquisition code.
+    (tmp_path / 'Arduino.h').write_text(ARDUINO)
+    (tmp_path / 'fleet_network.h').write_text(NETWORK)
+    (tmp_path / 'esp_timer.h').write_text(TIMER)
+    source = tmp_path / 'adapter.cpp'
+    source.write_text('''#include "fleet_network.h"
+#include "esp_timer.h"
+#include <cassert>
+uint32_t nowMs=123;
+int main(){
+ protocol::Identity id={1,2,3};uint64_t generation=91;
+ assert(esp_timer_get_time()==123000);nowMs=0xffffffff;
+ assert(esp_timer_get_time()==int64_t(0xffffffff)*1000);
+ assert(!fleetCurrentSession(id,generation));
+ assert(id.robot_id==1&&id.boot_id==2&&id.session_id==3&&generation==91);
+}
+''')
+    binary = tmp_path / 'adapter'
+    result = subprocess.run([shutil.which('clang++') or shutil.which('g++'), '-std=c++11',
+        '-I', str(tmp_path), '-I', str(ROOT/'include'), str(source), '-o', str(binary)],
+        capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    subprocess.run([str(binary)], check=True)
