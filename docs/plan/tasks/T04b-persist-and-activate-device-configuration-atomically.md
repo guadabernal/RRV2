@@ -1,6 +1,6 @@
 # T04b – Persist and activate device configuration atomically
 
-Status: blocked | Lane: control | Branch: task/T04b
+Status: in-progress | Lane: control | Branch: task/T04b
 Depends on: T02g, T04a, T03b
 Original task: 4
 
@@ -99,3 +99,7 @@ Integrator provider assignment: main3a59ef046a16f1703a4110bad7fae0dc28964521 ass
 - Gotchas: current callbacks are independently tested injection points only; real caller integration and complete acceptance remain pending. Raw STATE is not calibrated estimation. `matches` is config eligibility, never authority. Retired historical transaction IDs cannot be reused within the current host session; native per-boot ledger remains authoritative across reconnects. Deadline default10s (allowed0.01–60s); status/receipt expires reply waiting without an autonomous background task. No physical calibration, hardware operation or uploading occurred. Known old-base shared foundation ownership characterization remains provider-owned T21b REQ4; no assertion changed or failure waived.
 - Branch state: `/Users/gbernal/dev/RRV2-T04b`, `task/T04b`; base main `3a59ef046a16f1703a4110bad7fae0dc28964521`; resumed annotation `c5484c298b4588e9f49b9d55b34bc157d0d5a8e8`; last implementation `e71937d60ba446745910c14b01a58bf21a965a48`. This subsequent commit changes only this handoff. No dirty/intended-untracked files or running sessions remain after commit; author explicitly QUIESCENT for provider rebase. REQ-T04b-1 and REQ-T04b-2 remain unresolved until the provider merge SHA; card stays blocked, not review.
 - Checks: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -xq -p no:cacheprovider --disable-warnings host/tests/control/test_config_activation.py host/tests/foundation/test_motor_extraction.py`: **98 passed**,7.82s. `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **30 passed**,19.174s (its printed merge is disposable test-fixture work only). `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: PASS67cards. `scripts/agent/check-ownership.sh T04b`: PASS18ownedpaths/base3a59ef0. `git diff --check`: PASS. Full suite/all12 not repeated for this independent host-only checkpoint at integrator direction; prior native checkpoint outcomes above remain historical, not final acceptance. Exact full suite and firmware matrix are required after provider integration.
+
+## Provider resolutions and resume
+
+REQ-T04b-1 and REQ-T04b-2 are resolved by independently verified T21b merge c32478e195de7fb4cda435ebf146d08635930c08 (931 host tests, all12 default and2 opt-in builds). Clean rebase onto main4f846ed completed. Actual provider APIs now exist on main; implement real owner integration/declaration and end-to-end transaction/state correlation, then full final gates. Prior known shared boundary assertion also resolved by this merge.
