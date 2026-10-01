@@ -28,6 +28,7 @@ static protocol::NegotiatedState protocolState;
 static bool configureProtocol(protocol::SessionPolicy &policy) {
   protocol::PolicyOptions options;
   options.mode = RRV2_PROTOCOL_MODE == 1 ? protocol::NegotiationMode::prefer_v2 : protocol::NegotiationMode::require_v2;
+  options.supported |= fleet_contract::KEEPALIVE_FEATURE; // implemented protocol-only v2 handler
   // Only the compiled owner may declare its implemented configuration features.
 #ifdef RRV2_CONTROL_CONFIG_FEATURES
   options.supported |= uint64_t(RRV2_CONTROL_CONFIG_FEATURES);

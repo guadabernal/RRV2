@@ -3,8 +3,9 @@
 #include "protocol/fleet_wire.h"
 namespace fleet_contract {
 constexpr size_t V1_HEADER = 26, V2_HEADER = 34, OFFER_SIZE = 20;
-constexpr uint32_t UPGRADE_CAPABILITY = uint32_t(1) << 31, CAMERA_CAPABILITY = 16;
-constexpr uint64_t KNOWN_FEATURES = (uint64_t(1) << 9) - 1;
+constexpr uint32_t UPGRADE_CAPABILITY = uint32_t(1) << 31, CAMERA_CAPABILITY = 16, KEEPALIVE_CAPABILITY = 32;
+constexpr uint64_t KEEPALIVE_FEATURE = uint64_t(1) << 9;
+constexpr uint64_t KNOWN_FEATURES = (uint64_t(1) << 10) - 1;
 // payload is borrowed for the call/result lifetime; callers copy before enqueue.
 struct Frame {
   uint8_t version = 1, kind = 0;

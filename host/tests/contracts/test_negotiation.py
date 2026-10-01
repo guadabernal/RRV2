@@ -72,7 +72,7 @@ def test_unknown_optional_required_and_dependency_selection(caps):
     # A peer's optional feature without its dependencies is removed, never invented.
     assert select_offer(PolicyOptions('prefer_v2',15),Offer(2,2,4),3).supported==0
     with pytest.raises(ValueError):select_offer(PolicyOptions('prefer_v2',15),Offer(2,2,4,4),3)
-    for mask in (2,4,64,128,512):
+    for mask in (2,4,64,128,1024):
         with pytest.raises(ValueError):PolicyOptions('prefer_v2',mask)
 
 @pytest.mark.parametrize('phase',['welcome','stop_ack','stopped','offer_ack','offer_v2','confirm'])

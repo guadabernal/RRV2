@@ -61,6 +61,12 @@ def link(robot=1, **values):
     return TransportSession(robot, 10, FakeWriter(), object(), 0, "fake", "127.0.0.1", 1, 100, **values)
 
 
+def deadline_expectations(module):
+    version = getattr(module, 'HOST_DEADLINES_VERSION', 0)
+    assert type(version) is int and version in (0, 1), 'unknown host deadline policy'
+    return ([2.0, 1.0, 1.0], [.2, .2, .3]) if version == 0 else ([5.0, 1.0, 1.0], [5.0, 5.0, .3])
+
+
 def test_legacy_session_constructor_all_positional_and_keyword_arguments():
     # This is the pre-extraction constructor order, including optional arguments.
     names = ("robot_id session_id writer profile capabilities firmware peer rx_seq uptime_ms "
@@ -256,8 +262,10 @@ def test_fake_connection_identity_sequence_and_teardown_order(tmp_path, monkeypa
         try:
             await server._accept(None, writer)
             s = server.sessions[wire.robot_key(1)]
-            assert reads == [2.0, 1.0, 1.0]
-            assert deadlines == [.2, .2, .3]
+            from rrv2.transport import server as transport_module
+            expected_reads, expected_deadlines = deadline_expectations(transport_module)
+            assert reads == expected_reads
+            assert deadlines == expected_deadlines
             assert writer.trace == ["nodelay", ("write", wire.WELCOME), "drain",
                                     ("controller cancelled", True, True),
                                     ("write", wire.STOP), "drain", ("close", False), "wait_closed"]

@@ -81,6 +81,13 @@ class NegotiatedState {
       add(ActionKind::resume_start);phase_=Phase::finishing;return finish();
     }
     if(phase_!=Phase::active)return fail();
+    // Only an explicitly selected post-startup canonical WELCOME is transport
+    // keepalive. It never dispatches to an owner or emits a STOP action.
+    if((selected_.supported&fleet_contract::KEEPALIVE_FEATURE) && frame.kind==fleet::COMMAND &&
+       frame.size==93 && frame.payload[0]==fleet::WELCOME) {
+      if(!canonicalHeartbeat(frame))return reject(frame,fleet::INVALID);
+      ack(frame.seq,fleet::OK,2);return finish();
+    }
     FeatureRequest request={};auto code=feature_wire::decodeRequest(frame,identity_,credentials_.authenticate,scratch_,request);
     if(code!=Code::ok)return reject(frame,code==Code::unauthorized?fleet::UNAUTHORIZED:fleet::INVALID);
     if(!permits(request))return reject(frame,fleet::INVALID);

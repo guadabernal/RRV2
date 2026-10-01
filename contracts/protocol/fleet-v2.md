@@ -94,6 +94,7 @@ against an on-path attacker on plaintext TCP.
 | 6 | Bounded path segments through local safety |
 | 7 | Reservation/partition authority |
 | 8 | Independent acquisition demand |
+| 9 | Transport-only post-startup keepalive |
 
 Features describe supported implementations, never readiness, calibration or
 permission to move. Features 1–8 require bit 0; 2 requires 1+3; 5 requires 1;
@@ -191,3 +192,38 @@ T21d clarifies authority's dependency on HEALTH: bit2 requires bits0|1|3
 invalid. An optional peer mask7 selects only mask3; requiring bit2 without HEALTH
 fails negotiation. Transitive path/reservation dependencies include this rule.
 No frozen payload bytes change and an ordinary ACK never grants authority.
+
+
+## Transport-only keepalive (T21d maintenance M1 / REQ-T07b-2)
+
+V2 feature bit9 (`KEEPALIVE_FEATURE`) is independent of control, configuration,
+and acquisition features. Selecting it does not prove readiness or authority.
+Native opt-in app modes1/2 declare this implemented protocol feature separately
+from the control owner's mask; mode0 and all existing payload layouts are unchanged.
+Old optional-feature peers select their existing intersection; requiring bit9 from
+an incapable peer fails negotiation. Never probe an unselected feature.
+
+After completed v2 startup, a selected-bit9 COMMAND/WELCOME with header uptime0
+and the existing93-byte payload is a keepalive only when all fields except its
+32-byte credential are zero. Authentication, exact boot/session/robot identity
+and fresh sequence checks still precede admission. Native policy emits only a
+matching ACK OK; it does not call control, stop motors, renew/acquire/release a
+grant, change readiness/configuration/sensor demand or refresh a STATE/acquisition
+anchor. Malformed, unauthenticated, replayed and wrong-identity inputs retain
+existing reject/close behavior; they are never silently accepted as keepalive.
+An ordinary capability-off WELCOME retains its prior domain behavior.
+
+Legacy HELLO bit5 (`KEEPALIVE_CAPABILITY`) is reserved for an implemented native
+legacy consumer. Its post-welcome keepalive uses the existing37-byte WELCOME
+payload and uptime0 with left/right/lease zero and the normal token. First
+WELCOME retains its existing behavior regardless of the bit. T21d supplies the
+constant, structural `protocol::canonicalHeartbeat(Frame)` helper and host API;
+**it does not advertise bit5 or implement the legacy network consumer**. T07b
+must implement/authenticate/fence that exact consumer and prove no control side
+effects before setting the bit. The helper alone is never admission proof.
+
+Old hosts cannot originate this capability-aware keepalive. An old-host/new-native
+idle connection can still hit T07a's10s peer-silence deadline and reconnect.
+Existing actual-source tests retain that boundary; no sustained idle old-host
+interoperability or radio reliability is claimed. TCP keepalive and outbound
+telemetry do not renew the native application peer deadline.

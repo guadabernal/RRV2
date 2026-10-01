@@ -65,3 +65,45 @@ roll back or mutate private policy state. No late callback/write occurs after a
 cancelled seal. Cancellation after assignment also closes only the captured writer,
 attempts the existing STOP effect while current, and propagates cancellation.
 A caller must acquire a fresh captured sender for a new connection.
+
+### Shared heartbeat provider (T21d M1; consumer T07b)
+
+Python per-connection `SessionPolicy.heartbeat(context:ProtocolContext,
+command_seq:U32)->Result[Frame]` supports legacy HELLO bit5 after the initial
+WELCOME ACK and v2 selected feature bit9 after completed negotiation. It returns
+UNSUPPORTED without capability, NOT_READY before activation, STALE for a wrong
+captured identity/reused sequence, INVALID for malformed/overflow/backward time,
+and BUSY while its single request is pending. The successful immutable Frame has
+canonical zero fields and credential placeholders; the existing `encode`/seal
+operation writes credentials exactly as for ordinary requests. Returning a Frame
+is neither a write/delivery receipt nor authority. No private token or socket is
+introduced into the context/API.
+
+Transport reserves the actual sequence and owns serialization, cadence, bounded
+write deadlines and current captured-session/generation checks before/after any
+await. A policy object belongs to one captured connection, even if later wire IDs
+repeat; never deliver old callbacks into a replacement policy. The provider does
+not start a timer, send automatically, change the current host200ms deadline or
+activate the future5s/10s consumer policy. T07b schedules at most one exchange,
+with a proposed1s cadence and no catch-up backlog.
+
+Successful construction reserves one correlation immediately, before any possible
+I/O. A second request is BUSY for5s (host monotonic microseconds from context).
+At the exact expiry a caller may retire it and reserve a fresh sequence. Sequence
+reservation is never rolled back on cancellation or failure. Cancellation before
+reservation is inert; after reservation the consumer closes only the captured
+connection if its normal send path cannot complete coherently, and no delayed
+write/callback may migrate to a successor. `close` clears the provider's records.
+There is no unbounded retry or list: one pending correlation plus the eight most
+recent retired sequences, scoped to the policy instance. This bounded retention
+is not an indefinite late-reply guarantee.
+
+`received` consumes only an authenticated matching current-identity ACK OK for its
+pending/recent retired heartbeat. A late ACK cannot clear a newer pending request,
+reach a feature owner, replay initial welcome/config behavior or grant readiness.
+ACK frame replay, malformed/wrong identity or nonzero status retains fail-closed
+behavior. Replies outside retained correlation use ordinary ACK processing; they
+are not fabricated as heartbeat success. The first WELCOME ACK still takes its
+original legacy path. Native v2 policy recognizes only the negotiated canonical
+request, emits ACK with no STOP/control/authority effect, and retains all prior
+short motion/freshness validation. Legacy native consumption remains T07b.
