@@ -1,6 +1,6 @@
 # T04b – Persist and activate device configuration atomically
 
-Status: ready | Lane: control | Branch: task/T04b
+Status: in-progress | Lane: control | Branch: task/T04b
 Depends on: T02g, T04a, T03b
 Original task: 4
 
@@ -77,4 +77,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T04b` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T04b` from main `0322f68b4c0090ec892d86d26c155a683caed65c` at `/Users/gbernal/dev/RRV2-T04b`. Start commit contains coordination only; no implementation yet.
