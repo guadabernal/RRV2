@@ -1,6 +1,6 @@
 # T04b – Persist and activate device configuration atomically
 
-Status: review | Lane: control | Branch: task/T04b
+Status: done | Lane: control | Branch: task/T04b
 Depends on: T02g, T04a, T03b
 Original task: 4
 
@@ -112,3 +112,9 @@ REQ-T04b-1 and REQ-T04b-2 are resolved by independently verified T21b merge c324
 - Gotchas: simulation/SDK models and compilation do not prove physical calibration, flash endurance/power-cut behavior or stopping distance. Native NVS remains the installed20KiB partition; no erase, partition edit, upload or hardware operation occurred. Documents over4,608bytes or unavailable actual NVS headroom are rejected before admission. Reset cancels host activation proof but preserves device committed storage; a new explicit transaction is required afterward. Once raw STATE exists, stale/reset evidence never falls back to fresh legacy fields. A completed transaction retry requires its active revision to remain current. Host logical admission charge is8MiB, not a process-RSS claim. Default protocol modes stay legacy; explicit opted-in app and host policy are required. Legacy empty service-command payloads and no-argument source publication retain their characterized behavior.
 - Branch state: `/Users/gbernal/dev/RRV2-T04b`, `task/T04b`; base main `4f846ed052a8f45d570c0117d746051fff858d62`; resumed annotation `173f093bd78d0b3829deb3c6ddb46b5c472b1fa7`; last implementation `aa1bbc6b5c85e882e55f70a8e575d74d7a8e1aed`. This following commit contains the final handoff/status only. After commit, tree clean with no intended untracked files and all test/build/tool sessions exited. Author explicitly **QUIESCENT**. No merges, pushes, delegated children or unowned edits.
 - Checks: isolated declared-dependency environment Python3.12.13 and Nodev26.5.0. Exact full command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **1030 passed,16 warnings**,195.01s. Final targeted configuration plus the two preserved legacy characterization cases: **101 passed**,13.87s. The earlier full run found two owned compatibility regressions (legacy Session without the optional identity property and payload-less configure dispatch); both were fixed without changing shared tests, and this full rerun passes. All twelve AGENTS firmware environments pass with absent `include/robot_local.h` and prescribed dummy credentials,75.826s; additional `rrv2` and `rrv2_cam` builds with `-DRRV2_PROTOCOL_MODE=1` pass,13.711s. Build only, never upload. `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **30 passed**,48.557s. `scripts/agent/check-ownership.sh T04b`: PASS20ownedpaths/base4f846ed. `git diff --check`: PASS. `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: only expected local `ROADMAP/card metadata mismatch: T04b` (task-local status is ahead of the rebased ROADMAP); no other validator error. Logs: `/tmp/rrv2-t04b-final-pytest.log`, `/tmp/rrv2-t04b-final-builds.log`, `/tmp/rrv2-t04b-optin-builds.log`, `/tmp/rrv2-t04b-final-coordination.log`.
+
+## Integrator acceptance
+
+- Accepted source `63e9283109111976b57fb4fad5f3fa5e6af98bf5`; tested main `f89f6331f10be3a0eb87f57d994c433fe4e55ddf`; merge `a024aeb86b7a9ea1f810769933aa11d626dd8aae`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T04b.json`. Physical evidence remains pending where applicable.

@@ -4,9 +4,11 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-24 of67 cards done: all16 foundation plus T03b,T04a,T06a,T06b,T19a,T19b,T21b,T20a. All independently reviewed/rebased/full host suite/all12 firmware builds/ownership checked before merge. Canonical decisions throughD138.
+25 of67 cards done: all16 foundation plus T03b,T04a,T06a,T06b,T19a,T19b,T21b,T20a,T04b. All independently reviewed/rebased/full host suite/all12 firmware builds/ownership checked before merge. Canonical decisions throughD143.
 
-Latest T20a source662ffe6219bd9eea5498a3a3cf8ceb34b004db07, testedmain782fcd89c08ea44d7a87dfff3a2aef530dc76cb5, merge54efcba622266b510d8931ffdb13ef689e1374c9:992tests passed16warnings205.37s, all12builds and7-path ownership passed. Evidence docs/plan/integration/T20a.json. Root gate52064 exited0. Camera retries now probe every30s through same-boot five-minute outages;1–2fps bounded independent JPEG and lease safety. Q007 whole-device-boot freshness limitation remains explicit Play, not fabricated identity. No thermal claim.
+Latest T04b source63e9283109111976b57fb4fad5f3fa5e6af98bf5, testedmainf89f6331f10be3a0eb87f57d994c433fe4e55ddf, mergea024aeb86b7a9ea1f810769933aa11d626dd8aae:1091tests passed16warnings137.59s, all12builds/20-pathownership plus independent Plusmode1/CAMmode2 builds passed. Evidence T04b.json/T04b-opt-in.json. Root gates30703/11110 exited0; no root processes. Remove clean T04b tree/release after this commit, then assign ready T05a to its worker.
+
+Prior T20a source662ffe6219bd9eea5498a3a3cf8ceb34b004db07, testedmain782fcd89c08ea44d7a87dfff3a2aef530dc76cb5, merge54efcba622266b510d8931ffdb13ef689e1374c9:992tests passed16warnings205.37s, all12builds and7-path ownership passed. Evidence docs/plan/integration/T20a.json. Root gate52064 exited0. Camera retries now probe every30s through same-boot five-minute outages;1–2fps bounded independent JPEG and lease safety. Q007 whole-device-boot freshness limitation remains explicit Play, not fabricated identity. No thermal claim.
 
 Prior T21b source435ef2d3b73f571f0a11feac2862cfa57af2313e, mergec32478e195de7fb4cda435ebf146d08635930c08:931tests/all12 plus real Plusmode1/CAMmode2 builds passed; proofs T21b.json/T21b-opt-in.json. All prior provenance is in merged cards and docs/plan/integration.
 
@@ -19,11 +21,11 @@ Runtime fits three child workers plus root. Reuse existing workers through follo
 | Worker | Task/tree | State |
 |---|---|---|
 | task_worker_t03b | ../RRV2-T21c, task/T21c | Active packaging/CI plus exact shared deadline fixture provider. Basecc771c1; implementation/full checks underway. |
-| task_worker_t06a | ../RRV2-T04b, task/T04b | REVIEW/QUIESCENT b2415756ecefafea02b4bfbd92d2621ef33a461c; implaa1bbc6; author1030tests/all12/optin2/coord30/ownership20 passed. Next rootrebase/gate. |
+| task_worker_t06a | T04b accepted | QUIESCENT; remove tree/release then assign T05a. |
 | task_worker_t19a | ../RRV2-T20b, task/T20b | Active host camera fanout assignment, basefcb8fa4. T12a retained REVIEW/QUIESCENT70bcd216. |
 | retained quiescent | ../RRV2-T07a, task/T07a | BLOCKED310aaa1, no production edits; REQ1 waits T21c exact shared fixture. |
 
-T20a tree removed and lane released; branch retained. T20b created fromfcb8fa4 and assigned task_worker_t19a. T12a REVIEW/QUIESCENT70bcd2163426c8711c759ca474785089d20e4ee8:992tests/12builds/coord30/ownership7passed, no processes. Prioritize next integration T04b, then T12a/T21c as ready, keeping main fixed during each gate. T05a follows T04b; T07a resumes after T21c. T12a/T12b/T13a are teleop prerequisites; other mapping/navigation wait behind camera/network/control goals. Never recreate retained worktrees or release unmerged leases.
+T20a tree removed and lane released; branch retained. T20b created fromfcb8fa4 and assigned task_worker_t19a. T12a REVIEW/QUIESCENT70bcd2163426c8711c759ca474785089d20e4ee8:992tests/12builds/coord30/ownership7passed, no processes. T21c REVIEW/QUIESCENT0b8e6fedb9928476bbfffa59508a4c79b1a392be (935tests/all12/coord30/ownership13); exact action refs verified. T20b will request one exact camera.md clarification (identity passed into CaptureClient; separate host health semantics) through this existing contracts owner before integration. Grant/amend/rebase/resume T21c once request committed; no new card. Integrate T12a meanwhile, keeping main fixed during each gate. T05a follows T04b; T07a resumes after T21c. T12a/T12b/T13a are teleop prerequisites; other mapping/navigation wait behind camera/network/control goals. Never recreate retained worktrees or release unmerged leases.
 
 ## Provider and review details
 

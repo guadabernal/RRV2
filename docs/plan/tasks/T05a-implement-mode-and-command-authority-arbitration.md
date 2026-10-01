@@ -1,6 +1,6 @@
 # T05a – Implement mode and command authority arbitration
 
-Status: todo | Lane: control | Branch: task/T05a
+Status: ready | Lane: control | Branch: task/T05a
 Depends on: T04b, T21b
 Original task: 5
 
