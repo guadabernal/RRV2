@@ -798,3 +798,40 @@ buffers, maximal native metric/zone arrays, exact wire bounds, atomic rejection,
 aliasing, alignment and sensitive release. Separate compiler stack-usage checks
 cap each native helper frame at512 bytes; object-size assertions bound static
 storage. These are unit/software checks, not real-caller or physical validation.
+
+## T02m — Native policy callers and application feature binding
+
+`src/network/fleet_network.cpp` now owns the real protocol executor: private
+CredentialHooks, per-connection SessionPolicy lifecycle/context, selected RX
+capacity/header/decoder, one sequence stream through policy.encode, ordered
+OwnedDisposition drain barriers, and bounded OwnedReplies completion emission.
+Backing buffers are static; retained credential/frame storage is erased on use
+and teardown. The default still admits RX76, queues TX8192, and preserves legacy
+CommandGuard/token/replay STOP/error ACKs, coalescing, drop rules and deadlines.
+Explicit negotiating mode can use its validated context budget; tick remains
+reachable during partial writes without resuming pending work prematurely.
+
+`include/network/fleet_network.h` preserves the four-callback fleetBegin ABI and
+adds the optional FeatureHooks overload plus fleetEmitFeature. Runtime binds
+`control/service.h` dispatchFeature/readRevision/readPolicyConfig/captureState,
+`navigation::dispatchFeature`, and `sensors::sampleStamp`; control/navigation
+receive the outbound emitter for later owner-loop completions. Defaults are
+unsupported/false and do not activate configuration, authority, navigation,
+acquisition metadata, or negotiation. Sample kind arguments use fleet wire kind
+constants. ToF stamp lookup reads the emitted raw acquisition sequence at +2,
+IMU uses the explicit sequence, and selected-v2 STATE uses one coherent owner
+snapshot; missing/invalid metadata is a counted drop. Completion identity is
+checked against the current robot/boot/session before encoding and queueing.
+Local boot identity is generated once per application startup, separate from
+wire version and stable across TCP reconnects.
+
+`host/tests/foundation/test_native_network_binding.py`,
+`native_network_binding.cpp`, and `native_network_policy.h` exercise the actual
+network caller with fake SDK and default/replacement header policies. They cover
+legacy bytes/Guard outcomes, fragmentation/coalescing/truncation/oversize,
+selected parser admission, producer reuse, partial/preexisting-write barriers,
+failures/teardown, typed owner routing/authentication, exact sample metadata,
+coherent STATE, outbound session fencing, deadline reachability, static buffer
+budgets, stack reports and absence of allocator references. Updated
+`test_firmware_adapters.py` exercises actual runtime bindings while retaining the
+original startup/loop/USB characterizations. These are software proofs only.

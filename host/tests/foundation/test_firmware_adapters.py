@@ -96,6 +96,7 @@ HARNESS = r'''
 #include "estimation/service.h"
 #include "navigation/service.h"
 #include "control/motors.h"
+#include "control/service.h"
 #include "fleet_network.h"
 #include "network/fleet_network.h"
 #include "camera_stream.h"
@@ -107,7 +108,7 @@ HARNESS = r'''
 
 using Begin = void (*)(void (*)(int, int, uint16_t), void (*)(),
                       void (*)(int16_t, int16_t, uint16_t), void (*)(const FleetSpeedConfig &));
-static_assert(std::is_same<decltype(&fleetBegin), Begin>::value, "legacy callback ABI");
+static_assert(std::is_same<decltype(static_cast<Begin>(&fleetBegin)), Begin>::value, "legacy callback ABI");
 static_assert(std::is_same<decltype(&camera::begin), bool (*)()>::value, "camera begin ABI");
 static_assert(std::is_same<decltype(&camera::startServer), void (*)()>::value, "camera service ABI");
 uint32_t nowMs = 100;
@@ -123,6 +124,9 @@ SparkFun_VL53L5CX sensor;
 imu::Sample sample;
 FleetSpeedConfig speed = {{1,-1},{-1,1},0,0,0,0};
 namespace sensors {
+bool sampleStamp(uint8_t kind, uint8_t sensor, uint32_t seq, protocol::SampleStamp &out) {
+ assert(kind == 7 && sensor == 0 && seq == 987); out.acquisition_id = 876; return true;
+}
 Config &configuration() { return config; }
 SparkFun_VL53L5CX &primary() { return sensor; }
 void bind(const Hooks &h) {
@@ -154,10 +158,17 @@ void begin() { events.push_back("estimation-begin"); }
 void service() { events.push_back("estimation-service"); }
 }
 namespace navigation {
+void bindFeatureEmitter(protocol::Submit (*emit)(const protocol::FeatureEvent &)) { assert(emit == fleetEmitFeature); }
+protocol::Result dispatchFeature(const protocol::WireReservation &, protocol::FeatureReplyBuffer &) { return {protocol::Code::unsupported}; }
 void begin() { events.push_back("navigation-begin"); }
 void service() { events.push_back("navigation-service"); }
 }
 namespace control {
+void bindFeatureEmitter(FeatureEmitter emit) { assert(emit == fleetEmitFeature); }
+protocol::Result dispatchFeature(const protocol::FeatureRequest &, protocol::FeatureReplyBuffer &) { return {protocol::Code::unsupported}; }
+bool readRevision(protocol::Revision &out) { out.config_epoch = 42; return true; }
+bool readPolicyConfig(protocol::PolicyConfig &out) { out.robot_id = 99; return true; }
+bool captureState(protocol::StateSample &out) { out.encoder_left = 1234; return true; }
 void createMotorMutex() { events.push_back("mutex"); }
 void beginMotors() { events.push_back("motors-begin"); }
 void driveBoth(int l, int r, uint16_t ms) {
@@ -183,6 +194,19 @@ void fleetBegin(void (*drive)(int,int,uint16_t), void (*stop)(),
  assert(driveSpeed == control::driveSpeed && configure == control::configureSpeed);
  events.push_back("fleet-begin");
 }
+void fleetBegin(void (*drive)(int,int,uint16_t), void (*stop)(),
+ void (*driveSpeed)(int16_t,int16_t,uint16_t), void (*configure)(const FleetSpeedConfig &),
+ const protocol::FeatureHooks &hooks) {
+ assert(hooks.control == control::dispatchFeature && hooks.navigation == navigation::dispatchFeature);
+ assert(hooks.read_revision == control::readRevision && hooks.read_config == control::readPolicyConfig);
+ assert(hooks.sample_stamp == sensors::sampleStamp);
+ protocol::Revision revision = {}; assert(hooks.read_revision(revision) && revision.config_epoch == 42);
+ protocol::PolicyConfig cfg = {}; assert(hooks.read_config(cfg) && cfg.robot_id == 99);
+ protocol::StateSample state = {}; assert(hooks.capture_state(state).ok() && state.encoder_left == 1234);
+ protocol::SampleStamp stamp = {}; assert(hooks.sample_stamp(7, 0, 987, stamp) && stamp.acquisition_id == 876);
+ fleetBegin(drive, stop, driveSpeed, configure);
+}
+protocol::Submit fleetEmitFeature(const protocol::FeatureEvent &) { return {false, 0, 0, {}}; }
 void fleetPoll(int32_t l, int32_t r, int8_t pl, int8_t pr, bool online, bool stream, uint32_t seq) {
  assert(l == 123 && r == -45 && pl == 12 && pr == -34);
  assert(online == sensorOk && stream == config.streaming && seq == 42);
