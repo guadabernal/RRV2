@@ -1,6 +1,6 @@
 # T21c – Make packaging builds and CI reproducible
 
-Status: review | Lane: contracts | Branch: task/T21c
+Status: in-progress | Lane: contracts | Branch: task/T21c
 Depends on: T21b
 Original task: 21
 
@@ -92,3 +92,7 @@ Session boundary:
 - `scripts/agent/check-ownership.sh T21c` → **PASS, 13 changed paths within authoritative main Owns**. `git diff --check` passes; final status clean after handoff commit. No test/build session remains running.
 
 - CI action provenance verified directly with `git ls-remote <upstream> <ref>` during implementation (not guessed): `https://github.com/actions/checkout.git refs/tags/v4` → `11d5960a326750d5838078e36cf38b85af677262`; `https://github.com/actions/setup-python.git refs/tags/v5` → `a26af69be951a213d495a4c3e4e4022e16d87065`; `https://github.com/actions/setup-node.git refs/tags/v4` → `49933ea5288caeca8642d1e84afbd3f7d6820020`; `https://github.com/astral-sh/setup-uv.git refs/tags/v6` → `d0d8abe699bfb85fec6de9f7adb5ae17292296ff`. All commands exit 0; workflow uses these immutable commit IDs. T20a merged after this branch base; integrator's rebase/gate will additionally exercise its real Node page tests with the pinned runner.
+
+## Integrator resume
+
+Main27a5459 grants exact camera.md and REQ-T20b-1 acceptance before this rebase. Provider documentation only: preserve original native/host contracts except explicitly amended host capture identity and host-health distinction. Original packaging acceptance remains required. Author resumes this existing card after explicit quiescence; no new card.
