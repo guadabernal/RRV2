@@ -1,6 +1,6 @@
 # T20a – Provide adaptive independent JPEG capture delivery
 
-Status: blocked | Lane: camera | Branch: task/T20a
+Status: in-progress | Lane: camera | Branch: task/T20a
 Depends on: T19b
 Original task: 20
 
@@ -85,3 +85,7 @@ Optional follow-up for QUESTIONS: automatically fence local frame IDs across an 
 - Branch state: `task/T20a`, `/Users/gbernal/dev/RRV2-T20a`, base main `2b5126ffdfa6edbd8f65224fff646907e0053bbc`; latest implementation `a7abeaae4d002d9305f43642ca01ffe8f049d939`, following original core4f71430 and edge checkpoint1e2d60f. Intended clean tree and no author processes after this handoff commit. Outstanding REQ2 only. Author QUIESCENT for provider rebase; blocked, not review.
 
 Commands/evidence: isolated uv Python3.12.13 environment with both repository requirement files installed. Exact `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`:817 passed/16 warnings/3 setup errors; log `/tmp/rrv2-t20a-probe-pytest.log`. All errors are enabled actual-camera success/sensor-fail/server-fail shared fixtures missing the three SDK additions already requested in REQ2. Same flags for `host/tests/camera/test_capture_delivery.py`:61 passed. Private-header absence confirmed; exact dummy AGENTS credentials with `pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`:12 SUCCESS, `/tmp/rrv2-t20a-probe-build.log`. `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`:30 pass, `/tmp/rrv2-t20a-probe-coordination.log`. `scripts/agent/check-ownership.sh T20a`, `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`, `git diff --check`:pass. No uploads, hardware use or physical measurements.
+
+## Provider resolution and resume
+
+REQ-T20a-2 is resolved by independently verified T21b merge c32478e195de7fb4cda435ebf146d08635930c08. Its shared SDK additions passed independently before camera activation, and its final931 tests/all12+2opt-in builds passed. Clean rebase onto main ea188df completed; repeat full author gates and submit review. REQ1 ownership and REQ3 Node prerequisite remain resolved as recorded above. Automatic cooldown-probe fix remains in source; whole-device-boot freshness limitation is collected in QUESTIONS Q007.
