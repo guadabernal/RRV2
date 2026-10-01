@@ -16,7 +16,7 @@ ARDUINO = r'''
 extern uint32_t nowMs;
 inline uint32_t millis() { return nowMs; }
 inline uint32_t esp_random() { static uint32_t n=100; return ++n; }
-struct Esp { uint64_t getEfuseMac() { return 123; } uint32_t getFreeHeap() { return 200000; } };
+struct Esp { uint64_t getEfuseMac() { return 123; } uint32_t getFreeHeap() { return 200000; } uint32_t getMinFreeHeap() { return 180000; } };
 extern Esp ESP;
 '''
 WIFI = r'''
@@ -28,7 +28,13 @@ WIFI = r'''
 enum wifi_power_t { WIFI_POWER_19dBm, WIFI_POWER_18_5dBm, WIFI_POWER_17dBm, WIFI_POWER_15dBm,
  WIFI_POWER_13dBm, WIFI_POWER_11dBm, WIFI_POWER_8_5dBm, WIFI_POWER_7dBm, WIFI_POWER_5dBm,
  WIFI_POWER_2dBm, WIFI_POWER_19_5dBm, WIFI_POWER_MINUS_1dBm };
+enum WiFiEvent_t { ARDUINO_EVENT_WIFI_STA_START, ARDUINO_EVENT_WIFI_STA_STOP,
+ ARDUINO_EVENT_WIFI_STA_CONNECTED, ARDUINO_EVENT_WIFI_STA_DISCONNECTED,
+ ARDUINO_EVENT_WIFI_STA_GOT_IP, ARDUINO_EVENT_WIFI_STA_LOST_IP };
+struct WiFiEventInfo_t { struct { uint8_t reason; } wifi_sta_disconnected; };
 struct Wifi { int state=WL_CONNECTED;
+ void (*eventCallback)(WiFiEvent_t, WiFiEventInfo_t) = nullptr;
+ void onEvent(void (*callback)(WiFiEvent_t, WiFiEventInfo_t)) { eventCallback = callback; }
  int status() { return state; } int RSSI() { return -40; }
  void persistent(bool) {} void mode(int) {} void setHostname(const char*) {}
  void setSleep(int) {} void setAutoReconnect(bool) {} void begin(const char*,const char*) {}
@@ -87,6 +93,8 @@ def network_binary(tmp_path_factory):
     assert compiler
     build = tmp_path_factory.mktemp("native-network")
     files = {"Arduino.h": ARDUINO, "WiFi.h": WIFI, "ArduinoOTA.h": OTA,
+             "esp_system.h": '#pragma once\nenum esp_reset_reason_t { ESP_RST_UNKNOWN, ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_DEEPSLEEP, ESP_RST_BROWNOUT, ESP_RST_SDIO };\ninline esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }\n',
+             "freertos/FreeRTOS.h": '#pragma once\ninline bool xPortInIsrContext() { return false; }\n',
              "fleet_config.h": CONFIG, "lwip/sockets.h": SOCKETS,
              "esp_timer.h": '#include "Arduino.h"\ninline int64_t esp_timer_get_time() { return int64_t(nowMs)*1000; }\n',
              "protocol/session.h": (HERE / "native_network_policy.h").read_text().replace(
@@ -98,12 +106,16 @@ def network_binary(tmp_path_factory):
     binary = build / "network"
     common = [compiler, "-std=c++11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
               "-I", str(build), "-I", str(ROOT / "include"), "-I", str(ROOT / "src")]
+    # This adapter lands before the network-owned implementation. Link its actual
+    # source as soon as it exists, without bypassing the separate object checks.
+    diagnostics = ROOT / "src/network/diagnostics.cpp"
+    diagnostic_sources = [str(diagnostics)] if diagnostics.exists() else []
     result = subprocess.run([*common, "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                             str(HERE / "native_network_binding.cpp"), "-o", str(binary)], capture_output=True, text=True)
+                             str(HERE / "native_network_binding.cpp"), *diagnostic_sources, "-o", str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     default_binary = build / "network-default"
     result = subprocess.run([*common, "-DTEST_DEFAULT_POLICY", "-fsanitize=address,undefined",
-                             str(HERE / "native_network_binding.cpp"), "-o", str(default_binary)], capture_output=True, text=True)
+                             str(HERE / "native_network_binding.cpp"), *diagnostic_sources, "-o", str(default_binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     # Compile the real network separately against default policy for stack reports.
     (build / "protocol/session.h").unlink()
