@@ -14,8 +14,8 @@ T12b just merged after independent gate4578: **1629 tests / 16 warnings / 190.97
 
 | Worker | Current task | Exact state |
 |---|---|---|
-| task_worker_t19a | T05a | ACTIVE resumed existing control tree on main a5182b0, checkpoint973ce7900cdbe2a1532f3710171d4d5fa93c4f63. Consuming accepted selected_features; finishing ordinary STOP vs proof, local operation timeout vs transport death, original authority acceptance. |
-| task_worker_t03b | none | T12b accepted; free. T13a waits T11b. Author reviewa767b6e/sourcef10ab52; independent proof above. |
+| task_worker_t19a | T05a | BLOCKED/QUIESCENT00945f80c735200567a2422a86e4684984cad706, sourceb6e0325. REQ4 exact shared close assertion migration pending M2. Full1533pass/1fail; all12/2optin/coord30/ownership16 pass. |
+| task_worker_t03b | T21d M2 | ACTIVE existing contracts tree, startup5d2c5af from main9252fcd, lease reserved. Exact shared ACK-timeout characterization only; no product edits. T12b accepted/removed/released. |
 | task_worker_t06a | none | T16a author QUIESCENT; corrected review3ea28b/source2e95fa7, now independently accepted. Free for T07b after T05a lands. |
 | retained | T07b | BLOCKED/QUIESCENT bb308a295784d1b6489ee934d5284924ef880dc2. No implementation. Shared REQ1/2 resolved by accepted M1; still waits independently accepted T05a REQ3. Rebase/resume and record exact resolution when control lands. |
 
@@ -81,3 +81,5 @@ T05a latest author update:39 focused authority cases and combined activation138 
 ## Immediate M2 coordination update
 
 T12b acceptance d0ca8ae completed and tree removed/released. T05a finalauthor full1533pass/1fail requires exact REQ-T05a-4 historical close assertion migration. Sourceb6e0325/checkpoint00945f8, all12/2optin/39focused/coord30/ownership16 pass. It is BLOCKED/QUIESCENT; copied complete card/inbox to main. Assign existing contracts T21d M2 next, shared-fixture-only; all workers currently quiescent. Initial/M1 proofs archived separately before M2. No root gate running. After M2 independent acceptance rebase/resume T05a, then network T07b and control T05b priority.
+
+M2 is now assigned to task_worker_t03b in existing RRV2-T21d, startup5d2c5af. Root verified retained branch fully merged, reattached and fast-forwarded without reset, reserved contracts ledger, and committed local in-progress startup. Fresh isolated dependency setup required. Main retains initial/M1 done plus supplemental M2 in-progress row. No root gate running; wait author review then independent gate.
