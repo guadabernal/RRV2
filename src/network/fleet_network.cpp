@@ -327,11 +327,17 @@ void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
 void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
                 void (*driveSpeed)(int16_t, int16_t, uint16_t), void (*configure)(const FleetSpeedConfig &),
                 const protocol::FeatureHooks &hooks) {
+  fleetBegin(drive, stop, driveSpeed, configure, hooks, nullptr);
+}
+void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
+                void (*driveSpeed)(int16_t, int16_t, uint16_t), void (*configure)(const FleetSpeedConfig &),
+                const protocol::FeatureHooks &hooks, bool (*configurePolicy)(protocol::SessionPolicy &)) {
   driveMotors = drive; stopMotors = stop; driveSpeedCb = driveSpeed; configureCb = configure;
   features = hooks;
   if (!protocol::valid(features)) { enabled = false; return; }
   controlFeature = features.control; features.control = dispatchControl;
   if (!policy.bind_features(features)) { enabled = false; return; }
+  if (configurePolicy && !configurePolicy(policy)) { enabled = false; return; }
   if (!bootId) { bootId = (uint64_t(esp_random()) << 32) | esp_random(); if (!bootId) bootId = 1; }
   guard.id = ESP.getEfuseMac();
   diagnostics::start(bootId, guard.id);

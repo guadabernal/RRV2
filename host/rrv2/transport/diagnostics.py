@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
-import math
 import time
 
 from rrv2.protocol.types import Code, Error, Ok, LegacyIdentity, Identity
@@ -150,6 +149,7 @@ class _State:
     health: HostHealth
     events: list = field(default_factory=list)
     writes: dict = field(default_factory=dict)
+    handed: set = field(default_factory=set)
     correlations: dict = field(default_factory=dict)
     next_event: int = 0
     dropped_until: int = 0
@@ -164,6 +164,8 @@ class Diagnostics:
     MAX_EPOCHS, MAX_EVENTS, MAX_WRITES, MAX_ACKS = 16, 128, 16, 8
 
     def __init__(self, limits: Limits, *, clock=time.monotonic_ns, sleep=asyncio.sleep):
+        if type(limits) is not Limits or limits.max_bytes < self.BASE_BYTES:
+            raise ValueError('diagnostic budget below service overhead')
         self.limits = limits
         self._clock, self._sleep = clock, sleep
         self._states = {}
@@ -187,6 +189,11 @@ class Diagnostics:
         if state is None:
             return Error(Code.STALE if type(epoch) is HostEpoch and epoch.generation <= self._generation else Code.NOT_READY)
         return Ok(state)
+
+    def _live(self, state):
+        if not state.health.connected: return Error(Code.STALE)
+        if state.next_event == U64: return Error(Code.FULL)
+        return Ok(None)
 
     def _charge(self, size, sign=1):
         self._items += sign
@@ -300,28 +307,33 @@ class Diagnostics:
             ack_correlation_lost=lost, queue_bytes=h.queue_bytes, queue_high_water_bytes=h.queue_bytes,
             retention_dropped=h.retention_dropped)
         state.rx_seq = None
-        return self._event(state, now, 0, 1, HostSource.transport, ((HostField.ack_correlation_lost, lost),))
+        self._event(state, now, 0, 1, HostSource.transport, ((HostField.ack_correlation_lost, lost),))
+        return Ok(None)
 
     def disconnect(self, epoch, *, reason=5):
         result = self._get(epoch)
         if isinstance(result, Error): return result
         now = self._now()
-        if now is None: return Error(Code.INVALID)
+        if now is None or type(reason) is not int or reason not in (2, 3, 4, 5, 8): return Error(Code.INVALID)
         state = result.value
         if not state.health.connected: return Ok(None)
         lost = self._discard_correlations(state)
         state.health = replace(state.health, connected=False,
             ack_correlation_lost=add(state.health.ack_correlation_lost, lost))
-        return self._event(state, now, 0, reason, HostSource.transport, ((HostField.ack_correlation_lost, lost),))
+        self._event(state, now, 0, reason, HostSource.transport, ((HostField.ack_correlation_lost, lost),))
+        return Ok(None)
 
-    def received(self, epoch, seq, size, ack_seq=None):
+    def received(self, epoch, seq, size, ack_seq=None, *, observed_ns=None, measurement_epoch=None):
         result = self._get(epoch)
         if isinstance(result, Error): return result
         now = self._now()
         state = result.value
         if now is None or not integer(seq, U32) or not integer(size, 4130) or (ack_seq is not None and not integer(ack_seq, U32)):
             return Error(Code.INVALID)
-        if not state.health.connected: return Error(Code.STALE)
+        if isinstance(check := self._live(state), Error): return check
+        if measurement_epoch is not None and state.health.measurement_epoch != measurement_epoch: return Error(Code.STALE)
+        receipt = now if observed_ns is None else observed_ns
+        if not integer(receipt) or not state.health.reset_at_ns <= receipt <= now: return Error(Code.INVALID)
         gap = 0
         if state.rx_seq is not None:
             delta = (seq - state.rx_seq) & U32
@@ -332,18 +344,41 @@ class Diagnostics:
         state.health = replace(h, packet_count=add(h.packet_count, 1), sequence_gaps=add(h.sequence_gaps, gap), rx_bytes=add(h.rx_bytes, size))
         metrics = [(HostField.sequence_gaps, gap)] if gap else []
         if ack_seq is not None:
-            correlation = state.correlations.pop(ack_seq, None)
+            correlation = state.correlations.get(ack_seq)
+            if correlation is not None and correlation.observed_ns > receipt:
+                correlation = None
+            elif correlation is not None:
+                del state.correlations[ack_seq]
             h = state.health
             if correlation is None:
                 state.health = replace(h, ack_unknown=add(h.ack_unknown, 1))
             else:
                 self._charge(self.ACK_BYTES, -1)
-                latency = now - correlation.observed_ns
+                latency = receipt - correlation.observed_ns
                 state.health = replace(h, ack_count=add(h.ack_count, 1), last_ack_latency_ns=latency,
                                        max_ack_latency_ns=max(h.max_ack_latency_ns or 0, latency))
                 metrics.append((HostField.ack_latency_ns, latency))
             metrics.append((HostField.correlated_command_seq, ack_seq))
-        return self._event(state, now, 0, 0, HostSource.transport, metrics)
+        self._event(state, receipt, 0, 0, HostSource.transport, metrics)
+        return Ok(None)
+
+    def rejected(self, epoch, ack_seq=None, *, observed_ns, measurement_epoch):
+        """Observe a rejection without admitting its bytes or sequence anchor."""
+        result = self._get(epoch)
+        if isinstance(result, Error): return result
+        now = self._now()
+        state = result.value
+        if now is None or not integer(observed_ns) or observed_ns > now: return Error(Code.INVALID)
+        if isinstance(check := self._live(state), Error): return check
+        if measurement_epoch != state.health.measurement_epoch: return Error(Code.STALE)
+        metrics = ()
+        if ack_seq is not None:
+            if not integer(ack_seq, U32): return Error(Code.INVALID)
+            correlation = state.correlations.get(ack_seq)
+            if correlation is None or correlation.observed_ns > observed_ns:
+                state.health = replace(state.health, ack_unknown=add(state.health.ack_unknown, 1))
+                metrics = ((HostField.ack_unknown, state.health.ack_unknown), (HostField.correlated_command_seq, ack_seq))
+        return self._event(state, observed_ns, 0, 4, HostSource.transport, metrics)
 
     def begin_write(self, epoch, size, command_seq=None):
         result = self._get(epoch)
@@ -352,7 +387,7 @@ class Diagnostics:
         state = result.value
         if now is None or not integer(size, 4130) or (command_seq is not None and not integer(command_seq, U32)):
             return Error(Code.INVALID)
-        if not state.health.connected: return Error(Code.STALE)
+        if isinstance(check := self._live(state), Error): return check
         if self._token == U64 or len(state.writes) >= self.MAX_WRITES or not self._reserve(self.WRITE_BYTES):
             self._write_lost = add(self._write_lost, 1)
             if command_seq is not None:
@@ -384,8 +419,9 @@ class Diagnostics:
         result = self._get(w.epoch)
         if isinstance(result, Error): return result
         state = result.value
-        if state.writes.get(w.token) != w or state.health.measurement_epoch != w.measurement_epoch or not state.health.connected:
+        if state.writes.get(w.token) is not w or w.token in state.handed or state.health.measurement_epoch != w.measurement_epoch or not state.health.connected:
             return Error(Code.STALE)
+        state.handed.add(w.token)
         state.health = replace(state.health, tx_bytes=add(state.health.tx_bytes, w.size))
         return Ok(None)
 
@@ -395,13 +431,16 @@ class Diagnostics:
         now = self._now()
         if now is None: return Error(Code.INVALID)
         state = result.value
-        if state.writes.pop(w.token, None) != w: return Error(Code.STALE)
+        if state.writes.get(w.token) is not w: return Error(Code.STALE)
+        del state.writes[w.token]
+        state.handed.discard(w.token)
         self._charge(self.WRITE_BYTES, -1)
         state.health = replace(state.health, queue_bytes=max(0, state.health.queue_bytes - w.size))
         if failed and state.correlations.get(w.command_seq) == w:
-            self._lose_command(state, w.command_seq)  # one retained correlation lost, no new attempt
-            state.health = replace(state.health, ack_correlation_lost=state.health.ack_correlation_lost - 1)
-            self._correlation_lost -= 1
+            del state.correlations[w.command_seq]
+            self._charge(self.ACK_BYTES, -1)
+            state.health = replace(state.health, ack_correlation_lost=add(state.health.ack_correlation_lost, 1))
+            self._correlation_lost = add(self._correlation_lost, 1)
         if state.health.measurement_epoch != w.measurement_epoch: return Ok(None)
         return self._event(state, now, 1, 8 if failed else 10, HostSource.writer,
                            ((HostField.queue_bytes, state.health.queue_bytes),))
@@ -412,7 +451,7 @@ class Diagnostics:
         if now is None or not integer(scheduled_ns) or scheduled_ns > now: return Error(Code.INVALID)
         delay = now - scheduled_ns
         for state in tuple(self._states.values()):
-            if state.health.connected:
+            if isinstance(self._live(state), Ok):
                 state.health = replace(state.health, last_loop_delay_ns=delay, max_loop_delay_ns=max(state.health.max_loop_delay_ns or 0, delay))
                 self._event(state, now, 2, 0, HostSource.scheduler, ((HostField.loop_delay_ns, delay),))
         return Ok(None)
@@ -443,6 +482,9 @@ class Diagnostics:
     async def close(self):
         if self._closed: return
         await self.stop_probe()
+        for state in self._states.values():
+            self._discard_correlations(state)
+            self._write_lost = add(self._write_lost, len(state.writes))
         self._closed = True
         self._states.clear()
         self._items, self._bytes = 0, self.BASE_BYTES

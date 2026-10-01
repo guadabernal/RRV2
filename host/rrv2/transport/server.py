@@ -15,6 +15,7 @@ from typing import Awaitable, Callable, Mapping
 
 import fleet_protocol as wire
 from rrv2.registry import RobotRegistry, TransportSession
+from rrv2.transport.diagnostics import create_diagnostics
 from rrv2.protocol import session as protocol
 from rrv2.protocol.contracts import Frame, HEADER
 from rrv2.protocol.features import Disposition, FeatureHooks, FeatureReplyBuffer
@@ -39,7 +40,7 @@ class TransportHooks:
 
 
 class ConnectionServer:
-    def __init__(self, token: bytes, registry: RobotRegistry, hooks: TransportHooks):
+    def __init__(self, token: bytes, registry: RobotRegistry, hooks: TransportHooks, *, policy_factory=None):
         self.token = token
         self.registry = registry
         self.hooks = hooks
@@ -48,11 +49,49 @@ class ConnectionServer:
         self.closing = False
         self.address = ""
         self._policies = {}
+        self._policy_factory = policy_factory
+        self.diagnostics = create_diagnostics()
+        self._diagnostic_epochs = {}
 
     async def start(self, bind: str = "0.0.0.0", port: int = 7447, accept=None):
         self.listener = await asyncio.start_server(accept or self.accept, bind, port, limit=8192, backlog=8)
-        self.port = self.listener.sockets[0].getsockname()[1]
-        self.address = f"{bind}:{self.port}"
+        try:
+            self.port = self.listener.sockets[0].getsockname()[1]
+            self.address = f"{bind}:{self.port}"
+            self._value(self.diagnostics.start_probe())
+        except BaseException:
+            self.listener.close()
+            await self.listener.wait_closed()
+            await self.diagnostics.stop_probe()
+            raise
+
+    def _new_policy(self, credentials):
+        return (protocol.create_policy if self._policy_factory is None else self._policy_factory)(credentials)
+
+    def diagnostic_epoch(self, s):
+        """Read-only immutable epoch handle; queries stay on the owner loop."""
+        return self._diagnostic_epochs.get(id(s))
+
+    def _open_diagnostics(self, s, identity):
+        old = self._diagnostic_epochs.pop(id(s), None)
+        if old is not None:
+            self.diagnostics.disconnect(old)
+        result = self.diagnostics.open(identity)
+        if isinstance(result, Ok):
+            self._diagnostic_epochs[id(s)] = result.value
+
+    def _reject_frame(self, frame, receipt):
+        if receipt is not None:
+            ack = wire.ACK_DATA.unpack(frame.payload)[0] if frame.kind == wire.ACK and len(frame.payload) == wire.ACK_DATA.size else None
+            self.diagnostics.rejected(receipt[0], ack, observed_ns=receipt[2], measurement_epoch=receipt[1])
+
+    def _observe_frame(self, s, frame, receipt=None):
+        epoch = receipt[0] if receipt is not None else self.diagnostic_epoch(s)
+        if epoch is not None:
+            ack = wire.ACK_DATA.unpack(frame.payload)[0] if frame.kind == wire.ACK and len(frame.payload) == wire.ACK_DATA.size else None
+            self.diagnostics.received(epoch, frame.seq, (26 if frame.version == 1 else 34) + len(frame.payload), ack,
+                observed_ns=receipt[2] if receipt is not None else None,
+                measurement_epoch=receipt[1] if receipt is not None else None)
 
     def begin_command(self, s: TransportSession):
         if not s.connected:
@@ -123,15 +162,24 @@ class ConnectionServer:
 
     async def _write_frame(self, s, frame, *, fence=None, budget=4130):
         binding = self._policies.get(id(s))
-        policy = binding[0] if binding else protocol.create_policy(self._credentials())
+        policy = binding[0] if binding else self._new_policy(self._credentials())
         raw = self._value(await self._policy_call(policy.encode, frame))
         if type(raw) is not bytes or len(raw) > budget:
             raise wire.WireError('invalid encoded frame')
         if fence is not None and not self.current(s, fence):
             raise wire.WireError('stale feature completion')
-        s.writer.write(raw)
-        await asyncio.wait_for(s.writer.drain(), .2)
-        return len(raw)
+        observation = self.diagnostics.begin_write(self.diagnostic_epoch(s), len(raw), frame.seq if frame.kind == wire.COMMAND else None)
+        failed = True
+        try:
+            s.writer.write(raw)
+            if isinstance(observation, Ok):
+                self.diagnostics.handed(observation.value)
+            await asyncio.wait_for(s.writer.drain(), .2)
+            failed = False
+            return len(raw)
+        finally:
+            if isinstance(observation, Ok):
+                self.diagnostics.end_write(observation.value, failed=failed)
 
     async def write_command(self, s: TransportSession, packet: wire.Packet):
         await self._write_frame(s, Frame(packet.kind, packet.robot_id, packet.session_id,
@@ -237,6 +285,7 @@ class ConnectionServer:
                         raise wire.WireError('selected identity changed')
                     self._value(await self._policy_call(binding[0].select_version, action.frame))
                     binding[1] = Identity(s.robot_id, action.frame.boot_id, s.session_id)
+                    self._open_diagnostics(s, binding[1])
                 elif action.kind == 'deliver':
                     used_bytes += action.encoded_bytes
                     if used_bytes > 4096:
@@ -279,7 +328,7 @@ class ConnectionServer:
         self.handlers.add(task)
         try:
             credentials = self._credentials()
-            policy = protocol.create_policy(credentials)
+            policy = self._new_policy(credentials)
             first = await self.read_frame(reader, policy)
             if first.kind != wire.HELLO or len(first.payload) != wire.HELLO_DATA.size:
                 raise wire.WireError("expected HELLO")
@@ -297,6 +346,8 @@ class ConnectionServer:
                 received=lambda value: self._feature_call(s, hooks.received, value)))
             carried = self.hooks.prepare_session(s, old, first)
             self.registry.register(s)
+            self._open_diagnostics(s, self._policies[id(s)][1])
+            self._observe_frame(s, first)
             writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.hooks.registered(s, first, carried)
             await self._execute(s, await self._policy_call(policy.begin, self._context(s)))
@@ -312,6 +363,9 @@ class ConnectionServer:
                     await self._execute(s, tick)
                     return tick.mode == 'negotiating' and not self._policies[id(s)][2]
                 packet = await self.read_frame(reader, policy, 1.0, on_timeout)
+                epoch = self.diagnostic_epoch(s)
+                snapshot = self.diagnostics.host_snapshot(epoch)
+                receipt = (epoch, snapshot.value.measurement_epoch, snapshot.value.observed_ns) if isinstance(snapshot, Ok) else None
                 if packet.robot_id != s.robot_id or packet.session_id != s.session_id:
                     raise wire.WireError("packet identity/session changed")
                 identity = self._policies[id(s)][1]
@@ -325,11 +379,22 @@ class ConnectionServer:
                 s.packets += 1
                 if not credentials.authenticate(packet):
                     raise wire.WireError('invalid fleet token')
-                if await self._execute(s, await self._policy_call(policy.received, self._context(s), packet)):
-                    await self.dispatch(s, packet)
+                try:
+                    if await self._execute(s, await self._policy_call(policy.received, self._context(s), packet)):
+                        await self.dispatch(s, packet)
+                except Exception:
+                    self._reject_frame(packet, receipt)
+                    raise
+                if self._policies[id(s)][2]:
+                    self._reject_frame(packet, receipt)
+                elif receipt is not None:
+                    self._observe_frame(s, packet, receipt)
         except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
             self.hooks.error(s, exc)
         finally:
+            epoch = self._diagnostic_epochs.get(id(s)) if s else None
+            if epoch is not None:
+                self.diagnostics.disconnect(epoch)
             try:
                 if s:
                     await self.hooks.disconnect(s)
@@ -343,6 +408,7 @@ class ConnectionServer:
                         self.hooks.error(s, wire.WireError('protocol cleanup failed'))
                 if s:
                     self._policies.pop(id(s), None)
+                    self._diagnostic_epochs.pop(id(s), None)
                 writer.close()
                 try:
                     await asyncio.wait_for(writer.wait_closed(), .3)
@@ -355,14 +421,18 @@ class ConnectionServer:
         if self.closing:
             return
         self.closing = True
-        if self.listener:
-            self.listener.close()
-            await self.listener.wait_closed()
-        await self.hooks.stop()
-        for s in self.registry.sessions.values():
-            s.writer.close()
-        if self.handlers:
-            await asyncio.gather(*list(self.handlers), return_exceptions=True)
-        result = self.hooks.closed()
-        if inspect.isawaitable(result):
-            await result
+        try:
+            await self.diagnostics.stop_probe()
+            if self.listener:
+                self.listener.close()
+                await self.listener.wait_closed()
+            await self.hooks.stop()
+            for s in self.registry.sessions.values():
+                s.writer.close()
+            if self.handlers:
+                await asyncio.gather(*list(self.handlers), return_exceptions=True)
+            result = self.hooks.closed()
+            if inspect.isawaitable(result):
+                await result
+        finally:
+            await self.diagnostics.close()
