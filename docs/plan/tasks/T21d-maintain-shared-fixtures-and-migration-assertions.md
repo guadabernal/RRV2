@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a
 Original task: 21
 
@@ -718,7 +718,7 @@ Root will rebase retained tree onto this amendment (including accepted T09a), th
 
 Accepted mergec2fce47794092a5a0cf29d8e1f3b4d46a47e7e97, sourcebdf441adefecff31f363cacde22056b934032cb8/testedmain665e25cbe2b49661325fbcd0422e84ca7e1c0f87. Rootgate52541:2433passed16warnings323.27s/all12/ownership10, stableclean. Clean7commit rebase preserved all10 submitted files byte-identical01c6294. Exact eight provider paths only; prior loop/worker IMU assertion retains its semantics under the approved fake alias. Fixture/docs only, no new opt-in or configured production proof claimed. CurrentT21d.json=M13; M12 archived. REQ-T11b-6 andREQ-T13a-2 provider resolved, consumer configured integration remains unaccepted. No submitted correction quota used.
 
-## Supplemental M14 — host backpressure caller and owner boundaries (review)
+## Supplemental M14 — host backpressure caller and owner boundaries (done)
 
 Resolve REQ-T09b-1/-2 from committed request2f3f2d0e66c7881b88969148667deb0817285446. Its exact request and acceptance are authoritative in the main T09b card. Initial/M1–M13 accepted evidence retained. T09b is blocked/quiescent; T13a pure native kernel is blocked/quiescent; T11b M1 native acquisition work is disjoint. No new card.
 
@@ -810,3 +810,13 @@ Grant only `host/tests/contracts/test_host_transport_migration.py` and only the 
 - Next: Integrator mirror/rebase/independent final-source host/all12/ownership gate and merge if accepted; resolve T09b REQ1/2 with accepted provider SHA, then resume actual queue integration. No unresolved author request, source blocker or intended follow-up source change. Root/network read-only draft reviews found no remaining provider/ABI blocker; final independent acceptance remains the integrator's responsibility.
 - Gotchas: Network owns scheduling/priority/STOP reserve, bounded context count/idle removal, in-flight byte accounting, FIFO and retirement cancellation. Public connection_generation may remain Ok during cleanup and is not permission; network must reject retiring work. T09b also owns passing the original receive timestamp through its delayed dispatch. This provider preserves the supplied handler time. Typed mapping and Recorder remain inline; no arbitrary CPU/disk isolation or durability claim. That deliberate limitation is recorded in Q015/T13b and T15a. No private owner introspection or synthetic boot/calibration/host-age evidence added.
 - Branch state: Existing `/Users/gbernal/dev/RRV2-T21d`, branch **task/T21d**; tested rebase base **eac22107cde150a6d2382f1f810223e16c3511ac**, root resume **a5667e352990b8fa7839f3b5a8384f89f3342865**. Original M14 startup9d388a5a93c8f7bdab196724f37226050681984c on d80e8733ea9832201006a45257b5b87d6981f6ce. Last implementation **02610c00d041448d7f56fbd3254655952f0da666**. This final own-card/inbox handoff commits all intended remaining changes; no intended dirty/untracked files or active author processes remain. **M14 REVIEW / QUIESCENT** after final commit; exact review SHA reported separately. No further commands, edits or amendments after explicit quiescence until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `88749e4b7ae93db1a24194822240536bf8d748e4`; tested main `f01b6af487484a6814de5576cccb9683a34e2655`; merge `55fa8a2e03225c7c95f98334643c9a59d166300f`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M14 independent acceptance
+
+Accepted merge55fa8a2e03225c7c95f98334643c9a59d166300f, source88749e4b7ae93db1a24194822240536bf8d748e4/testedmainf01b6af487484a6814de5576cccb9683a34e2655. Rootgate2061 passed2580tests16warnings384.25s, all12 firmware builds and ownership15, stableclean. All15 submitted files byte-identical after clean rebase. Exact thirteen provider/test/doc paths plus own card/inbox; both fixture requests resolved with unchanged original assertion strength. Host-only, no new native opt-in/physical proof. T09b REQ1/2 provider resolved; actual network implementation remains its owner. M13 proof archived. No submitted correction quota used.

@@ -1,6 +1,6 @@
 # T09b – Implement host writer and subscription backpressure
 
-Status: blocked | Lane: network | Branch: task/T09b
+Status: in-progress | Lane: network | Branch: task/T09b
 Depends on: T09a
 Original task: 9
 
@@ -70,7 +70,7 @@ Session boundary:
 
 ### REQ-T09b-1 — runtime capacity, STOP admission and optional consumer delivery
 
-Status: unresolved. Target owner: existing contracts card T21d maintenance M14, subject to integrator assignment. No permission is inferred from this request.
+Status: resolved by accepted M14 merge55fa8a2e03225c7c95f98334643c9a59d166300f. Target owner: existing contracts card T21d maintenance M14, subject to integrator assignment. No permission is inferred from this request.
 
 Exact proposed paths:
 - `host/rrv2/runtime/server.py`
@@ -97,7 +97,7 @@ Dependency impact: T09b actual runtime STOP/capacity/deferred-consumer integrati
 
 ### REQ-T09b-2 — mapping-owned immediate observation and detached integration split
 
-Status: unresolved. Target owner: existing mapping card selected by integrator, with contracts documenting the port in coordination with REQ1. Exact proposed implementation/test paths: `host/rrv2/mapping/state.py`, `host/rrv2/mapping/live_map.py`, `host/tests/mapping/test_deferred_mapping.py` (new focused tests). Exact contract path: `contracts/interfaces/mapping.md` (contracts owner only). This is a required owner boundary, not network permission to edit mapping.
+Status: resolved by accepted M14 merge55fa8a2e03225c7c95f98334643c9a59d166300f. Target owner: existing mapping card selected by integrator, with contracts documenting the port in coordination with REQ1. Exact proposed implementation/test paths: `host/rrv2/mapping/state.py`, `host/rrv2/mapping/live_map.py`, `host/tests/mapping/test_deferred_mapping.py` (new focused tests). Exact contract path: `contracts/interfaces/mapping.md` (contracts owner only). This is a required owner boundary, not network permission to edit mapping.
 
 Evidence: `MappingState.receive_frame` both calls `map.add_frame` and publishes `tofs`, `tof_at`, `tof`, `last_tof_at`. Host control consumes those latest observations. Deferring the whole call delays safety evidence. Existing STATE `observe_pose`/`record_position` supply legacy history. No existing public port separates immediate observation from integration with an immutable historical pose input.
 
@@ -140,3 +140,7 @@ Keep reservations/active frames immutable, bound queued plus in-flight items and
 Read-only frozen M14 review12c4a119 found the accepted-direction public grouping/accounting/cancellation interfaces sufficient; no additional port requested. Implement transport retirement rejection before admission and callback, bounded per-consumer context cleanup, delayed arming (including eager task factory), and mapping FIFO across sensors. M14 author is correcting a weak-context edge before final acceptance; this draft SHA is not a resolution SHA.
 
 One required owned integration detail: ConnectionServer.accept captures received_ns immediately after reading, while current dispatch computes a fresh time.monotonic() after awaited policy processing. Forward the already captured original receipt through owned dispatch to runtime handlers when available; preserve direct-dispatch omitted compatibility. Test a delayed policy so queue age and observation receipt cannot become artificially fresh. No new provider ABI/path is needed. Actual wire identity, raw-state/ACK admission and liveness fences remain unchanged.
+
+## Integrator full T09b resumption after accepted providers
+
+REQ-T09b-1/-2 resolved by M14 merge55fa8a2e03225c7c95f98334643c9a59d166300f, independently2580host/all12/ownership15. This supersedes the limited-private-kernel-only assignment: after root rebase, implement the complete existing T09b card within original Owns (host transport/registry, own test/card/inbox). Consume the accepted public provider interfaces and preserve all remaining acceptance. No runtime/mapping/shared edits granted. Keep full actual4/8/16 admission, STOP/ACK reserve and immutable active writes, slowconsumer/peer independence, cancellation/retirement/context bounds, original socketreceipt forwarding, and diagnostics/loss tests. Read final transport/mapping/gate-adapters contracts and retained checkpoint. No startup/new branch/newcard. Reuse same tree; complete fullhost/all12/coordination/ownership before review.

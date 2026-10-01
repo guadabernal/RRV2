@@ -64,3 +64,7 @@ Author bc4c021d630e199b00f157cdc7170eab84565bd7 BLOCKED/QUIESCENT clean/noproces
 ## M14 final review submitted
 
 REVIEW/QUIESCENT9ec8693be7d4e751c7371b5ee42ab37c89b646a1, source02610c00d041448d7f56fbd3254655952f0da666/baseeac22107cde150a6d2382f1f810223e16c3511ac.2580host16warnings327.59s/609focused23.04s/all12 14.088s/coord30 20.594s/ownership15/diffclean. Both exactrequestsresolved; noauthorprocesses. Rootreviewed strictfakekeywordmigration and weakcontext correction, noadditionalblocker. Mirrorfullcardinitialdone/suppreview now, rebase, confirm sourcebyteidentity then independentgate. Holdmainfixed once rootgate starts throughmerge; host-only noopt-ins. T09b/M1/T13a retainedquiescent.
+
+## M14 accepted: next actions supersede earlier gate notes
+
+Accepted merge55fa8a2e03225c7c95f98334643c9a59d166300f, root source88749e4/testedmainf01b6af,2580host16warnings384.25s/all12/ownership15 stableclean, all15filesbyteidentical. Finish called ONCE. D315–318. CurrentT21d.json=M14, nooptins. Commit acceptance then remove cleanT21d tree/releasecontractslease. T09brequests resolved/maincardfullscope resumed; rebase retained1b1c608/cardconflicts preservefullmainresolution and workerhandoff, dispatchworker06 actualnetwork integration. Then rebase retained M1reviewee85069 on currentmain and rootfullgate/+2optins; holdmainfixed duringgate. AfterM1accept resolveT13aREQ1/rebase/resumeactualservice. Native read-only audit found noadditional outsideport; default32KiB budget requires full accounting and eliminating/reusing large local temporaries. No rootgate currently.
