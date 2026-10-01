@@ -1,6 +1,6 @@
 # T20b – Add host latest-frame fanout and viewer recovery
 
-Status: ready | Lane: camera | Branch: task/T20b
+Status: in-progress | Lane: camera | Branch: task/T20b
 Depends on: T20a
 Original task: 20
 
@@ -76,4 +76,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T20b` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T20b` from main `fcb8fa4501383627917ac67f9154c82c31473422` at `/Users/gbernal/dev/RRV2-T20b`. Start commit contains coordination only; no implementation yet.
