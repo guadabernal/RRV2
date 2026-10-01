@@ -26,6 +26,8 @@ import zlib
 
 import numpy as np
 
+from .geometry import Geometry
+
 SENSOR_MOUNT_DEG = {0: 25.0, 1: 0.0, 2: -25.0}   # A left, B straight, C right; counter-clockwise positive
 FOV_DEG = 45.0
 VALID_WEIGHT = {5: 1.0, 9: 0.5}
@@ -95,7 +97,11 @@ def frame_points(frame: dict, cfg: MapConfig):
 
 
 class LiveMap:
-    def __init__(self, cfg: MapConfig | None = None):
+    def __init__(self, cfg: MapConfig | None = None, *, geometry: Geometry | None = None):
+        if geometry is not None and type(geometry) is not Geometry:
+            raise ValueError("invalid calibrated geometry")
+        self.geometry = geometry
+        self.projection_rejected = 0
         self.cfg = cfg or MapConfig()
         self.n = int(round(self.cfg.size_m / self.cfg.cell_m))
         self.origin = -self.cfg.size_m / 2
@@ -140,7 +146,16 @@ class LiveMap:
 
     # ---- frames ----
     def add_frame(self, frame: dict, uptime_ms: int):
-        pts = frame_points(frame, self.cfg)
+        if self.geometry is None:
+            pts = frame_points(frame, self.cfg)  # explicitly legacy/unverified adapter
+        else:
+            try:
+                pts = self.geometry.project(frame)
+            except ValueError:
+                self.projection_rejected += 1
+                return
+            if not pts:
+                return
         odom = self.odom_at(frame.get("esp_millis", uptime_ms))
         if pts is None or odom is None:
             return
@@ -155,8 +170,19 @@ class LiveMap:
 
     def _world_points(self, corr):
         sx, sy, hx, hy, w = [], [], [], [], []
-        for sensor, (odom, (az, rng, wt)) in self.pending.items():
+        for sensor, (odom, points) in self.pending.items():
             x, y, h = self._apply(corr, *odom)
+            if self.geometry is not None:
+                c, s = math.cos(h), math.sin(h)
+                origins = np.array([ray.origin[:2] for ray in points])
+                hits = np.array([ray.hit[:2] for ray in points])
+                sx.append(x+c*origins[:, 0]-s*origins[:, 1])
+                sy.append(y+s*origins[:, 0]+c*origins[:, 1])
+                hx.append(x+c*hits[:, 0]-s*hits[:, 1])
+                hy.append(y+s*hits[:, 0]+c*hits[:, 1])
+                w.append(np.array([ray.weight for ray in points]))
+                continue
+            az, rng, wt = points
             mount = math.radians(SENSOR_MOUNT_DEG.get(sensor, 0.0))
             ox = x + self.cfg.sensor_radius_m * math.cos(h + mount)
             oy = y + self.cfg.sensor_radius_m * math.sin(h + mount)
@@ -345,7 +371,12 @@ class LiveMap:
                     correction=dict(x_m=self.corr[0], y_m=self.corr[1], heading_deg=math.degrees(self.corr[2])),
                     pose=dict(x_m=self.pose[0], y_m=self.pose[1], heading_rad=self.pose[2]),
                     extent_m=[x0, x1, y0, y1], cell_m=self.cfg.cell_m, last_gain=self.last_gain,
-                    config=asdict(self.cfg))
+                    config=asdict(self.cfg),
+                    geometry=dict(mode="configured" if self.geometry else "legacy-unverified",
+                                  calibration_revision=self.geometry.snapshot.revision.calibration_revision if self.geometry else None,
+                                  config_hash=self.geometry.snapshot.revision.active_hash.hex() if self.geometry else None,
+                                  readiness=self.geometry.snapshot.readiness if self.geometry else "unconfigured",
+                                  physical_validation="not-established", rejected_frames=self.projection_rejected))
 
 
 def png_bytes(rgb: np.ndarray) -> bytes:
