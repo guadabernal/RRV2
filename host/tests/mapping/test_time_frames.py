@@ -832,3 +832,33 @@ def test_m1_explore_timeout_cleanup_never_targets_replacement(legacy_runtime,mon
         assert not any(owner is new.control for owner,_,_ in commands)
         assert len(commands)==3 and second.sensors_on
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('change',['replacement','gap_reset_anchor'])
+def test_m1_group_forward_retains_second_robot_generation_across_first_send(legacy_runtime,change):
+    async def run():
+        server,first=legacy_runtime;await legacy_state(server,first)
+        second=Session(2,7,Writer(),first.profile,15,'second','fake',1,100,ready=True,speed_mode=True)
+        server.sessions[second.key]=second;await legacy_state(server,second)
+        entered=asyncio.Event();gate=asyncio.Event();commands=[]
+        async def send(handle,op,*args,**kwargs):
+            commands.append((handle.control,op))
+            if handle.key==first.key and op==wire.SENSORS:
+                entered.set();await gate.wait()
+        server._send=send
+        task=asyncio.create_task(server.forward([first.key,second.key]))
+        await entered.wait()
+        if change=='replacement':
+            new=Session(2,7,Writer(),first.profile,15,'new','fake',1,100,ready=True,speed_mode=True)
+            server.registry.register(new);await legacy_state(server,new)
+        else:
+            await legacy_state(server,second,3100,100)
+            await server.reset_map(second.key);await legacy_state(server,second,3200,110)
+            assert not second.estimation.legacy_motion_unknown
+        gate.set()
+        with pytest.raises(ValueError,match='stale localization'):await task
+        current=server.sessions[second.key]
+        assert first.goal.status=='moving'
+        assert current.goal is None and current.explorer is None and not current.writer.frames
+        assert commands==[(first.control,wire.SENSORS)]
+    asyncio.run(run())

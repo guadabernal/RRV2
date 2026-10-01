@@ -426,13 +426,16 @@ class MissionControl:
         # Preflight all selected robots before starting any of them.
         if not keys or len(keys) != len(set(keys)) or not .03 <= distance <= 2:
             raise ValueError("select unique robots and a distance of 0.03–2 m")
+        captured = []
         for key in keys:
             s = self.sessions[key]
             self._check_localization(s)
             self._can_move(s)
-        for key in keys:
-            pose = self.sessions[key].pose
-            await self.waypoint(key, pose.x_m + distance * math.cos(pose.heading_rad),
+            captured.append((s, s.control.localization_token))
+        for s, token in captured:
+            self._check_localization(s, token)
+            pose = s.pose
+            await self.waypoint(s.key, pose.x_m + distance * math.cos(pose.heading_rad),
                                 pose.y_m + distance * math.sin(pose.heading_rad))
 
     async def set_sensors(self, s: ControlHandle, on: bool):
