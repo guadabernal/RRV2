@@ -1,6 +1,6 @@
 # T21c – Make packaging builds and CI reproducible
 
-Status: review | Lane: contracts | Branch: task/T21c
+Status: done | Lane: contracts | Branch: task/T21c
 Depends on: T21b
 Original task: 21
 
@@ -102,3 +102,9 @@ Main27a5459 grants exact camera.md and REQ-T20b-1 acceptance before this rebase.
 Independent source9825689/base43b38c6 gate:1155pass/1fail, all12 builds/ownership passed. The sole failure is the shared ownership characterization rejecting the integrator-approved T21d transport exception introduced on main after author review. Main7aaa755 grants only test_phase0_boundaries.py compatibility/negative-case correction. Preserve existing assertions; implement the exact characterization and rerun full gates. This is the one submitted-review correction attempt. Clean provider rebase completed; no production behavior correction requested.
 
 Correction1 completed in `177a0b604be96d3b89d79079e5d6bf3f7d1ea0be`: exact T21d/contracts/transport/server.py grant requires the unique T21c prerequisite and explicit dependency, unique completed network T06b, and unique network T07b with explicit T21d serialization. T21c/T21d need not already be done for planned metadata. Existing T21b acceptance/rejection and generic lane/shim checks were preserved; 23 new cases reject missing/duplicate/wrong prerequisites/providers/successors, absent or substring-only edges, other card/lane/file/directory, legacy shim and unrelated/additional control grants. Focused boundary suite:66 passed; final exact full suite:1179 passed/16 warnings; all12 builds,30 coordination tests, plan validation before review transition, ownership15paths and diff checks pass. No test was waived; no production source changed for the correction. Author test/build sessions have all completed and the worktree is clean after this handoff. Ready for the sole integrator's independent corrected-review gate; no main rebase or metadata widening was performed by the author.
+
+## Integrator acceptance
+
+- Accepted source `682187134b131278ce6ad28b0cd726fffda9a546`; tested main `e3800b7b71c05cda0917b3dece83299107f9f555`; merge `4cbb85125a25d3e9c6b50d90708d63ead4655d7a`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21c.json`. Physical evidence remains pending where applicable.

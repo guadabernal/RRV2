@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-26 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b and T12a. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D151; questions Q001–Q010.
+27 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a and T21c. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D157; questions Q001–Q010.
 
 Recent accepted proofs:
 
@@ -84,3 +84,7 @@ Use committed scripts/agent helpers, not /tmp:
 Exact pytest/dummy flags/twelve environments in AGENTS. Fresh isolated Python3.12 and current declared dependencies; check private-header absence only, never copy private files/environments. Loopback permitted; old17 sandbox failures are not product defects. All hardware outcomes stay pending. Coordination suite30 tests; plan67 cards/all21 lane-pair overlaps zero. Q001–3 physical/GUI, Q004 firmware diagnostic delivery, Q005 optional route registration, Q006 client diagnostics, Q007 camera boot, Q008 timing projection, Q009 config client exposure, Q010 legacy mapping migration.
 
 Correction1 now REVIEW/QUIESCENT `3a969d204a404a1f876d2862d5c035a04782867c` (implementation177a0b6):1179tests/16warnings140.50s,all12builds36.173s,coord30/ownership15pass. Root reviewed additive exact exception and23 synthetic cases; old T21b assertions preserved. Next rebase/current-main independent gate; one correction used. T12b author narrowing exact shared Record/ResetBarrier/snapshot-None plus optional record/reset binding request; no code yet. Root prefers explicit typed connection discontinuity, not new carry hook, and forbids treating legacy reset as a proven stopped barrier. Await committed request before existing T21d amendment.
+
+## Latest continuation (supersedes earlier queue snapshots)
+
+T21c corrected independent gate passed: source682187134b131278ce6ad28b0cd726fffda9a546/main e3800b7b71c05cda0917b3dece83299107f9f555,1179tests/16warnings137.97s,all12builds/ownership15. Merged 4cbb85125a25d3e9c6b50d90708d63ead4655d7a; proof T21c.json. No active gate. Next remove/release T21c, resume retained T07a and T20b with request resolution at this merge. T12b is QUIESCENT blocked a127725; reconcile its minimum Record/ResetBarrier/reset/recording request into existing T21d before dispatch. No new card.
