@@ -1,6 +1,6 @@
 # T04b – Persist and activate device configuration atomically
 
-Status: todo | Lane: control | Branch: task/T04b
+Status: ready | Lane: control | Branch: task/T04b
 Depends on: T02g, T04a, T03b
 Original task: 4
 

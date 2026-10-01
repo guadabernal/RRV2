@@ -1,6 +1,6 @@
 # T04a – Implement configuration transaction codec
 
-Status: review | Lane: contracts | Branch: task/T04a
+Status: done | Lane: contracts | Branch: task/T04a
 Depends on: T03b
 Original task: 4
 
@@ -103,3 +103,9 @@ Historical codec-only validation before the narrow amendment:
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **30 passed**,31.967s.
 - `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: reports **ROADMAP/card metadata mismatch:T04a**, because this branch inherited ROADMAP ready from the base while its own card advanced in-progress/review. This is the documented task-local ledger skew; the integrator was notified and must run validation on synchronized main. It is not recorded as a pass and ROADMAP was not edited here.
 - `scripts/agent/check-ownership.sh T04a`, `git diff --check`: passed. Final clean-tree/ownership checks repeated after this handoff commit.
+
+## Integrator acceptance
+
+- Accepted source `15570c3d931d565f5baea765dab55524ed0b23cc`; tested main `4e7f6d4bdcacabe62572402dcf6793df0f6d723d`; merge `c61cfa44bbbc30faf0f6de800c99ed9439949797`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T04a.json`. Physical evidence remains pending where applicable.

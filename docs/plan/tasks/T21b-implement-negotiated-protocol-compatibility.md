@@ -1,6 +1,6 @@
 # T21b – Implement negotiated protocol compatibility
 
-Status: todo | Lane: contracts | Branch: task/T21b
+Status: ready | Lane: contracts | Branch: task/T21b
 Depends on: T04a
 Original task: 21
 

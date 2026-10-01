@@ -232,3 +232,10 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D107 (T06a-D3): Attribute connect/WELCOME/send-stall and authentication/framing/policy failures while preserving all original recovery decisions/deadlines. Local-only observation is explicit; existing T09a delivers retained operator records under D100.
 
 - D108 (REQ-T06b-1): Host link diagnostics use explicitly named host-local immutable records and host monotonic time/connection/reset epochs, including legacy boot-unknown identity. Existing T04a clarifies the one shared document; device Event/Metric definitions and wire IDs remain unchanged.
+
+## Accepted T04a decisions (source15570c3d931d565f5baea765dab55524ed0b23cc; mergec61cfa44bbbc30faf0f6de800c99ed9439949797)
+
+- D109 (T04a-D1/D2): Bound configuration payload codecs to exact layouts and current identity; private seal/authentication callbacks retain credentials. Consistent active hashes/epochs and durable-active results prevent receipt from claiming persistence.
+- D110 (T04a-D3/D4): Use a bounded non-evicting per-boot transaction ledger with fail-closed exhaustion; T04b chooses its concrete capacity and proves execution/persistence. Reconnect retires incomplete staging, and completed retries cannot report an obsolete active revision. Legacy CONFIG bytes remain unchanged.
+- D111 (T04a-D5; REQ-T19b-2): Standalone camera leases require truthful local capture observation IDs and checked driver timestamps while fleet Stamp stays absent until valid binding. Typed capture output remains unchanged on failure; shared SDK fake additions preserve every existing assertion.
+- D112 (T04a-D6; REQ-T06b-1): Separate immutable host-local connection/reset epochs and numeric observations from shared device records. Bound retention, ACK/write tracking and explicit lifecycle-owned probes; legacy host measurements never fabricate device boot/time or redefine wire metric IDs.
