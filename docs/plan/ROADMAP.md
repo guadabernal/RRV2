@@ -470,7 +470,7 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M12 | in-progress | Exact REQ-T09a-2 heartbeat window fixture and strict provider tests; T09a quiescent, T13a disjoint. |
+| T21d | M12 | review | Exact REQ-T09a-2 heartbeat window fixture and strict provider tests; T09a quiescent, T13a disjoint. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
