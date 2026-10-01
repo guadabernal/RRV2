@@ -493,6 +493,6 @@ M14 exact temporary mapping state/live_map/new deferred test ownership follows T
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M16 | in-progress | Exact REQ-T13a-3 committed revision query; temporary control/service.h+service.cpp exception after acceptedT11bM1, controllanefree/T13aquiescent, T09bdisjoint. |
+| T21d | M16 | review | Exact REQ-T13a-3 committed revision query; temporary control/service.h+service.cpp exception after acceptedT11bM1, controllanefree/T13aquiescent, T09bdisjoint. |
 
 M16 changes only its six original assigned paths plus the exact sensor TryGuard/four-lock definitions in src/sensors/service.cpp; historical broad Owns is not permission. Existing T04b→T21d→latercontrol dependency ancestry plus explicit supplemental owner reservation prevents overlapping nativecontrol work. No schema/wire/newcard.

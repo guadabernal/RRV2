@@ -61,3 +61,7 @@ Root completed all inspected M16 rebase conflicts, preserving seven non-card fil
 ## T10a assigned after T09b cleanup
 
 T09b worktree removed clean and network lease released. Helper created ../RRV2-T10a task/T10a on base1b78ff442be289a7d7dca3f772a1c370ea661fe8; lane reserved/startup committed. Worker06 assigned full existing T10a scope, with physical outcomes pending. M16 final author suite nearly complete; independent root gate next after quiescence/rebase.
+
+## M16 independent gate assignment
+
+Author f726441c20ff1dedd414f3695e637bb6090b9be9 REVIEW/QUIESCENT, source69d75d5 on73b33e7. Final2649host/416.48s, focused295, all12/Plus1/CAM2, coord30/ownership9; exact complete-pytest.log and target resource logs retained in card. Root acceptance source reviewed; rebase onto current main including accepted T09b, verify nine submitted file bytes, then independent fullhost/all12/+2/ownership. Keep main frozen until integration; T10a may work disjoint paths. No need mirror author card before clean rebase; original main T21d remains done. M15 proof already archived in T21d-M15.json.
