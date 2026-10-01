@@ -1,6 +1,6 @@
 # T02l – Define native session policy and owned action storage
 
-Status: ready | Lane: foundation | Branch: task/T02l
+Status: in-progress | Lane: foundation | Branch: task/T02l
 Depends on: T02k
 Original task: 2
 
@@ -69,4 +69,4 @@ Session boundary:
 - Done: Integrator created bounded serial prerequisite; no implementation started.
 - Next: Wait for dependencies done on main and exclusive assignment, then implement this card only.
 - Gotchas: Preserve default v1 behavior; typed scaffolding is not feature activation or physical validation.
-- Branch state: Not started. Record base main SHA, last implementation commit, commands/results, dirty/untracked state and requests before stopping.
+- Branch state: Created `task/T02l` from main `241af111051cc5ccfe312f3a02ca23c678966789` at `/Users/gbernal/dev/RRV2-T02l`. Start commit contains coordination only; no implementation yet.
