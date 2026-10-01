@@ -47,3 +47,23 @@ async def until(predicate):
     import asyncio
     async with asyncio.timeout(3):
         while not predicate():await asyncio.sleep(.001)
+
+
+def assert_estimation_lifecycle(module, estimation, config, identity, acquisition_id, acquired_us):
+    """Exact inert/implemented post-activation expectations, never a test skip."""
+    from rrv2.protocol.features import Estimate
+    version = getattr(module, 'ESTIMATION_LIFECYCLE_VERSION', 0)
+    assert type(version) is int and version in (0, 1), 'unknown estimation lifecycle version'
+    value = estimation.snapshot_estimate()
+    if version == 0:
+        assert value is None
+        return
+    assert type(value) is Estimate and value.__dataclass_params__.frozen
+    assert estimation.config_snapshot is config and estimation.snapshot_estimate() is value
+    assert value.stamp.identity == identity and value.stamp.revision == config.revision
+    assert value.stamp.stream == 'state' and value.stamp.acquisition_id == acquisition_id
+    assert value.stamp.acquired_us == acquired_us and value.stamp.serialized_ms == 100
+    assert value.stamp.received_ns is not None and value.stamp.received_ns > 0
+    assert value.status == 'uncertain' and value.odom_epoch > 0
+    assert (value.pose.x_m, value.pose.y_m, value.pose.yaw_rad) == (0, 0, 0)
+    assert (value.velocity.v_mps, value.velocity.w_radps) == (0, 0)

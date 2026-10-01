@@ -65,3 +65,21 @@ Estimation and mapping session owners may implement `bind_record_sink(write)`.
 Composition binds once at construction; owner observations call the captured sink
 with immutable owner-redacted Record values (storage.md). Existing owners without
 this optional method are unchanged.
+
+
+### Sample delivery receipt versus domain acceptance (T21d M1)
+
+For authenticated, captured-session typed Sample delivery, runtime translates only
+estimation/mapping `Error(NOT_READY)` into nonfatal transport receipt `Ok(None)`.
+The original domain outcome remains unavailable/unprojected: this receipt does
+not mean a pose was estimated, a map was updated, configuration became active or
+an owner became ready. Initial IMU, staged STATE and ToF outside usable pose/history
+may therefore be followed by valid observations on the same connection.
+
+STATE still reaches raw control admission first, with the existing current
+identity/session checks before and after its await. Control's own NOT_READY and
+other errors are never translated. An estimator NOT_READY never supplies a
+fabricated Estimate or invokes mapping; STATE invokes mapping only with an actual
+Estimate. ToF retains the existing snapshot path, including None, so mapping may
+truthfully reject missing history. Other errors, malformed results, exceptions,
+UNSUPPORTED compatibility and transport/session fences retain their prior behavior.
