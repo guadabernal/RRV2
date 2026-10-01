@@ -715,3 +715,174 @@ def test_real_pending_optional_delivery_is_invalidated_by_reset(tmp_path):
             assert server.transport.consumers.snapshot(s).failed==1 and s.connected
         finally:await finish(server,peer)
     run(scenario())
+
+
+def consumer_value(s, *, subscription=1, topic='state', received_ns=1, data=None):
+    import json
+    return ('service',json.dumps(dict(subscription=subscription,topic=topic,robot_key=s.key,
+        received_ns=received_ns,data={} if data is None else data),sort_keys=True,
+        separators=(',',':'),ensure_ascii=False,allow_nan=False).encode())
+
+
+@pytest.mark.parametrize('case', ['mutable','subclass','oversize','empty','noncanonical','nan',
+    'kind','topic','leading_zero','overflow_id','subscription','receipt','robot','bool_time'])
+def test_actual_consumer_rejects_invalid_closed_envelope_without_hidden_work(tmp_path,case):
+    async def scenario():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);schedule=pause_consumers(server)
+        peer=await legacy(server);r,w,t,s=peer;seen=[]
+        topic,at,value='service:1:state',1,consumer_value(s)
+        if case=='mutable':value=('service',bytearray(value[1]))
+        elif case=='subclass':
+            class Bytes(bytes):pass
+            value=('service',Bytes(value[1]))
+        elif case=='oversize':value=('service',b' '*65537)
+        elif case=='empty':value=('service',b'')
+        elif case=='noncanonical':value=('service',b' '+value[1])
+        elif case=='nan':value=('mapping',b'NaN');topic='mapping:tof'
+        elif case=='kind':value=('mapping',value[1])
+        elif case=='topic':topic='service:1:config'
+        elif case=='leading_zero':topic='service:01:state'
+        elif case=='overflow_id':topic='service:18446744073709551616:state'
+        elif case=='subscription':value=consumer_value(s,subscription=2)
+        elif case=='receipt':at=2
+        elif case=='robot':value=('service',value[1].replace(s.key.encode(),b'wrong'))
+        elif case=='bool_time':at=True
+        try:
+            result=server.transport.submit_consumer(s,topic=topic,received_ns=at,value=value,
+                deliver=lambda v:seen.append(v) or Ok(None))
+            assert not result.accepted and result.reason==Code.INVALID
+            assert server.transport.consumers.snapshot(s).contexts==0 and not schedule.pending
+            assert not seen and s.connected and not w.closed
+        finally:await finish(server,peer)
+    run(scenario())
+
+
+def test_actual_consumer_byte_rejection_keeps_previous_latest_and_exact_charge(tmp_path):
+    async def scenario():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        schedule=pause_consumers(server,max_bytes=3000);peer=await legacy(server);r,w,t,s=peer;seen=[]
+        first=consumer_value(s,data={'text':'a'*400})
+        try:
+            submit=server.transport.submit_consumer
+            assert submit(s,topic='service:1:state',received_ns=1,value=first,
+                deliver=lambda v:seen.append(v) or Ok(None)).accepted
+            original=server.transport.consumers.snapshot(s)
+            assert original.retained_bytes==2048+len(first[1])
+            large=consumer_value(s,data={'text':'b'*1100})
+            rejected=submit(s,topic='service:1:state',received_ns=1,value=large,
+                deliver=lambda v:pytest.fail('rejected callback'))
+            snap=server.transport.consumers.snapshot(s)
+            assert rejected.reason==Code.FULL and not rejected.accepted
+            assert snap.queued==1 and snap.retained_bytes==original.retained_bytes and snap.replaced==0
+            assert snap.rejected==1 and snap.dropped==1
+            await schedule.flush();assert seen==[first]
+            assert server.transport.consumers.snapshot(s).retained_bytes==0
+        finally:await finish(server,peer)
+    run(scenario())
+
+
+def test_runtime_context_limit_rejects_one_subscriber_without_cross_consumer_loss(tmp_path):
+    async def scenario():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        schedule=pause_consumers(server,max_contexts=2);peer=await legacy(server);r,w,t,s=peer
+        groups=[[],[],[]]
+        for i,group in enumerate(groups):server._services.subscribe(str(i),('state',),group.append)
+        try:
+            server._publish_optional(s,'state',{'i':1},received_ns=1)
+            snap=server.transport.consumers.snapshot(s)
+            assert snap.contexts==2 and snap.queued==2 and snap.rejected==1 and server.consumer_dropped==1
+            await schedule.flush()
+            assert [len(g) for g in groups]==[1,1,0] and s.connected
+            assert server.transport.consumers.snapshot(s).contexts==0
+        finally:await finish(server,peer)
+    run(scenario())
+
+
+@pytest.mark.parametrize('fence',['replacement','retiring','writer','closed'])
+def test_actual_consumer_pending_delivery_and_new_admission_are_fenced(tmp_path,fence):
+    async def scenario():
+        from rrv2.runtime.session import Session
+        from rrv2.config import Profile
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);schedule=pause_consumers(server)
+        peer=await legacy(server);r,w,t,s=peer;seen=[]
+        server._services.subscribe('fence',('state',),seen.append)
+        try:
+            server._publish_optional(s,'state',{'i':1},received_ns=1)
+            assert server.transport.consumers.snapshot(s).queued==1
+            if fence=='replacement':
+                successor=Session(s.robot_id,s.session_id,Writer(),Profile(),3,'next','fake',1,0)
+                server.registry.register(successor)
+            elif fence=='retiring':s._transport_retiring=True
+            elif fence=='writer':w.close()
+            else:server.transport.consumers.close()
+            result=server.transport.submit_consumer(s,topic='service:1:state',received_ns=1,
+                value=consumer_value(s),deliver=lambda v:pytest.fail('late admission'))
+            assert not result.accepted and result.reason in (Code.STALE,Code.CLOSED)
+            await schedule.flush()
+            assert not seen and server.transport.consumers.snapshot(s).retained_bytes==0
+            if fence=='replacement':assert not successor.writer.closed
+        finally:await finish(server,peer)
+    run(scenario())
+
+
+def test_eager_task_factory_never_delivers_before_runtime_guard_armed(tmp_path):
+    async def scenario():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);peer=await legacy(server);r,w,t,s=peer;seen=[]
+        server._services.subscribe('eager',('state',),seen.append)
+        loop=asyncio.get_running_loop();previous=loop.get_task_factory()
+        try:
+            loop.set_task_factory(asyncio.eager_task_factory)
+            server._publish_optional(s,'state',{'i':1},received_ns=1)
+            assert not seen and server.transport.consumers.snapshot(s).queued==1
+            await until(lambda:len(seen)==1)
+            assert seen[0].data['i']==1 and server.transport.consumers.snapshot(s).failed==0
+        finally:loop.set_task_factory(previous);await finish(server,peer)
+    run(scenario())
+
+
+def test_runtime_subscription_preserves_cross_topic_fifo_after_coalescing(tmp_path):
+    async def scenario():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);schedule=pause_consumers(server)
+        peer=await legacy(server);r,w,t,s=peer;seen=[]
+        server._services.subscribe('fifo',('imu','state','map_revision'),seen.append)
+        try:
+            for i,topic in enumerate(('imu','state','map_revision','state')):
+                server._publish_optional(s,topic,{'ordinal':i},received_ns=i)
+            snap=server.transport.consumers.snapshot(s)
+            assert snap.contexts==1 and snap.queued==3 and snap.replaced==1
+            await schedule.flush()
+            assert [(e.topic,e.data['ordinal'],e.received_ns) for e in seen]==[
+                ('imu',0,0),('map_revision',2,2),('state',3,3)]
+        finally:await finish(server,peer)
+    run(scenario())
+
+
+def test_actual_mapping_all_sensor_slots_share_original_fifo(tmp_path):
+    async def scenario():
+        import json
+        from rrv2.mapping.live_map import LiveMap,MapConfig
+        from rrv2.simulation.robot import SimRobot
+        from rrv2.config import Profile
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);schedule=pause_consumers(server)
+        peer=await legacy(server);r,w,t,s=peer
+        s.capabilities|=wire.TOF_SENSOR;s.mapping.map=LiveMap(MapConfig(match=False))
+        s.map.add_pose(50,0,0,0);s.map.add_pose(150,.1,0,0);s.odom.previous=(0,0,0)
+        sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
+        observed=[];apply=s.mapping.apply_frame
+        def observe(work):
+            body=json.loads(work.payload)['body']
+            observed.append((body['ordinal'],body['frame']['sensor'],body['received_ns']))
+            return apply(work)
+        s.mapping.apply_frame=observe
+        try:
+            for slot in range(3):
+                packet=wire.Packet(wire.TOF,1,s.session_id,slot+3,100,bytes([slot])+sim._tof())
+                await server._receive_tof(s,packet,slot+1)
+            snap=server.transport.consumers.snapshot(s)
+            assert snap.contexts==1 and snap.queued==3 and not observed and s.map.frames==0
+            assert set(s.tofs)=={0,1,2} and s.last_tof_at==3
+            await schedule.flush()
+            assert observed==[(1,0,10**9),(2,1,2*10**9),(3,2,3*10**9)]
+            assert s.map.frames==3 and server.transport.consumers.snapshot(s).failed==0
+        finally:await finish(server,peer)
+    run(scenario())
