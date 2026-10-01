@@ -263,3 +263,399 @@ def test_unreadable_boot_selection_remains_disarmed(sdk_binary):
     result = subprocess.run([str(sdk_binary), 'corruptboot'], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == 'corruptboot passed'
+
+# Host correlation tests use only already-declared shared values. Real runtime
+# selection/publication bindings deliberately wait for REQ-T04b-1/-2 merge.
+import asyncio
+import hashlib
+import struct
+from dataclasses import replace
+from rrv2.control.configuration import ConfigTransactions, MAX_PEERS, FRESH_NS
+from rrv2.config.snapshot import ConfigSnapshot
+from rrv2.protocol.features import ConfigResult, RequestMeta, Sample
+from rrv2.protocol.types import Code, Error, Identity, Ok, Revision, Stamp
+
+
+def candidate_for(robot=1):
+    value = document()
+    value['identity']['robot_key'] = f'{robot:012x}'
+    raw = canonical_bytes(value)
+    return ConfigSnapshot(robot, Revision(0, 1, hashlib.sha256(raw).digest()), raw, value, 'validated')
+
+
+class HostConfigFixture:
+    def __init__(self, *, timeout_s=10.):
+        self.now = 1_000_000_000
+        self.identity = Identity(1, 11, 22)
+        self.current = {1: self.identity}
+        self.publications = []
+        self.requests = []
+        self.publish_result = Ok(None)
+        self.core = ConfigTransactions(current=lambda identity: self.current.get(identity.robot_id) == identity,
+            publish=self.publish, now_ns=lambda: self.now, timeout_s=timeout_s)
+        self.candidate = candidate_for()
+        self.revision = replace(self.candidate.revision, config_epoch=1)
+        self.sequence = 0
+
+    def publish(self, snapshot, identity):
+        if isinstance(self.publish_result, Ok):
+            self.publications.append((snapshot, identity))
+        return self.publish_result
+
+    async def send(self, request):
+        self.requests.append(request)
+        return Ok(None)
+
+    def sample(self, revision=None, *, identity=None, pwm=0, received=None):
+        identity = identity or self.identity
+        self.sequence += 1
+        stamp = Stamp(identity, 'state', self.sequence, self.sequence * 1000, 0,
+                      self.now if received is None else received, None, None,
+                      revision or Revision(0, 0, bytes(32)))
+        return Sample(stamp, 0, 'state', struct.pack('<iibbBBII', 123, 456, pwm, pwm, 216, 3, 200000, 5))
+
+    def result(self, *, identity=None, transaction=1, revision=None, code=0):
+        return ConfigResult(RequestMeta(identity or self.identity, 8), transaction, code,
+                            revision or self.revision, self.candidate.revision.active_hash)
+
+    async def begin(self, *, transaction=1, send=None):
+        return await self.core.begin(self.identity, transaction, self.candidate, send or self.send)
+
+
+def test_host_requires_durable_result_and_matching_fresh_state():
+    async def scenario():
+        f = HostConfigFixture()
+        assert await f.begin() == Error(Code.NOT_READY)
+        assert f.core.observe(f.sample()) == Ok(None)
+        assert await f.begin() == Ok(None)
+        assert [r.action for r in f.requests] == ['begin', 'chunk', 'commit']
+        assert b''.join(r.data for r in f.requests if r.action == 'chunk') == f.candidate.canonical
+        assert f.core.receive_result(f.result()) == Ok(None)
+        assert not f.publications and not f.core.matches(f.identity, f.candidate)
+        assert f.core.observe(f.sample(f.revision, pwm=20)) == Ok(None)
+        assert not f.publications
+        assert f.core.observe(f.sample(f.revision)) == Ok(None)
+        active, identity = f.publications[0]
+        assert identity == f.identity and active.readiness == 'active' and active.revision == f.revision
+        assert active.canonical == f.candidate.canonical and f.core.matches(f.identity, active)
+        assert f.core.receive_result(f.result()) == Ok(None)
+        assert await f.begin() == Ok(active)
+        assert len(f.publications) == 1
+        f.now += FRESH_NS + 1
+        assert not f.core.matches(f.identity, active)
+    asyncio.run(scenario())
+
+
+def test_host_result_and_state_can_arrive_before_commit_drain():
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        async def send(request):
+            f.requests.append(request)
+            if request.action == 'commit':
+                assert f.core.receive_result(f.result()) == Ok(None)
+                f.now += 1
+                assert f.core.observe(f.sample(f.revision)) == Ok(None)
+                await asyncio.sleep(0)
+            return Ok(None)
+        result = await f.begin(send=send)
+        assert isinstance(result, Ok) and result.value.readiness == 'active'
+        assert len(f.publications) == 1
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('lost', ['result', 'state'])
+def test_host_lost_response_expiry_and_idempotent_commit_retry(lost):
+    async def scenario():
+        f = HostConfigFixture(timeout_s=.1)
+        f.core.observe(f.sample())
+        assert await f.begin() == Ok(None)
+        if lost == 'state':
+            assert f.core.receive_result(f.result()) == Ok(None)
+        f.now += 100_000_001
+        assert f.core.status(f.identity) == Error(Code.TIMEOUT)
+        assert f.core.receive_result(f.result()) == Ok(None)
+        assert f.core.status(f.identity) == Error(Code.TIMEOUT)
+        assert not f.publications
+        f.core.observe(f.sample())
+        assert await f.begin() == Ok(None)
+        assert [r.action for r in f.requests][-1] == 'commit'
+        assert len([r for r in f.requests if r.action == 'begin']) == 1
+        assert f.core.observe(f.sample(f.revision)) == Ok(None)
+        assert not f.publications
+        assert f.core.receive_result(f.result()) == Ok(None)
+        assert len(f.publications) == 1
+    asyncio.run(scenario())
+
+
+def test_host_retry_while_drain_is_pending_is_busy_and_peer_isolated():
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        waiting, release = asyncio.Event(), asyncio.Event()
+        async def slow(request):
+            waiting.set()
+            await release.wait()
+            return Ok(None)
+        task = asyncio.create_task(f.begin(send=slow))
+        await waiting.wait()
+        assert await f.begin() == Error(Code.BUSY)
+        identity = Identity(2, 33, 44)
+        f.current[2] = identity
+        assert f.core.observe(f.sample(identity=identity)) == Ok(None)
+        assert await f.core.begin(identity, 2, candidate_for(2), f.send) == Ok(None)
+        assert f.requests[0].meta.identity == identity
+        release.set()
+        assert await task == Ok(None)
+    asyncio.run(scenario())
+
+
+def test_host_replacement_fences_awaited_sends_and_stale_cleanup():
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        waiting, release = asyncio.Event(), asyncio.Event()
+        async def slow(request):
+            waiting.set()
+            await release.wait()
+            return Ok(None)
+        task = asyncio.create_task(f.begin(send=slow))
+        await waiting.wait()
+        old = f.identity
+        replacement = Identity(1, 12, 23)
+        f.current[1] = replacement
+        assert f.core.observe(f.sample(identity=replacement)) == Ok(None)
+        assert await task == Error(Code.STALE)
+        f.core.retire(old)
+        assert f.core.raw_state(replacement) is not None
+        assert f.core.receive_result(f.result(identity=old)) == Error(Code.STALE)
+        assert not f.publications
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('mutation', ['future', 'stale', 'duplicate', 'unknown_revision', 'pwm', 'flags', 'length'])
+def test_host_raw_state_validation_is_typed_and_preserves_previous(mutation):
+    f = HostConfigFixture()
+    prior = f.sample()
+    assert f.core.observe(prior) == Ok(None)
+    saved = f.core.raw_state(f.identity)
+    sample = f.sample()
+    if mutation == 'future':
+        sample = replace(sample, stamp=replace(sample.stamp, received_ns=f.now + 1))
+    elif mutation == 'stale':
+        sample = replace(sample, stamp=replace(sample.stamp, received_ns=f.now-FRESH_NS-1))
+    elif mutation == 'duplicate':
+        sample = prior
+    elif mutation == 'unknown_revision':
+        sample = replace(sample, stamp=replace(sample.stamp, revision=Revision(0, 1, bytes(32))))
+    elif mutation == 'pwm':
+        sample = replace(sample, payload=sample.payload[:8]+b'\x7f'+sample.payload[9:])
+    elif mutation == 'flags':
+        sample = replace(sample, payload=sample.payload[:11]+b'\xff'+sample.payload[12:])
+    elif mutation == 'length':
+        object.__setattr__(sample, 'payload', b'bad')  # hostile direct caller bypassing constructor
+    assert isinstance(f.core.observe(sample), Error)
+    assert f.core.raw_state(f.identity) == saved
+
+
+def test_host_no_optimistic_or_mismatched_activation():
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        assert f.core.receive_result(f.result()) == Error(Code.CONFLICT)
+        assert await f.begin() == Ok(None)
+        assert f.core.receive_result(f.result(transaction=2)) == Error(Code.CONFLICT)
+        bad = replace(f.result(), revision=replace(f.revision, calibration_revision=2))
+        assert f.core.receive_result(bad) == Error(Code.CONFLICT)
+        wrong = replace(f.result(), requested_hash=bytes([1])*32,
+                        revision=replace(f.revision, active_hash=bytes([1])*32))
+        assert f.core.receive_result(wrong) == Error(Code.CONFLICT)
+        assert f.core.observe(f.sample(f.revision)) == Ok(None)
+        assert not f.publications
+        assert f.core.receive_result(f.result()) == Ok(None)
+        assert len(f.publications) == 1
+    asyncio.run(scenario())
+
+
+def test_host_publication_failure_can_retry_without_reexecuting_device():
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        await f.begin()
+        f.core.receive_result(f.result())
+        f.publish_result = Error(Code.NOT_READY)
+        assert f.core.observe(f.sample(f.revision)) == Ok(None)
+        assert f.core.status(f.identity) == Error(Code.NOT_READY)
+        assert not f.publications
+        f.publish_result = Ok(None)
+        assert f.core.observe(f.sample(f.revision)) == Ok(None)
+        assert len(f.publications) == 1 and len(f.requests) == 3
+    asyncio.run(scenario())
+
+
+def test_host_peer_budget_and_abort_recovery():
+    async def scenario():
+        f = HostConfigFixture()
+        for robot in range(1, MAX_PEERS + 1):
+            identity = Identity(robot, 1, 1)
+            f.current[robot] = identity
+            assert f.core.observe(f.sample(identity=identity)) == Ok(None)
+        overflow = Identity(MAX_PEERS+1, 1, 1)
+        f.current[overflow.robot_id] = overflow
+        assert f.core.observe(f.sample(identity=overflow)) == Error(Code.FULL)
+        assert f.core.retained_charge == 4096 * MAX_PEERS
+        f.identity = f.current[1]
+        assert await f.begin() == Ok(None)
+        assert await f.begin(transaction=2) == Error(Code.BUSY)
+        assert await f.core.abort(f.identity, f.send) == Ok(None)
+        assert f.requests[-1].action == 'abort'
+        assert await f.begin(transaction=2) == Ok(None)
+    asyncio.run(scenario())
+
+
+def test_host_send_deadline_is_bounded_and_retry_not_permanently_busy():
+    async def scenario():
+        f = HostConfigFixture(timeout_s=.01)
+        f.core.observe(f.sample())
+        async def slow(request):
+            await asyncio.Event().wait()
+        assert await f.begin(send=slow) == Error(Code.TIMEOUT)
+        assert await f.begin() == Ok(None)
+        assert [r.action for r in f.requests] == ['commit']
+        # Partial receive may yield INVALID; explicit abort/fresh ID recovers.
+        assert f.core.receive_result(f.result(code=1)) == Ok(None)
+        assert f.core.status(f.identity) == Error(Code.INVALID)
+        assert await f.core.abort(f.identity, f.send) == Ok(None)
+        assert await f.begin(transaction=2) == Ok(None)
+    asyncio.run(scenario())
+
+
+
+@pytest.mark.parametrize('code', range(1, 9))
+def test_host_correlated_nack_is_admitted_but_operation_fails(code):
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        await f.begin()
+        assert f.core.receive_result(f.result(code=code)) == Ok(None)
+        assert isinstance(f.core.status(f.identity), Error)
+        assert f.core.receive_result(f.result(code=code)) == Ok(None)
+        assert not f.publications and not f.core.matches(f.identity, f.candidate)
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('failure', ['result', 'exception'])
+def test_host_early_authoritative_completion_survives_late_drain_error(failure):
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        async def send(request):
+            if request.action == 'commit':
+                assert f.core.receive_result(f.result()) == Ok(None)
+                assert f.core.observe(f.sample(f.revision)) == Ok(None)
+                if failure == 'exception':
+                    raise TimeoutError
+                return Error(Code.FAILED)
+            return Ok(None)
+        result = await f.begin(send=send)
+        assert isinstance(result, Ok) and result.value.readiness == 'active'
+        assert f.core.matches(f.identity, result.value)
+    asyncio.run(scenario())
+
+
+def test_host_admission_budget_does_not_allocate_partial_transaction(monkeypatch):
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        monkeypatch.setattr('rrv2.control.configuration.MAX_RETAINED_CHARGE', 4096)
+        assert await f.begin() == Error(Code.FULL)
+        assert f.core.retained_charge == 4096
+        second = Identity(2, 1, 1)
+        f.current[2] = second
+        assert f.core.observe(f.sample(identity=second)) == Error(Code.FULL)
+        assert f.core.status(f.identity) == Error(Code.NOT_READY)
+        assert not f.requests
+    asyncio.run(scenario())
+
+
+def test_host_rejects_unvalidated_evidence_and_oversized_device_candidate():
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        value = document()
+        value['calibration']['evidence']['status'] = 'unvalidated'
+        raw = canonical_bytes(value)
+        candidate = ConfigSnapshot(1, Revision(0,1,hashlib.sha256(raw).digest()),raw,value,'validated')
+        assert await f.core.begin(f.identity,1,candidate,f.send) == Error(Code.INVALID)
+        value = document('plus-bno085')
+        for sensor in value['calibration']['sensors']:
+            sensor['evidence']['reference'] = 'x'*64
+        raw = canonical_bytes(value)
+        assert len(raw) > 4608
+        candidate = ConfigSnapshot(1, Revision(0,1,hashlib.sha256(raw).digest()),raw,value,'validated')
+        assert await f.core.begin(f.identity,1,candidate,f.send) == Error(Code.UNSUPPORTED)
+        assert not f.requests
+    asyncio.run(scenario())
+
+
+def test_host_publish_exception_and_awaitable_are_redacted_operation_failures():
+    async def scenario():
+        for mode in ('exception','awaitable','invalid'):
+            f = HostConfigFixture()
+            f.core.observe(f.sample())
+            await f.begin()
+            f.core.receive_result(f.result())
+            def publish(snapshot, identity):
+                if mode == 'exception':
+                    raise RuntimeError('must-not-escape')
+                if mode == 'awaitable':
+                    async def invalid():
+                        return Ok(None)
+                    return invalid()
+                return object()
+            f.core._publish = publish
+            assert f.core.observe(f.sample(f.revision)) == Ok(None)
+            assert f.core.status(f.identity) == Error(Code.FAILED)
+            assert not f.publications
+    asyncio.run(scenario())
+
+
+def test_host_delayed_aborted_reply_does_not_poison_replacement():
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        await f.begin()
+        await f.core.abort(f.identity, f.send)
+        await f.begin(transaction=2)
+        for result in (f.result(code=8), replace(f.result(code=1), requested_hash=bytes(32))):
+            assert f.core.receive_result(result) == Ok(None)
+        assert f.core.status(f.identity) == Ok(None)
+        assert await f.begin(transaction=1) == Error(Code.CONFLICT)
+        assert f.core.receive_result(f.result(transaction=2)) == Ok(None)
+        assert f.core.observe(f.sample(f.revision)) == Ok(None)
+        assert len(f.publications) == 1
+    asyncio.run(scenario())
+
+
+def test_host_non_evicting_reply_history_fails_closed():
+    async def scenario():
+        from rrv2.control.configuration import MAX_HISTORY
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        for transaction in range(1, MAX_HISTORY+1):
+            assert await f.begin(transaction=transaction) == Ok(None)
+            assert f.core.receive_result(f.result(transaction=transaction,code=1)) == Ok(None)
+        assert await f.begin(transaction=MAX_HISTORY+1) == Error(Code.FULL)
+        assert f.core.receive_result(f.result(transaction=1,code=1)) == Ok(None)
+        assert await f.begin(transaction=1) == Error(Code.CONFLICT)
+    asyncio.run(scenario())
+
+
+def test_host_unknown_proposal_nack_is_operation_failure():
+    async def scenario():
+        f = HostConfigFixture()
+        f.core.observe(f.sample())
+        await f.begin()
+        assert f.core.receive_result(replace(f.result(code=1),requested_hash=bytes(32))) == Ok(None)
+        assert f.core.status(f.identity) == Error(Code.INVALID)
+    asyncio.run(scenario())

@@ -114,6 +114,36 @@ implements the fake SDK SHA call. Firmware builds link the real SDK. Tests cover
 canonical/schema/board/calibration rejection, bounded history, exact retries,
 all interrupted activation boundaries, fallback, capacity and motor isolation.
 
-REQ-T04b-1 and REQ-T04b-2 remain pending the contracts-owner merge. Host candidate/result
-correlation, authenticated active snapshot publication and arming integration
-are not complete yet. No physical calibration or robot operation has occurred.
+The independent host `ConfigTransactions` core retains at most 16 current peers,
+one 4,608-byte candidate per peer, and 32 non-evicting transaction ID/hash entries
+per current session. The aggregate admission budget is 8 MiB of logical retained
+charge: 4 KiB peer/ledger overhead plus twice the canonical byte length and 512
+bytes per tree node, at most 1,024 nodes. This bounds owner storage admission;
+it does not claim to bound interpreter RSS. Retired replies are admitted only
+for retained identities and matching hashes (or a failure reporting the protocol's
+zero unknown-proposal hash). They never mutate the replacement transaction.
+History exhaustion rejects new transactions; disconnect/replacement retires only
+the captured identity and cancels its one owned pending send.
+
+Publication requires a correlated durable-active RESULT and fresh authenticated
+stopped STATE with the exact hash/config/calibration revision, received no earlier
+than COMMIT submission. Raw STATE is independent of calibrated estimation and
+never invents poses. The result may precede local write drain; authoritative
+RESULT plus matching STATE wins a later local drain error. The default operation
+deadline is ten seconds, configurable from 0.01 to 60 seconds. Send waiting is
+bounded, and receipt/status calls expire reply waiting. Explicit same-ID retry
+resends COMMIT only; it never replays ambiguous partial chunks. A failed partial
+stage can be explicitly aborted and replaced with a fresh transaction ID.
+
+Valid operation NACKs, reply timeouts and temporary publication failures are
+operation status, not transport rejection. `status` and `begin` expose typed
+outcomes while correctly correlated delivery returns `Ok(None)`. Malformed,
+unknown or stale-identity input still returns a typed rejection. Publication is
+a synchronous callback; awaiting/throwing/malformed callbacks cannot activate the
+owner. `matches` provides only configuration eligibility and grants no motion
+or authority.
+
+REQ-T04b-1 and REQ-T04b-2 remain pending the contracts-owner merge. The core is
+independently tested through injected callbacks; actual runtime publication,
+caller binding and feature selection are not complete yet. No physical
+calibration or robot operation has occurred.
