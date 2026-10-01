@@ -28,7 +28,7 @@ struct TxPacket { uint8_t channel; uint8_t len; uint8_t body[20]; };
 QueueHandle_t txQueue;
 QueueHandle_t logQueue;
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
-Sample sample; uint32_t lastTaken = 0;
+Sample sample; uint64_t lastTaken = 0;
 constexpr size_t RING = 32; Sample ring[RING]; volatile uint32_t ringHead = 0, ringTail = 0;
 Stats st, cachedStats;
 uint64_t nextAcquisition=1,lastAcquired=0;
@@ -92,9 +92,8 @@ inline int16_t s16(const uint8_t *p) { return (int16_t)(p[0] | (p[1] << 8)); }
 
 void parseInputReports(const uint8_t *b, size_t n) {
   size_t i = 0;
-  Sample local;
-  portENTER_CRITICAL(&lock); local = sample; portEXIT_CRITICAL(&lock);
-  bool newRv = false;
+  // Component reports may precede RV; only a fully admitted RV publishes them.
+  static Sample local;
   while (i < n) {
     uint8_t id = b[i];
     if (id == 0xFB || id == 0xFA) { i += 5; continue; }              // timestamp base / rebase
@@ -111,14 +110,15 @@ void parseInputReports(const uint8_t *b, size_t n) {
       // heading is relative to power-up and immune to indoor magnetic fields.
       // 0x05 rotation vector (magnetometer-fused) is parsed the same way if
       // it is ever enabled instead. Both Q14; 0x05 carries an extra accuracy word.
-      for (int k = 0; k < 4; ++k) local.q[k] = s16(b + i + 4 + 2 * k) / 16384.0f;
-      local.accuracy = b[i + 2] & 0x03;
       const int64_t acquired=esp_timer_get_time();
       if(!nextAcquisition||acquired<=0||uint64_t(acquired)<lastAcquired){i+=id==0x05?14:12;continue;}
+      for (int k = 0; k < 4; ++k) local.q[k] = s16(b + i + 4 + 2 * k) / 16384.0f;
+      local.accuracy = b[i + 2] & 0x03;
       local.acquisition_id=nextAcquisition;local.acquired_us=uint64_t(acquired);lastAcquired=local.acquired_us;
       nextAcquisition=nextAcquisition==UINT64_MAX?0:nextAcquisition+1;
-      local.seq++; local.ms = millis(); newRv = true;
+      local.seq++; local.ms = millis();
       portENTER_CRITICAL(&lock);
+      sample = local;
       ring[ringHead % RING] = local; ringHead++;
       if (ringHead - ringTail > RING) ringTail = ringHead - RING;   // overwrite oldest
       portEXIT_CRITICAL(&lock);
@@ -126,8 +126,7 @@ void parseInputReports(const uint8_t *b, size_t n) {
     }
     break;   // unknown report: stop parsing this batch rather than desynchronise
   }
-  portENTER_CRITICAL(&lock); sample = local; portEXIT_CRITICAL(&lock);
-  (void)newRv;
+
 }
 
 bool resetAndWaitInt() {
@@ -227,6 +226,8 @@ void task(void *) {
 }  // namespace
 
 bool begin(uint16_t reportMs) {
+  static bool attempted=false;static bool started=false;
+  if(attempted)return started;attempted=true;
   reportInterval = reportMs;
   pinMode(IMU_CS_PIN, OUTPUT); digitalWrite(IMU_CS_PIN, HIGH);
   pinMode(IMU_INT_PIN, INPUT_PULLUP);
@@ -235,8 +236,9 @@ bool begin(uint16_t reportMs) {
   spi.setDataMode(SPI_MODE3);   // SCK idles high between transactions
   txQueue = xQueueCreate(8, sizeof(TxPacket));
   logQueue = xQueueCreate(8, 96);
-  xTaskCreatePinnedToCore(task, "imu", 4096, nullptr, 2, nullptr, 0);
-  return true;
+  if(!txQueue||!logQueue)return false;
+  started=xTaskCreatePinnedToCore(task, "imu", 4096, nullptr, 2, nullptr, 0)==pdPASS;
+  return started;
 }
 bool online() { return isOnline; }
 void poll(TwoWire &, uint32_t) {}
@@ -244,7 +246,7 @@ void setRate(uint16_t ms) { if (ms && ms != reportInterval) { reportInterval = m
 void hold(int level) { if (txQueue) holdReset = level; }
 int  intLevel() { return digitalRead(IMU_INT_PIN); }
 bool latest(Sample &out) {
-  portENTER_CRITICAL(&lock);out=sample;bool fresh=out.seq!=lastTaken;lastTaken=out.seq;portEXIT_CRITICAL(&lock);return fresh;
+  portENTER_CRITICAL(&lock);out=sample;bool fresh=out.acquisition_id!=lastTaken;lastTaken=out.acquisition_id;portEXIT_CRITICAL(&lock);return fresh;
 }
 size_t drain(Sample *out, size_t max) {
   size_t n = 0;

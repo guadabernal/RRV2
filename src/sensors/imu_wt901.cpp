@@ -1,7 +1,7 @@
 // WitMotion WT901 over I2C on its own bus (I2C line 2, GPIO41 SDA / GPIO42 SCL
 // on the Plus carrier, ESP32 internal pull-ups, 100 kHz). Compiled only with
 // -DRRV2_IMU_WT901 (envs rrv2_wt901 / rrv2_wt901_ota); it then replaces the
-// BNO085 transport behind the same imu:: API and is polled from the main loop
+// BNO085 transport behind the same imu:: API and is polled from the acquisition owner
 // (imu::poll). Each poll reads registers 0x34..0x3F in one burst (accel, gyro,
 // mag, roll/pitch/yaw). The chip is put in 6-axis mode (no magnetometer) at
 // 100 Hz output; the fleet packet gets a quaternion built from the Euler

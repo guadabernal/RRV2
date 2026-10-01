@@ -10,6 +10,7 @@ namespace sensors {
 constexpr size_t kTagMax = 32;
 constexpr size_t kFrameRawMax = 22 + kTagMax + VL53L5CX_RESOLUTION_8X8 * 9
     + VL53L5CX_RESOLUTION_8X8 * VL53L5CX_NB_TARGET_PER_ZONE * 10;
+static_assert(kFrameRawMax<=kSampleCapacity,"complete ranging payload must fit its bounded snapshot slot");
 struct Config {
   uint8_t resolution     = VL53L5CX_RESOLUTION_8X8;  // 64
   uint8_t freq_hz        = 10;

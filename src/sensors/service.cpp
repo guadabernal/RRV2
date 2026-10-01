@@ -25,7 +25,7 @@ static bool tofOk=false, imuOk=false, sensorsActive=true;
 static bool ranging[tofm::N]={};
 static uint32_t idleSince=0,lastPoll=0,lastRetry=0,i2cHz=I2C_HZ;
 static uint32_t wireSeq[4]={};
-static uint64_t acquisitionIds[4]={},lastSampleUs[4]={},generation=1;
+static uint64_t acquisitionIds[4]={},lastSampleUs[4]={},generation=1,generationStartedUs=0;
 static std::atomic<bool> begun(false),onlineCache(false),imuOnlineCache(false),bannerPending(false);
 static std::atomic<uint32_t> sequenceCache(0),busCache(I2C_HZ),presentCache(0),appliedRate(0);
 static TaskHandle_t ownerTask=nullptr;
@@ -40,6 +40,8 @@ struct Input { bool valid=false,usb=false,legacy=false,updating=false,acquire=fa
 static Input input,ownerInput;
 struct Slot { uint8_t bytes[kSampleCapacity]; size_t size=0; SensorSample sample; SensorHealth health; uint32_t seq=0; };
 static Slot slots[4];
+// Fixed owner backing (four complete payloads), independent of reader count.
+static_assert(sizeof(slots)<=20*1024,"snapshot publication memory budget");
 static Config completedConfig;
 static uint64_t publishedGeneration=0;
 static std::atomic<bool> invalidPublication(true);
@@ -61,6 +63,7 @@ struct Command { char verb[8]={},args[97]={}; bool hasArgs=false; uint64_t ordin
   usb::SensorCommandReply reply;Config config;uint8_t state=0; // free/queued/running/done
 };
 static Command commands[4];
+static_assert(sizeof(commands)<=4*1024,"reserved command/result memory budget");
 static uint8_t commandHead=0,commandCount=0;
 static uint64_t nextOrdinal=1;
 static bool ordinalsExhausted=false;
@@ -144,8 +147,8 @@ static bool applySensorConfigTo(SparkFun_VL53L5CX &tof) {
 // later validation math (a cached freq_hz=0 would make integCeiling() divide
 // by zero and panic-reboot the board). Invalid read-backs keep the previous
 // cached value and log loudly.
-static bool refreshConfigFromSensor() {
-  Config next=cfg;
+static bool readConfig(SparkFun_VL53L5CX &tof,Config &applied) {
+  Config next=applied;
   const uint8_t resolution=tof.getResolution(),freq=tof.getRangingFrequency(),sharp=tof.getSharpenerPercent();
   const auto order=tof.getTargetOrder();const auto mode=tof.getRangingMode();
   const uint32_t integration=tof.getIntegrationTime();
@@ -156,8 +159,9 @@ static bool refreshConfigFromSensor() {
   next.resolution=resolution;next.freq_hz=freq;next.sharpener=sharp;
   next.target_order=order==SF_VL53L5CX_TARGET_ORDER::STRONGEST;
   next.ranging_mode=mode==SF_VL53L5CX_RANGING_MODE::AUTONOMOUS;
-  next.integration_ms=uint8_t(integration>255?255:integration);cfg=next;return true;
+  next.integration_ms=uint8_t(integration>255?255:integration);applied=next;return true;
 }
+static bool refreshConfigFromSensor(){return readConfig(tof,cfg);}
 static bool commandTouched=false;
 
 // -- the config dance ------------------------------------------------------
@@ -178,8 +182,9 @@ static bool ownerStop() {
 static bool ownerStart() {
   const bool valid=refreshConfigFromSensor();
   const bool started=tof.startRanging();
-  ranging[0]=valid&&started;
-  if (!valid || !started) {
+  const bool idleRestored=sensorsActive||(started&&tof.stopRanging()&&tof.setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP));
+  ranging[0]=valid&&started&&sensorsActive;
+  if (!valid || !started || !idleRestored) {
     tofOk = false;
     queueLog("cfg: startRanging FAILED after config change — sensor OFFLINE (BANNER shows sensor_online=0)");
     return false;
@@ -195,13 +200,18 @@ static void copyMirror(const Config &value){
   const bool on=reported.led_on,blink=reported.led_blink;const uint8_t duty=reported.led_duty_cmd;
   reported=value;reported.led_on=on;reported.led_blink=blink;reported.led_duty_cmd=duty;
 }
+static void markBoundary(){
+  const int64_t at=esp_timer_get_time();
+  generationStartedUs=at>0?uint64_t(at):UINT64_MAX;
+}
 static bool publishBoundary(){
   TryGuard guard(publicationLock);if(!guard.held)return false;
   for(unsigned i=0;i<4;++i){slots[i].size=0;slots[i].health.kind=i==3?SampleKind::imu:SampleKind::tof;
     slots[i].health.sensor_id=i==3?0:uint8_t(i);slots[i].health.last_good_us={};
     slots[i].health.failures=failures[i];
-    slots[i].health.state=(i==3?imuOk:(i<tofm::N&&tofFleet.present[i]))?(i!=3&&!tofOk?SensorState::failed:SensorState::starting):SensorState::absent;
+    slots[i].health.state=(i==3?imuOk:(i<tofm::N&&tofFleet.present[i]))?(i!=3&&(!tofOk||(sensorsActive&&!ranging[i]))?SensorState::failed:SensorState::starting):SensorState::absent;
   }
+  imuPending.store(false);imuPublished={};
   publishedGeneration=generation;completedConfig=cfg;
   invalidPublication.store(false,std::memory_order_release);return true;
 }
@@ -289,8 +299,8 @@ static void processCommand(){
       else {ack("ERR usage: IMURST LOW|HIGH|RUN");valid=false;}
       if(valid){char b[80];snprintf(b,sizeof(b),"ACK IMURST %s int=%d",a,imu::intLevel());ackOk(b);}
     }
-    if(c.reply.success)++generation;
-    else if(commandTouched){tofOk=false;ranging[0]=false;increment(failures[0]);}
+    if(c.reply.success){++generation;markBoundary();}
+    else if(commandTouched){++generation;markBoundary();tofOk=false;ranging[0]=false;increment(failures[0]);}
     else invalidPublication.store(false,std::memory_order_release);
     c.config=cfg;currentReply=nullptr;executed=true;
     onlineCache.store(tofOk);appliedRate.store(tofOk?cfg.freq_hz:0);
@@ -303,20 +313,21 @@ static void failSample(unsigned i){
   increment(failures[i]);TryGuard guard(publicationLock);if(!guard.held)return;
   slots[i].health.state=SensorState::failed;slots[i].health.failures=failures[i];
 }
-static void publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t seq,uint64_t at,uint64_t driverId=0){
-  if(!at||at<lastSampleUs[i]||size>kSampleCapacity||acquisitionIds[i]==UINT64_MAX||(driverId&&driverId<=acquisitionIds[i])){failSample(i);return;}
+static bool publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t seq,uint64_t at,uint64_t driverId=0){
+  if(!at||at<lastSampleUs[i]||size>kSampleCapacity||acquisitionIds[i]==UINT64_MAX||(driverId&&driverId<=acquisitionIds[i])){failSample(i);return false;}
   // ID belongs to actual acquisition, even if a busy reader forces coalescing.
   const uint64_t id=driverId?driverId:acquisitionIds[i]+1;acquisitionIds[i]=id;lastSampleUs[i]=at;
-  TryGuard guard(publicationLock);if(!guard.held){increment(losses[i]);return;}
-  if(invalidPublication.load()||publishedGeneration!=generation){increment(losses[i]);return;}
+  TryGuard guard(publicationLock);if(!guard.held){increment(losses[i]);return false;}
+  if(invalidPublication.load()||publishedGeneration!=generation){increment(losses[i]);return false;}
   Slot &s=slots[i];if(s.size)increment(losses[i]);memcpy(s.bytes,bytes,size);s.size=size;s.seq=seq;
   s.sample.kind=i==3?SampleKind::imu:SampleKind::tof;s.sample.sensor_id=i==3?0:uint8_t(i);
   s.sample.acquisition_id=id;s.sample.acquired_us=at;s.sample.coalesced=losses[i];
-  s.health.state=SensorState::ready;s.health.last_good_us={true,at};s.health.failures=failures[i];
+  s.health.state=SensorState::ready;s.health.last_good_us={true,at};s.health.failures=failures[i];return true;
 }
 static Config tofConfig[tofm::N];
 static void initializeTof(uint32_t timeout){
-  invalidPublication.store(true);onlineCache.store(false);
+  invalidPublication.store(true);onlineCache.store(false);appliedRate.store(0);
+  if(generation==UINT64_MAX){tofOk=false;return;}
   tofFleet.bus[0]->setClock(I2C_HZ_FALLBACK);
   auto result=tofm::assignAll(tofFleet,driverLog,timeout,true);
   tofFleet.bus[0]->setClock(i2cHz);
@@ -325,8 +336,9 @@ static void initializeTof(uint32_t timeout){
   if(tofOk){
     for(unsigned attempt=0;attempt<2;++attempt){bool all=true;
       for(int i=0;i<tofm::N;++i){ranging[i]=false;if(!tofFleet.present[i])continue;
-        bool ok=applySensorConfigTo(tofFleet.sensor[i]);if(i==0)ok=refreshConfigFromSensor()&&ok;
-        ok=tofFleet.sensor[i].startRanging()&&ok;ranging[i]=ok;all=all&&ok;tofConfig[i]=cfg;
+        bool ok=applySensorConfigTo(tofFleet.sensor[i]);Config applied=cfg;
+        ok=readConfig(tofFleet.sensor[i],applied)&&ok;if(ok){tofConfig[i]=applied;if(i==0)cfg=applied;}
+        ok=tofFleet.sensor[i].startRanging()&&ok;ranging[i]=ok;all=all&&ok;if(!ok)increment(failures[i]);
       }
       if(all||i2cHz==I2C_HZ_FALLBACK)break;i2cHz=I2C_HZ_FALLBACK;tofFleet.bus[0]->setClock(i2cHz);
     }
@@ -335,10 +347,10 @@ static void initializeTof(uint32_t timeout){
   // Bring-up starts every present sensor; reapply the retained idle state on
   // this same owner before consumers can observe completion.
   if(!sensorsActive&&tofOk)for(int i=0;i<tofm::N;++i)if(ranging[i]){
-    bool stopped=tofFleet.sensor[i].stopRanging();if(stopped)tofFleet.sensor[i].setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP);ranging[i]=false;
+    bool stopped=tofFleet.sensor[i].stopRanging();bool slept=stopped&&tofFleet.sensor[i].setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP);if(!slept)increment(failures[i]);ranging[i]=false;
   }
   busCache.store(i2cHz);onlineCache.store(tofOk);appliedRate.store(tofOk?cfg.freq_hz:0);bannerPending.store(true);
-  lastRetry=millis();if(generation!=UINT64_MAX)++generation;else tofOk=false;
+  lastRetry=millis();++generation;markBoundary();
 }
 static void ownerPower(){
   if(!ownerInput.valid||ownerInput.updating)return;
@@ -352,7 +364,7 @@ static void ownerPower(){
     bool ok=want?(s.setPowerMode(SF_VL53L5CX_POWER_MODE::WAKEUP)&&s.startRanging()):(s.stopRanging()&&s.setPowerMode(SF_VL53L5CX_POWER_MODE::SLEEP));
     ranging[i]=want&&ok;if(ranging[i])++resumed;if(!ok)failSample(i);
   }
-  if(want&&present&&!resumed){tofOk=false;onlineCache.store(false);}
+  if(want&&present&&!resumed){tofOk=false;onlineCache.store(false);appliedRate.store(0);}
   if(imuOk)imu::setRate(want?IMU_REPORT_MS:IMU_IDLE_REPORT_MS);
 }
 static void acquireTof(){
@@ -363,7 +375,8 @@ static void acquireTof(){
     if(!ranging[i]||!tofFleet.sensor[i].isDataReady())continue;
     if(!tofFleet.sensor[i].getRangingData(&results)){failSample(i);continue;}
     const int64_t at=esp_timer_get_time();uint8_t state=0,transition=0,duty=0;
-    usb::captureFrameLed(state,transition,duty);
+    if(i==0)usb::captureFrameLed(state,transition,duty);
+    else duty=usb::commandedLedDuty();
     Config captured=i==0?cfg:tofConfig[i];captured.led_duty_cmd=duty;
     if(i!=0){state=0;transition=0;}
     uint32_t seq=wireSeq[i]++;size_t length=buildPayload(captured,bytes,results,seq,state,transition);
@@ -376,17 +389,26 @@ static void ownerImu(){
   if(imuOk&&!ownerInput.updating)imu::poll(Wire1,100000);
 #endif
   for(unsigned i=0;i<8;++i){const char *m=imu::takeLog();if(!m)break;queueLog("imu: %s",m);}
-  const bool on=imu::online();imuOnlineCache.store(on);if(!on)return;
+  const bool on=imu::online();imuOnlineCache.store(on);
+  if(!on){TryGuard guard(publicationLock);if(guard.held&&slots[3].health.last_good_us.present)slots[3].health.state=SensorState::stale;return;}
   imu::Sample batch[32];size_t count=imu::drain(batch,32);
   // Consume a bounded second ring batch to coalesce legacy collaborators too.
   imu::Sample last;if(count)last=batch[count-1];
   size_t more=imu::drain(batch,32);if(more)last=batch[more-1];if(!count&&!more)return;
-  {TryGuard guard(publicationLock);if(guard.held){imuPublished=last;imuPending.store(true);}}
-  // Driver acquisition proof is distinct from a wrapping legacy millisecond field.
-  if(!last.acquired_us||!last.acquisition_id)return;
+  // Independent SPI acquisition may still have an observation queued from the
+  // previous generation. Equal clock ticks cannot establish post-boundary order.
+  if(last.acquired_us&&last.acquired_us<=generationStartedUs){increment(losses[3]);return;}
+  // Only the historical both-zero collaborator is forwarded without proof.
+  // Partial metadata is malformed, not permission to enter the legacy path.
+  if(!last.acquired_us&&!last.acquisition_id){
+    TryGuard guard(publicationLock);if(guard.held&&!invalidPublication.load()){imuPublished=last;imuPending.store(true);}return;
+  }
+  if(!last.acquired_us||!last.acquisition_id){failSample(3);return;}
   uint8_t bytes[45];size_t o=0;putU32(bytes,o,last.seq);
   memcpy(bytes+o,last.q,16);o+=16;memcpy(bytes+o,last.gyro,12);o+=12;memcpy(bytes+o,last.accel,12);o+=12;bytes[o++]=last.accuracy;
-  publishSample(3,bytes,o,last.seq,last.acquired_us,last.acquisition_id);
+  if(publishSample(3,bytes,o,last.seq,last.acquired_us,last.acquisition_id)){
+    TryGuard guard(publicationLock);if(guard.held){imuPublished=last;imuPending.store(true);}
+  }
 }
 static void owner(void *){
 #ifdef RRV2_PIN_PATTERN
@@ -410,7 +432,7 @@ static void owner(void *){
     {TryGuard guard(inputLock);if(guard.held)ownerInput=input;}
     if(invalidPublication.load()&&!publishBoundary()){vTaskDelay(1);continue;}
     processCommand();ownerPower();ownerImu();acquireTof();
-    const bool retry=recoveryRequested.exchange(0)!=0;
+    const bool retry=!ownerInput.updating&&recoveryRequested.exchange(0)!=0;
     if(!ownerInput.updating&&(retry||(!tofOk&&uint32_t(millis()-lastRetry)>=3000))){
       lastRetry=millis();if(RRV2_HAS_TOF&&(retry||tofm::anySensor(tofFleet)))initializeTof(500);
     }
@@ -427,7 +449,7 @@ static void publishInput(bool enableAcquisition=false){
   TryGuard guard(inputLock);if(guard.held){next.acquire=input.acquire||enableAcquisition;input=next;}
 }
 void begin(){
-  if(begun.exchange(true))return;
+  static bool attempted=false;if(attempted)return;attempted=true;begun.store(true);
   demand_detail::table().rate=[](){return uint16_t(appliedRate.load());};
   logQueue=xQueueCreate(48,120);
   if(!logQueue||xTaskCreatePinnedToCore(owner,"acquisition",8192,nullptr,1,&ownerTask,1)!=pdPASS){begun.store(false);onlineCache.store(false);}

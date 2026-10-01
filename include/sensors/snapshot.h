@@ -12,6 +12,8 @@ struct SensorSample {
   uint64_t acquisition_id = 0, acquired_us = 0;
   protocol::Optional<protocol::Stamp> stamp = {};
   protocol::Bytes payload = {};
+  // Saturating overwritten-publication/contended-publication count; readers
+  // are independent, so this is not a per-reader transport loss count.
   uint32_t coalesced = 0;
 };
 struct SensorHealth {
