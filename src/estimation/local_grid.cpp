@@ -27,6 +27,44 @@ bool delta(int32_t a, int32_t b, int64_t &out) {
   out = raw < 0x80000000u ? int64_t(raw) : int64_t(raw)-0x100000000LL;
   return true;
 }
+uint16_t u16(const uint8_t *p) { return uint16_t(p[0]) | uint16_t(p[1])<<8; }
+uint32_t u32(const uint8_t *p) { return uint32_t(p[0]) | uint32_t(p[1])<<8 | uint32_t(p[2])<<16 | uint32_t(p[3])<<24; }
+bool observationValid(const LocalObservation &m) {
+  return protocol::valid(m.boot) && revisionValid(m.revision) && m.generation && m.acquisition_id && m.acquired_us;
+}
+}
+
+bool decodeTof(uint8_t sensor,protocol::Bytes body,const LocalObservation &meta,DecodedTof &out) {
+  if(sensor>=3 || !observationValid(meta) || !body.data || body.size<22 || body.size>3190) return false;
+  const uint8_t *p=body.data;
+  if(p[0]!=1 || p[1]!=1 || (p[11]!=16 && p[11]!=64) || p[12]<1 || p[12]>4 || p[21]>32) return false;
+  const size_t zones=p[11],targets=p[12],tag=p[21];
+  if(body.size!=22+tag+zones*9+zones*targets*10) return false;
+  DecodedTof next{};next.observation=meta;next.sensor_id=sensor;
+  next.wire_sequence=u32(p+2);next.serialized_ms=u32(p+6);
+  next.silicon_temp=int8_t(p[10]<128 ? int(p[10]):int(p[10])-256);
+  next.resolution=p[11];next.targets_per_zone=p[12];next.led_state=p[13];next.led_duty=p[14];next.led_transition=p[15];
+  next.sharpener=p[16];next.target_order=p[17];next.ranging_mode=p[18];next.integration_ms=p[19];next.ranging_freq=p[20];
+  next.tag_size=uint8_t(tag);memcpy(next.tag,p+22,tag);
+  size_t at=22+tag;
+  for(size_t z=0;z<zones;++z,at+=9) {next.zones[z].ambient=u32(p+at);next.zones[z].spads=u32(p+at+4);next.zones[z].targets_detected=p[at+8];}
+  for(size_t z=0;z<zones;++z) for(size_t t=0;t<targets;++t,at+=10) {
+    auto &target=next.zones[z].targets[t];target.signal=u32(p+at);target.sigma=u16(p+at+4);
+    const uint16_t raw=u16(p+at+6);target.distance_mm=int16_t(raw<32768 ? int32_t(raw):int32_t(raw)-65536);
+    target.status=p[at+8];target.reflectance=p[at+9];
+  }
+  out=next;return true;
+}
+
+bool project(const TofGeometry &geometry,uint8_t expected,const DecodedTof &frame,Ray *out,size_t capacity,size_t &count) {
+  if(expected>=3 || frame.sensor_id!=expected || !observationValid(frame.observation) ||
+     (frame.resolution!=16 && frame.resolution!=64) || frame.resolution!=size_t(geometry.rows)*geometry.rows ||
+     frame.targets_per_zone<1 || frame.targets_per_zone>4 || frame.tag_size>32) return false;
+  int16_t mm[64];uint8_t status[64];
+  for(unsigned z=0;z<frame.resolution;++z) {
+    mm[z]=frame.zones[z].targets[0].distance_mm;status[z]=frame.zones[z].targets[0].status;
+  }
+  return project(geometry,mm,status,frame.resolution,out,capacity,count);
 }
 
 bool project(const TofGeometry &g, const int16_t *mm, const uint8_t *st, size_t zones,
@@ -110,6 +148,13 @@ bool LocalOdometry::poseAt(uint64_t t, protocol::Pose2 &out) const {
     return true;
   }
   return false;
+}
+bool LocalOdometry::snapshot(uint64_t now,LocalEstimate &out) const {
+  if(!anchored_) return false;
+  LocalEstimate next{};next.observation=last_.meta;next.odom_epoch=epoch_;next.pose=pose_;
+  next.status=gap_ ? LocalStatus::gap:LocalStatus::uncertain;
+  if(now>=last_.meta.acquired_us) next.age_us={true,now-last_.meta.acquired_us};
+  out=next;return true;
 }
 
 size_t LocalGrid::requiredBytes(uint16_t w,uint16_t h) {
@@ -201,6 +246,8 @@ bool LocalGrid::snapshot(uint64_t now,GridSnapshot &out) const {
   GridSnapshot copy{}; copy.cells=out.cells; copy.capacity=out.capacity; copy.boot=boot_; copy.revision=revision_;
   copy.grid_revision=grid_revision_; copy.odom_epoch=odom_epoch_; copy.generation=generation_; copy.acquired_us=newest_us_; copy.oldest_us=oldest_us_;
   copy.origin={origin_x_,origin_y_,0}; copy.resolution_m=config_.resolution_m; copy.width=config_.width; copy.height=config_.height;
+  copy.status=LocalStatus::uncertain;copy.age_us={true,now-newest_us_};
+  for(unsigned i=0;i<3;++i) if(ids_[i]) copy.observations[i]={true,{boot_,revision_,generation_,ids_[i],times_[i]}};
   memcpy(copy.cells,cells_,n); out=copy; return true;
 }
 } // namespace estimation

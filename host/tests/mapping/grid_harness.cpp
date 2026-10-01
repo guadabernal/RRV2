@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <new>
 #include <limits>
+#include <type_traits>
+static_assert(std::is_trivially_copyable<estimation::GridSnapshot>::value,"detached grid value");
+static_assert(std::is_trivially_copyable<estimation::DecodedTof>::value,"detached decoded value");
 static bool noHeap=false;
 void *operator new(size_t n) { assert(!noHeap); if(auto p=malloc(n)) return p; throw std::bad_alloc(); }
 void *operator new[](size_t n) { return ::operator new(n); }
@@ -46,12 +49,56 @@ void projectMode() {
   size_t count=99; assert(project(g,mm,st,rows*rows,rays,64,count));
   printf("%zu\n",count);for(size_t i=0;i<count;++i) printf("%.17g %.17g %.17g %.17g %u\n",rays[i].origin_x,rays[i].origin_y,rays[i].hit_x,rays[i].hit_y,rays[i].occupied_increment);
 }
+void decodeMode(bool projection) {
+  unsigned sensor,rows;assert(scanf("%u %u",&sensor,&rows)==2);
+  static uint8_t bytes[4097];size_t size=0;unsigned value;
+  while(scanf("%x",&value)==1) {assert(size<sizeof(bytes)&&value<=255);bytes[size++]=uint8_t(value);}
+  DecodedTof out{};out.wire_sequence=123;DecodedTof before=out;noHeap=true;
+  if(!decodeTof(uint8_t(sensor),{bytes,size},meta(),out)) {assert(!memcmp(&out,&before,sizeof(out)));puts("invalid");return;}
+  if(projection){
+    TofGeometry g{};g.rows=uint8_t(rows);g.horizontal_sign=g.vertical_sign=1;g.horizontal_fov=.8;g.vertical_fov=.4;
+    g.max_range=4;g.scale=1;g.rotation[0]=g.rotation[4]=g.rotation[8]=1;
+    Ray rays[64];size_t n=123;
+    if(!project(g,uint8_t(sensor),out,rays,64,n)){assert(n==123);puts("invalid");return;}
+    printf("%zu\n",n);for(size_t i=0;i<n;++i)printf("%.17g %.17g %.17g %.17g %u\n",rays[i].origin_x,rays[i].origin_y,rays[i].hit_x,rays[i].hit_y,rays[i].occupied_increment);
+    return;
+  }
+  printf("%u %u %u %d %u %u %u %u %u %u %u %u %u %u %u\n",out.sensor_id,out.wire_sequence,out.serialized_ms,int(out.silicon_temp),out.resolution,out.targets_per_zone,out.led_state,out.led_duty,out.led_transition,out.sharpener,out.target_order,out.ranging_mode,out.integration_ms,out.ranging_freq,out.tag_size);
+  for(unsigned i=0;i<out.tag_size;++i)printf("%02x",out.tag[i]);puts("");
+  for(unsigned z=0;z<out.resolution;++z){auto &zone=out.zones[z];printf("%u %u %u",zone.ambient,zone.spads,zone.targets_detected);
+    for(unsigned t=0;t<out.targets_per_zone;++t){auto &v=zone.targets[t];printf(" %u %u %d %u %u",v.signal,v.sigma,int(v.distance_mm),v.status,v.reflectance);}puts("");}
+  assert(out.observation.acquisition_id==1&&out.observation.acquired_us==1000&&out.observation.boot.boot_id==8);
+  memset(bytes,0,sizeof(bytes));assert(out.wire_sequence==UINT32_MAX); // detached from input
+}
 int main(int argc,char **argv) {
   assert(argc==2);const char *s=argv[1];
   if(!strcmp(s,"odom")) {odomMode();return 0;}
   if(!strcmp(s,"project")) {projectMode();return 0;}
+  if(!strcmp(s,"decode")||!strcmp(s,"decoded_project")) {decodeMode(!strcmp(s,"decoded_project"));return 0;}
   noHeap=true;
-  if(!strcmp(s,"unknown")) {
+  if(!strcmp(s,"decode_bounds")) {
+    static uint8_t body[3191]{};body[0]=body[1]=1;body[11]=64;body[12]=4;body[21]=32;
+    DecodedTof out{};out.wire_sequence=77;auto before=out;
+    for(size_t size=0;size<3190;++size){assert(!decodeTof(0,{body,size},meta(),out));assert(!memcmp(&out,&before,sizeof(out)));}
+    assert(!decodeTof(0,{body,3191},meta(),out));assert(!decodeTof(0,{nullptr,3190},meta(),out));
+    for(unsigned bad=0;bad<7;++bad){auto m=meta();switch(bad){case 0:m.boot.robot_id=0;break;case 1:m.boot.boot_id=0;break;case 2:m.revision.active_hash={};break;case 3:m.revision.config_epoch=0;break;case 4:m.generation=0;break;case 5:m.acquisition_id=0;break;case 6:m.acquired_us=0;break;}
+      assert(!decodeTof(0,{body,3190},m,out));assert(!memcmp(&out,&before,sizeof(out)));}
+    auto original=meta(UINT64_MAX,UINT64_MAX);assert(decodeTof(2,{body,3190},original,out));assert(out.observation.acquisition_id==UINT64_MAX&&out.observation.acquired_us==UINT64_MAX);
+    TofGeometry g{};Ray rays[64]{};size_t n=99;assert(!project(g,1,out,rays,64,n)&&n==99);
+  } else if(!strcmp(s,"metadata")) {
+    LocalEstimate unknown{};GridSnapshot unconfigured{};assert(unknown.status==LocalStatus::unconfigured&&!unknown.age_us.present&&unconfigured.status==LocalStatus::unconfigured&&!unconfigured.age_us.present);
+    LocalOdometry odom;assert(odom.reset({7,8},revision(),1,wheels()));unknown.odom_epoch=123;auto before=unknown;
+    assert(!odom.snapshot(1000,unknown)&&!memcmp(&unknown,&before,sizeof(unknown)));
+    assert(odom.observe(enc(1,1000,0,0),1000)==OdomResult::accepted);assert(odom.snapshot(1200,unknown));
+    assert(unknown.status==LocalStatus::uncertain&&unknown.age_us.present&&unknown.age_us.value==200&&unknown.observation.acquired_us==1000);
+    assert(odom.snapshot(999,unknown)&&!unknown.age_us.present&&unknown.observation.acquired_us==1000);
+    assert(odom.observe(enc(2,2000,INT32_MIN,0),2000)==OdomResult::gap);assert(odom.snapshot(2000,unknown)&&unknown.status==LocalStatus::gap&&unknown.observation.acquisition_id==1);
+    Fixture f;f.add(8,1000,0);f.add(4,2000,2);auto snap=f.snap(2100);
+    assert(snap.status==LocalStatus::uncertain&&snap.age_us.present&&snap.age_us.value==100);
+    assert(snap.observations[0].present&&snap.observations[0].value.acquisition_id==8&&snap.observations[0].value.acquired_us==1000);
+    assert(!snap.observations[1].present&&snap.observations[2].present&&snap.observations[2].value.acquisition_id==4);
+    assert(snap.observations[2].value.generation==1&&snap.observations[2].value.boot.boot_id==8);
+  } else if(!strcmp(s,"unknown")) {
     Fixture f;GridSnapshot out{};out.cells=f.copy;out.capacity=256;out.grid_revision=77;
     auto before=out;assert(!f.grid.snapshot(1000,out));assert(!memcmp(&before,&out,sizeof(out)));for(auto v:f.copy) assert(v==42);
     assert(f.grid.integrate(0,meta(),nullptr,0,{},1000));f.snap();for(auto v:f.copy) assert(v==-1);

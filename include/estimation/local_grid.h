@@ -14,6 +14,14 @@ struct LocalObservation {
   protocol::Revision revision;
   uint64_t generation, acquisition_id, acquired_us;
 };
+enum class LocalStatus : uint8_t { unconfigured, uncertain, gap, ready };
+struct LocalEstimate {
+  LocalObservation observation{};
+  uint64_t odom_epoch = 0;
+  protocol::Pose2 pose{};
+  protocol::Optional<uint64_t> age_us{};
+  LocalStatus status = LocalStatus::unconfigured;
+};
 struct GridSnapshot {
   int8_t *cells = nullptr;
   size_t capacity = 0;
@@ -24,7 +32,37 @@ struct GridSnapshot {
   protocol::Pose2 origin{};
   double resolution_m = 0;
   uint16_t width = 0, height = 0;
+  LocalStatus status = LocalStatus::unconfigured;
+  protocol::Optional<uint64_t> age_us{};
+  // Last accepted original observation per physical A/B/C stream, including
+  // empty frames. A missing entry is unknown, not acquisition zero or fresh.
+  protocol::Optional<LocalObservation> observations[3]{};
 };
+struct TofTarget {
+  uint32_t signal;
+  uint16_t sigma;
+  int16_t distance_mm;
+  uint8_t status, reflectance;
+};
+struct TofZone { uint32_t ambient, spads; uint8_t targets_detected; TofTarget targets[4]; };
+struct DecodedTof {
+  LocalObservation observation{};
+  uint32_t wire_sequence = 0, serialized_ms = 0;
+  uint8_t sensor_id = 0, resolution = 0, targets_per_zone = 0;
+  int8_t silicon_temp = 0;
+  uint8_t led_state = 0, led_duty = 0, led_transition = 0, sharpener = 0;
+  uint8_t target_order = 0, ranging_mode = 0, integration_ms = 0, ranging_freq = 0;
+  uint8_t tag_size = 0, tag[32]{};
+  TofZone zones[64]{};
+};
+static_assert(sizeof(DecodedTof)<=4096,"bounded decoded ranging storage");
+// SensorSnapshot carries the 22-byte legacy body WITHOUT a fleet slot prefix.
+// The caller supplies its captured slot/local metadata, never derives those
+// from wrapping wire sequence or serialization millis. Structure matches the
+// host decoder; opaque driver diagnostic/status/tag bytes are preserved as-is.
+// Validating length covers ALL targets, including those unused by projection.
+// False leaves the detached output untouched; no input view is retained.
+bool decodeTof(uint8_t sensor_id, protocol::Bytes body, const LocalObservation &, DecodedTof &out);
 struct Ray {
   double origin_x, origin_y, hit_x, hit_y;
   uint8_t occupied_increment; // 10 (status 5), 5 (status 9).
@@ -42,6 +80,8 @@ struct TofGeometry {
 bool project(const TofGeometry &, const int16_t *millimetres,
              const uint8_t *status, size_t zones, Ray *out, size_t capacity,
              size_t &count);
+bool project(const TofGeometry &, uint8_t expected_sensor, const DecodedTof &,
+             Ray *out, size_t capacity, size_t &count);
 
 struct WheelGeometry {
   double metres_per_left_tick, metres_per_right_tick, track_m;
@@ -62,6 +102,9 @@ class LocalOdometry {
   // their time bracket. This is a bounded interpolation model, not physical
   // uncertainty evidence; dropped history and extrapolation remain unavailable.
   bool poseAt(uint64_t acquired_us, protocol::Pose2 &out) const;
+  // Original last accepted observation, never reset-time invented acquisition.
+  // Pure mathematics can report uncertain/gap, never calibrated ready.
+  bool snapshot(uint64_t now_us, LocalEstimate &out) const;
   bool usable() const { return anchored_ && !gap_; }
   uint64_t epoch() const { return epoch_; }
  private:

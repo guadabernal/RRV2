@@ -9,6 +9,7 @@ from pathlib import Path
 import random
 import shutil
 import subprocess
+import struct
 from types import SimpleNamespace
 
 import pytest
@@ -16,8 +17,9 @@ import pytest
 from rrv2.config.schema import canonical_bytes
 from rrv2.config.snapshot import ConfigSnapshot
 from rrv2.estimation.odometry import Odometry
-from rrv2.mapping.geometry import geometry_from_snapshot
+from rrv2.mapping.geometry import Geometry, SensorGeometry, geometry_from_snapshot
 from rrv2.protocol.types import Revision
+import fleet_protocol
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -27,7 +29,7 @@ def kernel(tmp_path_factory):
     compiler = shutil.which('clang++')
     assert compiler, 'clang++ is required for native sanitizer tests'
     binary = tmp_path_factory.mktemp('local-grid') / 'grid'
-    subprocess.run([compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror',
+    subprocess.run([compiler, '-std=c++11', '-Wall', '-Wextra', '-Werror',
                     '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-g',
                     '-I', str(ROOT / 'include'), str(ROOT / 'src/estimation/local_grid.cpp'),
                     str(Path(__file__).with_name('grid_harness.cpp')), '-o', str(binary)],
@@ -43,7 +45,7 @@ def run(kernel, case, text=''):
 @pytest.mark.parametrize('case', ['unknown', 'rays', 'roll', 'clipped', 'aging',
                                  'batch_atomic', 'fences', 'memory', 'config_reset', 'maximum', 'exhaustion',
                                  'odom_gap', 'odom_jump', 'odom_half', 'odom_history',
-                                 'odom_wrap', 'odom_invalid', 'project_atomic'])
+                                 'odom_wrap', 'odom_invalid', 'project_atomic', 'decode_bounds', 'metadata'])
 def test_native_sanitized_boundaries(kernel, case):
     run(kernel, case)
 
@@ -107,3 +109,68 @@ def test_memory_accounting_includes_owner_and_both_backings(kernel):
     print(f'grid owner={owner}, odometry history owner={odometry}, max grid+two buffers={total} bytes')
     assert total == owner + 2*256*256
     assert owner < 1024 and odometry < 2048
+
+
+def ranging_body(rows=8, targets=4, tag=b'calibrated-test'):
+    zones = rows*rows
+    header = struct.pack('<BBIIbBBBBBBBBBBB', 1, 1, 2**32-1, 23, -128,
+                         zones, targets, 0, 255, 1, 4, 1, 0, 10, 10, len(tag))
+    zone_bytes = b''.join(struct.pack('<IIB', 2**32-1-z, 0x10203040+z, z % (targets+1))
+                          for z in range(zones))
+    target_bytes = b''.join(struct.pack('<IHhBB', 0xfedcba98-z*targets-t, 65535-z,
+                                       (700+z*5 if t == 0 else -32768 if t == 1 else 32767),
+                                       (5 if z % 3 == 0 else 9 if z % 3 == 1 else 0) if t == 0 else 5,
+                                       (z+t)%256)
+                            for z in range(zones) for t in range(targets))
+    return header + tag + zone_bytes + target_bytes
+
+
+def decoded(kernel, body, slot=0, rows=8, mode='decode'):
+    return run(kernel, mode, f'{slot} {rows}\n'+body.hex(' ')).splitlines()
+
+
+@pytest.mark.parametrize('rows', [4, 8])
+@pytest.mark.parametrize('targets', [1, 2, 3, 4])
+@pytest.mark.parametrize('slot', [0, 1, 2])
+def test_full_native_body_matches_actual_host_decoder(kernel, rows, targets, slot):
+    body = ranging_body(rows, targets, b'\xc2\xb5-case')
+    expected = fleet_protocol.unpack_tof(bytes([slot])+body)
+    result = decoded(kernel, body, slot, rows)
+    header = list(map(int, result[0].split()))
+    fields = ['seq', 'esp_millis', 'silicon_temp', 'resolution', 'targets_per_zone', 'led_state',
+              'led_duty', 'led_transition', 'sharpener', 'target_order', 'ranging_mode',
+              'integration_ms', 'ranging_freq']
+    assert header == [slot, *(expected[k] for k in fields), len(expected['tag'].encode())]
+    assert bytes.fromhex(result[1]).decode() == expected['tag']
+    for z, line in enumerate(result[2:]):
+        assert list(map(int, line.split())) == [expected[k][z] for k in ('amb', 'spads', 'ntgt')] + [
+            expected[k][z][t] for t in range(targets) for k in ('sig', 'sigma', 'dist', 'status', 'refl')]
+    sensor = SensorGeometry('A', slot, (0, 0, 0), ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+                            rows, 'column', 1, 1, .8, .4, 0, 4, 1, 0, 0)
+    rays = Geometry(None, (sensor,)).project(expected)  # pure oracle, no config/readiness claim
+    projected = decoded(kernel, body, slot, rows, 'decoded_project')
+    assert int(projected[0]) == len(rays)
+    for line, ray in zip(projected[1:], rays):
+        assert list(map(float, line.split())) == pytest.approx([*ray.origin[:2], *ray.hit[:2], ray.weight*10], abs=2e-13)
+
+
+@pytest.mark.parametrize('change', [lambda b: b[:21], lambda b: b[:-1], lambda b: b+b'\0',
+                                  lambda b: b'\2'+b[1:], lambda b: b[:1]+b'\2'+b[2:],
+                                  lambda b: b[:11]+b'\x20'+b[12:], lambda b: b[:12]+b'\0'+b[13:],
+                                  lambda b: b[:12]+b'\5'+b[13:], lambda b: b[:21]+b'\x21'+b[22:]])
+def test_malformed_native_body_rejected_like_host_unchanged(kernel, change):
+    body = change(ranging_body())
+    with pytest.raises(fleet_protocol.WireError):
+        fleet_protocol.unpack_tof(b'\0'+body)
+    assert decoded(kernel, body) == ['invalid']
+
+
+def test_native_slot_shape_and_opaque_tag_semantics(kernel):
+    body = ranging_body(tag=b'\xff\x00'+b'a'*30)
+    expected = fleet_protocol.unpack_tof(b'\2'+body)
+    assert expected['tag'].startswith('\ufffd\x00')
+    assert bytes.fromhex(decoded(kernel, body, 2)[1]) == body[22:54]
+    with pytest.raises(fleet_protocol.WireError):
+        fleet_protocol.unpack_tof(b'\3'+body)
+    assert decoded(kernel, body, 3) == ['invalid']
+    assert decoded(kernel, body, rows=4, mode='decoded_project') == ['invalid']
