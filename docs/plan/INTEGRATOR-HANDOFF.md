@@ -7,7 +7,7 @@ Re-read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card 
 - plan/setup is merged. All16 foundation cards done: T01a, T02a, T02b, T02c, T02d, T02e, T02f, T03a, T21a, T02h, T02i, T02j, T02k, T02l, T02m, T02g. Each was independently reviewed, rebased, fully tested and built for all12 environments, ownership checked, merged and annotated; clean worktree removed and lease released afterward. Task branches remain for provenance.
 - Latest accepted source T04a15570c3d931d565f5baea765dab55524ed0b23cc: **691 host tests passed**,16 warnings; all12 firmware builds. Gate logs are docs/plan/integration/<TaskID>.json. Foundation gate T02g previously passed552 tests.
 - T01a and T02m each used one failed-review documentation correction and passed. Other accepted cards had no failed submitted-review cycle. Resolved ownership requests: T02a production source filter; T03a jsonschema dependency. No unresolved foundation requests; see active sequence for current feature requests.
-- Canonical decisions through D112. Q001–Q003 physical inventory/current hardware/GUI qualification remain pending, not software blockers.
+- Canonical decisions through D113. Q001–Q003 physical inventory/current hardware/GUI qualification remain pending, not software blockers.
 - Plan now has67 cards/16 foundation. T21a audit revealed missing owner-local runtime hooks; integrator split them into T02h firmware lifecycle, T02i host config/lifecycle, T02j protocol/feature adapters before existing T02g. Post-gate lane counts/zero overlap proof unchanged.
 
 ## Active sequence
@@ -50,3 +50,7 @@ T19b REQ1 narrowed by874888640d9f0331baf9ff36de1ed5b7ff2965c7 to additive test_l
 ## Current dispatch after T04a cleanup
 
 T04a clean worktree removed/released; branch retained. T06b rebased3618ef8 and request resolution committed2d6d7a3; T19b rebased3618ef8 preserving main metadata and historical request, both resolution annotations committedb12fd13. Both authors resumed. Contracts T21b created from558cc95, assigned to reused task_worker_t03b. Three active lanes network/camera/contracts; next control prerequisite T04b is ready when a worker slot opens. No integration gate currently running.
+
+## Active request REQ-T21b-1
+
+T21b request983ca9f: production callers lacked instance-scoped opt-in selection. D113/main3050125 grants T21b exactly runtime/server.py; branch rebased08d4ef5 and author resumed independent core work, while card/ROADMAP blocked accurately records caller integration pending. Maincd4c451 grants T06b exact native fleet_network header/source plus existing transport factory acceptance. T06b author quiescedd4bc51f after incomplete diagnostics.py checkpoint; integrator rebased preserving main metadata and committed handoff; resumed4d12d23. T06b adds generic host policy_factory(None dynamic legacy) and native six-arg fleetBegin configurePolicy callback using existing types, default nullptr, false prevents startup. It must merge independently before T21b consumes new APIs. No cross-lane edits, new cards or mutually dependent merges. Core T21b work remains active; do not treat its blocked integration status as an idle slot. Camera T19b active as before.
