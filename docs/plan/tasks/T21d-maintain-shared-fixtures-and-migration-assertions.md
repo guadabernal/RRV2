@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -362,7 +362,7 @@ M5 status: done; original and M1–M4 accepted baselines remain done.
 
 ## Maintenance M6 — REQ-T08a-1 additive SDK disconnect adapter
 
-M6 status: review; original and M1–M5 acceptance remain done.
+M6 status: done; original and M1–M5 acceptance remain done.
 
 - Exact editable scope is only `host/tests/foundation/test_native_network_binding.py`, its shared WIFI string addition of public `bool disconnect(bool wifioff=false, bool eraseap=false)` compatible with pinned Arduino2.0.17, and an independent compile/signature/unchanged-fake characterization in `host/tests/contracts/test_reconnect_sdk.py`; this card and inbox. No other historical Owns path is assigned. No production, protocol, native_network_binding.cpp assertion, timeout, existing behavior expectation, or unrelated fake API change.
 - Consume exact REQ-T08a-1 checkpointd7ceb341ff2b1bc652b4d0295d23dd9a6159afcc mirrored to main. Add public fake method returning bool and permitting owner-local instrumentation of false/false cancellation. Keep all prior consumers unchanged. Independently compile both explicit false/false and default-argument signature; fake supports software checks only, never claims actual driver cancellation. T08a supplies actual-source cancellation/order/no-erase/no-radio-off and retry ownership regressions.
@@ -382,3 +382,13 @@ M6 status: review; original and M1–M5 acceptance remain done.
 - Next: Integrator review/rebase/independent full gate and M6 merge, then resolve incoming REQ-T08a-1 at accepted main SHA before explicit consumer resumption. No outgoing request or author blocker; earlier accepted baselines and proof archives remain unchanged.
 - Gotchas: This inert fake establishes source/signature compatibility only. It does not prove actual SDK cancellation, physical radio behavior or retry ordering. T08a owns real-source cancel-before-retry, flag safety and bounded single-owner lifecycle tests. T05b stayed independent in disjoint files; no other worktree was edited.
 - Branch state: `task/T21d`, `/Users/gbernal/dev/RRV2-T21d`; base main **2a2f286f5f3fe769cc0826f31d2a919ebf3633c6**, startup **f618d5978f930e68a95b688995e87af56fa50407**, last implementation **a01fccaf754b570d996c26d437b88bd812ebbc91**. This handoff-only commit follows the tested source. Clean after commit, no intended untracked files or active task test/build processes. **M6 REVIEW / QUIESCENT**; no further author writes until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `34718377ccf2b2f4fb8b075857e5895cbf9cf10b`; tested main `1ca6d004fdd3457395e7c3c486decaa308aff767`; merge `5d1d9bd5e52043e348e1bd978ffa8bbda16ac36f`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M6 acceptance summary
+
+- Accepted merge `5d1d9bd5e52043e348e1bd978ffa8bbda16ac36f`, source34718377ccf2b2f4fb8b075857e5895cbf9cf10b, testedmain1ca6d004fdd3457395e7c3c486decaa308aff767. Independent1904 tests/16warnings301.67s/all12/ownership4 stableclean. Prior gate52911 on0f63851b was terminated143 after a handoff-only author amendment changed HEAD; no result from it is accepted. Author explicitly quiesced again and replacement gate4129 completed0 on stable final refs. No product/ownership failure or submitted correction quota consumed. T21d.json=M6, preceding proofT21d-M5.json.

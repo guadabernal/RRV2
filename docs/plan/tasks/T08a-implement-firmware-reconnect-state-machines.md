@@ -110,3 +110,7 @@ Session boundary:
 
 - REQ-T08a-2: grants only query/query-exhaustion reconnect setup and identity assertions in test_host_heartbeat_native.py. Require adjacent reconnect session IDs differ under RNG collision, while a third actual reconnect or isolated forced collision still proves repeated wire identity has a strictly newer independent generation. Preserve every query gate/false-output/retirement/exhaustion and heartbeat assertion. Resolution is this main ownership amendment; consume after provider rebase.
 - REQ-T08a-1 routes to T21d M6 additive shared SDK fake only. T08a remains blocked/quiescent until accepted provider SHA and explicit resumption. T05b continues in disjoint control/sensor paths; public native query unchanged.
+
+## Provider/ownership resolutions
+
+- Accepted T21d M6 merge `5d1d9bd5e52043e348e1bd978ffa8bbda16ac36f` resolves REQ-T08a-1 with additive public SDK disconnect signature and independent default/explicit/instrumented-failure checks. Main2a2f286f5f3fe769cc0826f31d2a919ebf3633c6 resolves REQ-T08a-2 exact network query fixture ownership. Both requests resolved; resume only after integrator rebase/assignment. Actual bounded radio cancellation and retry behavior remain this card, not a fake-derived hardware claim.
