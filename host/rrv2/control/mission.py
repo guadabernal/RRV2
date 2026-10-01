@@ -249,6 +249,9 @@ class MissionControl:
         if type(event) is ConfigResult:
             return self.configurations.receive_result(event)
         if type(event) in (Event,CommandResult):
+            identity=event.meta.identity if type(event) is CommandResult else event.identity
+            handle=self.sessions.get(wire.robot_key(identity.robot_id))
+            if handle is None or handle.protocol_identity!=identity:return Error(Code.UNSUPPORTED)
             return self.authority.receive(event)
         return Error(Code.UNSUPPORTED)
 
