@@ -89,3 +89,5 @@ Root metadata tests use isolated ignored host/.venv-fleet/integrator (Python3.12
 T11b M1 e33dc9064178ba0786eaa5230554a964820337ae explicitly BLOCKED/QUIESCENT, clean/no processes,52new+99prior151passed24.56s/all12 88.704s/+2 8.139s/7.330s/coord30/ownership10. Full card mirrored on main with initialdone/suppblocked. Root retains exact source audit and will rebase afterM13.
 
 M13 first author full2415passed/2setup errors448.25s revealed one extra exact shared alias consumer in test_acquisition_provider.py:425 (fleet==nullptr). Author preparing owned completeness correction and exact request then quiescence; root will grant only sensorFleetFake substitution. No general scope widening or submitted correction quota.
+
+M13 checkpoint2de7ff2ed0119f1b6de477f1c48d2f9fc4546e5e BLOCKED/QUIESCENT,153focused/9owned clean. Exact one-line extra alias assertion grant committed now; root rebase then resume full checks on acceptedT09abase. No new card, no submitted failure quota.
