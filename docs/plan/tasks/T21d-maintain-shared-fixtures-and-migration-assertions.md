@@ -57,7 +57,7 @@ Acceptance criteria:
 - Test fixtures against both negotiated and legacy peers and add assertions that the intended mode is actually selected.
 - Shared fixture changes must run all existing suites and preserve golden captures.
 - Audit foundation characterizations added by T02a–T02g for intentional downstream behavior changes. Keep legacy assertions meaningful and make any approved replacement policy explicit; never simply delete a failing assertion. Requests affecting these shared tests belong to this contracts card or a later contracts follow-up.
-- Record unresolved requests; do not edit lane-owned implementation or test files.
+- Record unresolved requests; do not edit other lane-owned implementation or test files beyond the exact assigned-sequence transport exception above.
 - Run the full tests and firmware build matrix from AGENTS.md; record commands, results, and any environmental blockers. A blocked check is not a pass.
 - `scripts/agent/check-ownership.sh T21d` succeeds; handoff and task-scoped decision notes are committed.
 
