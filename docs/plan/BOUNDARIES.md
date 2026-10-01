@@ -68,3 +68,7 @@ T21d M14 temporarily owns only the exact mapping state/live_map admission/applic
 Existing T21d M16 owns only include/control/service.h and src/control/service.cpp for REQ-T13a-3 bounded committed-configuration query/publication, plus its exact docs/fixture/provider test paths. T11bM1 isaccepted/control lane free, and no other control work launches until M16accepted. T13a requester isquiescent. This does not authorize general control/motor/parser changes or future concurrent edits; normal control ownership resumes after supplementalacceptance.
 
 M16 exact additional native sensor exception: src/sensors/service.cpp TryGuard/four private lock definitions only, to eliminate verified target subwordCAS retries on the snapshot path; newproviderfile owns tests. No sensor driver/scheduling/publicAPI change, and normal sensorownership resumesafteracceptance.
+
+## Supplemental M17 radio provider ownership
+
+Existing T21d exclusively owns the eleven exact REQ-T10a-1 paths listed in its M17 section, including temporary control/configuration.h and config_validation.cpp only for detached validated radio projection. Control lane remains free/reserved until provider integration. T13a owns estimation only and may continue. T10a owns five exact existing network test builders solely to emit the accepted shared esp_wifi.h fixture after provider acceptance; no contracts edit of those builders. All original dependency ancestry and zero-overlap checks remain intact.

@@ -5,6 +5,8 @@ Depends on: T21c, T04b, T12a
 Original task: 21
 
 Owns (may edit):
+- `include/control/configuration.h`
+- `src/control/config_validation.cpp`
 - `src/sensors/service.cpp`
 - `include/control/service.h`
 - `src/control/service.cpp`
@@ -946,3 +948,23 @@ REQ-T21d-M16-1 author resolution: main **73b33e76facbbeb8e90be2aa75d0b7575594dfb
 - Accepted source `baa1320f2ec16290d47918d8667badbab9706038`; tested main `28df5c5b6158ca944ab6dd33e83a69d615ec8ccb`; merge `980697edc5b51a9a3c30227001ce88e9af50253a`.
 - Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
 - Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+## Maintenance M17 — active radio projection and shared SDK support
+
+Assigned existing contracts owner for exact REQ-T10a-1 in the authoritative main T10a card, quiescent checkpoint1f68a3f04cda61baa7155f8a2325fb432bea9cd5. Read its complete request and C++11 clarification. M16 is already independently accepted; this is separate maintenance, not additional M16 scope or a new card. T10a remains blocked for native consumption; T13a is active only in disjoint estimation-owned paths. No other native control/sensor task may start during M17.
+
+Exact eleven provider paths plus this card/inbox:
+- include/protocol/features.h — bounded RadioConfig and backward-compatible optional PolicyConfig field/value validation.
+- include/control/configuration.h — detached active Values radio field only.
+- src/control/config_validation.cpp — project fully validated canonical radio values only; preserve existing schema acceptance and algorithms.
+- src/control/service.cpp — readPolicyConfig copies committed active radio/revision together only. Preserve M16 synchronization and all other control behavior.
+- contracts/interfaces/types.md, contracts/interfaces/gate-adapters.md, contracts/interfaces/transport.md — exact public projection/readiness/SDK boundary semantics.
+- host/tests/contracts/test_radio_config_provider.py — new actual canonical validation/commit/recovery and SDK adapter tests.
+- host/tests/foundation/test_native_network_binding.py — additive fake IPAddress/config/five-argument begin and ESP_WIFI header model, plus header emission only. Preserve old two-argument begin instrumentation and all assertions.
+- host/tests/contracts/test_native_negotiated_callers.py, host/tests/control/test_config_activation.py — emit accepted shared esp_wifi.h fake only, no scenario/assertion edits.
+
+No other historical Owns applies. The five network fixture builders are T10a-owned and deliberately excluded: they will emit the same accepted header after provider acceptance. This avoids reverse dependency cycles and concurrent ownership. No schema/wire/app/network implementation/driver change, no timer expansion under Q008, no new source-link or translation-unit expansion. Existing T04b→T21d→later control ancestry serializes native control exceptions; validation must remain zero-overlap.
+
+Acceptance incorporates all REQ1 requirements: frozen bounded copied RadioConfig types/enums/finite binary64 requested power/IPv4/BSSID semantics, active-only immutable value+revision publication from actual canonical validation and recovery; staged/rejected candidates never leak, false leaves output unchanged, preserved memory assertions. Absent optional field retains existing behavior. Actual C++11 -Wextra/-Werror four-argument brace call sites and {} must compile unchanged: a minimal constructor is allowed if trailing aggregate field warning/default-initializer rules require it. Document value initialization/layout; no global warning suppression or broad caller migration. No SDK types/pointers/secrets in contract.
+
+Test valid field parity, static/DHCP and optional hints, fractional TX/max-modem, invalid enums/NaN/ranges/subnet/canonical absence; actual active commit, rejected/staged unchanged projection, recovery/fallback exact revision; requested settings never imply SDK readback or physical evidence. Shared fake models exact pinned public PS/bandwidth/TX get/set signatures/returns plus copied BSSID/IP and five-argument begin delegation; test deterministic return/readback failure and old instrumentation compatibility independently of unfinished T10a. Existing fixture assertions unchanged. Pass exact fullhost/all12/Plusmode1/CAMmode2/coordination/ownership, resource evidence, then review/quiescence.
