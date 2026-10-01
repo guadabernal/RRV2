@@ -57,7 +57,8 @@ with reused wire IDs) returns STALE and cannot write to the successor. Concurren
 actual policy requests receive distinct sequences. An assigned write failure closes
 only the captured writer, including failure discovered after replacement.
 
-Cancellation before sequence reservation is inert. Transport reservation precedes
+For sends opting into assigned receipts, cancellation before sequence reservation
+is inert. Omitted-callback cancellation retains its existing behavior. Transport reservation precedes
 potentially asynchronous sealing; cancellation after reservation closes the captured
 connection because sealing may not have advanced the policy sequence. It does not
 roll back or mutate private policy state. No late callback/write occurs after a

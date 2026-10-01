@@ -181,7 +181,8 @@ def test_concurrent_assigned_requests_get_actual_distinct_sequences(tmp_path):
     asyncio.run(run())
 
 
-def test_cancel_during_async_policy_seal_has_no_late_receipt_or_write(tmp_path,monkeypatch):
+@pytest.mark.parametrize("use_receipt", [False, True])
+def test_cancel_during_async_policy_seal_has_no_late_receipt_or_write(tmp_path,monkeypatch,use_receipt):
     async def run():
         server,r,w,t,s=await opened(tmp_path)
         seen=[]; entered=asyncio.Event(); release=asyncio.Event()
@@ -195,13 +196,16 @@ def test_cancel_during_async_policy_seal_has_no_late_receipt_or_write(tmp_path,m
         before=len(w.frames)
         try:
             operation=asyncio.create_task(server.control.feature_sender(V.identity)(request(),
-                assigned=lambda meta:seen.append(meta) or Ok(None)))
+                assigned=(lambda meta:seen.append(meta) or Ok(None)) if use_receipt else None))
             await entered.wait()
             operation.cancel()
             with pytest.raises(asyncio.CancelledError):await operation
             release.set();await asyncio.sleep(0)
-            assert not seen and len(w.frames)==before and w.closed
-            assert await server.control.feature_sender(V.identity)(request())==Error(Code.STALE)
+            assert not seen and len(w.frames)==before and w.closed==use_receipt
+            if use_receipt:
+                assert await server.control.feature_sender(V.identity)(request())==Error(Code.STALE)
+            else:
+                assert server.transport.current(s,V.identity)  # omitted callback retains legacy cancellation
         finally:
             release.set();monkeypatch.undo();await close(server,r,w,t)
     asyncio.run(run())

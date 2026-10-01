@@ -279,7 +279,7 @@ class ConnectionServer:
             if type(written) is Error:
                 return written
         except asyncio.CancelledError:
-            if reserved:
+            if reserved and assigned is not None:
                 try:
                     if self.current(s, identity):
                         if did_assign:
