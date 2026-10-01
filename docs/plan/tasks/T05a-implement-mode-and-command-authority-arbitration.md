@@ -1,6 +1,6 @@
 # T05a – Implement mode and command authority arbitration
 
-Status: review | Lane: control | Branch: task/T05a
+Status: done | Lane: control | Branch: task/T05a
 Depends on: T04b, T21b, T21d
 Original task: 5
 
@@ -194,3 +194,9 @@ Rebased on accepted main1029c2e. Both provider requests resolved above; author r
 - Checks: Private `include/robot_local.h` confirmed absent. Same exact AGENTS dummy credentials/flags and twelve-environment `pio run` command recorded above:all12 passed78.088s (`/tmp/rrv2-t05a-resolved-pio.log`). Same flags plus `-DRRV2_PROTOCOL_MODE=1`, `pio run -e rrv2`:passed6.836s (`/tmp/rrv2-t05a-resolved-optin-plus.log`); mode2 with `pio run -e rrv2_cam`:passed7.760s (`/tmp/rrv2-t05a-resolved-optin-cam.log`). No upload or hardware operation.
 - Checks: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`:30 passed31.579s (`/tmp/rrv2-t05a-resolved-coordination.log`). Plan validator passed67cards/zero concurrent overlaps before branch-local review status; task author never edits ROADMAP. Initial ownership14paths/diff check passed; final handoff ownership follows below.
 - Checks: Exact full `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`:1685 passed/16 warnings209.36s (`/tmp/rrv2-t05a-resolved-host.log`), including all authority, shared provider, estimation and navigation interactions. Every process exited successfully. Final `scripts/agent/check-ownership.sh T05a`:15 paths within authoritative main Owns; `git diff --check`:passed. Branch-local status is **review**, not done; no unresolved blocker.
+
+## Integrator acceptance
+
+- Accepted source `8311cd65e00f56c7696eaafd574693335ec31bb2`; tested main `bf6c1cb6e51e956f913cad63ae302d9f914130cf`; merge `62da0a362c659894ece1cb040adff2671308f698`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T05a.json`. Physical evidence remains pending where applicable.

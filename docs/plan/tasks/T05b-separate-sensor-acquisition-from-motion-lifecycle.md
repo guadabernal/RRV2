@@ -1,6 +1,6 @@
 # T05b – Separate sensor acquisition from motion lifecycle
 
-Status: todo | Lane: control | Branch: task/T05b
+Status: ready | Lane: control | Branch: task/T05b
 Depends on: T05a
 Original task: 5
 

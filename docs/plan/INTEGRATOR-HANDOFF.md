@@ -4,22 +4,21 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-34 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a and T12b. T21d supplemental M1 is also independently accepted. Canonical decisions through D211; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D221; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T21d M2 was independently accepted and removed/released (acceptance8222911). Its exact ACK-timeout fixture provider passed1646 tests/16warnings158.72s, all12/ownership3; current T21d.json is M2, initial/M1 proofs remain archived. No root gate running.
+T05a accepted merge62da0a362c659894ece1cb040adff2671308f698. Independent gate:1685 passed/16warnings184.04s, all12 builds, ownership15; additional Plus mode1/CAM mode2 builds passed7.02s/7.12s. Exact source/main proofs in T05a.json and T05a-opt-in.json. No gate/process running. REQ-T07b-3 resolved; all retained network requests now resolved.
 
-T05a is now ACTIVE for final verification on accepted provider/main87d5a17. Rebased HEAD97422ff66619b21d5c42865858f4ee14f04a272c; source is byte-identical to author checkpoint00945f8 (implementationb6e0325) across all owned code/tests/inbox. Only final card rebase conflict used the complete copied checkpoint plus resolution and in-progress status. Worker_t19a must run full host/all12/2optin/coord/ownership on this new base, including T12b/T16a interactions, then submit review/quiescence. Once accepted, resolve REQ-T07b-3 and resume T07b immediately; assign T05b concurrently. No other card is currently dependency-ready.
+Next: commit this acceptance, remove/release T05a; resume retained T07b after rebase and assign T05b concurrently. T07b has request-only commits, no implementation. Preserve complete main request history/ownership/resolutions on any doc conflict. No other card ready.
 
-| Worker | Current task | Exact state |
+| Worker | Next task | State |
 |---|---|---|
-| task_worker_t19a | T05a | ACTIVE final verification, HEAD97422ff from main87d5a17. All four provider requests resolved. Prior single shared test failure now has accepted exact migration; fresh full gates required. |
-| task_worker_t03b | none | M2 accepted and tree removed/released; free for future dependency-ready work. T12b also accepted; T13a waits T11b. |
-| task_worker_t06a | none | T16a author QUIESCENT; corrected review3ea28b/source2e95fa7, now independently accepted. Free for T07b after T05a lands. |
-| retained | T07b | BLOCKED/QUIESCENT bb308a295784d1b6489ee934d5284924ef880dc2. No implementation. Shared REQ1/2 resolved by accepted M1; still waits independently accepted T05a REQ3. Rebase/resume and record exact resolution when control lands. |
+| task_worker_t19a | T05b | QUIESCENT after accepted T05a; create new task tree after release. |
+| task_worker_t06a | T07b | QUIESCENT; resume existing request-only tree after rebase. |
+| task_worker_t03b | none | Free; T13a waits T11b. |
 
 Priority remains network T06–T09, completed camera goals, and control/standalone teleop T18. Mapping advances for teleop prerequisites; navigation successors wait T15c. Runtime supports three child workers plus root, within user's up-to-four-worker limit. Reuse these workers via followup_task; no child delegation.
 

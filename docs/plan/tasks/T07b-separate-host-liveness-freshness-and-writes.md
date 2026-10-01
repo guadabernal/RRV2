@@ -101,3 +101,5 @@ Q011 is optional and deferred: current shared contract plus `host/tests/contract
 ## Provider resolution (integrator)
 
 - Accepted main merge `ef55489b4c1b3e677031f4752ea5b5318df9b4ff`: REQ-T07b-1/-2 shared deadline/heartbeat provider is resolved. Native legacy consumer and host scheduler are still this card's implementation; remain blocked on REQ-T07b-3 until T05a independently lands. No independent implementation or physical validation is waived.
+
+- Accepted main merge `62da0a362c659894ece1cb040adff2671308f698`: REQ-T07b-3 resolved by independently accepted T05a. All three requests now resolved; resume existing branch after rebase. Network still owns actual long-delay transport integration; no acceptance waived. Current typed estimator gap contract is500ms (T12b), not the historical legacy2s baseline.
