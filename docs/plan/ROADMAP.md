@@ -6,7 +6,7 @@ Read AGENTS.md, this roadmap, and your assigned card at the start of every sessi
 
 ## Phase 0: serial foundation, one designated agent
 
-Original tasks 1–3 (baseline, splitting main.cpp and fleet_server.py, configuration schema) are assigned to the same foundation agent, one card and worktree at a time. That agent also completes the protocol contract and boundary gate; the integrator merges each submission before the agent starts its successor. No network, camera, control, mapping, navigation, contracts, or validation lane runs until the complete chain below lands on main. The initial task is ready; no task branch has been created. Extraction cards preserve all behavior, including known bugs and current timeouts. Behavior fixes are subsequent cards.
+Original tasks 1–3 (baseline, splitting main.cpp and fleet_server.py, configuration schema) are assigned to the same foundation agent, one card and worktree at a time. That agent also completes the protocol contract and boundary gate; the integrator merges each submission before the agent starts its successor. No network, camera, control, mapping, navigation, contracts, or validation lane runs until the complete chain below lands on main. All16 foundation cards are done; the status table below is authoritative for post-gate assignments. Extraction cards preserve all behavior, including known bugs and current timeouts. Behavior fixes are subsequent cards.
 
 `T01a → T02a → T02b → T02c → T02d → T02e → T02f → T03a → T21a → T02h → T02i → T02j → T02k → T02l → T02m → T02g`
 
@@ -29,7 +29,7 @@ Original tasks 1–3 (baseline, splitting main.cpp and fleet_server.py, configur
 | T02m | Bind firmware protocol policies, ordered writes and feature callbacks. |
 | T02g | Verify import/ownership boundaries, shims, tests, all builds; transfer ownership to lanes. |
 
-The code paths under the target directories do not exist yet. Phase 0 creates/moves them; this planning setup does not. Legacy file:line references in cards are anchored at c40581c, accessible via `git show c40581c:<path>`. T01a creates SOURCE-MAP.md and each extraction updates it. T02g must verify all future lane hooks, including camera service startup independent of sensor success, control-mediated reset, diagnostics, config, estimator, mapper, recorder, and client subscriptions. Creating the hooks must not activate changed behavior.
+Phase0 has created the target directories and verified their bindings; PHASE0-REPORT records the accepted boundary proof. The original planning setup itself contained no implementation. Legacy file:line references in cards are anchored at c40581c, accessible via `git show c40581c:<path>`. T01a creates SOURCE-MAP.md and each extraction updates it. T02g must verify all future lane hooks, including camera service startup independent of sensor success, control-mediated reset, diagnostics, config, estimator, mapper, recorder, and client subscriptions. Creating the hooks must not activate changed behavior.
 
 ## Parallel lanes after the gate
 
@@ -44,6 +44,8 @@ All seven lanes below have disjoint ownership and may overlap when dependencies 
 | navigation | 6 | Firmware path tracker; host planning/coordinator; navigation tests | All other post-gate lanes, subject to dependencies |
 | camera | 5 | Firmware camera; host camera worker/viewer; camera tests/tooling | All other post-gate lanes, subject to dependencies |
 | validation | 3 | Simulator; system tests; qualification tooling/procedures | All other post-gate lanes, subject to dependencies |
+
+Scheduling priority: network resilienceT06–T09, cameraT19–T20 and control/teleopT18, with contracts and mapping/navigation only as necessary prerequisites before their remaining work. No new scaffolding/prerequisite card splits; minimum complete acceptance and optional follow-ups in QUESTIONS.md.
 
 Typical release waves (eligibility follows the exact graph, not the headings):
 
@@ -269,13 +271,13 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T02k | foundation | done | `task/T02k` | T02j |
 | T02l | foundation | done | `task/T02l` | T02k |
 | T02m | foundation | done | `task/T02m` | T02l |
-| T02g | foundation | review | `task/T02g` | T02m |
-| T03b | contracts | todo | `task/T03b` | T02g |
+| T02g | foundation | done | `task/T02g` | T02m |
+| T03b | contracts | ready | `task/T03b` | T02g |
 | T04a | contracts | todo | `task/T04a` | T03b |
 | T21b | contracts | todo | `task/T21b` | T04a |
 | T21c | contracts | todo | `task/T21c` | T21b |
 | T21d | contracts | todo | `task/T21d` | T21c |
-| T06a | network | todo | `task/T06a` | T02g |
+| T06a | network | ready | `task/T06a` | T02g |
 | T06b | network | todo | `task/T06b` | T06a |
 | T07a | network | todo | `task/T07a` | T06b, T21b |
 | T07b | network | todo | `task/T07b` | T07a |
@@ -313,7 +315,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T17a | navigation | todo | `task/T17a` | T16c, T21b |
 | T17b | navigation | todo | `task/T17b` | T17a |
 | T17c | navigation | todo | `task/T17c` | T17b |
-| T19a | camera | todo | `task/T19a` | T02g |
+| T19a | camera | ready | `task/T19a` | T02g |
 | T19b | camera | todo | `task/T19b` | T19a |
 | T20a | camera | todo | `task/T20a` | T19b |
 | T20b | camera | todo | `task/T20b` | T20a |
@@ -382,7 +384,7 @@ Phase 0 intentionally shares extraction paths but has **zero concurrently runnab
 
 Cards are bounded by code surface and a coherent verifiable mechanism, not calendar estimates. Approximate split triggers are 1,200 relevant source lines read / 600 production lines changed, excluding mechanical moves/fixtures. Main.cpp is divided into three extraction cards; fleet_server.py into three. Map registration, backend evaluation, solver integration, and tile rebuilding are separate cards. Client conversion is split into teleop, dashboard/web, four read-only tools, and four motion tools.
 
-T14c is an explicit research decision before T14d; a new solver dependency requires a contracts follow-up before implementation. Actual memory budgets, stopping distances, sensor mounting corrections, RF settings, and thermal limits remain unmeasured. Human-in-loop cards deliver instrumentation/procedures only. If implementation reveals a card exceeds the surface budget, the agent commits a proposed split and the integrator updates this plan before further work. No card currently authorizes a full new SLAM solver or decentralized consensus implementation.
+T14c is an explicit research decision before T14d; a new solver dependency requires a contracts follow-up before implementation. Actual memory budgets, stopping distances, sensor mounting corrections, RF settings, and thermal limits remain unmeasured. Human-in-loop cards deliver instrumentation/procedures only. If a card exceeds its surface estimate, implement minimum complete acceptance and continue the same card across sessions as needed; send optional follow-ups to QUESTIONS.md. The latest user instruction prohibits further scaffolding/prerequisite splits. No card currently authorizes a full new SLAM solver or decentralized consensus implementation.
 
 ## Gate audit amendment — 2026-09-30
 

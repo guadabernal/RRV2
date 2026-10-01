@@ -1,6 +1,6 @@
 # T06a – Add firmware link diagnostic events
 
-Status: todo | Lane: network | Branch: task/T06a
+Status: ready | Lane: network | Branch: task/T06a
 Depends on: T02g
 Original task: 6
 

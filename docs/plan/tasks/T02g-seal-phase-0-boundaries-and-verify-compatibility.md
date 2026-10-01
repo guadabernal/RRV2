@@ -1,6 +1,6 @@
 # T02g – Seal Phase 0 boundaries and verify compatibility
 
-Status: review | Lane: foundation | Branch: task/T02g
+Status: done | Lane: foundation | Branch: task/T02g
 Depends on: T02m
 Original task: 2
 
@@ -81,3 +81,11 @@ Session boundary:
 - Next: Remain QUIESCENT for integrator independent rebase (including main935f20b run-policy documentation), review, exact full host suite/all12 builds, ownership gate and merge. No post-gate lane starts before integrator marks T02g done.
 - Gotchas: Query defaults unsupported; no numeric algorithms/grids/workers/policies activated. Mapping owns actual per-map/multi-source revision consistency and offline readiness; runtime supplies instance-local inventory/current lookup and rejects changes during calls. Reset token is retained opaque local identity, never wire/physical reset evidence. D042 migrations remain contracts-owned; camera sensor-fail gating cannot be silently removed. No secrets read/copied; private header absence checked before dummy-only builds; no hardware/uploads.
 - Branch state: Assigned base main `b377442d69a6168633ec3abbc779a75df2a9da3a`; resumed/rebased base main `9bd4118d9be289e973da1a1ca5566198c83a898b`. Last implementation commit `63a7f3985fbaaee22940c6a9b8115842596b19fd`. Author checks: exact AGENTS pytest command552 passed/16 warnings in91.59s; all12 pio environments SUCCESS in14.983s using only AGENTS dummy credentials (exact commands in PHASE0-REPORT); focused query/lifecycle73 passed in0.39s. Plan validator67 cards/DAG/all21 overlap pairs zero PASS while in-progress; coordination unittest23 passed in6.305s; ownership15 paths PASS, diff --check PASS. After review status, only expected local ROADMAP/card T02g status mismatch may appear. All intended owned source/tests/contracts/report/card/decision changes committed with final handoff; no outside-path changes or intended untracked files. host/.venv and .pio outputs ignored. All requests resolved; no environmental blocker. New production surface221 inserted/3 replaced lines across six owned files; no behavior implementation outside the inert port. Working tree clean after this final handoff commit; its SHA is reported separately. QUIESCENT for integrator review.
+
+## Integrator acceptance
+
+- Accepted source commit: `2a25354493fcf654b68d4799d79881fc37263b64`; tested against main `05645d338bebd28781e2157035c75470dd14a10b`; merge `4f9bdae4cc46a72cd552b668f76fc13847df694c`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02g.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+- Independent final regression:552 passed,16 warnings in91.20s; all12 firmware environments, synchronized67-card validator and ownership passed. Reviewed85 new tests, actual two-runtime/reset/offline/failure query proofs, stable compatibility assertions, full11-interface and51-downstream-card audit. No submitted-review correction was required; early requests resolved serially.

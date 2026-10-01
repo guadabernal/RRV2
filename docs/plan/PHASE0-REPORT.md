@@ -262,3 +262,7 @@ passed23 tests. Ownership and diff checks pass; exact commit/dirty state is in
 the card handoff. All requests are resolved. Author acceptance is complete and
 submitted for independent integrator review/rebase/regression/merge; only the
 integrator may mark the gate done and release the lanes.
+
+## Integrator acceptance
+
+Accepted source2a25354493fcf654b68d4799d79881fc37263b64 after explicit author quiescence and rebase onto main05645d338bebd28781e2157035c75470dd14a10b. Independent regression552 passed/16 warnings; all12 builds, ownership and synchronized plan validation passed. Evidence: docs/plan/integration/T02g.json. The gate is now merged/done; post-gate ownership transfers to the lanes. User-directed helper persistence precedes parallel worker launch. Physical validation remains pending.

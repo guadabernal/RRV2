@@ -1,6 +1,6 @@
 # T19a – Implement recoverable camera lifecycle
 
-Status: todo | Lane: camera | Branch: task/T19a
+Status: ready | Lane: camera | Branch: task/T19a
 Depends on: T02g
 Original task: 19
 

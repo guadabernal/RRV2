@@ -196,3 +196,9 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D088 (REQ-T02g-3): Require T11b sensor snapshot publication before T13a local grids; owner-first ordering avoids premature consumers or mutable driver access without implementing acquisition behavior at the gate.
 
 - D089 (latest user steering): Stop scaffolding/prerequisite card splits; implement minimum complete acceptance within existing cards, preserve optional follow-ups in QUESTIONS.md, persist integration helpers after T02g, and prioritize network/camera/teleop with necessary dependencies before remaining mapping/navigation work.
+
+## Accepted T02g decisions (source2a25354493fcf654b68d4799d79881fc37263b64)
+
+- D090 (T02g-D1): Check complete domain trees with static, isolated-import and actual factory/caller tests; a few representative imports cannot protect new/lazy modules or prevent reverse dependencies. D042's concrete behavior-test migration watchlist is retained in PHASE0-REPORT.
+- D091 (T02g-D4/D5, implementing D087): Bind one inert, typed numeric query port per FleetServer, preserving old RuntimePorts construction and MapReader payloads; bounded immutable results are validated and reset/session/map/config changes invalidate them before publication. Default unsupported behavior activates no map algorithms or workers.
+- D092 (T02g-D7): Give mapping its own retained-key inventory (max16, explicit FULL/CLOSED) and current input lookup, including immutable connectivity metadata; retained offline maps stay accessible while mapping owns readiness and multi-source revision consistency.

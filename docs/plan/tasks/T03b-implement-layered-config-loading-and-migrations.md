@@ -1,6 +1,6 @@
 # T03b – Implement layered config loading and migrations
 
-Status: todo | Lane: contracts | Branch: task/T03b
+Status: ready | Lane: contracts | Branch: task/T03b
 Depends on: T02g
 Original task: 3
 
