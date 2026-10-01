@@ -7,6 +7,8 @@ namespace protocol { struct FeatureHooks; struct FeatureEvent; struct Submit; }
 // Versioned behavior marker for shared legacy/new deadline characterizations.
 #define RRV2_NETWORK_DEADLINES_VERSION 1
 #define RRV2_NETWORK_KEEPALIVE_VERSION 1
+// Bounded message records, control-first selection, whole unsent coalescing.
+#define RRV2_NETWORK_TX_QUEUE_VERSION 1
 namespace fleet_deadlines {
 // Millisecond intervals stay below half the uint32_t clock range. Connect and
 // handshake each snapshot the existing validated PolicyConfig connect_timeout_ms

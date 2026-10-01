@@ -1,6 +1,8 @@
 #include "fleet_network.h"
 #include "network/diagnostics.h"
 #include "network/reconnect.h"
+#include "network/tx_queue.h"
+#include "network/diagnostic_log.h"
 #include "fleet_config.h"
 #include "fleet_wire.h"
 #include "protocol/session.h"
@@ -34,6 +36,9 @@ bool sensorsWanted = false;   // host asked for the sensors (SENSORS command); c
 fleet::CommandGuard guard;
 char idText[17], hostname[24];
 uint8_t tx[8192], rx[protocol::kMaximumReceiveCapacity];
+fleet_tx::Queue outgoing(tx);
+uint64_t diagnosticCursor = 0;
+uint32_t diagnosticAt = 0;
 protocol::FeatureHooks features;
 protocol::Result (*controlFeature)(const protocol::FeatureRequest &, protocol::FeatureReplyBuffer &) = protocol::unsupported;
 uint64_t bootId = 0;
@@ -115,10 +120,14 @@ void (*configureCb)(const FleetSpeedConfig &) = nullptr;
 
 uint32_t droppedFrames = 0;   // unchanged legacy frame-drop counter
 uint64_t diagnosticDroppedFrames = 0;
-void noteDrop() {
+void syncQueue() {
+  txSent = outgoing.sent; txSize = outgoing.bytes() + txSent;
+  diagnostics::queue(uint32_t(outgoing.bytes()), diagnosticDroppedFrames);
+}
+void noteDrop(bool report = true) {
   ++droppedFrames;
   if (diagnosticDroppedFrames < uint64_t(INT64_MAX)) ++diagnosticDroppedFrames;
-  diagnostics::queue(uint32_t(txSize - txSent), diagnosticDroppedFrames);
+  diagnostics::queue(uint32_t(txSize - txSent), diagnosticDroppedFrames, report);
 }
 
 void applyStop() { if (stopMotors) stopMotors(); stopped = true; }
@@ -137,6 +146,7 @@ void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
   if (sock >= 0) close(sock);
   sock = -1; connecting = false; guard.welcomed = false; sensorsWanted = false;
   observedRx = false;
+  outgoing.clear(); diagnosticCursor = 0; diagnosticAt = 0;
   txSize = txSent = rxSize = 0; rxWant = 0;
   diagnostics::session(0); diagnostics::queue(0, diagnosticDroppedFrames);
   policy.close(); authenticated = false; deferred = false; sessionMode = protocol::Mode::legacy;
@@ -162,41 +172,48 @@ bool sessionDeadlines() {
   return true;
 }
 
-bool queueFrame(const fleet_contract::Frame &input) {
-  fleet_contract::Frame frame = input;
+bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0) {
   if (sock < 0 || connecting) return false;
   if (frame.robot_id != guard.id || frame.session_id != guard.session ||
-      frame.boot_id != (policy.version() == 1 ? 0 : bootId) || frame.version != policy.version()) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false; }
-  // One transport sequence stream; policy.encode observes the admitted sequence
-  // for its own correlation, including sends/events/measurements and legacy ACKs.
-  frame.seq = txSeq + 1; frame.uptime_ms = millis();
-  const size_t bytes = (frame.version == 1 ? 26 : 34) + frame.size;
-  if (frame.size > fleet::MAX_PAYLOAD) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false; }
-  if (bytes > sizeof(tx) - txSize) {
-    if (frame.kind == fleet::TOF || frame.kind == fleet::IMU || frame.kind == fleet::LOG) { noteDrop(); return false; }
+      frame.boot_id != (policy.version() == 1 ? 0 : bootId) || frame.version != policy.version() ||
+      frame.size > fleet::MAX_PAYLOAD || (frame.size && !frame.payload)) {
     disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false;
   }
-  size_t written = 0;
-  const auto result = policy.encode(frame, tx + txSize, sizeof(tx) - txSize, written);
-  protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
-  if (!protocol::valid(result) || !result.ok() || written != bytes) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false; }
-  if (txSize == 0) sendProgressAt = millis();
-  if (frame.kind == fleet::ACK) flushNow = true;
-  txSize += written; txSeq = frame.seq;
-  diagnostics::queue(uint32_t(txSize - txSent), diagnosticDroppedFrames);
-  return true;
+  const bool empty = !outgoing.bytes();
+  size_t dropped = 0;
+  const bool admitted = outgoing.push(frame, replay, dropped);
+  syncQueue();
+  // Replay retries silently. It must not recursively record a drop event while
+  // trying to deliver a prior drop event; its cursor advances only on completion.
+  for(size_t i=0;i<dropped;++i) noteDrop(!replay);
+  if (!replay && !admitted) noteDrop();
+  if (!admitted && frame.kind!=fleet::STATE && frame.kind!=fleet::TOF &&
+      frame.kind!=fleet::IMU && frame.kind!=fleet::LOG) {
+    disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false;
+  }
+  if (admitted && empty) sendProgressAt = millis();
+  if (admitted && frame.kind == fleet::ACK) flushNow = true;
+  return admitted;
 }
-bool queue(fleet::Type type, const uint8_t *data, size_t size) {
-  // Preserve sequence admission: dropped legacy sensor frames consume no sequence.
-  if (sock < 0 || connecting) return false;
-  if (size > fleet::MAX_PAYLOAD) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false; }
-  if (txSize + fleet::HEADER_SIZE + size > sizeof(tx) &&
-      (type == fleet::TOF || type == fleet::IMU || type == fleet::LOG)) { noteDrop(); return false; }
+bool queue(fleet::Type type, const uint8_t *data, size_t size, uint64_t replay = 0) {
   fleet_contract::Frame frame;
   frame.version = policy.version(); frame.kind = type; frame.robot_id = guard.id;
   frame.boot_id = frame.version == 1 ? 0 : bootId; frame.session_id = guard.session;
   frame.seq = 0; frame.uptime_ms = millis(); frame.payload = data; frame.size = size;
-  return queueFrame(frame);
+  return queueFrame(frame, replay);
+}
+void replayDiagnostics() {
+  if (!guard.welcomed || actionsPending || deferred || outgoing.diagnostic() ||
+      uint32_t(millis()-diagnosticAt)<250) return;
+  diagnosticAt=millis();
+  static diagnostics::Event event; diagnostics::Loss loss;
+  const size_t count=diagnostics::replay(diagnosticCursor,&event,1,loss);
+  if(!loss.present && !count) return;
+  static diagnostics::Log log; log.size=0; log.good=true; log.text[0]=0;
+  if(loss.present) log.loss(diagnostics::snapshot(),loss); else log.event(event);
+  log.add(" delivery_dropped=%llu",(unsigned long long)diagnosticDroppedFrames);
+  if(log.good) queue(fleet::LOG,reinterpret_cast<const uint8_t*>(log.text),log.size,
+    loss.present?loss.last_id:event.event_id);
 }
 void legacyHello() {
   uint8_t hello[84] = {};
@@ -326,7 +343,7 @@ void measurement(uint8_t kind, const uint8_t *data, size_t size, const protocol:
   if (policy.version() == 1) { queue(fleet::Type(kind), data, size); return; }
   fleet_contract::Frame frame;
   if (!stamp || !protocol::valid(*stamp) || !policy.encode_measurement(kind, {data, size}, *stamp, frame).ok()) { noteDrop(); return; }
-  queueFrame(frame); // immediate encoding copies before the acquisition buffer is reused
+  queueFrame(frame); // copy the complete stamp/payload before owner storage is reused
 }
 
 wifi_power_t txPowerFor(int dbm) {   // the largest driver step that does not exceed the requested power
@@ -588,19 +605,38 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     } else measurement(fleet::STATE, state, sizeof(state), nullptr);
   }
   if (sock < 0) return;
+  replayDiagnostics();
   if (txSize > txSent) {
     now = millis();
     // Check even when coalescing suppresses a send; appending frames, ACKs or
     // socket writability never renew this timer. Only positive send progress does.
     if (uint32_t(now - sendProgressAt) > fleet_deadlines::send_progress_ms) { disconnect(diagnostics::Detail::send_stall, 0, 3); return; }
-    // Coalesce: one TCP segment (one radio frame) per flush period instead of one per packet.
+    // Batch work on the flush cadence; TCP/radio segmentation is owned by the stack.
     if (!flushNow && now - lastFlushAt < RRV2_FLEET_FLUSH_MS && txSize - txSent < 1400) return;
     lastFlushAt = now; flushNow = false;
-    int n = send(sock, tx + txSent, txSize - txSent, MSG_DONTWAIT);
-    if (n > 0) { protocol::detail::erase(tx + txSent, n); txSent += n; sendProgressAt = millis(); }
-    else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) { disconnect(diagnostics::Detail::send_error, 3, 8, errno); return; }
-    if (txSent == txSize) txSent = txSize = 0;
-    diagnostics::queue(uint32_t(txSize - txSent), diagnosticDroppedFrames);
+    // Bounded work: at most the fixed record budget per poll. A partial frame
+    // pins its bytes and sequence; only whole unsent records can be coalesced.
+    for (size_t work=0; work<fleet_tx::kRecords && outgoing.bytes(); ++work) {
+      const bool selecting = !outgoing.active_size;
+      if (!outgoing.activateFrame(policy, txSeq + 1, millis())) {
+        protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
+        disconnect(diagnostics::Detail::policy_rejected, 0, 4); return;
+      }
+      protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
+      if (selecting) ++txSeq;
+      int n = send(sock, outgoing.active + outgoing.sent, outgoing.active_size - outgoing.sent, MSG_DONTWAIT);
+      if (n > 0) {
+        const auto cursor = outgoing.advance(size_t(n));
+        if (cursor) diagnosticCursor = cursor;
+        sendProgressAt = millis(); syncQueue();
+        if (outgoing.active_size) break;
+      } else {
+        if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+          disconnect(diagnostics::Detail::send_error, 3, 8, errno); return;
+        }
+        syncQueue(); break;
+      }
+    }
   }
   // A send may yield CPU time even though the socket is nonblocking. Recheck
   // the policy's own negotiation budget before crossing its final drain barrier.

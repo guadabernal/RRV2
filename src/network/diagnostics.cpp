@@ -143,12 +143,12 @@ void session(uint32_t value) {
   activeSession.store(value, std::memory_order_release);
   if (value) { if (hadSession) increment(health.reconnects); hadSession = true; }
 }
-void queue(uint32_t bytes, uint64_t drops) {
+void queue(uint32_t bytes, uint64_t drops, bool report_drop) {
   health.queue_bytes = bytes;
   if (bytes > health.queue_high_water) health.queue_high_water = bytes;
   const uint64_t previous = health.dropped;
   health.dropped = drops > uint64_t(INT64_MAX) ? uint64_t(INT64_MAX) : drops;
-  if (health.dropped > previous) record(Detail::queue_drop, 0, 7);
+  if (report_drop && health.dropped > previous) record(Detail::queue_drop, 0, 7);
 }
 void record(Detail detail, uint8_t source, uint8_t reason, int32_t code) {
   emit(makeEvent(detail, source, reason, code, nowUs(), activeSession.load(std::memory_order_acquire)));
