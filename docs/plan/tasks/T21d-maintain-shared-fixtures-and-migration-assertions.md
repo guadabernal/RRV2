@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -508,3 +508,7 @@ Resolve exact REQ-T11b-4 from authoritative T11b card/checkpoint328945508090437d
 Exact scope: host/tests/foundation/test_sensor_extraction.py only additive HARNESS imu::hold(int) and imu::intLevel() collaborators plus minimal observable fake state; host/tests/contracts/test_acquisition_provider.py only independent compile/link/public-signature/call tests for these methods; own card/inbox. No other historical Owns path is granted.
 
 Mandatory acceptance: match existing public header signatures, record hold0/1/-1 observably and return configurable deterministic INT level default1 without GPIO/reset/task/sample/time effects. No generic worker-only restriction: legacy callers remain valid; actual bus ownership is consumer acceptance. Preserve source lists and every existing byte/topology/power/demand/recovery assertion. Provider must pass independently on accepted main, with no unmerged sensor source or fabricated acquisition proof. Run focused tests, exact full host/all12/coordination/ownership; commit complete handoff and explicit no-process QUIESCENCE. Actual T11b IMURST/readback/thread behavior remains unvalidated until that card's acceptance.
+
+### M9 serialized startup
+
+Root reattached fullymerged retained task/T21d and fast-forwarded to main `c28ab2ab50bb4e87eb95a6215bfd344e38cffc25`; contracts lease reserved. Exact two fixture paths+card/inbox only; historical broad Owns is not a grant. T11b quiescent, T08b disjoint. No implementation in this startup.
