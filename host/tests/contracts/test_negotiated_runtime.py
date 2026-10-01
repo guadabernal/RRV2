@@ -109,17 +109,21 @@ def test_two_instances_and_closing_query_fences(tmp_path):
     asyncio.run(run())
 
 def test_stalled_upgrade_write_never_releases_barrier(tmp_path):
+    from test_host_transport_migration import host_deadlines_version, assert_stalled_upgrade
+    version = host_deadlines_version()
     async def run():
         server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2'))
         reader,writer,task=await connect(server)
         try:
-            writer.gate=asyncio.Event();reader.feed_data(P.ack(2,1).encode())
+            writer.gate=asyncio.Event()
+            started=time.monotonic()
+            reader.feed_data(P.ack(2,1).encode())
             await until(lambda:len(writer.frames)==2)
             s=server.sessions[wire.robot_key(1)]
             reader.feed_data(P.ack(3,2).encode())
             assert not s.ready and s._protocol_deferred
-            await until(lambda:writer.closed)
-            assert server.transport.negotiated_identity(s) is None
+            await assert_stalled_upgrade(version,writer,s,
+                lambda:server.transport.negotiated_identity(s),until,started=started)
         finally:
             writer.gate.set();reader.feed_eof();await task;await server.close()
     asyncio.run(run())
