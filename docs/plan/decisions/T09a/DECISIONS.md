@@ -25,3 +25,8 @@ The final formatter follows shared metric bit semantics: IDs11–13 print unsign
 Control precedes all unsent noncontrol records at each frame boundary. STATE then has strict priority over ToF/IMU/ordinary LOG, except a pending diagnostic record receives service after at most four noncontrol selections. This is diagnostic progress/control reservation, not sensor-stream fairness: a sustained slow link can repeatedly serve fresh STATE and replay before ToF. Optional future throughput tuning must preserve frame atomicity, reserved control and visible acquisition gaps; it is not a new prerequisite or a hardware throughput claim.
 
 REQ-T09a-1 is resolved by accepted M11 mergef1858adf1be860215305c5fddcc2db520ec3f9ef. The actual version1 declaration and control completion path now pass the unchanged strict shared provider tests; no assertion was waived.
+
+
+## T09a-D5 — final source gate and exact remaining fixture requests
+
+Actual target storage is16464 bytes for arena+Queue (64x64-byte descriptors and4130-byte active buffer included), plus1412 replay scratch/cursor/timer bytes. All12 firmware and two opted-in actual builds pass; maximum checked static image RAM151568/327680 bytes (CAM mode2), without claiming hardware heap/radio qualification. Final host gate2257pass/8fail exposes only exact heartbeat final-frame and old queue/backlog fixture assumptions, recorded as REQ2/REQ3. Preserve their authenticated heartbeat/no-control-effects, diagnostic event identity and5s progress-deadline assertions; migrate only the explicit queue-dependent ordering/coalescing/setup assumptions through their owners. No green-review claim until those provider/grant resolutions and full rerun.
