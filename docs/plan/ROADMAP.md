@@ -483,6 +483,6 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M14 | in-progress | Exact REQ-T09b-1/-2 runtime and mapping boundary provider; T09b/T13a quiescent, native T11b M1 disjoint. |
+| T21d | M14 | review | Exact REQ-T09b-1/-2 runtime and mapping boundary provider; T09b/T13a quiescent, native T11b M1 disjoint. |
 
 M14 exact temporary mapping state/live_map/new deferred test ownership follows T12a; added T12a→T21d edge serializes historical broad mapping ownership. T12b and all later mapping cards already depend on T21d. T09b requests do not grant network permission to edit mapping/runtime. Actual assigned scope remains M14's thirteen exact paths including the approved ownership characterization and two-fake keyword migration; historical broader Owns is not a parallel-write grant.
