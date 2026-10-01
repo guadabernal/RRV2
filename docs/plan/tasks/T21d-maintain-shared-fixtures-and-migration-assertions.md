@@ -1,10 +1,11 @@
 # T21d – Maintain shared fixtures and migration assertions
 
 Status: done | Lane: contracts | Branch: task/T21d
-Depends on: T21c
+Depends on: T21c, T04b
 Original task: 21
 
 Owns (may edit):
+- `host/tests/control/test_config_activation.py`
 - `include/protocol/features.h`
 - `host/rrv2/protocol/contracts.py`
 - `host/rrv2/protocol/session.py`
@@ -59,7 +60,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
-- Maintenance M1: resolve REQ-T07b-1/-2 and REQ-T05a-3 recorded in the authoritative blocked T07b card. Its exact request, mandatory tests and approved direction below are additional acceptance, not permission to weaken original tests.
+- Maintenance M1: resolve REQ-T07b-1/-2 and REQ-T05a-3 and REQ-T12b-2 recorded in the authoritative blocked T07b card. Its exact request, mandatory tests and approved direction below are additional acceptance, not permission to weaken original tests.
 - Resolve REQ-T12b-1 (requesta127725) from the main T12b card: frozen inert shared ResetBarrier and Record with exact identity/Stamp/revision/payload validation; snapshot returns None before observations or after reset. No timestamp/carry hook or fabricated boot continuity. Existing no-proof configured-origin reset must fail before map/query/odom mutation; preserve unconfigured legacy reset and staging configuration cancellation assertions.
 - Document trusted owner-supplied synchronous validate_reset callback (absent fails NOT_READY), current revision/barrier issuance validation and single-use consumption by estimator. Structural ResetBarrier grants no authority; T05a owns proof/issuance and stopped transition, T12b owns atomic reset/activation state. Clarify reset without a fresh sample cannot return an invented Estimate; Result[Estimate | None] is truthful. No speculative runtime success hook or private control proof.
 - Provide optional bind_record_sink callback through existing session construction, current captured identity/connection fences and stable immutable envelope serialization to existing synchronous JSONL Recorder.write. Success means successful write/flush only, not fsync durability or nonblocking delivery. Preserve original unknown Stamp fields and bytes as hex; redact decoded data at owner. Existing owners without binding method remain unchanged. Actual fake-owner/current/stale/disconnected/malformed/failed-writer JSONL tests must pass independently; T12b actual caller coverage follows its merge.
@@ -128,3 +129,12 @@ Approved after provider quiescence1dd6f20 and requester quiescence4713dce; reque
 - Document in contracts/interfaces/control.md and types.md that zero context permits only non-optional replies; an owner may emit HEALTH only when bit3 is selected. Keep STOP admission independent of optional features. No private control lookalike, guessed mask from previous grant, global session state or unconditional HEALTH is acceptable.
 - Provider tests in existing test_native_negotiated_callers.py/native_callers.cpp must pass independently with synthetic owner: actual masks0/3/15 STOP before any grant gives ACK only for0/3 and correlated ACK+HEALTH for15, keeps each connection alive and retains STOP effects. Test forged input mask overwritten, direct decoded zero, denied calls, separate policy instances/session replacement, unchanged frozen payload bytes/default/legacy paths. T05a later supplies real owner tests; do not import unmerged control source.
 - Incorporate this into M1's full host/all12/ownership/real opt-in gates, then submit review. Original accepted provider baseline and current heartbeat acceptance remain required. No new card or broader app change.
+
+### M1 amendment — REQ-T12b-2 sample receipt and estimator lifecycle
+
+Approved after requester quiescence0f8e173 (request5c2757c) and provider quiescence4924e57. The exact request in main T12b is additional acceptance; independently complete it before review. Runtime and interface/foundation fixture paths already belong to this card. The only new exception is host/tests/control/test_config_activation.py for the six post-activation inert-estimator assertions; T04b is now an explicit completed dependency, and T05a remains quiescent until provider integration.
+
+- Narrowly classify estimator/mapping Sample Error(NOT_READY) as nonfatal transport receipt in runtime/server.py. Preserve domain semantics: no Estimate fabrication, no mapping call without an Estimate from estimation, no readiness/projection success claim. Existing ToF snapshot=None still lets mapping truthfully report NOT_READY. Do not swallow control's own NOT_READY/error or modify raw STATE admission, authentication, captured identity/current-session before/after-await fences, malformed/stale/failed results or existing UNSUPPORTED behavior.
+- Document receipt versus estimation/projection acceptance in interfaces/estimation.md and mapping.md. Add independent fake-owner real runtime/transport tests in foundation/test_estimation_record_ports.py: initial IMU, staged STATE, ToF before/outside history followed by valid STATE/ToF on the same connection; preserve exact raw-control behavior and rejection/fence tests. Do not import unmerged T12b.
+- In test_actual_runtime_configuration_transaction, preserve absent/0 ESTIMATION_LIFECYCLE_VERSION→exact None; version1 requires a real frozen current STATE Estimate with current V.identity, active revision/hash, exact final acquisition ID/time, current publication, uncertain first anchor, zero initial local pose/velocity and nonzero odom epoch. Unknown markers fail. Test the compatibility branches independently with public value fixtures. No broad assertion removal, skips, source-list edits or other prior control-test change. T05a's pending additive source-link change remains with its author.
+- Only the named runtime classification and fixture lifecycle migration are granted. Keep earlier heartbeat/selected-context/source ownership acceptance and run fresh full host/all12/ownership/opt-in gates after the amendment. T12b and T05a requests resolve only with an accepted main SHA.

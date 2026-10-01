@@ -58,7 +58,7 @@ Typical release waves (eligibility follows the exact graph, not the headings):
 
 ## Shared files: one owner
 
-After T02g, the **contracts lane** is the only code owner of protocol definitions on both sides (`include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`), `contracts/**`, `host/rrv2/config/**`, common `host/tests/fixtures/**`, `host/tests/foundation/**`, `host/tests/test_fleet.py`, and native wire fixtures. It also owns packaging/build declarations and app composition. Actual task permission is always the narrower Owns list; the lane reservation is not blanket permission to edit every shared file. Exact temporary exception: T21b owns transport/server.py only for the immutable negotiated-identity query after T06b is done; its new explicit dependency and T07a’s existing T21b dependency serialize this with every network editor. T21d has a second exact transport/server.py exception solely for assigned-sequence receipts; T07b explicitly depends on it, while firmware-only T07a remains concurrent.
+After T02g, the **contracts lane** is the only code owner of protocol definitions on both sides (`include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`), `contracts/**`, `host/rrv2/config/**`, common `host/tests/fixtures/**`, `host/tests/foundation/**`, `host/tests/test_fleet.py`, and native wire fixtures. It also owns packaging/build declarations and app composition. Actual task permission is always the narrower Owns list; the lane reservation is not blanket permission to edit every shared file. Exact temporary exception: T21b owns transport/server.py only for the immutable negotiated-identity query after T06b is done; its new explicit dependency and T07a’s existing T21b dependency serialize this with every network editor. T21d has a second exact transport/server.py exception solely for assigned-sequence receipts; T07b explicitly depends on it, while firmware-only T07a remains concurrent. T21d M1 additionally owns only the exact post-activation estimator assertions in host/tests/control/test_config_activation.py; T04b→T21d→T05a serializes that exception, and both T05a/T12b are quiescent during maintenance.
 
 The **integrator** alone owns AGENTS.md, ROADMAP.md, canonical DECISIONS.md, INTEGRATION.md, `scripts/agent/**`, and `.codex/**`. All task-local decision files and handoff cards are distinct. They are exempt from lane directory summaries because each belongs to exactly one task, not because they are shared.
 
@@ -183,6 +183,7 @@ flowchart TD
   T04a --> T21b
   T06b --> T21b
   T21b --> T21c
+  T04b --> T21d
   T21c --> T21d
   T02g --> T06a
   T06a --> T06b
@@ -281,7 +282,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T04a | contracts | done | `task/T04a` | T03b |
 | T21b | contracts | done | `task/T21b` | T04a, T06b |
 | T21c | contracts | done | `task/T21c` | T21b |
-| T21d | contracts | done | `task/T21d` | T21c |
+| T21d | contracts | done | `task/T21d` | T21c, T04b |
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
@@ -367,12 +368,12 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | camera / navigation | 30 | 0 |
 | camera / network | 45 | 0 |
 | camera / validation | 5 | 0 |
-| contracts / control | 3 | 0 |
+| contracts / control | 2 | 0 |
 | contracts / mapping | 4 | 0 |
 | contracts / navigation | 4 | 0 |
 | contracts / network | 6 | 0 |
 | contracts / validation | 2 | 0 |
-| control / mapping | 64 | 0 |
+| control / mapping | 63 | 0 |
 | control / navigation | 37 | 0 |
 | control / network | 67 | 0 |
 | control / validation | 11 | 0 |
@@ -417,4 +418,4 @@ Initial done rows preserve independently accepted dependency baselines. These su
 
 | Existing card | Maintenance | Status | Request / exclusion |
 |---|---|---|---|
-| T21d | M1 | in-progress | REQ-T07b-1/-2 and REQ-T05a-3; T07b and T05a blocked/quiescent, including transport exception. T12b/mapping and T16a/navigation own disjoint files and may continue. T20c accepted/removed. |
+| T21d | M1 | in-progress | REQ-T07b-1/-2, REQ-T05a-3, REQ-T12b-2; T07b, T05a, T12b blocked/quiescent, including transport exception. Only T16a/navigation currently runs concurrently; its paths are disjoint. T20c accepted/removed. |

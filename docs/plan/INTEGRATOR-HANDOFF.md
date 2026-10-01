@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-32 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e and T20c. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D187; questions Q001–Q011.
+32 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e and T20c. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D188; questions Q001–Q011.
 
 Recent accepted proofs:
 
@@ -21,9 +21,9 @@ T20c just merged after independent gate47606:1427 tests/16 warnings156.53s, all1
 
 | Worker | Current task | Exact state |
 |---|---|---|
-| task_worker_t03b | T12b | ACTIVE retained tree, resumed6429a8c frommain1756396; no implementation before resume. Accepted Record/ResetBarrier and typed discontinuity provider65a9718; no dependency on M1 heartbeat. |
+| task_worker_t03b | T12b | BLOCKED/QUIESCENT0f8e173, source/request5c2757c, copiedmain238c778.50focusedpass/1provider-blocked deselection; full1438pass/6classificationfail, all12+coord30+ownership8 pass. Await M1 classification/lifecycle provider, then resume actual runtime tests/full gates. |
 | task_worker_t06a | T16a | ACTIVE helper-created tree from5465206. T05a retained BLOCKED/QUIESCENT4713dce, source/request3f95df1, copiedmain5465206. REQ3 delayed-send/40-STOP coalescing tests pass; full final gates pending selected-context provider. |
-| task_worker_t19a | T21d M1 | ACTIVE after c731a4f amendment/rebase246c723. Selected-context source7a23f12,31native cases pass; full host/all12/optin underway, all12 reported passed. Will checkpoint/quiesce for incoming T12b request after running checks finish; no runtime change yet. |
+| task_worker_t19a | T21d M1 | QUIESCENT4924e57/source7a23f12:1467fullpass/16warnings160.30s, all12+2optin+coord30+ownership21 passed. Root grants REQ-T12b-2 runtime classification and exact control fixture exception now, adds T04b dependency, then rebase/resume; not final review. |
 | retained | T07b | BLOCKED/QUIESCENTbb308a2, request3eaf681. Main authoritative card/inbox+nativeconsumergrant+T05adependency83212df. No implementation. Rebase/resume after T21dM1 and T05a accepted; record resolutionSHAs. |
 
 T21d M1 maintenance workflow is in INTEGRATION.md. No new cards. Initial proofs archivedT21d-initial.json andT21d-opt-in-initial.json; finishhelper maywrite currentT21d.json after freshgate. Append M1 acceptance and supplementalstatusdone. Ownedtransportexception only while T07bquiescent. Initialdone baseline does not resolve new requests. Mainstatus remainsdone so accepteddependents stayvalid; authorlocalin-progress/review expected.
@@ -43,7 +43,7 @@ T05a early review feedback (not submitted gate failures): nullable motor hooks c
 
 Accepted T21d resolves T05a sequence/Grant/HEALTH request and T12b minimal Record/ResetBarrier/reset/recording request. Assigned receipt follows actual sealing, is not delivery/authority, and fences captured connection. Cancellation after reservation fails closed only for opted-in assigned path; omitted callback remains compatible (optional Q011 for T07b). Frozen payloads/defaultmode/mask3 unchanged; authoritybit2 requires0|1|3. Native/Python ResetBarrier is inert; trusted control issues/proves, estimator consumes atomically. Initial/reset snapshot may beNone. Active configured legacy origin reset without proof rejects before mutation; staged/unconfigured cancellation preserved. Optional captured-session JSONL Record sink preserves original Stamp/revision/unknowns with flush-only success; no timestamp/carry hook. T12b explicit connection discontinuity remains required.
 
-All21 lane-pair overlaps remain zero; contracts/mapping4 after T12b serialization. Canonical D001–D187, QUESTIONS Q001–Q011. All root sessions13595/87728/77247/23657/41009 completed. Coordination30 last passed; run validator for every coordination integration and tests when scripts change.
+All21 lane-pair overlaps remain zero; contracts/mapping4 after T12b serialization. Canonical D001–D188, QUESTIONS Q001–Q011. All root sessions13595/87728/77247/23657/41009 completed. Coordination30 last passed; run validator for every coordination integration and tests when scripts change.
 
 ## Accepted behavior constraints
 
@@ -85,3 +85,7 @@ Those tests found initial IMU has legitimate NOT_READY before first STATE and ou
 A related exact fixture request will cover six post-activation inert snapshot_estimate() is None assertions in control-owned test_config_activation.py. T21d temporary exception requires already-done T04b dependency to remove historical cross-lane overlap; T05a stays quiescent. Preserve all transaction/motion assertions and source lists. Version marker absent0 retains old None, version1 checks actual current STATE Estimate, unknown rejects. Do not yet grant outside edits until committed request/provider quiescence.
 
 T16a draft wrongly treated Stamp.uncertainty_us as an acquisition-age bound. Worker is replacing that with an explicit synchronous immutable-Stamp/host-time age-bound collaborator, absent default fails NOT_READY; host receipt age remains independent rejection floor. No invented zero uncertainty or current runtime readiness claim. Later existing real navigation/coordinator integration must obtain actual boot-scoped bounded conversion evidence, not leave a fake collaborator in production. Track as required follow-up upon acceptance; no new card.
+
+Current amendment: REQ-T12b-2 is committed on main; T21d owns the exact control fixture via T04b→T21d→T05a. After committing this amendment rebase/resume M1 (expect only card EOF conflicts; preserve both amendment and handoffs). No root gate running. T20c already removed/released after acceptancea3934a1, sourceba430991, testedmainda41acf,1427/all12/ownership6.
+
+AGENTS238c778 now requires installed project via locked uv sync or editable install after exported requirements; M1 and T16a first CLI import failures were incomplete environment setup, not code regressions or submitted-gate quota. M1 corrected full1467 passes. T16a current source7a6d953 has explicit acquisition-age collaborator;62focused/all12/coord30/ownership6 passed, final exact-source full after environment fix running. Worker task_worker_t06a owns T16a now; next free worker should resume T05a as soon as M1 lands, then T07b/network priority. T12b also needs post-config/reset stale FrameSnapshot/history invalidation review on resume; author remains quiescent.
