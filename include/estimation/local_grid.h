@@ -37,6 +37,7 @@ struct GridSnapshot {
   // Last accepted original observation per physical A/B/C stream, including
   // empty frames. A missing entry is unknown, not acquisition zero or fresh.
   protocol::Optional<LocalObservation> observations[3]{};
+  LocalEstimate estimate{}; // Service supplies actual latest encoder provenance.
 };
 struct TofTarget {
   uint32_t signal;
@@ -138,6 +139,7 @@ class LocalGrid {
   // Owner-loop detached copy. False leaves all output bytes/backing unchanged.
   // Cross-task publication/locking belongs to the future service, not this class.
   bool snapshot(uint64_t now_us, GridSnapshot &out) const;
+  uint64_t revision() const { return grid_revision_; }
  private:
   GridConfig config_{};
   protocol::BootIdentity boot_{};

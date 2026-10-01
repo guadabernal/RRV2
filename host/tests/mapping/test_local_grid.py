@@ -1,6 +1,6 @@
-"""Pure native kernel with ASan/UBSan and unchanged Python math oracles.
+"""Native kernel/oracles and actual configured control/sensor/grid integration.
 
-No firmware service activation, hardware or physical-calibration evidence.
+No hardware or physical-calibration evidence.
 """
 import hashlib
 import json
@@ -174,3 +174,187 @@ def test_native_slot_shape_and_opaque_tag_semantics(kernel):
         fleet_protocol.unpack_tof(b'\3'+body)
     assert decoded(kernel, body, 3) == ['invalid']
     assert decoded(kernel, body, rows=4, mode='decoded_project') == ['invalid']
+
+
+@pytest.fixture(scope='module')
+def service_binary(tmp_path_factory):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('grid_application_provider', ROOT / 'host/tests/control/test_acquisition_configuration.py')
+    provider = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(provider)
+    projection = provider.projection_binary.__wrapped__(tmp_path_factory)
+    original_module = provider.module
+    def with_grid_source(name, relative):
+        value = original_module(name, relative)
+        if relative == 'host/tests/foundation/test_sensor_extraction.py':
+            value.SPARK = value.SPARK.replace('bool getRangingData(VL53L5CX_ResultsData *) { record("read"); return readOk; }',
+                'bool getRangingData(VL53L5CX_ResultsData *out) { record("read"); if(readOk) { for(unsigned z=0;z<64;++z) {out->nb_target_detected[z]=1;out->distance_mm[z]=500;out->target_status[z]=5;} } return readOk; }')
+            compile_native = value.compile_native
+            def compile_grid(build, name, source, actual_source, flags):
+                return compile_native(build, name, source, actual_source,
+                                      [*flags, str(ROOT / 'src/estimation/local_grid.cpp')])
+            value.compile_native = compile_grid
+        return value
+    provider.module = with_grid_source
+    provider.INTEGRATED_MAIN = provider.INTEGRATED_MAIN.split('int main(int argc')[0] + SERVICE_MAIN
+    binary = provider.integrated_binary.__wrapped__(tmp_path_factory, projection)
+    return binary, projection
+
+
+SERVICE_MAIN = r'''
+#include "network/diagnostics.h"
+#include "estimation/local_grid.h"
+namespace diagnostics {
+static protocol::IdentityValue identity={};
+Health snapshot(){Health out={};out.identity=identity;return out;}
+}
+#include "''' + str(ROOT / 'src/estimation/service.cpp') + r'''"
+static void stepGrid(unsigned dt=20){
+ nowMs+=dt;sensors::serviceTofBringUp();sensors::serviceSensorPower();uint32_t elapsed=0;sensors::acquire(elapsed);fake::step();
+ forbidAllocation=true;estimation::service();forbidAllocation=false;
+}
+static void unavailableGrid(){
+ int8_t bytes[576];memset(bytes,33,sizeof(bytes));estimation::GridSnapshot out{};out.cells=bytes;out.capacity=sizeof(bytes);out.grid_revision=97;
+ const auto prior=out;assert(!estimation::snapshot(out));assert(!memcmp(&out,&prior,sizeof(out)));for(auto v:bytes)assert(v==33);
+}
+int main(int argc,char **argv){
+ assert(argc==4);(void)checkedConfigure;using namespace estimation;const std::string mode=argv[1];
+ control::createMotorMutex();control::beginMotors();control::bindFeatureEmitter(nullptr);
+ diagnostics::identity.kind=protocol::IdentityKind::boot;diagnostics::identity.boot={1,99};
+ sensors::bind({logger,::ack,banner,usbFrame,led});sensors::begin();fake::step();estimation::begin();
+ unavailableGrid();
+ if(mode=="unconfigured"){for(unsigned i=0;i<10;++i)stepGrid();assert(!state.barrier.id&&!state.pending&&!state.configured);unavailableGrid();return 0;}
+ activate(argv[2],1);
+ if(mode=="budget"||mode=="rate"){
+  for(unsigned i=0;i<5;++i)stepGrid();assert(!state.pending&&!state.configured&&!state.barrier.id&&!state.demand);unavailableGrid();return 0;
+ }
+ if(mode=="motion"){
+  protocol::StateSample first{};assert(control::captureState(first));
+  protocol::FeatureRequest request{};request.kind=protocol::RequestKind::authority;request.selected_features=15;
+  const auto revision=control::activeConfiguration()->revision;
+  request.authority={{{1,99,10},7},protocol::AuthorityAction::acquire,77,0,revision.config_epoch,100,revision.active_hash};
+  protocol::FeatureReplyBuffer reply;assert(control::dispatchFeature(request,reply).ok());assert(reply.count==2&&reply.events[0].command.result==0);
+  uint64_t authority=0;for(size_t i=0;i<reply.events[1].diagnostic.metric_count;++i)if(reply.events[1].diagnostic.metrics[i].id==12)authority=reply.events[1].diagnostic.metrics[i].bits;
+  assert(authority);nowMs++;assert(control::captureState(first));
+  request.kind=protocol::RequestKind::motion;
+  request.motion={{{1,99,10},8},protocol::MotionOpcode::drive_speed,77,authority,revision.config_epoch,first.stamp.acquisition_id,revision.active_hash,100,100,100,false};
+  assert(control::dispatchFeature(request,reply).ok()&&reply.events[0].command.result==0);
+  stepGrid();assert(!state.pending&&!state.configured);unavailableGrid();
+  control::stopAllMotors();nowMs+=1001;
+ }
+ if(mode=="apply_fail")sensorFleetFake->sensor[0].startOk=false;
+ protocol::ResetBarrier replacementBarrier{};
+ integratedHold=mode=="replacement_barrier"||mode=="stop_pending"||mode=="config_pending"||mode=="timeout"||mode=="delayed";
+ stepGrid();assert(state.pending);fake::step();
+ if(integratedHold){
+  unavailableGrid();if(mode=="replacement_barrier"){control::stopAllMotors();assert(control::beginReset(replacementBarrier).ok());}
+  if(mode=="stop_pending")control::stopAllMotors();if(mode=="config_pending")activate(argv[3],2);if(mode=="timeout")nowMs+=6000;
+  if(mode!="delayed"){sensors::serviceTofBringUp();estimation::service();assert(!state.ready);}
+  integratedHold=false;fake::step();
+ }
+ for(unsigned i=0;i<15&&!state.configured;++i)stepGrid();
+ if(mode=="replacement_barrier"){assert(control::validateReset(replacementBarrier).ok()&&!state.ready);return 0;}
+ if(mode=="apply_fail"||mode=="stop_pending"||mode=="config_pending"||mode=="timeout"){
+  assert(!state.configured);unavailableGrid();protocol::ResetBarrier b{};assert(control::beginReset(b).ok());return 0;
+ }
+ assert(state.configured&&!state.pending);unavailableGrid();
+ for(unsigned i=0;i<25&&!state.ready;++i)stepGrid();
+ int8_t bytes[576];GridSnapshot out{};out.cells=bytes;out.capacity=sizeof(bytes);
+ assert(estimation::snapshot(out));assert(out.status==LocalStatus::ready&&out.boot.boot_id==99&&out.width==24&&out.height==24&&out.estimate.observation.acquisition_id);
+ assert(out.estimate.observation.acquired_us>state.anchoredAfter&&out.estimate.age_us.present);
+ for(unsigned i=0;i<3;++i)assert(out.observations[i].present&&out.observations[i].value.generation==out.generation);
+ assert(!control::validateReset(state.barrier).ok());assert(sensors::demandWanted());
+ bool occupied=false;for(auto v:bytes)if(v>0)occupied=true;assert(occupied);
+ const uint64_t epoch=out.odom_epoch,revision=out.grid_revision;
+ if(mode=="contention"){lock.test_and_set();unavailableGrid();lock.clear();assert(estimation::snapshot(out));}
+ if(mode=="capacity"){out.capacity=575;auto before=out;assert(!estimation::snapshot(out)&&!memcmp(&out,&before,sizeof(out)));}
+ if(mode=="stale"){nowMs+=201;unavailableGrid();}
+ if(mode=="stale_odom"){
+  for(unsigned i=0;i<11;++i){nowMs+=20;sensors::serviceTofBringUp();sensors::serviceSensorPower();uint32_t e=0;sensors::acquire(e);fake::step();}
+  assert(sensorCopy());for(unsigned i=0;i<3;++i)state.slotTimes[i]=uint64_t(nowMs)*1000;
+  unavailableGrid(); // Fresh ToF cannot conceal old actual STATE history.
+ }
+ if(mode=="alias"){
+  GridSnapshot invalid=out;invalid.cells=state.cells[state.active];const auto before=invalid;
+  assert(!estimation::snapshot(invalid)&&!memcmp(&before,&invalid,sizeof(invalid)));
+  invalid.cells=reinterpret_cast<int8_t *>(reinterpret_cast<uintptr_t>(&state)-1);invalid.capacity=2;const auto prior=invalid;
+  assert(!estimation::snapshot(invalid)&&!memcmp(&prior,&invalid,sizeof(invalid)));
+ }
+ if(mode=="gap"){
+  nowMs+=501;stepGrid();assert(!state.configured);unavailableGrid();
+  protocol::ResetBarrier other{};assert(control::beginReset(other).ok());
+  for(unsigned i=0;i<70;++i)stepGrid();assert(control::validateReset(other).ok()&&!state.configured);unavailableGrid();
+  assert(control::finishReset(other,other.old_revision).ok());
+  for(unsigned i=0;i<100&&!state.ready;++i)stepGrid();assert(estimation::snapshot(out)&&out.odom_epoch>epoch);
+  assert(out.estimate.observation.acquired_us>state.anchoredAfter);
+ }
+ if(mode=="recovery"){assert(sensors::requestRecovery(0).accepted);fake::step();unavailableGrid();}
+ if(mode=="config_immediate"){activate(argv[3],2);unavailableGrid();return 0;}
+ if(mode=="config"){activate(argv[3],2);stepGrid();unavailableGrid();assert(!state.ready);}
+ if(mode=="boot"){diagnostics::identity.boot.boot_id=100;stepGrid();unavailableGrid();assert(!state.ready);}
+ if(mode=="recovery"||mode=="config"||mode=="boot"){
+  stepGrid();for(unsigned i=0;i<120&&!state.ready;++i)stepGrid();
+  assert(estimation::snapshot(out)&&out.odom_epoch>epoch&&out.grid_revision>revision);
+  if(mode=="boot")assert(out.boot.boot_id==100);
+  if(mode=="config")assert(out.revision.config_epoch==2);
+ }
+ if(mode=="disconnect"){
+  diagnostics::identity.kind=protocol::IdentityKind::connected;diagnostics::identity.connected={1,99,10};stepGrid();
+  diagnostics::identity.kind=protocol::IdentityKind::boot;diagnostics::identity.boot={1,99};stepGrid();
+  assert(estimation::snapshot(out)&&out.odom_epoch==epoch&&out.grid_revision>=revision);
+ }
+ if(mode=="clock"){nowMs=1;estimation::service();unavailableGrid();}
+ if(mode=="renew"){for(unsigned i=0;i<120;++i)stepGrid();assert(sensors::demandWanted());assert(estimation::snapshot(out));}
+ printf("service bytes %zu lock %zu stack reserve %zu total %zu\n",sizeof(state),sizeof(lock),stackReserve,ownerBytes);
+}
+'''
+
+
+@pytest.mark.parametrize('scenario', ['positive', 'unconfigured', 'delayed', 'stop_pending', 'config_pending',
+                                     'timeout', 'contention', 'capacity', 'stale', 'recovery', 'config', 'boot',
+                                     'disconnect', 'clock', 'renew', 'budget', 'rate', 'stale_odom', 'alias', 'gap', 'motion', 'quaternion', 'replacement_barrier', 'apply_fail', 'config_immediate'])
+def test_actual_grid_control_sensor_service(service_binary, tmp_path, scenario):
+    binary, projection = service_binary
+    _, baseline_binary, baseline = projection
+    baseline.test_actual_control_service_persistence_and_motor_barrier(baseline_binary, tmp_path)
+    path = tmp_path / 'configuration.json'
+    if scenario in ('budget', 'rate'):
+        doc = json.loads(path.read_bytes())
+        if scenario == 'budget':
+            doc['policy']['memory']['local_grid_bytes'] = 16384
+        else:
+            doc['policy']['streams']['tof_hz'] = 0
+        path.write_bytes(baseline.canonical_bytes(doc))
+    if scenario == 'quaternion':
+        doc = json.loads(path.read_bytes())
+        for sensor in doc['calibration']['sensors']:
+            if sensor['kind'] == 'tof':
+                sensor['base_from_sensor']['rotation_xyzw'] = [0, math.sqrt((1+5e-7)/2), math.sqrt((1+5e-7)/2), 0]
+        path.write_bytes(baseline.canonical_bytes(doc))
+    changed = json.loads(path.read_bytes()); changed['policy']['streams']['tof_hz'] = 6
+    replacement = tmp_path / 'replacement.json'; replacement.write_bytes(baseline.canonical_bytes(changed))
+    result = subprocess.run([str(binary), scenario, str(path), str(replacement)], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    if scenario == "positive":
+        print(result.stdout.strip())
+
+
+def test_validated_quaternion_boundary_matches_host_geometry(kernel):
+    doc = json.loads((ROOT / 'host/tests/fixtures/config/plus-bno085.resolved.json').read_text())
+    for item in doc['calibration']['sensors']:
+        if item['kind'] == 'tof':
+            item['base_from_sensor']['rotation_xyzw'] = [0, math.sqrt((1+5e-7)/2), math.sqrt((1+5e-7)/2), 0]
+    raw = canonical_bytes(doc)
+    geometry = geometry_from_snapshot(ConfigSnapshot(int(doc['identity']['robot_key'], 16), Revision(1, doc['calibration']['revision'], hashlib.sha256(raw).digest()), raw, doc, 'active'))
+    sensor = geometry.sensors[0]
+    distances, statuses = [500]*64, [5]*64
+    expected = geometry.project(dict(sensor=sensor.slot, dist=distances, status=statuses))
+    values = [8, sensor.exclude_bottom_rows, 1, 1, 1, *sensor.origin,
+              *(x for row in sensor.rotation for x in row), sensor.horizontal_fov_rad,
+              sensor.vertical_fov_rad, sensor.min_range_m, sensor.max_range_m,
+              sensor.range_scale, sensor.range_offset_m,
+              *(x for pair in zip(distances, statuses) for x in pair)]
+    result = run(kernel, 'project', ' '.join(map(str, values))).splitlines()
+    assert int(result[0]) == len(expected)
+    for row, ray in zip(result[1:], expected):
+        assert list(map(float, row.split())) == pytest.approx([*ray.origin[:2], *ray.hit[:2], ray.weight*10], abs=2e-13)

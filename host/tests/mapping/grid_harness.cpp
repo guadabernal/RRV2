@@ -84,6 +84,9 @@ int main(int argc,char **argv) {
     for(unsigned bad=0;bad<7;++bad){auto m=meta();switch(bad){case 0:m.boot.robot_id=0;break;case 1:m.boot.boot_id=0;break;case 2:m.revision.active_hash={};break;case 3:m.revision.config_epoch=0;break;case 4:m.generation=0;break;case 5:m.acquisition_id=0;break;case 6:m.acquired_us=0;break;}
       assert(!decodeTof(0,{body,3190},m,out));assert(!memcmp(&out,&before,sizeof(out)));}
     auto original=meta(UINT64_MAX,UINT64_MAX);assert(decodeTof(2,{body,3190},original,out));assert(out.observation.acquisition_id==UINT64_MAX&&out.observation.acquired_us==UINT64_MAX);
+    memcpy(&out,body,3190);const auto aliased=out;
+    assert(!decodeTof(0,{reinterpret_cast<const uint8_t*>(&out),3190},meta(),out));assert(!memcmp(&out,&aliased,sizeof(out)));
+    assert(decodeTof(2,{body,3190},original,out));
     TofGeometry g{};Ray rays[64]{};size_t n=99;assert(!project(g,1,out,rays,64,n)&&n==99);
   } else if(!strcmp(s,"metadata")) {
     LocalEstimate unknown{};GridSnapshot unconfigured{};assert(unknown.status==LocalStatus::unconfigured&&!unknown.age_us.present&&unconfigured.status==LocalStatus::unconfigured&&!unconfigured.age_us.present);
@@ -192,6 +195,9 @@ int main(int argc,char **argv) {
     int16_t mm[16]{};uint8_t st[16]{};Ray out[16];memset(out,42,sizeof(out));Ray before[16];memcpy(before,out,sizeof(out));size_t n=99;
     g.rotation[0]=2;assert(!project(g,mm,st,16,out,16,n));assert(n==99 && !memcmp(before,out,sizeof(out)));
     g.rotation[0]=1;assert(!project(g,mm,st,16,out,15,n));assert(n==99 && !memcmp(before,out,sizeof(out)));
+    assert(!project(g,mm,st,16,reinterpret_cast<Ray*>(mm),16,n));assert(n==99);
+    mm[0]=1000;st[0]=5;g.translation[0]=1000000;
+    assert(!project(g,mm,st,16,out,16,n));assert(n==99&&!memcmp(before,out,sizeof(out)));g.translation[0]=0;
     mm[0]=-1;st[0]=5;mm[1]=1000;st[1]=9;assert(project(g,mm,st,16,out,16,n));assert(n==1 && out[0].occupied_increment==5);
   } else {assert(false);}
 }

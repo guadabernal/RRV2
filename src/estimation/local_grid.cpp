@@ -40,7 +40,9 @@ bool decodeTof(uint8_t sensor,protocol::Bytes body,const LocalObservation &meta,
   if(p[0]!=1 || p[1]!=1 || (p[11]!=16 && p[11]!=64) || p[12]<1 || p[12]>4 || p[21]>32) return false;
   const size_t zones=p[11],targets=p[12],tag=p[21];
   if(body.size!=22+tag+zones*9+zones*targets*10) return false;
-  DecodedTof next{};next.observation=meta;next.sensor_id=sensor;
+  if(overlap(body.data,body.size,&out,sizeof(out))) return false;
+  const LocalObservation captured=meta;
+  memset(&out,0,sizeof(out));auto &next=out;next.observation=captured;next.sensor_id=sensor;
   next.wire_sequence=u32(p+2);next.serialized_ms=u32(p+6);
   next.silicon_temp=int8_t(p[10]<128 ? int(p[10]):int(p[10])-256);
   next.resolution=p[11];next.targets_per_zone=p[12];next.led_state=p[13];next.led_duty=p[14];next.led_transition=p[15];
@@ -53,7 +55,7 @@ bool decodeTof(uint8_t sensor,protocol::Bytes body,const LocalObservation &meta,
     const uint16_t raw=u16(p+at+6);target.distance_mm=int16_t(raw<32768 ? int32_t(raw):int32_t(raw)-65536);
     target.status=p[at+8];target.reflectance=p[at+9];
   }
-  out=next;return true;
+  return true;
 }
 
 bool project(const TofGeometry &geometry,uint8_t expected,const DecodedTof &frame,Ray *out,size_t capacity,size_t &count) {
@@ -77,15 +79,20 @@ bool project(const TofGeometry &g, const int16_t *mm, const uint8_t *st, size_t 
       !isfinite(g.scale) || g.scale <= 0 || g.scale > 1000 || !finiteBound(g.offset)) return false;
   for (double v : g.translation) if (!finiteBound(v)) return false;
   for (double v : g.rotation) if (!isfinite(v)) return false;
-  // Reject non-rigid/reflected calibration rather than stretching rays silently.
+  // Canonical quaternions permit squared-norm error <=1e-6. Their unnormalized
+  // host-compatible matrices can have Gram/determinant error <=4.000004e-6.
+  // This narrow derived tolerance still rejects non-rigid/reflected geometry.
   for (unsigned i=0;i<3;++i) for (unsigned j=0;j<3;++j) {
     double dot=0; for (unsigned k=0;k<3;++k) dot += g.rotation[3*i+k]*g.rotation[3*j+k];
-    if (fabs(dot-(i==j ? 1.:0.)) > 1e-6) return false;
+    if (fabs(dot-(i==j ? 1.:0.)) > 5e-6) return false;
   }
   const double *r=g.rotation;
   double det=r[0]*(r[4]*r[8]-r[5]*r[7])-r[1]*(r[3]*r[8]-r[5]*r[6])+r[2]*(r[3]*r[7]-r[4]*r[6]);
-  if (fabs(det-1.) > 1e-6) return false;
-  Ray staged[64]; size_t n=0;
+  if (fabs(det-1.) > 5e-6) return false;
+  if(overlap(out,zones*sizeof(Ray),mm,zones*sizeof(*mm)) || overlap(out,zones*sizeof(Ray),st,zones) || overlap(out,zones*sizeof(Ray),&g,sizeof(g))) return false;
+  // Complete prevalidation followed by bounded write pass avoids large stack staging.
+  size_t n=0;
+  for(unsigned pass=0;pass<2;++pass){n=0;
   for (size_t zone=0; zone<zones; ++zone) {
     if (mm[zone]<=0 || (st[zone]!=5 && st[zone]!=9)) continue;
     double d=double(mm[zone])*.001*g.scale+g.offset;
@@ -103,9 +110,10 @@ bool project(const TofGeometry &g, const int16_t *mm, const uint8_t *st, size_t 
       if (!finiteBound(hit[i])) return false;
     }
     if (g.translation[2]>0 && hit[2]<=0) continue;
-    staged[n++]={g.translation[0],g.translation[1],hit[0],hit[1],uint8_t(st[zone]==5 ? 10:5)};
-  }
-  memcpy(out,staged,n*sizeof(Ray)); count=n; return true;
+    if(pass)out[n]={g.translation[0],g.translation[1],hit[0],hit[1],uint8_t(st[zone]==5 ? 10:5)};
+    ++n;
+  }}
+  count=n; return true;
 }
 
 bool LocalOdometry::reset(protocol::BootIdentity b, const protocol::Revision &r, uint64_t g,
