@@ -1,6 +1,6 @@
 # T06a – Add firmware link diagnostic events
 
-Status: ready | Lane: network | Branch: task/T06a
+Status: in-progress | Lane: network | Branch: task/T06a
 Depends on: T02g
 Original task: 6
 
@@ -78,4 +78,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T06a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T06a` from main `d85e145e7c52eb70992a456e9bf5549447f83295` at `/Users/gbernal/dev/RRV2-T06a`. Start commit contains coordination only; no implementation yet.
