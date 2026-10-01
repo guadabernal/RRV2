@@ -14,11 +14,11 @@ T12b M1 accepted merge22d8a4f2d123b02367b34d87701017e7bb45a6f1, source690848bb14
 
 T12b acceptance committed213dbb7, tree removed/lease released. T07b resumedb42a9ef and produced initial unfinished source/request checkpointc541b09a2989c240686e6fae080122855b628685, BLOCKED/QUIESCENT. REQ1–5 resolved; new REQ6 names two exact shared assertions incompatible with accepted5s writes/whole-command serialization. Targeted62passed/3failed (two provider cases, one owned message mismatch fixed but awaiting rerun); no full/build claim, no submitted quota. Entire card/inbox copied to main, no product copied. Existing tree has source now; preserve it on later rebase.
 
-T21d M4 assigned exact fixture-only scope on main; initial/M1/M2/M3 evidence archived (new T21d-M3.json). Next root reattaches fully merged task/T21d and ff-only current main, reserves contracts lane, commits local startup, dispatches task_worker_t03b. T07b stays quiescent throughout because historical owner allowlists overlap; no provider/product parallel edit. T05b remains quiescent until accepted T07b query. No root gate running.
+T21d M4 assigned exact fixture-only scope on main; initial/M1/M2/M3 evidence archived (new T21d-M3.json). Root reattached fully merged task/T21d and ff-only main efb537b31fdcbfa61b953ed70ea92a624b48f952, reserved contracts lane, committed local startup70cd26c and dispatched task_worker_t03b. M4 is ACTIVE. T07b stays quiescent throughout because historical owner allowlists overlap; no provider/product parallel edit. T05b remains quiescent until accepted T07b query. No root gate running.
 
 | Worker | Next task | State |
 |---|---|---|
-| task_worker_t03b | T21d M4 | Assign after serialized root startup; exact three shared test files only. |
+| task_worker_t03b | T21d M4 | ACTIVE70cd26c/baseefb537b; exact three shared test files only. |
 | task_worker_t06a | T07b | BLOCKED/QUIESCENT c541b09a; unfinished source retained, REQ6 provider pending. |
 | task_worker_t19a | T05b | BLOCKED/QUIESCENT85f12c8; wait accepted T07b query. |
 
@@ -68,3 +68,7 @@ Exact AGENTS host command: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m p
 All12 environments and exact dummy credential flags are in AGENTS/gate helper; never upload. For changed opt-in protocol/native behavior independently also build Plus rrv2 mode1 and CAM rrv2_cam mode2 with the same dummy flags plus RRV2_PROTOCOL_MODE. Coordination suite30 tests; plan67 cards/all21 lane-pair overlaps zero. Re-run coordination tests when scripts change; validate plan every integration.
 
 Questions: Q001–3 deployed calibration/physical/GUI; Q004 required diagnostic LOG delivery T09a; Q005 optional camera route cleanup; Q006 diagnostics client surface T09b/T18; Q007 camera boot; Q008 policy projection; Q009 config API exposure T18; Q010 legacy mapping retirement; Q011 optional omitted-callback cancellation cleanup; Q012 required real acquisition-age conversion before navigation integration.
+
+## T07b unfinished source review for resumption
+
+Root read-only audit c541b09a: public typed measurement prefix is feature_wire.MEASUREMENT `<QQII32s>`=56bytes, not current provisional28; worker already marks offset verification unfinished. Policy-generated begin/tick/received dispositions need reservation contention audit before _execute slot; preserve early incoming receipt/HEALTH delivery while a write drains. Sent both to quiescent worker for later resumption, not authorization to edit during M4. Author owns new actual-source tests and all gates after provider acceptance.
