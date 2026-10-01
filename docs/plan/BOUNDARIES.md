@@ -62,3 +62,7 @@ Do not retain a mutable Session object that lets every domain mutate every other
 ## T09b caller-boundary amendment
 
 T21d M14 temporarily owns only the exact mapping state/live_map admission/application split and focused deferred-map test required by REQ-T09b-2, after explicit T12a prerequisite. T12b and successors already follow T21d; active T13a native kernel is quiescent and disjoint. Runtime retains critical observation/authority admission inline; deferred work owns original immutable data/pose/context. No whole-ToF safety deferral, arbitrary thread offload or claim of disk isolation from queues. Exact command_op compatibility signatures in transport are serialized while T09b is quiescent.
+
+## Serialized M16 publication query exception
+
+Existing T21d M16 owns only include/control/service.h and src/control/service.cpp for REQ-T13a-3 bounded committed-configuration query/publication, plus its exact docs/fixture/provider test paths. T11bM1 isaccepted/control lane free, and no other control work launches until M16accepted. T13a requester isquiescent. This does not authorize general control/motor/parser changes or future concurrent edits; normal control ownership resumes after supplementalacceptance.

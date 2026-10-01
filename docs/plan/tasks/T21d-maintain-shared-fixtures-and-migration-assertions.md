@@ -5,6 +5,8 @@ Depends on: T21c, T04b, T12a
 Original task: 21
 
 Owns (may edit):
+- `include/control/service.h`
+- `src/control/service.cpp`
 - `host/rrv2/runtime/launcher.py`
 - `host/rrv2/runtime/services.py`
 - `host/rrv2/mapping/state.py`
@@ -857,3 +859,20 @@ Root reattached fullymerged retainedbranch and ff-only main342d5bafb4654563e774f
 ### M15 independent acceptance
 
 Accepted merge5f0368bb758cdc787540411832ef6850cff5e675; root sourcee453ed45dcb1be56fffea9fdf9ccbad414e3f49a/testedmain356a0af173b8cdfbc24a33b3b87ea261e779a9a4. All6 submittedfiles byte-identical after inspected card-only rebase;2632tests16warnings413.30s, all12 builds, ownership6 stableclean. Exactly four absent-port setup lines, all assertions unchanged. REQ-T09b-3 resolved; hostfixtureonly no newnativeopt-in or physicalclaims. CurrentT21d.json=M15, priorM14proofarchived.
+
+## Supplemental maintenance M16 — committed native configuration query
+
+Assigned existing contracts owner for exact REQ-T13a-3 in authoritative main T13a card, checkpoint e402b01e4647aa55c24d86d2925fe8fe5bff54e0/source5218b324385ad06af2d74a58a979d8f260596048. T13a is BLOCKED/QUIESCENT with one retained actual immediate-reader regression. T11b M1 fully accepted/control lane free; this explicit temporary serialized exception grants exactly six provider paths plus own card/inbox:
+- include/control/service.h — additive public bool configurationMatches(const protocol::Revision&) only.
+- src/control/service.cpp — bounded synchronized committed-revision publication/query through existing MotorPublication adapter only.
+- contracts/interfaces/control.md and contracts/interfaces/estimation.md — exact new query/linearization contract.
+- host/tests/foundation/test_firmware_lifecycle_seams.py — only exact GRID_UNAVAILABLE false public collaborator/link support; all current assertions remain.
+- host/tests/contracts/test_configuration_revision_provider.py — new actual-owner and unavailable-provider tests.
+
+No other historical Owns grant applies. No motor, driver, parser, schema, protocol or consumer edits; no new issuer/counter or newcard. T09b final host/network checks are disjoint, and T13a stays quiescent until acceptedprovider. No control lane task launches during this maintenance. Existing dependency order already serializes all affected native control ownership; validate symbolic overlap unchanged.
+
+Acceptance: implement the exact complete committed Revision comparison with bounded nonblocking reader, false beforeconfigured/tentative/contended/mismatch, and no reader access to engine/parser/motor/driver/ordinary unsynchronized fields. Minimal reviewed design uses separate atomic try-lock: MotorPublication.enter acquires once before motor barrier; a failed cache/motor entry preserves old proof without hidden effects. Hold through tentative transaction so queries immediately returnfalse; leave caches final engine->active (or unavailable if blocked), releases motor barrier then cache. Never advertise publish(candidate), which precedes durable selection. Successful rollback restores only actual oldrevision; failed/ambiguous rollback staysunavailable. FullRevision has twoU32+hash32; no separate publicationidentity is necessary or to wrap. Alternative equally small correct bounded synchronization needs recorded rationale.
+
+Actual owner tests cover unconfigured/corrupt/valid recovery, exact fullrevision and wrong eachfield, tentative write/verify/publish/select/rollback queries, oldrevision rejection immediately afternewcommit, successful/failed rollback, failedmotorentry preservingoldproof, reader-held contention preventing writer effects, independent heldmotorlock notblockingquery, real bounded threaded/interleaving data-race checks and no allocation/control effects fromquery. The unavailable collaborator must returnfalse without effects; preserve existing sourcecoverage/outputunchanged checks. Reuse existing actualcontrol SDK/harness definitions read-only; do not modify their files. Test providers independently onmain, never importunmergedT13a.
+
+Consumer semantics: T13a checks this public proof before non-failing detached snapshotcopy; successful query is linearizationpoint, returnedrevision stays explicit and never grantsfuturemotion. It retains its failing immediate-reader regression until acceptedprovider/rootresumption. Exact fullhost/all12/coordination/ownership/diff required; because nativeprovider changes, also actualPlusmode1/CAMmode2 and recorded resource bounds. Complete handoff/inbox then REVIEW/QUIESCENT. Physical calibration/timing unvalidated.

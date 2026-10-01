@@ -490,3 +490,9 @@ M14 exact temporary mapping state/live_map/new deferred test ownership follows T
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
 | T21d | M15 | done | Exact REQ-T09b-3 four absent-port test setups; T09b requester quiescent at amendment, later owned work disjoint. Native T13a disjoint. |
+
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
+| T21d | M16 | in-progress | Exact REQ-T13a-3 committed revision query; temporary control/service.h+service.cpp exception after acceptedT11bM1, controllanefree/T13aquiescent, T09bdisjoint. |
+
+M16 changes only its six assigned paths; historical broad Owns is not permission. Existing T04b→T21d→latercontrol dependency ancestry plus explicit supplemental owner reservation prevents overlapping nativecontrol work. No schema/wire/newcard.
