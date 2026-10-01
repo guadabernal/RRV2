@@ -33,6 +33,7 @@ extern Esp ESP;
 CAMERA = r'''
 #pragma once
 #include "Arduino.h"
+#include <sys/time.h>
 using esp_err_t = int;
 constexpr int ESP_OK = 0, ESP_FAIL = -1;
 constexpr int LEDC_CHANNEL_4 = 4, LEDC_TIMER_2 = 2, PIXFORMAT_JPEG = 1,
@@ -47,7 +48,7 @@ struct sensor_t {
  void set_vflip(sensor_t *, int n) { assert(n == 1); events.push_back("flip"); }
  void set_reg(sensor_t *, int, int, int) { events.push_back("standby"); }
 };
-struct camera_fb_t { uint8_t *buf; size_t len; };
+struct camera_fb_t { uint8_t *buf; size_t len; size_t width, height; int format; timeval timestamp; };
 extern bool cameraOk;
 inline int esp_camera_init(camera_config_t *c) {
  assert(c->xclk_freq_hz == 10000000 && c->fb_count == 1);
@@ -131,6 +132,7 @@ def camera_binary(tmp_path_factory, request):
     build = tmp_path_factory.mktemp("camera-lifecycle")
     pins = "Y2 Y3 Y4 Y5 Y6 Y7 Y8 Y9 XCLK PCLK VSYNC HREF SIOD SIOC".split()
     files = {"Arduino.h": ARDUINO, "esp_camera.h": CAMERA, "esp_http_server.h": HTTP,
+             "esp_timer.h": "#pragma once\n#include <stdint.h>\ninline int64_t esp_timer_get_time() { return 100000; }\n",
              "board_config.h": "\n".join(f"#define CAM_{pin}_PIN {i}" for i, pin in enumerate(pins)),
              "main.cpp": HARNESS}
     for name, contents in files.items():
