@@ -138,3 +138,5 @@ Q011 is optional and deferred: current shared contract plus `host/tests/contract
 - REQ-T07b-4 routes through T21d M3; REQ5 through T21d M3 composition and existing T12b M1 estimation/control quality. Remain blocked until exact supplemental resolution SHAs, despite original owner cards remaining done. No new cards.
 
 - Accepted T21d M3 merge `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076` resolves REQ-T07b-4 and the composition/contracts part of REQ-T07b-5. Existing T12b M1 actual gap/control quality remains pending; this retained network branch stays blocked until that accepted SHA. Native query for T05b remains T07b implementation.
+
+- Accepted T12b M1 merge `22d8a4f2d123b02367b34d87701017e7bb45a6f1` resolves the remaining actual estimator/control portion of REQ-T07b-5. All five requests are resolved by the recorded provider merges. Resume this retained branch after integrator rebase; implement actual host/native resilience and current-session query, with full gates. No further provider prerequisite is known.

@@ -4,21 +4,21 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2 and M3 are also independently accepted. Canonical decisions through D232; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2 and M3 are also independently accepted. Canonical decisions through D236; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T21d M3 accepted mergea368dc59bf6d1c9ab6f3a6becaaf1251169cd076, source7617822a9909c3077ac690cb15ba0a33518792cc, testedmain3a3ac5fcf4d60834d35b1951251114d5a84802c0. Independent1769 tests/16warnings184.98s/all12/ownership16, stable clean refs; gate41999 completed0. Current T21d.json is M3; initial/M1/M2 proof archives retained. No root gate running. Acceptance committedf9fdadc; T21d tree removed/lease released. T12b M1 assigned immediately, metadata basea7f559b6175ae1bbc6edb9e2d0c674657ade23a4, startup25674369501f8fe25a90f8e999b687cd7ecfa1c7 in RRV2-T12b, mapping lease reserved. Count stays35/67 because supplemental owner work.
+T12b M1 accepted merge22d8a4f2d123b02367b34d87701017e7bb45a6f1, source690848bb1458daa49c1152ec908d95bed8309740, testedmaincdaab48780eafa9c332116a5fb129da07365cd4c. Independent1804 tests/16warnings188.64s/all12/ownership8, stable clean refs; gate57849 completed0. Current T12b.json is M1; initial proof archived. No root gate running. Acceptance coordination pending commit, then remove/release T12b.
 
-T07b retainedQUIESCENT9aac6513 and T05b retainedQUIESCENT85f12c8b have no product changes. REQ-T07b-4 and T05b-1 resolvedM3; shared portions REQ-T07b-5/T05b-2 resolved. T12b M1 must supply real legacy gap/control quality before T07b resumes; T07b must supply native current-session query before T05b resumes. All resolutions/metadata are on main.
+Next immediately rebase retained request-only T07b (QUIESCENT9aac6513) onto current main, preserving full authoritative card/inbox and all resolutions, then resume task_worker_t06a. REQ1/2/3/4/5 all resolved. The branch has no product changes. T05b remains blocked/quiescent85f12c8 until T07b current-session native query independently lands. Do not new-task either retained branch.
 
 | Worker | Next task | State |
 |---|---|---|
-| task_worker_t19a | T12b M1 | ACTIVE T12b M1 in RRV2-T12b from a7f559b; read M1/exactM3 ports, no broader T05b implementation. |
-| task_worker_t06a | T07b | BLOCKED/QUIESCENT retained tree9aac6513; wait T12b M1 accepted SHA. |
-| task_worker_t03b | none | QUIESCENT; active-diff M1 review returned two findings to author. |
+| task_worker_t06a | T07b | QUIESCENT; root rebase/resume next. |
+| task_worker_t19a | T05b | QUIESCENT after T12b acceptance; wait accepted T07b query. |
+| task_worker_t03b | none | QUIESCENT; available for independent bounded work. |
 
 Priority remains network T06–T09, completed camera goals, and control/standalone teleop T18. Mapping advances for teleop prerequisites; navigation successors wait T15c. Runtime supports three child workers plus root, within user's up-to-four-worker limit. Reuse these workers via followup_task; no child delegation.
 
@@ -33,9 +33,7 @@ Priority remains network T06–T09, completed camera goals, and control/standalo
 
 ## Active review notes
 
-T12b M1 REVIEW/QUIESCENT HEAD3da94c5d34ff222743f5f10d020de30072ad683a, sourcecbf0b1602a3d98d703b6b08279cda40c12c3d7d0, basea7f559b. Exact author1804 tests/16warnings192.49s, all12 builds13.870s, coordination30/20.795s, ownership8/diff pass. Clean and no author processes. Root/read-only review required three owned corrections, all now implemented/tested: captured exploration cleanup, ACK timeout independent of localization hold without second STOP, and group-forward handle/token retention across earlier robot awaits. Existing unbound motion validation and two-argument resume injection remain compatible. First author1798/2 failure evidence is recorded; no submitted independent failure quota used.
-
-Next: rebase on current main and independently gate exact full suite/all12/ownership, then finish once. Keep main fixed through gate/merge. T12b-initial.json already archives original acceptance. Append M1 decisions/proof, resolve REQ-T07b-5, commit, remove/release. Resume retained T07b after root rebase preserving authoritative card metadata and all request resolutions; do not create another tree. T05b waits accepted T07b native session query. Continue every runnable card.
+No active submission. T12b M1 author and read-only reviewer are QUIESCENT. Root reviewed the final source and independently passed gates. Three review corrections are accepted: captured explore timeout cleanup, ACK expiry independent of localization hold without duplicate STOP, and group-forward token/handle retention. Two original author compatibility failures were fixed in owned implementation, never shared fixtures; no submitted independent failure quota used.
 
 ## Accepted behavior constraints
 

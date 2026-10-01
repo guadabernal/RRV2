@@ -1,6 +1,6 @@
 # T12b – Implement time domains odometry gaps and frames
 
-Status: review | Lane: mapping | Branch: task/T12b
+Status: done | Lane: mapping | Branch: task/T12b
 Depends on: T12a, T21b, T21d, T05a
 Original task: 12
 
@@ -126,7 +126,7 @@ Provider REQ-T12b-1 resolved65a9718; rebased to current accepted main1756396. Re
 
 ## Maintenance M1 — REQ-T07b-5 legacy gap recovery
 
-M1 status: review; original accepted baseline remains done.
+M1 status: done; original accepted baseline remains done.
 
 - Implement the exact sticky legacy localization-gap owner behavior recorded in REQ-T07b-5 after T21d M3 composition provider independently lands. Temporary control paths above are granted solely for explicit localization-quality input, current-generation active/admission/post-await mission gating, no-auto-resume carry, and safe explicit stopped reset restoration. No unrelated authority/control changes, no protocol/runtime/shared-fixture edits.
 - Keep direct Odometry.update strict and typed500ms behavior unchanged. Recognize only forward legacy intervals over2s and below the half-range ordering limit; preserve pose and skip missing displacement/yaw. Latch unknown until explicit stopped new-origin reset and actual new anchor. Fresh raw STATE/IMU/ToF, heartbeat/config refresh/reconnect cannot clear it. Unknown localization suppresses map projection, located records and pose-dependent motion; raw telemetry and link stay available. Generic malformed/jump/rollback errors still reject.
@@ -165,3 +165,13 @@ M1 status: review; original accepted baseline remains done.
 
 - Final checks: Exact AGENTS full host command on source `cbf0b1602a3d98d703b6b08279cda40c12c3d7d0`: **1804 passed,16 warnings in192.49s**, no deselections/skips (`/tmp/rrv2-t12b-m1-full-submission.log`). All12 prescribed dummy firmware builds: **12 succeeded in13.870s** (`/tmp/rrv2-t12b-m1-pio-submission.log`), with private header confirmed absent. Coordination: **30 passed in20.795s** (`/tmp/rrv2-t12b-m1-coordination-submission.log`). Ownership: **8 paths passed** against main allowlist/basea7f559b; diff check passed. Plan validator has only the expected branch-local review/ROADMAP-original-done metadata mismatch. No changed native typed path required an additional opt-in build. All task-owned test/build processes exited successfully.
 - Branch state: Final M1 handoff/inbox commit is documentation-only atop source `cbf0b1602a3d98d703b6b08279cda40c12c3d7d0`. Intended owned edits committed, worktree clean, no intended untracked files or running processes. **REVIEW / QUIESCENT**; root may independently rebase/gate/integrate. No remaining acceptance blocker or new request.
+
+## Integrator acceptance
+
+- Accepted source `690848bb1458daa49c1152ec908d95bed8309740`; tested main `cdaab48780eafa9c332116a5fb129da07365cd4c`; merge `22d8a4f2d123b02367b34d87701017e7bb45a6f1`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T12b.json`. Physical evidence remains pending where applicable.
+
+### M1 acceptance summary
+
+- Independently accepted merge `22d8a4f2d123b02367b34d87701017e7bb45a6f1`; exact source `690848bb1458daa49c1152ec908d95bed8309740`, tested main `cdaab48780eafa9c332116a5fb129da07365cd4c`:1804 tests/16warnings188.64s, all12 firmware builds, ownership8, stable clean refs. Original proof remains T12b-initial.json; current T12b.json is M1. REQ-T07b-5 resolved; physical validation remains pending.
