@@ -48,3 +48,96 @@ One mapping owner serializes updates; read requests snapshot a committed revisio
 no unlimited history retained in live mapper. T02g keeps existing reset and pose/
 frame callbacks, marks synchronous rendering as legacy, and establishes owner
 packages without activating worker behavior.
+
+## Instance-bound gate query port (T02g / D087)
+
+`rrv2.protocol.map_query` defines frozen in-process `Readiness`, `Query`,
+`Occupancy`, `TileRequest`, `Tile`, and `MapQueryPort`; these are not wire packets.
+Fields and numeric limits are those above. Query width/height are1..256 and
+resolution is finite and positive; coordinates are finite, revisions unsigned64.
+Occupancy owns immutable `bytes` of exactly width×height; unsigned byte255 encodes
+signed int8 -1 unknown, bytes0..100 encode occupancy, all others are invalid.
+Readiness has a bool ready, reason=None when ready and a Code otherwise, an ASCII
+frame ID1..64, uint64 revision and uint32 age_ms. Tile x/y are signed32, size is
+1..512, content_type is exactly the string `image/png`, content is immutable
+nonempty bytes≤1MiB. Bytes and strings must have their exact immutable built-in
+types; mutable buffers and coercing custom values are rejected. A successful
+Occupancy/Tile must carry exactly the supplied Query/TileRequest. Transform
+revision is unsigned64 and remains separate from the requested map revision.
+
+The exact frozen port has synchronous owner-loop callbacks:
+
+- `readiness(robot_key:str)->Result[Readiness]`
+- `occupancy(robot_key:str, request:Query)->Result[Occupancy]`
+- `tile(robot_key:str, request:TileRequest)->Result[Tile]`
+
+Keys are canonical lowercase `format(nonzero_u64, '012x')`,12..16 characters.
+Map queries do not imply motion permission. The owner must return a committed
+revision or an explicit stale/not_ready result. It cannot run storage I/O,
+rendering or unbounded planning inline; future T15c serves committed/cached
+results and owns its bounded work policy.
+
+Mapping owns the exact factory in `rrv2.mapping.query`:
+`create_query_service(lookup:Callable[[str],MapInput|None],
+inventory:Callable[[],Result[tuple[str,...]]])->MapQueryPort`.
+`MapInput(identity:LegacyIdentity,generation:object,connected:bool,state:MappingState)` is a
+frozen mapping-only input. State is borrowed mutable state of that same mapping
+owner; it never crosses to navigation/API. The identity supplies robot/session,
+not an invented boot ID. Generation is an opaque retained local object identifying
+this connection/reset boundary, not a numerical/wire reset epoch. The factory
+must be side-effect-free, keep its input lookup scoped to this instance, and
+look up current inputs at each operation instead of retaining an old map. It
+receives no Session/socket/control state, and cannot use a global singleton.
+Inventory supplies a sorted immutable tuple of canonical robot keys for this
+FleetServer, including disconnected retained maps: at most16 keys, FULL instead
+of truncation if the limit is exceeded, CLOSED after teardown. Lookup returns
+the current retained mapping input and an immutable connected bool; mapping
+decides offline readiness/age policy rather than transport hiding static maps.
+A connectivity transition during one guarded call invalidates its result.
+T14a/T15c can enumerate this runtime's current map/submap sources and inspect
+their mapping-owned state through lookup, with no global registry. Keys are
+a membership snapshot; owners must recheck every contributing source's
+generation/config/map revision before publishing a fused revision if their own
+callback permits reentrant mutation. The runtime guard additionally fences the
+requested robot; it does not claim an atomic multi-map transaction. Eviction
+removes only current inventory; durable historical submaps remain store-owned.
+Default callbacks return Error(UNSUPPORTED) without consulting lookup or inventory.
+
+Runtime `bind_queries(lookup,inventory,closed)` constructs that mapping factory once during
+the FleetServer's first successful start path, after listener startup and before
+optional service factories. It binds `FleetServer._map_query_input`, which returns
+only the current retained session's mapping input. `RuntimePorts.map_query`
+receives the resulting guarded port, shared by the three services of this server;
+other FleetServer instances get distinct factories/ports even for the same robot
+ID. Runtime retains ownership of instance selection and fences; T15c replaces
+only the mapping-owned factory implementation and needs no API/runtime edit.
+
+Input errors return INVALID before invoking the owner. Closed runtime returns
+CLOSED; absent initial input returns NOT_READY. An initially disconnected retained
+input is still passed to the mapping owner, which decides its readiness/age policy. Before the callback,
+runtime captures input identity, opaque generation, MappingState, current map
+object and immutable config snapshot. It rechecks all before publishing a result:
+removed/replaced input, a connectivity transition, reset, map replacement, or a different config
+snapshot (even equal content/revision) returns STALE; closure returns CLOSED.
+The control-mediated reset rotates generation before its legacy effects, so even
+None→None and failed resets invalidate a pending result. The token has no physical
+meaning and does not modify legacy reset policy. Ordinary in-place map revision
+updates are the mapping owner's responsibility: it must supply exactly the
+requested revision or STALE, never mixed cells. The guard verifies echoed request
+identity and bounds; it does not invent revision history or inspect grid internals.
+
+A successful readiness result for an absent map is allowed only when ready=False;
+successful occupancy/tile or ready=True with no map returns NOT_READY. Default
+UNSUPPORTED is preserved. Errors are validated and their detail is stripped.
+Malformed results, mismatched echoed requests, callback exceptions or awaitable
+returns produce FAILED; returned coroutines are closed without execution.
+Reentrant queries return BUSY. No owner result retains mutable map state or
+exception text. Factory construction failures use existing startup cleanup and
+close the listener/services/recorder. Closing the FleetServer closes the port.
+
+Legacy `MapReader(snapshot,render_png)` and legacy payloads are unchanged.
+`RuntimePorts` adds `map_query:MapQueryPort|None=None` as the fifth field so old
+four-positional construction still works; real FleetServer optional services
+always receive the port. `None` denotes an old manually built ports value, not a
+fallback global map query. Native local grids separately wait for T11b's bounded
+sensor snapshots before T13a (D088); no sensor acquisition behavior is added here.

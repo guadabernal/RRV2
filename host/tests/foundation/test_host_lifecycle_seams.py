@@ -203,7 +203,9 @@ def install_factories(monkeypatch, trace, fail=None, close_fail=None):
     for name, module in [('nav', navigation), ('cam', camera), ('api', api)]:
         def factory(port, name=name):
             assert isinstance(port, RuntimePorts)
-            assert set(port.__dataclass_fields__) == {'client', 'config', 'command', 'subscribe'}
+            assert set(port.__dataclass_fields__) == {'client', 'config', 'command', 'subscribe', 'map_query'}
+            from rrv2.protocol.map_query import MapQueryPort
+            assert type(port.map_query) is MapQueryPort
             ports.append(port)
             trace.append('factory-' + name)
             if fail == 'factory-' + name:

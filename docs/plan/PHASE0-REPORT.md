@@ -4,12 +4,15 @@ Audit date: 2026-09-30. Original baseline `c40581c`; assignment base
 `b377442d69a6168633ec3abbc779a75df2a9da3a`. This is a software boundary and
 compatibility report, not evidence of physical calibration, stopping, radio,
 thermal, camera or multi-robot qualification. Feature behavior remains with its
-assigned cards. T02g changes no production code, deadlines, wire bytes or policy.
+assigned cards. T02g adds only the approved inert numeric query port; deadlines,
+wire bytes, legacy payloads and default operating policy stay unchanged. The
+implementation was rebased onto main `9bd4118d9be289e973da1a1ca5566198c83a898b`.
 
 All explicitly enumerated T02h–T02m concrete gate adapters are reachable through real composition and
 transport callers with fake owners/policies. The final cross-lane audit found a missing instance-bound numeric map-query port
-and an unsatisfied sensor snapshot dependency (REQ-T02g-2/3 below). The gate is
-blocked pending their serial resolution.
+and an unsatisfied sensor snapshot dependency. Both are resolved under approved
+main amendments063142d/9bd4118 and the tested adapter below. No unresolved gate
+request remains.
 The new architecture suite checks the complete current domain tree, not only
 selected imports. Existing foundation characterizations and the original 66
 host cases remain enabled. Integrator review/merge remains required to release
@@ -30,7 +33,7 @@ All eleven documents in BOUNDARIES.md are accounted for.
 | Control / control | `include/control/motors.h`; `MissionControl` and `ControlHandle` in `rrv2.control`; named reset/send/read/config effects supplied by runtime. `control::dispatchFeature/captureState` in `include/control/service.h` and host `receive_feature/feature_sender` are bound through the policy. | No broad Session/socket/map/odometry mutation handle crosses to control. Typed requests/replies share action bounds. Coherent STATE snapshot supplies one encoder/output acquisition. Planned remote lease max350 ms and stopped reset barrier are future policy, distinct from existing300 ms lease. | `test_host_control_extraction.py` detached inputs, captured live pose across await, reset/halt/ACK/controller characterizations; host request routing/stale sender tests; native dispatch/stopped/samples tests. Default feature dispatch unsupported, capture false; current motor timer/lease behavior preserved. |
 | Sensors / control | `include/sensors/service.h`, `src/sensors/service.cpp`: bind/begin/power/IMU/acquire callbacks and `sampleStamp(kind,sensor,seq,out)`; app binds stamp lookup to network feature hooks. | Three fixed A/B/C slots (CAM A/B), one IMU; state has its separate kind. Metadata belongs to exact captured sequence, not serialization/latest time. Planned4-entry stamp ring per stream; misses reject/count v2 measurement. Shared sample body ≤4096. USB configuration/primary handles remain synchronous compatibility-only. | `test_sensor_extraction.py` real service/driver fakes exercise demand, power, recovery, acquisition order and exact16/64-zone bytes. Native `samples` verifies exact ToF/IMU sequence, coherent STATE, metadata miss and identity. Default stamp false preserves v1 without inventing acquisitions. |
 | Estimation / mapping | `rrv2.estimation.state.EstimationState` update/arrival/IMU/reset via composition, immutable config binding, `receive_feature/snapshot_estimate`; `include/estimation/service.h` begin/service called by app. | Immutable typed Estimate carries9 finite symmetric PSD covariance values and explicit status/stamp/revision. Legacy `PoseReader` is a captured read-only live view intentionally preserving post-await behavior. Planned native grid max256×256 plus metadata/double-buffer bytes must fit configured/compiled limits. | Host typed routing checks same Sample/Estimate and detached ToF snapshot; inert default unsupported/None. `test_firmware_lifecycle_seams.py::test_default_estimation_navigation_hooks_are_inert` and real app adapter tests prove lifecycle reachability and no default allocation/work. Odometry legacy results/errors remain covered. |
-| Mapping / mapping | `rrv2.mapping.state.MappingState`: initialize/observe_pose/record_position/receive_frame/carry_from/reset; receive_feature receives immutable Sample and detached Estimate. `rrv2.mapping.live_map` remains the algorithm owner; `MapReader` supplies read-only snapshot/render. | Same immutable config as estimator/control; no Session handle. Future query max256×256/65536 numeric cells, tile≤512px/1MiB, frame IDs≤64 bytes; mapper/storage budgets explicit. Legacy mutable map state stays inside owner and legacy rendering remains synchronous. | `test_host_service_extraction.py` preserves partial-error ordering, map-before-arrival/control, carry/reset identity and client read isolation; host policy tests prove typed routing/config/estimate. No new map worker, local grid, frame correction or solver is active. |
+| Mapping / mapping | `rrv2.mapping.state.MappingState`: initialize/observe_pose/record_position/receive_frame/carry_from/reset; receive_feature receives immutable Sample and detached Estimate. `rrv2.mapping.live_map` remains the algorithm owner; `MapReader` supplies legacy snapshot/render; `rrv2.mapping.query.create_query_service(lookup,inventory)` supplies the instance-bound typed port through runtime to navigation/API. | Same immutable config as estimator/control; no Session handle. Future query max256×256/65536 numeric cells, tile≤512px/1MiB, frame IDs≤64 bytes; mapper/storage budgets explicit. Legacy mutable map state stays inside owner and legacy rendering remains synchronous. | `test_host_service_extraction.py` preserves partial-error ordering, map-before-arrival/control, carry/reset identity and client read isolation; host policy tests prove typed routing/config/estimate. `test_map_query_port.py` proves typed bounds and two-runtime/reset/config fences. No new map worker, local grid, frame correction, numeric query algorithm or solver is active. |
 | Storage / mapping | `rrv2.storage.recorder.Recorder.write/close/aclose`; transport invokes awaited `TransportHooks.closed` after sockets/handlers; runtime closes optional services then awaits recorder. | Current JSONL flush remains synchronous and finite-only. Planned records/checkpoint metadata≤65536, replay≤256 records/1MiB, separate queued/inflight bytes and explicit durable tickets/commit. Only allowlisted decoded records; no sealed frame retention. | `test_host_lifecycle_seams.py::test_factories_reachable_after_listener_reverse_close_before_awaited_recorder`, `test_recorder_aclose_has_no_suspension_and_propagates_legacy_exception`, sync/async closed callback checks; existing exact JSONL/error/count test remains. Default aclose immediately delegates close; T15a supplies future drain. |
 | Navigation / navigation | `rrv2.navigation.guidance` legacy algorithms; `rrv2.navigation.service.create_runtime_service(RuntimePorts)` receives typed reservation callbacks; native `include/navigation/service.h` begin/service/dispatchFeature/emitter bound in app. | Frozen narrow ports, no raw motors/writer. Reservation≤16 zones, ASCII IDs≤64; shared8/4096 reply limits. Future path2–64 points, zone3–32 vertices; coordinator≤16 robots and explicit zone budget. | Host factories/start/close and exact-owner request/event routing tests; native dispatch/authentication/default unsupported and app lifecycle tests. Current Waypoint/guide exports preserve identity. No planner/coordinator/tracker behavior or path codec is claimed. |
 | Camera / camera | `include/camera/camera_stream.h`, `src/camera/camera_stream.cpp::boot/begin/startServer/service`; app calls owner-local boot. Host `rrv2.camera.service.create_runtime_service(RuntimePorts)` is lifecycle-bound. | Gate boot returns sensor result and retains success-only server startup. Future leases carry ID/generation and caller-configured JPEG/client/deadline/memory bounds; host fanout one capture task/cache plus latest-only subscriber slots. | Real camera SDK-fake success/sensor-fail/server-fail/no-camera tests plus real app fake-boot caller and host replacement factory tests. T19a can change startup entirely in camera ownership; D042 test migration below must accompany that change. |
@@ -54,15 +57,15 @@ These compiler-specific checks do not claim measured MCU free memory or timing.
 | T02k | `test_host_policy_binding.py` replaces protocol factory and owners at real transport/runtime entry points. Includes full stopped upgrade, held controller/ACK effects, failure-before-resume, malformed/auth rejection, real fragmented reads and stale asynchronous completions. |
 | T02l | `test_native_session_policy.py` compiles real policy/owned containers with sanitizer/allocation/stack proofs; absent/invalid projection and legacy CommandGuard input compatibility are explicit. |
 | T02m | `test_native_network_binding.py` compiles actual network source against both default and replacement policy, not a mock executor.18 replacement scenarios plus4 default scenarios cover routing, memory, framing, sequence, drains, deadlines and fencing; app feature wiring is separately exercised. |
-| T02g | `test_phase0_boundaries.py` adds33 cases: complete AST/import isolation including lazy/relative imports, clean-process transitive headless imports for12 domains, native reverse includes, all8 source-discovery variants/4 bench exclusions, downstream ownership and cwd-independent legacy CLI help. |
+| T02g | `test_map_query_port.py` adds52 actual-factory/query value and fencing cases. `test_phase0_boundaries.py` adds33 cases: complete AST/import isolation including lazy/relative imports, clean-process transitive headless imports for12 domains, native reverse includes, all8 source-discovery variants/4 bench exclusions, downstream ownership and cwd-independent legacy CLI help. |
 
 ## Downstream path audit
 
 All51 post-gate cards were inspected: every Owns and Reads entry, plus the
 extraction row that resolves historical input. Current owned implementation
-prefixes match the seven lane allocations. No historical Owns replacement is needed; the missing map-query port needs a
-separate approved scaffolding allocation, not permission for future lanes to edit
-API/runtime. Directory
+prefixes match the seven lane allocations. No historical Owns replacement is needed. The missing map-query port received
+a narrow T02g allocation on main063142d and is now implemented; future lanes
+remain unable to edit API/runtime without explicit authorization. Directory
 patterns authorize descendants only; no test grants ownership to a parent package.
 Absent future tests/docs/package files are planned outputs, not missing adapters.
 Existing compatibility shims, board headers and `src/protocol/usb.cpp` stay
@@ -120,11 +123,11 @@ future availability is not mistaken for current implementation.
 | T09b / network | 4 / 1 | 8 / 0 | None |
 | T10a / network | 4 / 3 | 9 / 0 | None |
 | T11a / control | 5 / 2 | 8 / 0 | None |
-| T11b / control | 4 / 2 | 9 / 0 | None |
+| T11b / control | 4 / 2 | 11 / 0 | None |
 | T11c / control | 5 / 3 | 8 / 0 | None |
 | T12a / mapping | 3 / 1 | 8 / 0 | None |
 | T12b / mapping | 4 / 1 | 8 / 0 | None |
-| T13a / mapping | 4 / 2 | 8 / 0 | None |
+| T13a / mapping | 4 / 2 | 10 / 0 | None |
 | T13b / mapping | 5 / 1 | 8 / 0 | None |
 | T14a / mapping | 3 / 1 | 6 / 1 | `host/tests/mapping/` (planned output of this card/earlier owner; not current implementation) |
 | T14b / mapping | 2 / 3 | 7 / 0 | None |
@@ -157,31 +160,64 @@ future availability is not mistaken for current implementation.
 | T21f / validation | 3 / 3 | 8 / 0 | None |
 | T21g / validation | 2 / 3 | 6 / 4 | `docs/network/`, `docs/camera/`, `docs/control/`, `docs/navigation/` (planned output of this card/earlier owner; not current implementation) |
 
-## Open gate requests
+## Resolved gate requests and exact final query route
 
-REQ-T02g-2: `RuntimePorts` currently exposes only `client/config/command/subscribe`.
-`MapReader` exposes only `snapshot()` and `render_png()`; its instance binding in
-`runtime/server.py::FleetServer.client_api` is correct but supplies display
-counters/extents/config, not numeric revision-consistent occupancy or readiness.
-T16b cannot obtain T15c's query against its own FleetServer map instance through
-these ports. Importing a mapping factory alone supplies no instance; creating a
-module-global singleton would break isolation. Adding occupancy data to a legacy
-snapshot would change legacy payload/cost and still omit the bounded query API.
-This is a required BOUNDARIES mapping/navigation/client seam, not a future planner
-implementation. Request a serial foundation follow-up to freeze an instance-bound
-query port and owner-local mapping factory with default unsupported behavior;
-exact proposed scope and acceptance are in the T02g card. No production workaround
-was made here. Gate acceptance remains blocked until real two-instance/reset
-fake-query tests pass and the prerequisite is done on main.
+REQ-T02g-1 resolved13 historical Reads references on main
+`952586ac02e9299d03186b022ca666ae8f8f0beb` as enumerated above.
 
-REQ-T02g-3: T13a currently depends only on T12b but needs immutable sensor samples.
-`include/sensors/service.h` has legacy mutable driver/config access and a stamp
-lookup; neither is a copied `SensorSnapshot`. `contracts/interfaces/sensors.md`
-assigns `snapshot(SensorSnapshot&)->bool` to T05b/T11b. Those cards are not T13a's
-ancestors. Add a T11b prerequisite to T13a and explicit T11b acceptance for the
-bounded immutable snapshot publication that mapping consumes without I2C access.
-This is dependency/owner-first sequencing, not a request for new gate acquisition
-behavior. No cycle: T11b precedes T11c, and T11c already waits for T13a.
+REQ-T02g-2 scope/acceptance resolved on main
+`063142dd73babaa07fcd0cd63646083504c78bf2` (D087). The current implementation adds
+immutable bounded records/MapQueryPort in protocol/map_query.py, an unsupported
+mapping/query.py owner-local factory and runtime/map_queries.py guard. The
+factory runs once per FleetServer after listener startup, before the existing
+navigation/camera/API factories, which all receive that instance's port.
+`MapInput(identity:LegacyIdentity,generation:object,connected:bool,state:MappingState)` carries
+only mapping-owned state and immutable local identity/fence; no Session/socket.
+The lookup selects the current retained mapping state for that server, so two
+servers with the same robot ID never share data/factories. Its generation token
+is retained, not an integer object ID subject to reuse or an invented wire epoch.
+
+The frozen port exposes readiness(robot_key), occupancy(robot_key,Query), and
+tile(robot_key,TileRequest), all synchronous and typed Result operations. Exact
+records/signatures/bounds/errors are frozen in mapping.md and gate-adapters.md.
+Runtime checks canonical key/request before invoking the owner and validates
+immutable bounded results and exact echoed request afterward. It fences current
+identity/token/MappingState/map/config snapshot around each callback. A new
+immutable config object invalidates a result even if equal in value/revision;
+actual in-place numeric map revision consistency remains the mapper's responsibility.
+Control-mediated reset rotates the token before legacy effects, including failed
+or None→None resets. Removed/replaced/reset inputs or a connectivity transition return STALE;
+initial absence returns NOT_READY; closed runtime returns CLOSED. Missing map
+cannot produce successful occupancy/tile or ready=True. Reentrancy returns BUSY,
+malformed/failing/awaitable callbacks FAILED, and owner error detail is stripped.
+The mapping factory additionally receives inventory()->Result[tuple[str,...]]
+for up to16 sorted retained keys, including offline maps; overflow is FULL and
+closure CLOSED. MapInput.connected is immutable and transitions are fenced.
+Mapping retains offline readiness policy and can enumerate this instance's
+current sources for future fusion. Multi-source revision/generation consistency
+remains the mapping owner's obligation, using each current lookup; no global
+registry or hidden mutable Session is required. No grid data, query algorithm,
+rendering, task, queue or capability is activated.
+
+Original four-positional RuntimePorts construction remains valid with fifth-field
+map_query=None; real factories always receive the port. MapReader and all legacy
+snapshot/CLI payloads stay unchanged. The existing lifecycle fake's exact
+RuntimePorts-field assertion was extended to include map_query and its exact
+MapQueryPort type. Every ordering/lifecycle/legacy behavior assertion is retained.
+An initial focused run reported6 failures from the outdated four-field assertion;
+its delayed-recorder fake required interruption while cleanup awaited release.
+After this explicit schema adaptation, the focused query/lifecycle run passed73
+cases and the complete suite passed552. No failed check was labelled a pass.
+
+REQ-T02g-3 resolved on main063142d (D088), exact signature clarified on
+`9bd4118d9be289e973da1a1ca5566198c83a898b`. T13a now depends on T11b, whose explicit
+acceptance publishes `sensors::snapshot(SensorSnapshot&)->bool` with caller-owned
+bounded backing/capacity, coherent stamps/config and atomic failure. Its native
+consumer tests must cover stale/wrap/multiple readers and single I2C ownership.
+This is an owner-first dependency, not implemented acquisition behavior at gate.
+The DAG remains acyclic: T11b precedes T11c, which also waits for T13a. Updated
+control/mapping and control/navigation potentially concurrent pair counts are64
+and37 respectively, with zero shared paths in all21 lane pairs.
 
 ## Required future characterization migrations (D042)
 
@@ -202,11 +238,11 @@ every listed assertion must change.
 | T07a/T07b/T08a/T08b deadlines/replacement | `test_host_transport_extraction.py::test_registry_duplicate_capacity_and_bounded_disconnected_history`, `test_loopback_registration_auth_duplicate_and_teardown`, `test_application_reconnect_carryover_boundaries`, `test_command_backlog_sequence_wrap_and_write_timeout`; `test_host_control_extraction.py::test_controller_legacy_period_freshness_and_ack_deadlines`; `test_native_network_binding.py` `deadlines`, `legacy`, `errors` | Legacy duplicate rejection, four-robot default, timeout values and reconnect carryover remain explicit legacy expectations. New transport tolerance must not extend motion freshness, stale generations must be fenced; native legacy2s vs explicit policy deadline distinction stays tested. |
 | T09a/T09b queues/admission | Same transport backlog/capacity tests; native `preexisting`, `upgrade`, `bounds`, `overflow` scenarios | New STOP priority/configured4/8/16 admission and bounded consumer delivery need new-policy cases; never drop partial frame barriers, full-byte accounting, single sequence or stale completion checks. |
 | T12a/T12b geometry/time | `test_host_control_extraction.py::test_group_explore_reuses_first_profile_config`, `test_waypoint_keeps_original_live_pose_across_sensor_drain`, `test_odometry_errors_do_not_advance_anchor_or_pose`; `test_host_service_extraction.py::test_state_ingestion_map_before_arrival_path_and_control`, `test_map_frame_failure_preserves_legacy_partial_update_order` | New calibrated/revisioned sampling and gap policy need explicit legacy/typed modes. Immutable config identity, captured-live-pose legacy compatibility and same-Sample/Estimate typed routing must not silently disappear. |
-| T15a/T15b/T15c storage/map query | `test_host_service_extraction.py::test_recorder_flush_format_finite_values_and_error_count`, mapping carry/reset/partial-failure/read tests; `test_host_lifecycle_seams.py::test_recorder_aclose_has_no_suspension_and_propagates_legacy_exception` | Async store admission/durable flush and revisioned queries replace synchronous assumptions in explicit new mode; awaitable recorder closure, ordering, loss/error reporting and legacy JSONL compatibility remain required. REQ-T02g-2 query binding must land first. |
+| T15a/T15b/T15c storage/map query | `test_host_service_extraction.py::test_recorder_flush_format_finite_values_and_error_count`, mapping carry/reset/partial-failure/read tests; `test_host_lifecycle_seams.py::test_recorder_aclose_has_no_suspension_and_propagates_legacy_exception` | Async store admission/durable flush and revisioned queries replace synchronous assumptions in explicit new mode; awaitable recorder closure, ordering, loss/error reporting and legacy JSONL compatibility remain required. T02g supplies the inert query binding; T15c supplies its later query behavior. |
 | T18a/T18c persistent clients | `test_host_service_extraction.py::test_web_routes_bytes_schemas_commands_and_offline_profiles`, `test_web_http_loopback_and_conflict_response`, `test_dashboard_worker_uses_client_adapter_and_latest_snapshot`, `test_launcher_defaults_and_headless_gui_dispatch` | External authenticated service and standalone clients intentionally change embedded lifecycle/auth behavior. Freeze new API tests and retain compatibility entry points or explicitly approved adapter migration. Narrow clients must never regain Session/socket handles. |
 | T21b negotiated compatibility | `test_host_policy_binding.py`, `test_native_session_policy.py`, `test_native_network_binding.py` default/unsupported cases | Implement negotiated policy with explicit opt-in and legacy default modes; preserve actual-caller auth-before-effects, owned lifetime, drain barriers, selected framing and session fences. Fake policy tests prove executors, not negotiation algorithm completion. |
 
-## Validation at the blocked audit boundary
+## Final author validation
 
 Environment created in this worktree only:
 `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv` then
@@ -214,12 +250,15 @@ Environment created in this worktree only:
 Python3.12.13. Private `include/robot_local.h` absence was checked with `test ! -e`;
 no private header contents or fleet-local file were read/copied.
 
-- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **500 passed,16 warnings**,100.37s. This includes all original66 cases and33 new T02g checks; no skip or removed assertion.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **552 passed,16 warnings**,91.59s. This includes all original66 cases and85 new T02g cases; no skip or removed assertion.
 - Focused architecture run with the same flags and `host/tests/foundation/test_phase0_boundaries.py`: **33 passed**,1.50s.
-- All twelve builds passed using exactly the non-operational AGENTS credentials, no upload target. Command: `pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`. Matrix total65.766s; every environment reports SUCCESS.
+- All twelve builds passed using exactly the non-operational AGENTS credentials, no upload target. Command: `pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`. Matrix total14.983s; every environment reports SUCCESS.
 - Build environment: `RRV2_OTA_PASSWORD=rrv2-build-check-only`; `PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"'`.
-- Logs are transient `/tmp/rrv2-t02g-pytest.log` and `/tmp/rrv2-t02g-firmware-build.log`; authoritative results are recorded here and in the owned card. No generated binary, environment or physical measurement is a task artifact.
+- Final logs are transient `/tmp/rrv2-t02g-final-pytest.log` and `/tmp/rrv2-t02g-final-firmware.log`; authoritative results are recorded here and in the owned card. No generated binary, environment or physical measurement is a task artifact.
 
-Coordination/ownership results and exact commit/dirty state are recorded in the
-card handoff. The passing checks do not waive REQ-T02g-2/3: this report is blocked,
-not a sealed release or a review submission.
+Coordination validator passed67 cards, DAG/metadata/acceptance and all21 zero-overlap
+lane pairs before branch status changed to review. Coordination unittest suite
+passed23 tests. Ownership and diff checks pass; exact commit/dirty state is in
+the card handoff. All requests are resolved. Author acceptance is complete and
+submitted for independent integrator review/rebase/regression/merge; only the
+integrator may mark the gate done and release the lanes.
