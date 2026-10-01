@@ -30,6 +30,9 @@ void sendFrame(const uint8_t *payload, size_t length);
 void logf(const char *format, ...);
 void ack(const char *text);
 void printBanner();
+// Auxiliary B/C acquisition observes duty only: no transition consumption/blink.
+// Bounded tiny cache lock only; safe with or without the command adapter bound.
+uint8_t commandedLedDuty();
 void captureFrameLed(uint8_t &state, uint8_t &transition);
 // Worker snapshot: commanded duty is captured atomically with confirmed drive
 // and transition; OFF with commanded255 still reports255, not applied0.

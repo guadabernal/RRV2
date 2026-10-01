@@ -204,7 +204,7 @@ prove real copied inputs, reserved capacity, applied readback and single bus own
 ### Acquisition-time LED capture and deferred main-loop effects
 
 When bound, `captureFrameLed` captures the tiny cache's last confirmed physical
-drive and pending transition at the actual acquisition boundary, consumes that
+drive and pending transition at the successful primary A acquisition boundary, consumes that
 transition flag, then requests the next blink. The request is a single coalesced
 boolean: repeated captures while the loop is stalled cannot grow a queue or claim
 unapplied transitions. Main LED commands and physical completion update the cache
@@ -221,8 +221,21 @@ The additive public
 `usb::captureFrameLed(uint8_t &state,uint8_t &transition,uint8_t &commandedDuty)`
 overload captures all three fields under that same cache lock. The existing
 two-output callback ABI is preserved and delegates while discarding duty. The
-worker uses the three-output value for the frame's original commanded-duty field
+worker uses the three-output value for primary A's original commanded-duty field
 (offset14); it must not read the main-loop `configuration()` mirror or call a
 separate uncorrelated getter. Commanded duty is distinct from applied drive duty:
 OFF with DUTY255 still captures state0/commanded255 even though applied duty is0.
 Later LED commands never rewrite bytes retained with an earlier acquisition.
+
+
+Auxiliary B/C acquisitions retain zero state/transition fields and use
+`uint8_t usb::commandedLedDuty()` for their original commanded-duty byte at their
+own successful acquisition boundary. This accessor reads only the synchronized
+cache (default255), with or without a bound command adapter. It neither consumes
+transition nor requests/clears deferred blink, changes the reporting mirror, calls
+hardware/log/send, nor waits for a driver lock. Only A uses the side-effecting
+coherent capture; auxiliary successes while A is not ready or fails must not
+consume A's transition or trigger blink. B/C retain their observed duty byte for
+later serialization, even if a subsequent command changes duty. This separate
+observation is appropriate only for auxiliary duty; do not assemble A's coherent
+triple from separate reads. OFF+DUTY255 still observes commanded255, not applied0.

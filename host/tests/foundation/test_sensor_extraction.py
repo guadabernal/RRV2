@@ -291,6 +291,7 @@ void usbFrame(const uint8_t *, size_t) { assert(!fake::current()&&!criticalDepth
 void led(uint8_t &state, uint8_t &transition) { state=1; transition=1; events.push_back("led"); }
 uint8_t capturedLedDuty=255;  // synthetic cache set only while the task is parked
 namespace usb {
+uint8_t commandedLedDuty(){return capturedLedDuty;}
 // Synthetic acquisition callback only; real USB cache/concurrency is proved by
 // test_acquisition_provider. No production driver calls or delayed field rewrite.
 void captureFrameLed(uint8_t &state,uint8_t &transition,uint8_t &duty){
