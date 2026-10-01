@@ -613,3 +613,50 @@ def test_teardown_exception_is_task_scoped_and_exact_safe_stop_bytes(tmp_path):
             encoded_release.set()
             await finish(server, first)
     asyncio.run(run())
+
+
+def test_delayed_candidate_state_cannot_refresh_stopped_evidence(tmp_path):
+    from rrv2.protocol.negotiation import NegotiatedPolicy
+    async def run():
+        server = FleetServer(DEMO_TOKEN, capture_dir=tmp_path, protocol_options=PolicyOptions('prefer_v2'))
+        entered, release = asyncio.Event(), asyncio.Event()
+        count = 0
+        class Policy(NegotiatedPolicy):
+            def __init__(self, credentials):
+                nonlocal count
+                super().__init__(credentials, PolicyOptions('prefer_v2'))
+                self.pause = count == 1
+                count += 1
+            async def received(self, context, frame):
+                if self.pause and frame.kind == wire.STATE:
+                    self.pause = False
+                    entered.set()
+                    await release.wait()
+                return super().received(context, frame)
+        server.transport._policy_factory = Policy
+        first, old = await active(server)
+        new = await connect(server)
+        p, v = Peer(), Peer(version=2)
+        try:
+            new[0].feed_data(p.ack(2, 1).encode())
+            await until(lambda: len(new[1].frames) == 2)
+            new[0].feed_data(p.frame(wire.STATE, 3, bytes(20)).encode() + p.ack(4, 2).encode())
+            await entered.wait()
+            await asyncio.sleep(.4)  # actual receipt is older than the unchanged350ms bound
+            release.set()
+            await asyncio.sleep(.03)
+            assert len(new[1].frames) == 2, 'delayed STATE must not permit a stopped offer'
+            assert server.sessions[old.key] is old and old.connected
+            new[0].feed_data(p.frame(wire.STATE, 5, bytes(20)).encode())
+            await until(lambda: len(new[1].frames) == 3)
+            assert new[1].frames[-1].payload[0] == 6
+            new[0].feed_data(p.ack(6, 3).encode() + v.offer(7, 0).encode())
+            await until(lambda: len(new[1].frames) == 4)
+            new[0].feed_data(v.ack(8, 4).encode())
+            await until(lambda: server.sessions[old.key] is not old)
+            current = server.sessions[old.key]
+            assert not current.ready and server.transport.freshness(current).value.last_state_ns is None
+        finally:
+            release.set()
+            await finish(server, first, new)
+    asyncio.run(run())

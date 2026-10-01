@@ -118,4 +118,4 @@ async def negotiate(server, s, reader, policy, seconds):
             last_rx_ns = received_ns
             if result.dispatch_legacy and packet.kind == wire.STATE:
                 state = wire.unpack_state(packet.payload)
-                stopped_at = time.monotonic_ns() // 1000 if state['pwm_left'] == state['pwm_right'] == 0 else None
+                stopped_at = received_ns // 1000 if state['pwm_left'] == state['pwm_right'] == 0 else None
