@@ -4,15 +4,19 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-41 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b, T11a, T08b and T11b. T21d supplemental M1, M2, M3, M4, M5, M6, M7, M8, M9, M10 and M11 are also independently accepted. Canonical decisions through D298; QUESTIONS Q001–Q013. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+41 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b, T11a, T08b and T11b. T21d supplemental M1, M2, M3, M4, M5, M6, M7, M8, M9, M10 and M11 are also independently accepted. Canonical decisions through D300; QUESTIONS Q001–Q013. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T11b accepted merge`9983387c18b075d7ca2a87643ece4198fd1da29c`, source`159a0c02da29117ee8ba2339b7d7d8a27b33c4d4`, testedmain`7331c023ba660f62eb9c787085fda1104b2853e3`. Root2312host/all12/ownership12/stableclean plus actualPlusmode1/CAMmode2 passed; current evidence T11b.json/T11b-opt-in.json. Finish ran once. Commit acceptance then remove/release tree and assign newly ready T13a to worker_t19a, prioritizing teleop prerequisites.41/67 accepted, D001–D298/Q001–Q013. No root gate running.
+41/67 accepted. Latest T11b acceptancebd88f4ac9a8cb45dfcb71fa56b6d5adb29b476f0: root2312host/all12/ownership12 and actual Plus mode1/CAM mode2 passed, stable clean provenance T11b.json/T11b-opt-in.json. Finish once, clean tree removed/lease released. D001–D300/Q001–Q013. No root gate running.
 
-T09a author48f223147290618fb686cce13c6f51a64af61c30 BLOCKED/QUIESCENT, clean/no processes; sourcec78260262e1bf979a8a52337623c11f11735561d. Full2257passed/8failed: six shared heartbeat final-frame assumptions REQ2 plus two exact previous-network fixture assumptions REQ3. All12+2optins/95focused/30coord pass; not review and no independent correction quota used. Next mirror committed card, grant exact two same-lane scenarios, route exact two shared paths through existing T21d M12, archive M11 proof and dispatch worker_t03b. Requester remains paused until accepted provider and amendment/rebase. Contracts worker available, no tree/lease. Continue runnable work without adding cards.
+- worker_t19a ACTIVE T13a, helper-created ../RRV2-T13a/task/T13a frombd88f4a/startad5713c; no startup repetition. Minimum local-grid/estimator integration; Q013 actual calibrated sensor projection unresolved, existing control stopped issuer available. Worker preparing exact provider request, no fabricated geometry/revision/age or permanent NOT_READY completion. This is required teleop safety prerequisite.
+- worker_t03b ACTIVE T21d M12, reattached fullymerged branch/ff-onlymainb5d858b/start6685f04, contracts lease reserved. Exact shared native_callers.cpp heartbeat selector/helper + test_network_queue_provider.py only, owncard/inbox. No product grant. M11 proof archived T21d-M11.json. Await fullhost/all12/coord/ownership and explicit review/quiescence, then independent rootgate.
+- worker_t06a T09a BLOCKED/QUIESCENT48f223147290618fb686cce13c6f51a64af61c30, sourcec78260262e1bf979a8a52337623c11f11735561d. Full2257passed/8failed: six shared heartbeat final-frame assumptions REQ2 (M12) plus two exact prior-network fixtures REQ3. All12+2optins/95focused/30coord passed. Mainb5d858b mirrors fullhandoff, grants exact diagnostics queue/liveness progress scenarios (D300). Keep paused until M12 accepted, then rebase preserving source/fullcard, record both resolution SHAs and explicitly resume. No submitted independent correction used.
+
+Continue runnable work, no new cards. Root edits active ROADMAP only; maincard amendments require explicit author quiescence. Hold main fixed once independent gate starts through opt-ins/merge.
 
 ## Recent acceptance and request provenance
 
