@@ -1,6 +1,6 @@
 # T20b – Add host latest-frame fanout and viewer recovery
 
-Status: blocked | Lane: camera | Branch: task/T20b
+Status: in-progress | Lane: camera | Branch: task/T20b
 Depends on: T20a
 Original task: 20
 
@@ -84,3 +84,7 @@ Session boundary:
 - Gotchas: Current authenticated registry address replaces profile URL host. Registry association does not authenticate HTTP contents. Use LegacyIdentity when negotiated boot is absent; preserve Q007. JPEG checks prove bounded baseline structural framing/dimensions, not full entropy decoding; the viewer must decode before display. `LatestFrames` counts conservative retained payload slots; future worker must also bound robots and request/socket state. External callers own frames already returned to them. T12a/T20a untouched; no hardware/private configuration access.
 - Checks: Isolated worktree `uv venv --python 3.12 host/.venv` created with Python3.12.13; installed this tree's `host/requirements.txt` and `host/requirements-fleet.txt`. `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests/camera/test_fanout.py`: **58 passed** (0.11s), including real fragmented loopback/interrupted bodies. `scripts/agent/check-ownership.sh T20b`: **PASS**, seven owned paths. `git diff --check`: **PASS**. `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **30 passed** (19.633s). Full host/build gates deferred to complete implementation after provider; not claimed passed.
 - Branch state: `task/T20b`, `/Users/gbernal/dev/RRV2-T20b`; base main `fcb8fa4501383627917ac67f9154c82c31473422`, request `0f13df69ce83331d861fa38a24bef7c6c2d861dd`, latest source `e400ec7`. Handoff commit follows source; intended changes all committed, clean working tree after commit; no running task-owned processes. **QUIESCENT** pending REQ-T20b-1 provider and integrator resume.
+
+## Integrator provider resolution and resume
+
+REQ-T20b-1 resolved by T21c merge `4cbb85125a25d3e9c6b50d90708d63ead4655d7a` on main. Existing retained branch rebased on main4f20ec2; resume original full acceptance in this worktree. No new card or ownership expansion.
