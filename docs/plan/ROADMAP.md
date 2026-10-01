@@ -58,7 +58,7 @@ Typical release waves (eligibility follows the exact graph, not the headings):
 
 ## Shared files: one owner
 
-After T02g, the **contracts lane** is the only code owner of protocol definitions on both sides (`include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`), `contracts/**`, `host/rrv2/config/**`, common `host/tests/fixtures/**`, `host/tests/foundation/**`, `host/tests/test_fleet.py`, and native wire fixtures. It also owns packaging/build declarations and app composition. Actual task permission is always the narrower Owns list; the lane reservation is not blanket permission to edit every shared file. Exact temporary exception: T21b owns transport/server.py only for the immutable negotiated-identity query after T06b is done; its new explicit dependency and T07a’s existing T21b dependency serialize this with every network editor.
+After T02g, the **contracts lane** is the only code owner of protocol definitions on both sides (`include/protocol/**`, `include/fleet_wire.h`, `host/rrv2/protocol/**`, `host/fleet_protocol.py`), `contracts/**`, `host/rrv2/config/**`, common `host/tests/fixtures/**`, `host/tests/foundation/**`, `host/tests/test_fleet.py`, and native wire fixtures. It also owns packaging/build declarations and app composition. Actual task permission is always the narrower Owns list; the lane reservation is not blanket permission to edit every shared file. Exact temporary exception: T21b owns transport/server.py only for the immutable negotiated-identity query after T06b is done; its new explicit dependency and T07a’s existing T21b dependency serialize this with every network editor. T21d has a second exact transport/server.py exception solely for assigned-sequence receipts; T07b explicitly depends on it, while firmware-only T07a remains concurrent.
 
 The **integrator** alone owns AGENTS.md, ROADMAP.md, canonical DECISIONS.md, INTEGRATION.md, `scripts/agent/**`, and `.codex/**`. All task-local decision files and handoff cards are distinct. They are exempt from lane directory summaries because each belongs to exactly one task, not because they are shared.
 
@@ -189,6 +189,7 @@ flowchart TD
   T06b --> T07a
   T21b --> T07a
   T07a --> T07b
+  T21d --> T07b
   T07b --> T08a
   T08a --> T08b
   T08b --> T09a
@@ -199,6 +200,7 @@ flowchart TD
   T03b --> T04b
   T04b --> T05a
   T21b --> T05a
+  T21d --> T05a
   T05a --> T05b
   T05b --> T11a
   T11a --> T11b
@@ -281,14 +283,14 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | blocked | `task/T07a` | T06b, T21b |
-| T07b | network | todo | `task/T07b` | T07a |
+| T07b | network | todo | `task/T07b` | T07a, T21d |
 | T08a | network | todo | `task/T08a` | T07b |
 | T08b | network | todo | `task/T08b` | T08a |
 | T09a | network | todo | `task/T09a` | T08b |
 | T09b | network | todo | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
-| T05a | control | in-progress | `task/T05a` | T04b, T21b |
+| T05a | control | blocked | `task/T05a` | T04b, T21b, T21d |
 | T05b | control | todo | `task/T05b` | T05a |
 | T11a | control | todo | `task/T11a` | T05b |
 | T11b | control | todo | `task/T11b` | T11a |
@@ -363,10 +365,10 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | camera / navigation | 30 | 0 |
 | camera / network | 45 | 0 |
 | camera / validation | 5 | 0 |
-| contracts / control | 23 | 0 |
-| contracts / mapping | 26 | 0 |
-| contracts / navigation | 14 | 0 |
-| contracts / network | 18 | 0 |
+| contracts / control | 3 | 0 |
+| contracts / mapping | 6 | 0 |
+| contracts / navigation | 4 | 0 |
+| contracts / network | 6 | 0 |
 | contracts / validation | 2 | 0 |
 | control / mapping | 64 | 0 |
 | control / navigation | 37 | 0 |

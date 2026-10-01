@@ -1,7 +1,7 @@
 # T07b – Separate host liveness freshness and writes
 
 Status: todo | Lane: network | Branch: task/T07b
-Depends on: T07a
+Depends on: T07a, T21d
 Original task: 7
 
 Owns (may edit):

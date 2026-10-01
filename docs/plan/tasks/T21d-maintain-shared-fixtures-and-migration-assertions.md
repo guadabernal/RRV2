@@ -5,6 +5,13 @@ Depends on: T21c
 Original task: 21
 
 Owns (may edit):
+- `host/rrv2/transport/server.py`
+- `host/rrv2/runtime/server.py`
+- `host/rrv2/protocol/types.py`
+- `include/protocol/types.h`
+- `host/rrv2/protocol/negotiation.py`
+- `include/protocol/policy_options.h`
+- `contracts/protocol/fleet-v2.md`
 - `host/tests/test_fleet.py`
 - `host/tests/fixtures/**`
 - `host/tests/foundation/**`
@@ -44,6 +51,9 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Resolve REQ-T05a-1 in the main T05a card (requestadd3fe3) using only the exact added implementation paths: optional synchronous pre-write assigned RequestMeta receipt through existing runtime/transport, inert shared Grant, and authority bit2 dependency on bits0|1|3. Preserve omitted-callback/default-mode/mask3 behavior and all frozen wire payload bytes. No app edit/new feature macro or authority behavior implementation in this provider.
+- Test actual assigned wire sequence, callback-before-drain/early receipt, pre-assignment rejection/cancellation, callback Error/exception/awaitable, consumed sequences, failed/cancelled assigned sends, concurrent uniqueness and captured replacement isolation including reused wire IDs. Assignment never proves delivery or authority. Grant validation is structural only, with no claim of connection liveness; cross-language boundary/immutability and capability matrices cover required/optional HEALTH and transitive dependencies.
+- Document existing control feature declaration may expand truthfully only after its owner implements the features. Preserve mode-less AUTHORITY bytes: host modes require stopped/reacquired epochs, remote device grant remains conservative manual/remote; local autonomy is later T11c. The temporary transport exception is receipt/correlation only; T07b depends on T21d to prevent any concurrent host transport edits. New tests remain contracts/fixtures owned; shared characterizations retain meaningful legacy assertions.
 - Test fixtures against both negotiated and legacy peers and add assertions that the intended mode is actually selected.
 - Shared fixture changes must run all existing suites and preserve golden captures.
 - Audit foundation characterizations added by T02a–T02g for intentional downstream behavior changes. Keep legacy assertions meaningful and make any approved replacement policy explicit; never simply delete a failing assertion. Requests affecting these shared tests belong to this contracts card or a later contracts follow-up.
