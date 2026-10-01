@@ -1,6 +1,6 @@
 # T02k – Bind host session policy adapters
 
-Status: in-progress | Lane: foundation | Branch: task/T02k
+Status: review | Lane: foundation | Branch: task/T02k
 Depends on: T02j
 Original task: 2
 
@@ -68,11 +68,15 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at creation. This card is the approved serial split of REQ-T02j-2; request exact paths/owner/interface/acceptance/dependency impact before expanding scope.
+- None outstanding. Implementation stayed within the authoritative Owns list at base main `12c9d006e2e55cf11b92ebb39bba30ceddf0040e`; no new request or resolution SHA was needed. The earlier T02j split and prerequisite vocabulary were already accepted on main before assignment.
 
 ## Handoff Notes
 
-- Done: Integrator created bounded serial prerequisite; no implementation started.
-- Next: Wait for dependencies done on main and exclusive assignment, then implement this card only.
-- Gotchas: Preserve default v1 behavior; typed scaffolding is not feature activation or physical validation.
-- Branch state: Created `task/T02k` from main `12c9d006e2e55cf11b92ebb39bba30ceddf0040e` at `/Users/gbernal/dev/RRV2-T02k`. Start commit contains coordination only; no implementation yet.
+- Done: Implemented protocol-owned create_policy/Credentials/ProtocolContext with inert v1 defaults and the real selected framing/action executor. Bound begin/received/tick/close, bounded sends/drain barriers, authentication before admission/transitions, boot/session/replay checks, deferred controller/WELCOME/CONFIG effects, typed control/estimator/mapper/navigation/health routing, private credential sealing, and captured-session outbound typed request/completion callbacks. Updated SOURCE-MAP and T02k-D1–D4. No Session dataclass or default clock changes; no new v2/authority/config behavior enabled.
+- Done: Added 29 meaningful real-transport/runtime fake-policy tests, including full stopped WELCOME → STOP/ACK → offer → selected v2 → single resume, unchanged legacy effects, partial/coalesced/malformed frames, pending-read ticks/deadline cleanup, immutable config/estimate/sample routing, correlated authority health, wrong identities/authentication, bounded owner replies, failed actions, and stale completion after both asynchronous encoding stages. Existing transport characterization changed only its read-injection target and input Packet→Frame adapter; every deadline/order/state assertion remains unchanged.
+- Done: Created isolated Python 3.12.13 `host/.venv` via `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv`; installed current declared requirements with `uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt`. Final exact command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **438 passed, 16 warnings in 84.71 s**. Focused policy/transport/lifecycle run: **63 passed**; final full run includes all latest edits.
+- Done: Confirmed `include/robot_local.h` absent without reading private files. With the exact AGENTS dummy RRV2_OTA_PASSWORD and PLATFORMIO_BUILD_FLAGS, each `pio run -e <environment>` passed: rrv2, rrv2_wt901, rrv2_cam, rrv2_cam_nocam, rrv2_ota, rrv2_wt901_ota, rrv2_cam_ota, rrv2_cam_nocam_ota, bringup, conntest, tofinit, camtest. Build logs are `/tmp/T02k-<environment>.log`; no upload or physical hardware action occurred.
+- Done: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **23 passed**. `scripts/agent/check-ownership.sh T02k` and `git diff --check` passed. Task-local `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py` reports the expected **ROADMAP/card metadata mismatch: T02k** because the branch card is ahead of the frozen base ROADMAP; the integrator must run the validator on its synchronized tree. This was not marked passed or changed outside ownership.
+- Next: Integrator independently review, rebase onto current main, rerun the exact full host suite/all twelve firmware builds/ownership and synchronized plan checks, then merge if accepted. T02l remains a separate assigned serial foundation card; this author does not start it or merge main.
+- Gotchas: Default policy remains v1 and typed owner defaults return unsupported/None. Negotiation fakes are seam proofs, not active negotiation. Deferred WELCOME keeps ordinary readiness false; private handshake evidence allows STATE to supply stopped context, and motion preflight remains gated. Policy encode observes all outgoing templates to retain sequence state and may translate or safely reject them after future selection. Health retains robot/boot/session and optional source clocks. Python values are deeply immutable; native lifetime binding remains T02l. No physical calibration, radio, stopping-distance, thermal or fleet validation is claimed.
+- Branch state: `/Users/gbernal/dev/RRV2-T02k`, `task/T02k`, base main `12c9d006e2e55cf11b92ebb39bba30ceddf0040e`. Last implementation commit **`9b433d30c0e2a76badf2efe5b3c688b54f199fb4`**; this review/handoff is the following commit. All intended changes committed; no dirty/untracked intended files remain after the handoff commit (isolated `.venv`/PlatformIO generated outputs are ignored). Author is **QUIESCENT** for integrator review/rebase/merge.
