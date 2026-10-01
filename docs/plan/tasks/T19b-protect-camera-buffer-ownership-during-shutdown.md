@@ -1,6 +1,6 @@
 # T19b – Protect camera buffer ownership during shutdown
 
-Status: review | Lane: camera | Branch: task/T19b
+Status: done | Lane: camera | Branch: task/T19b
 Depends on: T19a
 Original task: 19
 
@@ -96,3 +96,9 @@ Session boundary:
 
 - REQ-T19b-1 resolved by main `874888640d9f0331baf9ff36de1ed5b7ff2965c7`: narrow additive `test_lifecycle.py` SDK metadata/time adapter and lifecycle documentation ownership only. No edit to `lifecycle_harness.cpp` or new assertion-selection macro.
 - REQ-T19b-2 resolved by accepted T04a merge `c61cfa44bbbc30faf0f6de800c99ed9439949797`: native typed-output capture, mandatory truthful local acquisition ID/time, optional fleet Stamp and additive shared SDK fake. No shared protocol type or app wiring changes here.
+
+## Integrator acceptance
+
+- Accepted source `4f8d6a80c807c12e56ea2d70ad4b6de54efe1920`; tested main `f384ed2dea15582021fb3be52d827a2fb09e3fd2`; merge `7710515a16958a26f5d77dc6af48d405d4b29116`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T19b.json`. Physical evidence remains pending where applicable.

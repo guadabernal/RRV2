@@ -1,6 +1,6 @@
 # T20a – Provide adaptive independent JPEG capture delivery
 
-Status: todo | Lane: camera | Branch: task/T20a
+Status: ready | Lane: camera | Branch: task/T20a
 Depends on: T19b
 Original task: 20
 

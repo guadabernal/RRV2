@@ -241,3 +241,10 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D112 (T04a-D6; REQ-T06b-1): Separate immutable host-local connection/reset epochs and numeric observations from shared device records. Bound retention, ACK/write tracking and explicit lifecycle-owned probes; legacy host measurements never fabricate device boot/time or redefine wire metric IDs.
 
 - D113 (REQ-T21b-1, request983ca9f): Add inert per-instance host factory and native configure-callback selection through existing T06b network ownership first; T21b then binds explicit protocol options through the exact runtime/server.py grant. Default v1 remains unchanged and each branch must pass independently; no test-only global policy selection or mutually dependent merges.
+
+## Accepted T19b decisions (2026-10-01; source4f8d6a80c807c12e56ea2d70ad4b6de54efe1920; merge7710515a16958a26f5d77dc6af48d405d4b29116)
+
+- D114 (T19b-D1): One driver-backed frame slot serves public and HTTP consumers, with nonreused lease IDs, separate observation IDs and sensor generations. Stale/double returns cannot release a replacement frame; no application JPEG copy or pending capture queue is added.
+- D115 (T19b-D2): Explicit off/pause coalesces into a two-second drain deadline. Timeout reports failure without reclaiming borrowed memory; eventual owner release enables shutdown, while idle timing remains since frame return.
+- D116 (T19b-D3): Publish coherent camera health through fixed atomic32 words and at most three read attempts. Failed/generation0/busy is an unavailable sentinel, never a sensor-off observation or lifecycle mutation.
+- D117 (T19b-D4): Validate bounded JPEG framing/dimensions and checked driver timestamps; reject and return late frames once. SDK calls are not preempted, framing checks are not full JPEG decoding, and compilation/simulation do not prove thermal or physical recovery.
