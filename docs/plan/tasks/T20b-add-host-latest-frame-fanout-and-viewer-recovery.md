@@ -1,6 +1,6 @@
 # T20b – Add host latest-frame fanout and viewer recovery
 
-Status: blocked | Lane: camera | Branch: task/T20b
+Status: in-progress | Lane: camera | Branch: task/T20b
 Depends on: T20a
 Original task: 20
 
@@ -68,7 +68,7 @@ Session boundary:
 
 ## Blocked / Requests
 
-- REQ-T20b-1 | target owner: contracts, existing T21c through integrator grant | exact path: `contracts/interfaces/camera.md` | pending; no resolution SHA yet.
+- REQ-T20b-1 | target owner: contracts, existing T21c through integrator grant | exact path: `contracts/interfaces/camera.md` | pending; no resolution SHA yet. Integrator explicitly resumed independent owned JPEG parsing/value/storage work only; changed CaptureClient signature, HostCameraHealth, and runtime binding remain blocked.
   - Required signature: change only the host capture collaborator to `async capture(identity: Identity | LegacyIdentity, url: str, deadline_ns: MonoNs, max_bytes: U32) -> Result[Jpeg]`. `CameraWorker.update_address`, `subscribe`, and `close` keep their declared signatures; name the previously unimplemented host return shape `health(robot_id: U64) -> HostCameraHealth`. Preserve native `CameraHealth` and `FrameLease` unchanged; no shared protocol type, wire payload, runtime port, or factory change.
   - Reason: independent device HTTP supplies local acquisition/frame metadata but no robot/session/boot identity. The existing `capture(url, ...) -> Jpeg` cannot populate required `Jpeg.identity` from truthful caller knowledge without an undeclared mutable identity side channel. Pass an immutable identity copied from the current authenticated registry association into each request. Use `LegacyIdentity` when the public registry view does not expose a negotiated boot identity; never infer one from URL, frame sequence, uptime, or reconnect.
   - Semantics: the returned identity records host association only. It does **not** authenticate HTTP content or prove that an unauthenticated HTTP responder is that robot. Address is replaceable discovery state. Before publishing, the worker checks its nonreused host address/connection generation and exact current identity; replacement or disconnect fences every old completion, even when a wire session ID repeats. Old disconnect callbacks consult current registry state and cannot revert a replacement address. Cancel/retire the old bounded capture before admitting the next one for that robot.
