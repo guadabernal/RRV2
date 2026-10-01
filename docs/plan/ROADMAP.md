@@ -366,18 +366,18 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | contracts / control | 23 | 0 |
 | contracts / mapping | 26 | 0 |
 | contracts / navigation | 14 | 0 |
-| contracts / network | 23 | 0 |
+| contracts / network | 18 | 0 |
 | contracts / validation | 2 | 0 |
 | control / mapping | 64 | 0 |
 | control / navigation | 37 | 0 |
-| control / network | 99 | 0 |
+| control / network | 79 | 0 |
 | control / validation | 11 | 0 |
 | mapping / navigation | 12 | 0 |
-| mapping / network | 108 | 0 |
+| mapping / network | 86 | 0 |
 | mapping / validation | 12 | 0 |
-| navigation / network | 54 | 0 |
+| navigation / network | 44 | 0 |
 | navigation / validation | 6 | 0 |
-| network / validation | 9 | 0 |
+| network / validation | 7 | 0 |
 
 Phase 0 intentionally shares extraction paths but has **zero concurrently runnable pairs**. After Phase 0, shared schemas/codecs/fixtures are reserved to contracts and global coordination documents to the integrator. Therefore there are no unresolved concurrent file-ownership conflicts.
 
