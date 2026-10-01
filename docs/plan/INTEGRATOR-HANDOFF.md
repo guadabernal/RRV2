@@ -80,3 +80,7 @@ After T08a ownership amendment, main boundary suite91passed2.53s using a new iso
 ## T05b accepted source review before gate
 
 Corrected expiry reconciliation stays in one captured task with50ms→1s capped retry, truthful uncertainty and exact book cleanup; typed success clears uncertainty and new short demand resets old retry timing. Transient/persistent/replacement/close tests plus actual negotiated takeover keep mapping demand. Nonzero host minimum rate is NOT_READY without applied acquisition evidence; native local rate uses live owner config. Public sensor header no longer imports hardware-time dependency, and reset distinguishes harmless WELCOME/SENSORS from pending motion/STOP/config. All shared adapter/reset assertions remain unchanged. Read-only reviewer found no remaining blocker in sourced53833a.
+
+## Latest assignment
+
+T05b acceptance committed0f78c66, tree removed/lease released. T11a helper-created from0f78c66 and assigned worker_t19a after this publication; no startup repetition. T08b still preparing exact request; no root gate active.
