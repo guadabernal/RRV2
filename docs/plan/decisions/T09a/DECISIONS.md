@@ -30,3 +30,8 @@ REQ-T09a-1 is resolved by accepted M11 mergef1858adf1be860215305c5fddcc2db520ec3
 ## T09a-D5 — final source gate and exact remaining fixture requests
 
 Actual target storage is16464 bytes for arena+Queue (64x64-byte descriptors and4130-byte active buffer included), plus1412 replay scratch/cursor/timer bytes. All12 firmware and two opted-in actual builds pass; maximum checked static image RAM151568/327680 bytes (CAM mode2), without claiming hardware heap/radio qualification. Final host gate2257pass/8fail exposes only exact heartbeat final-frame and old queue/backlog fixture assumptions, recorded as REQ2/REQ3. Preserve their authenticated heartbeat/no-control-effects, diagnostic event identity and5s progress-deadline assertions; migrate only the explicit queue-dependent ordering/coalescing/setup assumptions through their owners. No green-review claim until those provider/grant resolutions and full rerun.
+
+
+## T09a-D6 — exact granted queue/progress migration completed
+
+Under grantb5d858b, diagnostics queue scenario distinguishes strict0/1 behavior while retaining first-drop/high-water/disconnect evidence; latest-only records mean2026 queued bytes/four coalesced losses. Progress scenario pins one actual byte before its unchanged six3s advances and5s deadline edge. This proves progress against immutable pending bytes rather than assuming an unsent ordinary LOG cannot be reclaimed. Only those two test scenarios changed; 94 focused tests pass. Existing shared heartbeat REQ2 still awaits accepted M12 before full verification.
