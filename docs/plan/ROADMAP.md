@@ -434,5 +434,5 @@ T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M3 | in-progress | REQ-T07b-4/-5 composition and REQ-T05b-1/-2 shared providers; both requesters quiescent. |
+| T21d | M3 | review | REQ-T07b-4/-5 composition and REQ-T05b-1/-2 shared providers; both requesters quiescent. |
 | T12b | M1 | pending | REQ-T07b-5 real legacy estimator/control quality after M3; original dependency baseline retained. |
