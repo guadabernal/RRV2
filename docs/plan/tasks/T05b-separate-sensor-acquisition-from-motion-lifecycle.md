@@ -1,6 +1,6 @@
 # T05b – Separate sensor acquisition from motion lifecycle
 
-Status: blocked | Lane: control | Branch: task/T05b
+Status: in-progress | Lane: control | Branch: task/T05b
 Depends on: T05a, T07b
 Original task: 5
 
@@ -118,3 +118,7 @@ Session boundary:
 ## Native provider resolution
 
 - Accepted T07b merge `f62119dbe6be09b6838ff113b89fc8aef98b8b87` resolves remaining REQ-T05b-2 native current-session query, with actual-source active-v2/false-unchanged/repeated-ID/generation-exhaustion regressions and all12+2optin builds. Together with T21d M3, REQ1/2 are now fully resolved. Retained request-only branch may rebase/resume when explicitly assigned; consume the public query, never private network state. No acceptance is waived.
+
+## Integrator resumption after providers
+
+- Retained request-only branch rebased onto main28a88e6. Two inspected card-only conflicts restored complete authoritative main including T07b dependency and both provider resolutions; decision inbox byte-identical85f12c8, no product implementation existed. REQ1/2 resolved. Explicitly resume only this assigned card, consume accepted public interfaces and actual new migration assertions, refresh locked Python3.12 environment, then full host/all12/2optin/coordination/ownership. T08a runs concurrently in disjoint network paths; no new card.
