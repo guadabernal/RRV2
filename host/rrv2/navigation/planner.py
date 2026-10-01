@@ -31,12 +31,12 @@ class ReadinessPolicy:
 
 
 class Planner:
-    def __init__(self, config, query, *, policy=ReadinessPolicy(), catalog=None, now_ns=time.monotonic_ns):
+    def __init__(self, config, query, *, policy=ReadinessPolicy(), catalog=None, now_ns=time.monotonic_ns, acquisition_age_ns=None):
         require(type(config) is ConfigSnapshot and type(query) is MapQueryPort and type(policy) is ReadinessPolicy)
         require(catalog is None or type(catalog) is GoalCatalog)
-        require(callable(now_ns))
-        self.config=config;self.query=query;self.policy=policy;self.catalog=catalog;self._now=now_ns
-        self._goal=None;self._estimate=None;self._busy=False;self._identity=None;self._last=None
+        require(callable(now_ns) and (acquisition_age_ns is None or callable(acquisition_age_ns)))
+        self.config=config;self.query=query;self.policy=policy;self.catalog=catalog;self._now=now_ns;self._acquisition_age=acquisition_age_ns
+        self._goal=None;self._estimate=None;self._busy=False;self._identity=None;self._last=None;self._retired=False
 
     def set_goal(self, goal):
         if self._busy:return Error(Code.BUSY)
@@ -47,12 +47,13 @@ class Planner:
         return result
 
     def observe(self, estimate):
+        if self._retired:return Error(Code.STALE)
         if self._busy:return Error(Code.BUSY)
         if type(estimate) is not Estimate or estimate.stamp.identity.robot_id!=self.config.robot_id:return Error(Code.INVALID)
         try:coordinate(estimate.pose.x_m);coordinate(estimate.pose.y_m)
         except ValueError:return Error(Code.INVALID)
         if self._identity is not None and estimate.stamp.identity!=self._identity:
-            self._estimate=None
+            self._estimate=None;self._retired=True
             return Error(Code.STALE)  # explicit new planner binding after session replacement
         if self._last is not None:
             if estimate.stamp.acquisition_id==self._last.stamp.acquisition_id:
@@ -78,12 +79,12 @@ class Planner:
         stamp=estimate.stamp
         calibrated=self.config.resolved['calibration']['evidence']['status']=='validated'
         if (not calibrated or self.config.readiness!='active' or stamp.revision!=self.config.revision or
-                estimate.status!='ready' or stamp.received_ns is None or stamp.acquired_us is None or stamp.uncertainty_us is None):return denied(Code.NOT_READY)
+                estimate.status!='ready' or stamp.received_ns is None or stamp.acquired_us is None or self._acquisition_age is None):return denied(Code.NOT_READY)
         try:now=self._now();uint(now,64)
         except Exception:return denied(Code.FAILED)
         age_ns=now-stamp.received_ns
         budget_ms=min(350,self.config.resolved['policy']['motion']['state_freshness_ms'])
-        if age_ns<0 or age_ns+stamp.uncertainty_us*1000>budget_ms*1_000_000:return denied(Code.STALE)
+        if age_ns<0 or age_ns>budget_ms*1_000_000:return denied(Code.STALE)
         expected=f'odom/{robot_id:012x}/{estimate.odom_epoch}'
         if frame!=expected:return denied(Code.NOT_READY)
         if goal.reset_epoch!=estimate.odom_epoch:return denied(Code.STALE)
@@ -101,7 +102,19 @@ class Planner:
                     return Error(Code.FAILED)
                 return value
             except Exception:return Error(Code.FAILED)
+        def acquisition_fresh(now):
+            result=call(self._acquisition_age,stamp,now)
+            if type(result) is Error:return result.code
+            if type(result) is not Ok:return Code.FAILED
+            try:uint(result.value,64)
+            except ValueError:return Code.FAILED
+            # This is a trusted provider's conservative age bound, not a
+            # conversion invented from receipt time or Stamp.uncertainty_us.
+            if result.value<now-stamp.received_ns:return Code.FAILED
+            return Code.STALE if result.value>budget_ms*1_000_000 else None
         try:
+            age_error=acquisition_fresh(now)
+            if age_error is not None:return denied(age_error)
             result=call(self.query.readiness,key)
             if type(result) is Error:return denied(result.code)
             if type(result) is not Ok or type(result.value) is not Readiness:return denied(Code.FAILED)
@@ -134,8 +147,10 @@ class Planner:
             after=call(self.query.readiness,key)
             try:finished=self._now();uint(finished,64)
             except Exception:return denied(Code.FAILED,ready.revision,ready.age_ms)
-            if type(finished) is not int or finished<now or finished-stamp.received_ns+stamp.uncertainty_us*1000>budget_ms*1_000_000:
+            if type(finished) is not int or finished<now or finished-stamp.received_ns>budget_ms*1_000_000:
                 return denied(Code.STALE,ready.revision,ready.age_ms)
+            age_error=acquisition_fresh(finished)
+            if age_error is not None:return denied(age_error,ready.revision,ready.age_ms)
             # A callback may trigger map/catalog changes. Never publish stale
             # success across the bounded sequence of synchronous queries.
             if (type(after) is not Ok or type(after.value) is not Readiness or not after.value.ready or

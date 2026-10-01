@@ -57,9 +57,16 @@ class Map:
         return Ok(Occupancy(request,bytes([self.cell])*(request.width*request.height),self.transform))
 
 
+def synthetic_age_bound(stamp,now):
+    # Explicit fake alignment: device1000us was host NOW, with the specified
+    # synthetic uncertainty. This is not inferred from a packet's receipt.
+    if stamp.uncertainty_us is None:return Error(Code.NOT_READY)
+    return Ok(max(0,now-(NOW+(stamp.acquired_us-1000)*1000))+stamp.uncertainty_us*1000)
+
+
 def ready(tmp_path,policy=ReadinessPolicy()):
     c=configuration();m=Map();catalog=GoalCatalog(tmp_path/'goals.json');clock=[NOW]
-    planner=create_planner(c,m.port,policy=policy,catalog=catalog,now_ns=lambda:clock[0])
+    planner=create_planner(c,m.port,policy=policy,catalog=catalog,now_ns=lambda:clock[0],acquisition_age_ns=synthetic_age_bound)
     assert planner.set_goal(goal())==Ok(None)
     assert planner.observe(estimate(c))==Ok(None)
     return planner,m,catalog,clock
@@ -101,8 +108,8 @@ def test_models_are_frozen_and_priorities_never_imply_safety(tmp_path):
     ('map_frame',Code.NOT_READY),('map_old',Code.STALE),('map_unknown',Code.NOT_READY)])
 def test_readiness_fail_closed(tmp_path,case,code):
     p,m,catalog,clock=ready(tmp_path);e=estimate(p.config)
-    if case=='missing_goal':p=create_planner(p.config,m.port,catalog=catalog,now_ns=lambda:NOW);p.observe(e)
-    elif case=='missing_estimate':p=create_planner(p.config,m.port,catalog=catalog,now_ns=lambda:NOW);p.set_goal(goal())
+    if case=='missing_goal':p=create_planner(p.config,m.port,catalog=catalog,now_ns=lambda:NOW,acquisition_age_ns=synthetic_age_bound);p.observe(e)
+    elif case=='missing_estimate':p=create_planner(p.config,m.port,catalog=catalog,now_ns=lambda:NOW,acquisition_age_ns=synthetic_age_bound);p.set_goal(goal())
     elif case=='world':p.set_goal(goal(revision=2,frame='world'))
     elif case=='reset':p.set_goal(goal(revision=2,reset_epoch=2))
     elif case in ('gap','uncertain'):p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2),status=case))
@@ -138,7 +145,8 @@ def test_revision_and_frame_changes_never_reuse_readiness(tmp_path):
     e=estimate(p.config)
     assert p.observe(replace(e,stamp=replace(e.stamp,identity=Identity(1,2,4))))==Error(Code.STALE)
     assert p.readiness(1).reason==Code.NOT_READY
-    assert p.observe(e)==Ok(None)  # duplicate cannot republish invalidated localization
+    assert p.observe(e)==Error(Code.STALE)  # retired binding cannot republish localization
+    assert p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=9)))==Error(Code.STALE)
     assert p.readiness(1).reason==Code.NOT_READY
 
 
@@ -169,7 +177,7 @@ def test_bounds_unknown_mapping_and_no_path_or_transport(tmp_path):
     p,m,catalog,_=ready(tmp_path,ReadinessPolicy(max_cells=1))
     assert p.readiness(1).reason==Code.FULL and not m.requests
     port=MapQueryPort(*(lambda *_:Error(Code.UNSUPPORTED) for _ in range(3)))
-    p=create_planner(p.config,port,catalog=catalog,now_ns=lambda:NOW)
+    p=create_planner(p.config,port,catalog=catalog,now_ns=lambda:NOW,acquisition_age_ns=synthetic_age_bound)
     p.set_goal(goal());p.observe(estimate(p.config))
     assert p.readiness(1).reason==Code.UNSUPPORTED
     assert p.plan(goal(),estimate(p.config))==Error(Code.UNSUPPORTED)
@@ -235,12 +243,12 @@ def test_uncertainty_combines_age_and_correlated_position(tmp_path):
 def test_active_calibrated_config_is_required(tmp_path):
     p,m,catalog,_=ready(tmp_path)
     staged=replace(p.config,readiness='staged')
-    q=create_planner(staged,m.port,catalog=catalog,now_ns=lambda:NOW)
+    q=create_planner(staged,m.port,catalog=catalog,now_ns=lambda:NOW,acquisition_age_ns=synthetic_age_bound)
     q.set_goal(goal());q.observe(estimate(staged))
     assert q.readiness(1).reason==Code.NOT_READY
     doc=json.loads(p.config.canonical);doc['calibration']['evidence']['status']='unvalidated'
     raw=canonical_bytes(doc);unvalidated=ConfigSnapshot(1,replace(p.config.revision,active_hash=hashlib.sha256(raw).digest()),raw,doc,'active')
-    q=create_planner(unvalidated,m.port,catalog=catalog,now_ns=lambda:NOW)
+    q=create_planner(unvalidated,m.port,catalog=catalog,now_ns=lambda:NOW,acquisition_age_ns=synthetic_age_bound)
     q.set_goal(goal());q.observe(estimate(unvalidated))
     assert q.readiness(1).reason==Code.NOT_READY
 
@@ -264,3 +272,26 @@ def test_adjacent_collinear_forward_polygon_and_noncritical_unknown(tmp_path):
     m.cell=255;assert p.readiness(1).ready and len(m.requests)==2
     with pytest.raises(ValueError):ordered_goals([goal()],())
     with pytest.raises(ValueError):ordered_goals(tuple(goal(id=f'g{i}') for i in range(MAX_GOALS+1)),())
+
+
+def test_fresh_receipt_is_not_acquisition_age_evidence(tmp_path):
+    p,m,catalog,_=ready(tmp_path)
+    absent=create_planner(p.config,m.port,catalog=catalog,now_ns=lambda:NOW)
+    absent.set_goal(goal());absent.observe(estimate(p.config))
+    assert absent.readiness(1).reason==Code.NOT_READY
+    # The arrival and explicit stamp uncertainty look fresh, but an independent
+    # fake converter knows the acquisition is one second old.
+    delayed=create_planner(p.config,m.port,catalog=catalog,now_ns=lambda:NOW,
+                           acquisition_age_ns=lambda *_:Ok(1_000_000_000))
+    delayed.set_goal(goal());delayed.observe(estimate(p.config))
+    assert delayed.readiness(1).reason==Code.STALE
+    assert not m.requests
+
+
+@pytest.mark.parametrize('result',[Ok(-1),Ok(True),Error(Code.NOT_READY),object()])
+def test_bad_or_unknown_acquisition_bound_fails_closed(tmp_path,result):
+    p,m,catalog,_=ready(tmp_path)
+    p=create_planner(p.config,m.port,catalog=catalog,now_ns=lambda:NOW,acquisition_age_ns=lambda *_:result)
+    p.set_goal(goal());p.observe(estimate(p.config))
+    assert p.readiness(1).reason in (Code.NOT_READY,Code.FAILED)
+    assert not m.requests
