@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D223; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D224; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -94,3 +94,8 @@ M2 ACCEPTED source3e2d4cbadfe24eb585515205a79be27e72683df4, testedmainda8674bfb3
 Latest root resumption commit87d5a17 and worker followup: T05a active at97422ff, all other workers quiescent. Preserve existing branch/tree and no provider workaround. No root gate running.
 
 T05a final REVIEW/QUIESCENT83956c575e533773066f30904dc47c1f67684f2d, source97422ff, base87d5a17:1685full/16warnings209.36s, all12/2optin/coord30/ownership15/diff pass. All requests resolved; no implementation changes after provider rebase. Root reviewed full source and remaining proof/timeout changes; independent rebase/gate next, hold main through gate and merge.
+
+
+### M3 implementation review checkpoint
+
+Root approved public snapshot unknown-displacement clarification in D224/main9be2d83881742b5cbf643d44d3211f598f2eb498; no path/metadata expansion. Active author records resolution in own card. Early read-only reset review sent: recheck stopped evidence/current after both preparations, preserve captured need for restoration, reject async callable commit objects before either commit. These are author-development comments, not submitted-gate failures. No root integration gate running. T12b M1 remains unassigned until independent M3 acceptance; its exact temporary control paths already authoritative on main.
