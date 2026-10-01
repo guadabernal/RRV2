@@ -98,7 +98,7 @@ Session boundary:
 
 ## Blocked / Requests
 
-- Active M17: REQ-T21d-M17-1 below requests the exact native context-size characterization update; no outside-path edit made.
+- M17 REQ-T21d-M17-1 resolved by main3e7d115bc87d225817e57b0a8362118a92fbeb0d; exact approved160→168 context assertion applied, all other assertions unchanged.
 
 - None at setup. Format new requests as `REQ-T21d-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
@@ -1004,3 +1004,7 @@ Root reattached fully merged retained branch and fast-forwarded to main 242f39ec
 ### M17 exact measured-budget amendment
 
 REQ-T21d-M17-1 approved after author quiescence at d184ecc7cc4f2f27aded5658ac882942fac84aab. Add exactly `host/tests/foundation/native_session_policy.cpp` to this maintenance scope, solely changing its ProtocolContext static size bound160→168. Natural aligned Radio32/Policy96/Context168 and unchanged maximum callback480≤512 justify the eight-byte assertion increase; no packed storage or erased fields. All other size, no-allocation, identity and runtime assertions remain unchanged. M17 now has twelve exact provider paths plus own card/inbox; no mapping overlap. Final fullhost/all12/Plus1/CAM2 and resource checks remain required after rebase.
+
+### M17 approved resumption
+
+REQ-T21d-M17-1 resolved main **3e7d115bc87d225817e57b0a8362118a92fbeb0d**, root rebased HEADf1e49c7685ae70de41b04e26fe8fc2b4035ce325 preserving all source. Applied only the approved native ProtocolContext static bound160→168;512 callback and every other memory/ownership/no-allocation assertion remain unchanged. Final fullhost/all12/actualPlus1/CAM2/coordination/ownership and resource checks run on this corrected freeze. Earlier blocked checkpoint is historical, not an unresolved request.

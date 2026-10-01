@@ -15,7 +15,7 @@ using namespace protocol;
 static_assert(sizeof(OwnedDisposition) <= 9216, "static native action budget");
 static_assert(sizeof(OwnedReplies) <= 8704, "static native reply budget");
 static_assert(sizeof(SessionPolicy) <= 96, "policy holds callbacks, not secret bytes");
-static_assert(sizeof(ProtocolContext) <= 160, "small detached policy context");
+static_assert(sizeof(ProtocolContext) <= 168, "small detached policy context");
 static_assert(!std::is_copy_constructible<OwnedReplies>::value, "self pointers cannot copy");
 static_assert(!std::is_move_constructible<OwnedReplies>::value, "self pointers cannot move");
 static_assert(!std::is_copy_assignable<OwnedDisposition>::value, "self pointers cannot assign");
