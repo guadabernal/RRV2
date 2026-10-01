@@ -95,3 +95,24 @@ or timestamp rewriting is an acceptable substitute. T16a tests explicitly inject
 synthetic converter with a known device1000us↔host NOW anchor; it is a test fact,
 not a runtime inference. A fresh-receipt/old-acquisition test remains blocked even
 when a Stamp contains a small nominal uncertainty.
+
+Estimate admission keeps exactly one replay entry for each supported source stream,
+STATE and IMU. Their acquisition IDs are independent: a newer IMU with ID2 can
+follow STATE ID100, and equal IDs across streams do not imply duplicate content.
+Within a stream, the latest identical Estimate is an idempotent replay and never
+republishes its old pose/status; changed content under that ID conflicts, lower IDs
+are stale, and advancing IDs require advancing device acquisition time. Other
+stream names are unsupported rather than growing a source table without a budget.
+
+Publication additionally requires acquisition time strictly newer than the last
+published Estimate in the same retained identity. Equal-time cross-stream records
+lack a total-order proof and return STALE without consuming that stream's ID; a
+later properly timed record can still be accepted. Host receipt time never orders
+device samples. Missing acquisition time returns NOT_READY and invalidates current
+localization evidence without fabricating a clock or advancing replay/time floors.
+A newer odometry epoch immediately invalidates the old origin, even if its time is
+missing, older or tied; subsequent older epochs are stale. Boot-scoped replay/time
+floors survive reset. An exact replay cannot restore readiness after invalidation,
+and replacement identity still retires the planner until explicit reconstruction.
+An admitted IMU Estimate marked uncertain conservatively blocks readiness until a
+later ready Estimate; admitting an observation is not certifying its pose quality.

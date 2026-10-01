@@ -37,6 +37,7 @@ class Planner:
         require(callable(now_ns) and (acquisition_age_ns is None or callable(acquisition_age_ns)))
         self.config=config;self.query=query;self.policy=policy;self.catalog=catalog;self._now=now_ns;self._acquisition_age=acquisition_age_ns
         self._goal=None;self._estimate=None;self._busy=False;self._identity=None;self._last=None;self._retired=False
+        self._streams={};self._epoch=None
 
     def set_goal(self, goal):
         if self._busy:return Error(Code.BUSY)
@@ -52,14 +53,32 @@ class Planner:
         if type(estimate) is not Estimate or estimate.stamp.identity.robot_id!=self.config.robot_id:return Error(Code.INVALID)
         try:coordinate(estimate.pose.x_m);coordinate(estimate.pose.y_m)
         except ValueError:return Error(Code.INVALID)
-        if self._identity is not None and estimate.stamp.identity!=self._identity:
+        stamp=estimate.stamp
+        if stamp.stream not in ('state','imu'):return Error(Code.UNSUPPORTED)
+        if self._identity is not None and stamp.identity!=self._identity:
             self._estimate=None;self._retired=True
             return Error(Code.STALE)  # explicit new planner binding after session replacement
-        if self._last is not None:
-            if estimate.stamp.acquisition_id==self._last.stamp.acquisition_id:
-                return Ok(None) if estimate==self._last else Error(Code.CONFLICT)
-            if (estimate.stamp.acquisition_id<self._last.stamp.acquisition_id or estimate.odom_epoch<self._last.odom_epoch):return Error(Code.STALE)
-        self._identity=estimate.stamp.identity;self._last=estimate;self._estimate=estimate
+        self._identity=stamp.identity
+        if self._epoch is not None and estimate.odom_epoch<self._epoch:return Error(Code.STALE)
+        if self._epoch is None or estimate.odom_epoch>self._epoch:
+            # Even unknown/ambiguous time in a newer origin must invalidate the
+            # prior origin. Preserve boot-scoped time/replay floors across reset.
+            self._epoch=estimate.odom_epoch;self._estimate=None
+        if stamp.acquired_us is None:
+            self._estimate=None
+            return Error(Code.NOT_READY)  # receipt time cannot order acquisitions
+        previous=self._streams.get(stamp.stream)
+        if previous is not None:
+            if stamp.acquisition_id==previous.stamp.acquisition_id:
+                return Ok(None) if estimate==previous else Error(Code.CONFLICT)
+            if (stamp.acquisition_id<previous.stamp.acquisition_id or
+                    stamp.acquired_us<=previous.stamp.acquired_us):return Error(Code.STALE)
+        # Stream IDs are unrelated. Device acquisition time orders publication
+        # only within this retained identity/boot; cross-stream ties are rejected
+        # conservatively because the records do not establish a total order.
+        if self._last is not None and stamp.acquired_us<=self._last.stamp.acquired_us:return Error(Code.STALE)
+        self._identity=stamp.identity;self._streams[stamp.stream]=estimate
+        self._last=estimate;self._estimate=estimate
         return Ok(None)
 
     def plan(self, goal, estimate):

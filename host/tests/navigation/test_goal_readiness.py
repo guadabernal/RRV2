@@ -112,12 +112,12 @@ def test_readiness_fail_closed(tmp_path,case,code):
     elif case=='missing_estimate':p=create_planner(p.config,m.port,catalog=catalog,now_ns=lambda:NOW,acquisition_age_ns=synthetic_age_bound);p.set_goal(goal())
     elif case=='world':p.set_goal(goal(revision=2,frame='world'))
     elif case=='reset':p.set_goal(goal(revision=2,reset_epoch=2))
-    elif case in ('gap','uncertain'):p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2),status=case))
-    elif case=='covariance':p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2),covariance=(.01,0,0,0,.01,0,0,0,.01)))
+    elif case in ('gap','uncertain'):p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2,acquired_us=1001),status=case))
+    elif case=='covariance':p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2,acquired_us=1001),covariance=(.01,0,0,0,.01,0,0,0,.01)))
     elif case=='old':clock[0]+=351_000_000
     elif case=='future':clock[0]-=1
-    elif case=='unknown_time':p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2,uncertainty_us=None)))
-    elif case=='revision':p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2,revision=Revision(2,1,bytes(32)))))
+    elif case=='unknown_time':p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2,acquired_us=1001,uncertainty_us=None)))
+    elif case=='revision':p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2,acquired_us=1001,revision=Revision(2,1,bytes(32)))))
     elif case=='map_frame':m.status=replace(m.status,frame='world')
     elif case=='map_old':m.status=replace(m.status,age_ms=1001)
     elif case=='map_unknown':m.status=Readiness(False,Code.NOT_READY,7,FRAME,10)
@@ -146,7 +146,7 @@ def test_revision_and_frame_changes_never_reuse_readiness(tmp_path):
     assert p.observe(replace(e,stamp=replace(e.stamp,identity=Identity(1,2,4))))==Error(Code.STALE)
     assert p.readiness(1).reason==Code.NOT_READY
     assert p.observe(e)==Error(Code.STALE)  # retired binding cannot republish localization
-    assert p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=9)))==Error(Code.STALE)
+    assert p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=9,acquired_us=1008)))==Error(Code.STALE)
     assert p.readiness(1).reason==Code.NOT_READY
 
 
@@ -232,9 +232,9 @@ def test_uncertainty_combines_age_and_correlated_position(tmp_path):
     p,m,_,clock=ready(tmp_path);e=estimate(p.config)
     # Both independent axis variances pass, but their largest joint eigenvalue fails.
     covariance=(.002,.002,0,.002,.002,0,0,0,.001)
-    assert p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2),covariance=covariance))==Ok(None)
+    assert p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=2,acquired_us=1001),covariance=covariance))==Ok(None)
     assert p.readiness(1).reason==Code.NOT_READY
-    assert p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=3,uncertainty_us=300001)))==Ok(None)
+    assert p.observe(replace(e,stamp=replace(e.stamp,acquisition_id=3,acquired_us=1002,uncertainty_us=300003)))==Ok(None)
     clock[0]+=50_000_000
     assert p.readiness(1).reason==Code.STALE
     assert not m.requests
@@ -256,7 +256,7 @@ def test_active_calibrated_config_is_required(tmp_path):
 def test_localization_reset_and_duplicate_ordering(tmp_path):
     p,m,_,_=ready(tmp_path);e=estimate(p.config)
     assert p.observe(replace(e,pose=Pose2(.1,0,0)))==Error(Code.CONFLICT)
-    updated=replace(e,stamp=replace(e.stamp,acquisition_id=2),odom_epoch=2)
+    updated=replace(e,stamp=replace(e.stamp,acquisition_id=2,acquired_us=1001),odom_epoch=2)
     assert p.observe(updated)==Ok(None)
     assert p.observe(e)==Error(Code.STALE)
     assert not p.readiness(1).ready
@@ -295,3 +295,87 @@ def test_bad_or_unknown_acquisition_bound_fails_closed(tmp_path,result):
     p.set_goal(goal());p.observe(estimate(p.config))
     assert p.readiness(1).reason in (Code.NOT_READY,Code.FAILED)
     assert not m.requests
+
+
+def observation(config,stream,number,acquired_us,*,epoch=1,status='ready',x=.0):
+    e=estimate(config)
+    return replace(e,stamp=replace(e.stamp,stream=stream,acquisition_id=number,acquired_us=acquired_us,
+                                  received_ns=NOW if acquired_us is None else NOW+(acquired_us-1000)*1000),
+                   odom_epoch=epoch,status=status,pose=Pose2(x,0,0))
+
+
+@pytest.mark.parametrize('imu_number',[2,100])
+def test_stream_scoped_ids_accept_later_lower_or_equal_other_stream(tmp_path,imu_number):
+    p,m,_,clock=ready(tmp_path);clock[0]+=10_000_000
+    state=observation(p.config,'state',100,2000,x=.1)
+    assert p.observe(state)==Ok(None)
+    imu=observation(p.config,'imu',imu_number,3000,status='uncertain',x=.1)
+    assert p.observe(imu)==Ok(None)  # no global ID stale/conflict
+    assert p.readiness(1).reason==Code.NOT_READY
+    latest=observation(p.config,'state',101,4000,x=.2)
+    assert p.observe(latest)==Ok(None) and p.readiness(1).ready
+    # Exact replay from the other stream is idempotent, not republication.
+    assert p.observe(imu)==Ok(None) and p.readiness(1).ready
+    radius=p.config.resolved['calibration']['footprint']['radius_m']+p.config.resolved['policy']['motion']['stop_margin_m']+.01
+    assert m.requests[-2].x0_m==pytest.approx(.2-radius)
+
+
+def test_older_high_id_other_stream_cannot_regress_pose_or_poison_ids(tmp_path):
+    p,m,_,clock=ready(tmp_path);clock[0]+=10_000_000
+    assert p.observe(observation(p.config,'state',100,3000,x=.2))==Ok(None)
+    assert p.observe(observation(p.config,'imu',10000,2000,x=-1))==Error(Code.STALE)
+    assert p.readiness(1).ready
+    before=m.requests[-2]
+    assert p.observe(observation(p.config,'imu',2,4000,x=.2,status='uncertain'))==Ok(None)
+    assert p.readiness(1).reason==Code.NOT_READY
+    assert p.observe(observation(p.config,'state',101,5000,x=.2))==Ok(None)
+    assert p.readiness(1).ready and m.requests[-2]==before
+
+
+@pytest.mark.parametrize('stream',['state','imu'])
+def test_replay_conflict_time_and_id_fences_are_per_stream(tmp_path,stream):
+    p,_,_,clock=ready(tmp_path);clock[0]+=10_000_000
+    first=observation(p.config,stream,100,2000)
+    assert p.observe(first)==Ok(None)
+    assert p.observe(first)==Ok(None)
+    assert p.observe(replace(first,pose=Pose2(.1,0,0)))==Error(Code.CONFLICT)
+    assert p.observe(observation(p.config,stream,99,3000))==Error(Code.STALE)
+    assert p.observe(observation(p.config,stream,101,1999))==Error(Code.STALE)
+    assert p.observe(observation(p.config,stream,101,2000))==Error(Code.STALE)
+    assert p.observe(observation(p.config,stream,101,3000))==Ok(None)
+
+
+def test_cross_stream_equal_time_is_ambiguous_and_does_not_consume_id(tmp_path):
+    p,_,_,clock=ready(tmp_path);clock[0]+=10_000_000
+    assert p.observe(observation(p.config,'state',100,2000))==Ok(None)
+    assert p.observe(observation(p.config,'imu',100,2000,status='uncertain'))==Error(Code.STALE)
+    assert p.readiness(1).ready
+    assert p.observe(observation(p.config,'imu',100,2001,status='uncertain'))==Ok(None)
+    assert p.readiness(1).reason==Code.NOT_READY
+
+
+@pytest.mark.parametrize('acquired_us',[None,1000,2000])
+def test_new_epoch_fences_previous_origin_even_without_orderable_time(tmp_path,acquired_us):
+    p,_,_,clock=ready(tmp_path);clock[0]+=10_000_000
+    first=observation(p.config,'state',100,2000)
+    assert p.observe(first)==Ok(None)
+    pending=observation(p.config,'imu',2,acquired_us,epoch=2,status='uncertain')
+    assert p.observe(pending)==Error(Code.NOT_READY if acquired_us is None else Code.STALE)
+    assert p.readiness(1).reason==Code.NOT_READY
+    assert p.observe(first)==Error(Code.STALE)
+    assert p.observe(observation(p.config,'state',101,4000,epoch=1))==Error(Code.STALE)
+    assert p.observe(observation(p.config,'state',101,4000,epoch=2))==Ok(None)
+    assert not p.readiness(1).ready  # old goal/frame still invalid
+
+
+def test_unknown_acquisition_time_cannot_refresh_pose_from_receipt(tmp_path):
+    p,_,_,clock=ready(tmp_path);clock[0]+=10_000_000
+    old=estimate(p.config)
+    unknown=observation(p.config,'imu',2,None,status='uncertain')
+    assert p.observe(unknown)==Error(Code.NOT_READY)
+    assert p.readiness(1).reason==Code.NOT_READY
+    assert p.observe(old)==Ok(None) and p.readiness(1).reason==Code.NOT_READY
+    assert p.observe(observation(p.config,'state',2,2000))==Ok(None)
+    assert p.readiness(1).ready
+    assert p.observe(observation(p.config,'tof:0',999,3000))==Error(Code.UNSUPPORTED)
+    assert p.readiness(1).ready
