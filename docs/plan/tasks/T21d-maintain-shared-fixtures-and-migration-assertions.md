@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -111,7 +111,7 @@ Session boundary:
 
 ## Maintenance M1 — REQ-T07b-1/-2
 
-Maintenance status: assigned (initial accepted Status above remains done).
+Maintenance status: in-progress (initial accepted Status above remains done).
 
 - Scope: independently passing capability-aware deadline fixture and shared transport-only keepalive. The accepted dependency baseline65a9718 remains valid; T07b is blocked until this supplemental gate lands. T05a and T12b may continue using only the earlier accepted contracts. No new card or prerequisite split.
 - Approved direction: feature bit9 for v2, legacy HELLO bit5, canonical existing COMMAND/WELCOME framing with zero ancillary/authority/config/state/lease fields after capability establishment and completed startup. First legacy WELCOME and peers without support retain existing semantics; never probe unsupported requests. Native v2 policy must consume the admitted keepalive without calling control or STOP; host policy consumes only its own correlated ACK and cannot start welcome/config behavior. Policy API heartbeat(context, command_seq) returns a sealed public Frame/typed failure via normal transport authentication/sequence ownership; bound one outstanding exchange and fence connection/generation. Define cancellation/late/lost ACK semantics explicitly. The heartbeat capability is independent of control mask3/15 and advertised only by implemented native provider. Runtime app change is only that declaration, with mode0 unchanged.
@@ -138,3 +138,10 @@ Approved after requester quiescence0f8e173 (request5c2757c) and provider quiesce
 - Document receipt versus estimation/projection acceptance in interfaces/estimation.md and mapping.md. Add independent fake-owner real runtime/transport tests in foundation/test_estimation_record_ports.py: initial IMU, staged STATE, ToF before/outside history followed by valid STATE/ToF on the same connection; preserve exact raw-control behavior and rejection/fence tests. Do not import unmerged T12b.
 - In test_actual_runtime_configuration_transaction, preserve absent/0 ESTIMATION_LIFECYCLE_VERSION→exact None; version1 requires a real frozen current STATE Estimate with current V.identity, active revision/hash, exact final acquisition ID/time, current publication, uncertain first anchor, zero initial local pose/velocity and nonzero odom epoch. Unknown markers fail. Test the compatibility branches independently with public value fixtures. No broad assertion removal, skips, source-list edits or other prior control-test change. T05a's pending additive source-link change remains with its author.
 - Only the named runtime classification and fixture lifecycle migration are granted. Keep earlier heartbeat/selected-context/source ownership acceptance and run fresh full host/all12/ownership/opt-in gates after the amendment. T12b and T05a requests resolve only with an accepted main SHA.
+
+### M1 startup handoff
+
+- Done: Integrator resumed the fully merged retained branch by fast-forward to main `83212df1cdbe08bc370e97ffeb1b0aff68470612`; initial acceptance remains archived.
+- Next: Implement only approved REQ-T07b-1/-2 supplemental provider acceptance.
+- Gotchas: T07b is blocked/quiescent, exact shared transport exception serialized. No native network consumer ownership. Earlier source is accepted; maintenance requires fresh gates.
+- Branch state: task/T21d at /Users/gbernal/dev/RRV2-T21d; base `83212df1cdbe08bc370e97ffeb1b0aff68470612`; startup commit is coordination only.
