@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-25 of67 cards done: all16 foundation plus T03b,T04a,T06a,T06b,T19a,T19b,T21b,T20a,T04b. All independently reviewed/rebased/full host suite/all12 firmware builds/ownership checked before merge. Canonical decisions throughD143.
+25 of67 cards done: all16 foundation plus T03b,T04a,T06a,T06b,T19a,T19b,T21b,T20a,T04b. All independently reviewed/rebased/full host suite/all12 firmware builds/ownership checked before merge. Canonical decisions throughD144.
 
 Latest T04b source63e9283109111976b57fb4fad5f3fa5e6af98bf5, testedmainf89f6331f10be3a0eb87f57d994c433fe4e55ddf, mergea024aeb86b7a9ea1f810769933aa11d626dd8aae:1091tests passed16warnings137.59s, all12builds/20-pathownership plus independent Plusmode1/CAMmode2 builds passed. Evidence T04b.json/T04b-opt-in.json. Root gates30703/11110 exited0; no root processes. Remove clean T04b tree/release after this commit, then assign ready T05a to its worker.
 
@@ -21,8 +21,8 @@ Runtime fits three child workers plus root. Reuse existing workers through follo
 | Worker | Task/tree | State |
 |---|---|---|
 | task_worker_t03b | ../RRV2-T21c, task/T21c | Active packaging/CI plus exact shared deadline fixture provider. Basecc771c1; implementation/full checks underway. |
-| task_worker_t06a | T04b accepted | QUIESCENT; remove tree/release then assign T05a. |
-| task_worker_t19a | ../RRV2-T20b, task/T20b | Active host camera fanout assignment, basefcb8fa4. T12a retained REVIEW/QUIESCENT70bcd216. |
+| task_worker_t06a | ../RRV2-T05a, task/T05a | Assigned from82d463e; T04b tree removed/released. |
+| task_worker_t19a | ../RRV2-T20b, task/T20b | BLOCKED/QUIESCENT0f13df69, REQ1 camera.md provider; no implementation. T12a retained REVIEW/QUIESCENT70bcd216. |
 | retained quiescent | ../RRV2-T07a, task/T07a | BLOCKED310aaa1, no production edits; REQ1 waits T21c exact shared fixture. |
 
 T20a tree removed and lane released; branch retained. T20b created fromfcb8fa4 and assigned task_worker_t19a. T12a REVIEW/QUIESCENT70bcd2163426c8711c759ca474785089d20e4ee8:992tests/12builds/coord30/ownership7passed, no processes. T21c REVIEW/QUIESCENT0b8e6fedb9928476bbfffa59508a4c79b1a392be (935tests/all12/coord30/ownership13); exact action refs verified. T20b will request one exact camera.md clarification (identity passed into CaptureClient; separate host health semantics) through this existing contracts owner before integration. Grant/amend/rebase/resume T21c once request committed; no new card. Integrate T12a meanwhile, keeping main fixed during each gate. T05a follows T04b; T07a resumes after T21c. T12a/T12b/T13a are teleop prerequisites; other mapping/navigation wait behind camera/network/control goals. Never recreate retained worktrees or release unmerged leases.
@@ -53,3 +53,5 @@ Use committed helpers under scripts/agent, not /tmp:
 6. `scripts/agent/new-task.sh ID` serialcreates/reservesfrommain; publish ROADMAP in-progress commit, dispatch. Never also directcreate. `rrv2-plan-status.py` shows ready/occupied; --card onlyquiescent.
 
 Exactpytest/dummyflags/twelveenvironments inAGENTS. Freshisolated Python3.12env and current declareddeps; nevercopyprivatefiles/environments. Checkprivateheaderabsence only. Loopbackallowed; historical17sandboxfailuresnotproduct. Planvalidator67cards/all21lane-pairszerooverlap,coord30tests. Q001–3 physical/GUI, Q004T09adiagdelivery, Q005optionalHTTPregistration, Q006clientdiagnostics,Q007cameraboot,Q008policyprojection.
+
+Current dispatch: T04b removed/released; T05a createdbase82d463e and assignedcontrolworker. T20b blockedQUIESCENT0f13df69. T21c exact camera.md grant+acceptance amended on main with author quiescent; rebase/resume existing T21c for this documentation-only provider, preserving original packaging acceptance. T12a rootrebase/gate next while provider proceeds. No root gate active at this edit.
