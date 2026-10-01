@@ -229,7 +229,7 @@ class MissionControl:
         s.event(text)
 
     def prepare_reconnect(self, s, previous: ControlState):
-        if s.config_snapshot is not None:
+        if s.config_snapshot is not None or previous.acknowledgment_fault:
             s.control.resume_explore=None;s.control.resume_sensors=False
             return
         s.control.resume_explore = previous.explorer.cfg if previous.explorer else previous.explore_faulted
@@ -288,6 +288,8 @@ class MissionControl:
         self.event(s, "offline; a waypoint will not resume, an exploration resumes if the robot is back within a minute")
 
     def _can_move(self, s: ControlHandle):
+        if s.control.acknowledgment_fault:
+            raise ValueError(f"{s.key}: command acknowledgment fault; motion inhibited")
         identity = getattr(s, 'protocol_identity', None)
         if type(identity) is Identity:
             if not self.configurations.matches(identity, s.config_snapshot):
@@ -448,11 +450,17 @@ class MissionControl:
             while s.connected and not self.closing:
                 await asyncio.sleep(.05)
                 now = time.monotonic()
-                # A late ACK pauses the drive commands (nothing new is sent while one is pending, and the
-                # firmware lease stops the wheels within 300 ms); only a long silence is a fault.
+                # Motion freshness and peer liveness are independent. Latch
+                # this captured control generation once; transport owns death.
                 if any(now - sent > 1.5 for _, sent, _ in s.pending.values()):
-                    await self.halt(s, "command acknowledgment timeout", "fault")
-                    s.close()
+                    s.control.acknowledgment_fault = True
+                    s.control.resume_explore = None
+                    s.control.resume_sensors = False
+                    try:
+                        await self.halt(s, "command acknowledgment timeout", "fault")
+                    except (OSError, ValueError, asyncio.TimeoutError):
+                        pass  # bounded best effort; transport retains its own failure policy
+                    s.control.explore_faulted = None
                     return
                 if s.control.explorer:
                     await self._explore_step(s, now)
@@ -521,6 +529,10 @@ class MissionControl:
             s.control.last_drive_at = now
 
     async def acknowledged(self, s, command_seq, result, op, purpose):
+        current = self.sessions.get(s.key)
+        if (current is None or current.control is not s.control or not s.connected
+                or s.control.acknowledgment_fault):
+            return  # runtime retires that exact pending sequence; no late effects
         s.control.last_command = f"{OP_NAMES[op]} #{command_seq} — {'ACK' if result == 0 else 'ERROR ' + str(result)}"
         if result:
             if op == wire.SENSORS:

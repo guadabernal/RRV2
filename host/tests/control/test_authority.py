@@ -159,7 +159,7 @@ from rrv2.control.mission import ServiceCommand
 from rrv2.config import runtime as config_runtime
 import time
 
-@pytest.mark.parametrize('case',['grant','early_drain','nack','takeover','reset'])
+@pytest.mark.parametrize('case',['grant','early_drain','delayed_drain','nack','takeover','reset'])
 def test_actual_host_configured_authority_caller(tmp_path,monkeypatch,case):
     candidate=configuration_tests.candidate_for(1)
     monkeypatch.setattr(config_runtime,'snapshot_for',lambda _:candidate)
@@ -203,13 +203,44 @@ def test_actual_host_configured_authority_caller(tmp_path,monkeypatch,case):
             r.feed_data(V.frame(9,seq,config_transaction.encode_result(result)).encode())
             await state(True);await until(lambda:s.config_snapshot.readiness=='active')
             task=asyncio.create_task(server.control.service_command(command('acquire',{'owner_id':7,'mode':'waypoint'})))
-            if case=='early_drain':w.gate=asyncio.Event()
+            if case in ('early_drain','delayed_drain'):w.gate=asyncio.Event()
+            if case=='delayed_drain':
+                # Public fake writer models an admitted three-second drain.
+                # Existing production transport still owns its .2s deadline;
+                # this collaborator deliberately completes that cancellation
+                # later, independently of unmerged T07b timing changes.
+                async def admitted_drain():
+                    try:await w.gate.wait()
+                    except asyncio.CancelledError:await w.gate.wait()
+                w.drain=admitted_drain
             frame=await next_frame(task,10)
             await ack(frame.seq)
             assert not task.done() and server.control.authority.snapshot(V.identity).value[1] is None
             if case=='nack':
                 await ack(frame.seq,3);assert isinstance(await task,Error)
                 assert not w.closed and s.connected
+                return
+            if case=='delayed_drain':
+                started=time.monotonic()
+                assert await task==Error(Code.TIMEOUT)
+                core=server.control.authority
+                assert core.snapshot(V.identity)==Ok(('idle',None))
+                stop_tasks=[asyncio.create_task(core.stop(V.identity)) for _ in range(40)]
+                assert all(result==Error(Code.TIMEOUT) for result in await asyncio.gather(*stop_tasks))
+                assert len(core._sends)==len(core._stops)==1
+                while time.monotonic()-started<3:
+                    await state(True);await asyncio.sleep(.05)
+                await health(frame.seq)  # stale grant cannot revive the local owner
+                assert core.snapshot(V.identity)==Ok(('idle',None))
+                assert not w.closed and s.connected and w.frames[-1] is frame
+                assert await core.drive(V.identity,7,1,1,1)==Error(Code.STALE)
+                w.gate.set()
+                await until(lambda:w.frames[-1].kind==5)
+                stop_frame=w.frames[-1]
+                await health(stop_frame.seq,2,0,0)
+                await until(lambda:not core._sends and not core._stops)
+                assert sum(f.kind==5 and f.version==2 for f in w.frames)==1
+                assert s.connected and not w.closed
                 return
             await health(frame.seq)
             if case=='early_drain':
@@ -244,4 +275,76 @@ def test_actual_host_configured_authority_caller(tmp_path,monkeypatch,case):
         finally:
             if w.gate:w.gate.set()
             r.feed_eof();await t;await server.close()
+    asyncio.run(run())
+
+
+def test_actual_legacy_ack_fault_does_not_kill_live_transport(tmp_path):
+    from test_negotiated_runtime import P,Writer
+    import fleet_protocol as wire
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        r,w=asyncio.StreamReader(),Writer()
+        task=asyncio.create_task(server._accept(r,w))
+        gate=asyncio.Event()
+        try:
+            r.feed_data(P.hello(DEMO_TOKEN.encode(),capabilities=3|wire.IMU_SENSOR).encode())
+            await until(lambda:len(w.frames)==1)
+            r.feed_data(P.ack(2,1).encode())
+            s=server.sessions[wire.robot_key(1)]
+            await until(lambda:s.ready)
+            async def admitted_drain():
+                try:await gate.wait()
+                except asyncio.CancelledError:await gate.wait()
+            w.drain=admitted_drain
+            operation=asyncio.create_task(server._send(s,wire.CONFIG,purpose='delayed profile'))
+            await until(lambda:len(w.frames)==2)
+            command=w.frames[-1];sent=s.pending[command.seq][1]
+            seq=2;started=time.monotonic()
+            while time.monotonic()-started<3:
+                seq+=1;r.feed_data(P.frame(2,seq,bytes(20)).encode())
+                seq+=1;r.feed_data(P.frame(7,seq,wire.IMU_DATA.pack(seq,0,0,0,1,0,0,0,0,0,0,3)).encode())
+                await asyncio.sleep(.05)
+            assert s.control.acknowledgment_fault and s.status=='fault'
+            assert s.connected and not w.closed and server.sessions[s.key] is s
+            assert s.pending[command.seq][1]==sent and s.last_state_at>started and s.last_imu_at>started
+            stops=[f for f in w.frames if f.kind==5 and f.payload[0]==wire.STOP]
+            assert len(stops)==1 and len(s.pending)==2
+            gate.set();await operation
+            await until(lambda:s.controller.done())
+            seq+=1;r.feed_data(P.ack(seq,command.seq).encode())
+            await until(lambda:command.seq not in s.pending)
+            assert not s.speed_mode and s.status=='fault' and s.resume_explore is None
+            seq+=1;r.feed_data(P.ack(seq,stops[0].seq).encode())
+            await until(lambda:not s.pending)
+            await asyncio.sleep(.12)
+            assert len(w.frames)==3 and s.connected and not w.closed
+            with pytest.raises(ValueError,match='acknowledgment fault'):
+                server.control._can_move(server._control_handle(s))
+            # Transport's independent silence policy remains effective.
+            async with asyncio.timeout(3):
+                while not w.closed:await asyncio.sleep(.01)
+        finally:
+            gate.set();r.feed_eof();await task;await server.close()
+    asyncio.run(run())
+
+
+def test_authority_old_send_failure_and_stop_spam_do_not_mutate_replacement():
+    async def run():
+        p=Peer();p.gate=asyncio.Event();p.respond=False;p.failure=True
+        core=p.core
+        operation=asyncio.create_task(core.acquire(IDENTITY,7,'manual',100))
+        while not p.sent:await asyncio.sleep(0)
+        assert await operation==Error(Code.TIMEOUT)
+        stops=[asyncio.create_task(core.stop(IDENTITY)) for _ in range(40)]
+        assert all(isinstance(result,Error) for result in await asyncio.gather(*stops))
+        assert len(core._sends)==len(core._stops)==1
+        p.current=False
+        successor=Peer();successor.core=core
+        assert core.bind(IDENTITY,successor,REVISION,successor.send,lambda:successor.current,lambda:successor.raw,
+                         lease_ms=100,freshness_ms=50)==Ok(None)
+        grant=await core.acquire(IDENTITY,9,'manual',100);assert isinstance(grant,Ok)
+        p.gate.set()
+        await until(lambda:not core._sends and not core._stops)
+        assert core.snapshot(IDENTITY)==Ok(('manual',grant.value))
+        assert len(p.sent)==1 and len(successor.sent)==1
     asyncio.run(run())

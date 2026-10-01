@@ -12,6 +12,7 @@ from .exploration import Explorer
 
 @dataclass
 class ControlState:
+    acknowledgment_fault: bool = False  # generation-local latch; late legacy ACK has no effects
     last_drive_at: float = 0
     goal: Waypoint | None = None
     explorer: Explorer | None = None
