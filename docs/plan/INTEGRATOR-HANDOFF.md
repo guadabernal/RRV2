@@ -52,3 +52,7 @@ Fresh worktree: `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv 
 Exact host: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`. Main's original Python3.9 host/.venv is untouched; root metadata environment is ignored host/.venv-fleet/integrator Python3.12. All12 PIO environments/dummy flags are in AGENTS/gate helper. Never upload.30 coordination tests; run them when scripts change. Validate plan/diff each integration. Use checked subprocess calls so a failed validator cannot be followed by an accidental commit/rebase. Dependency changes require regenerating the overlap count table as well as Mermaid/status metadata.
 
 Send concise progress about every60seconds; waits at most55seconds. Keep main/current SHAs and source evidence in cards; do not claim omitted gates or physical proof. Preserve queued user steering and continue after compaction.
+
+## Latest M14 author gate correction
+
+Frozen12c4a119 passed514focused23.17s/all12 82.406s/coord30 32.878s/ownership14. Root and worker06 read-only review found no ABI blocker, but author self-review found old deadweakref incorrectly matching newNone in mapping context. Author will correct strict identity and geometry-removal regression, record interrupted fullhost (no failure marker), rerun fullhost/all12 finalfreeze. Not submittedgatefailure. Do not gate/merge12c4a119. T09b maincard now records original captured receipt forwarding through owned dispatch (current post-policy timestamp must not refresh deferredage), noextraAPI.
