@@ -74,3 +74,7 @@ Reviewer is QUIESCENT, no edits/tests/builds. Source-derived cases sent to T07b 
 ### T08a scheduling preparation
 
 Read-only worker_t03b audit complete/QUIESCENT. Root granted exact network diagnostics_harness.cpp/liveness_harness.cpp retry assertions/setup to inactive T08a; shared foundation2s assumptions remain read-only and only require a provider request if actual chosen policy fails. No demonstrated SDK or identity blocker. D243 latest canonical decision. T08a remains unstarted until accepted T07b.
+
+### Root-only metadata check environment
+
+After T08a ownership amendment, main boundary suite91passed2.53s using a new isolated ignored `host/.venv-fleet/integrator` environment installed by `UV_PROJECT_ENVIRONMENT=host/.venv-fleet/integrator /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups`. Main's pre-existing host/.venv is Python3.9: accidental initial boundary invocation there produced11 environment failures/80passes (unsupported union/StrEnum). It was left unchanged; no source/test fixes. All prior independent gates used their task-local Python3.12 environments, unaffected. For root-only future checks use the new integrator environment; task gates retain the exact AGENTS command in their own locked environments.
