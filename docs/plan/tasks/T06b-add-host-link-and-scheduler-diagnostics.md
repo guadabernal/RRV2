@@ -1,6 +1,6 @@
 # T06b – Add host link and scheduler diagnostics
 
-Status: in-progress | Lane: network | Branch: task/T06b
+Status: blocked | Lane: network | Branch: task/T06b
 Depends on: T06a
 Original task: 6
 
@@ -71,14 +71,12 @@ Session boundary:
 
 ## Blocked / Requests
 
-- Integrator assigns network-owned portion of REQ-T21b-1 (request983ca9f): exact native paths above and existing transport owner implement inert generic selection. T21b owns policy/options/runtime consumer; this card compiles and merges independently against existing main SessionPolicy.
-
-- None at setup. Format new requests as `REQ-T06b-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
+- REQ-T06b-1 | target owner: contracts, via integrator-coordinated existing owner amendment | exact path: `contracts/interfaces/diagnostics.md` | reason: the frozen shared `Event` requires `Identity|BootIdentity`, nonzero robot boot ID and DeviceUs; legacy transport exposes only `LegacyIdentity`, while packet gaps/ACK latency/byte rates/queue age/event-loop delay have no IDs in the frozen 1–17 device metrics. Host diagnostics cannot fabricate device boot/time or silently redefine shared Event/Metric. | proposed interface: add a host-local subsection authorizing separately named immutable `HostEpoch(identity:LegacyIdentity|Identity,generation:U64)` and `HostEvent`/`HostHealth` in `rrv2.transport.diagnostics`; use host `MonoNs` timestamps, explicit monotonically allocated connection generation, and separate measurement-reset epoch. HostHealth contains bounded numeric packet/gap counts, rx/tx bytes and rates, correlated ACK latency/count/unknown-or-lost correlation, pending queue bytes/age/high water, last/max event-loop delay, connected state and reset/start timestamps. HostEvent retains original HostEpoch, increasing connection-scoped event ID, host timestamp, numeric category/reason/source and bounded host-only metric fields; no arbitrary strings, credential/raw-packet data or invented device boot identity. `create_diagnostics(limits)` starts no task/socket; owner lifecycle explicitly starts/stops a loop probe. Permit explicit `host_snapshot(epoch)` / `host_replay(epoch,after_id,limit)` operations with bounded retention/loss, leaving existing shared device Event/Metric/wire serialization unchanged and device-ring delivery with T09a/T21b. A reset clears measurement counters/correlation and advances measurement epoch without erasing old event identity; reconnect allocates a new host connection generation even if wire session repeats. | acceptance: deterministic fake-clock proof of host vs device time, unknown legacy boot, reset/reconnect fencing, bounded loss/retention, stalled writer isolation and complete unchanged policy suite. | dependency impact: no new card/dependency; clarification blocks T06b implementation until main resolution. | resolution: pending.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T06b` from main `b894515893133e1350ec36b8b64446e540e77116` at `/Users/gbernal/dev/RRV2-T06b`. Start commit contains coordination only; no implementation yet.
+- Done: Read current transport/registry, runtime measurement call sites and diagnostics/transport/shared types contracts. Transport owns all required observation sites; no app or shared-test edit appears necessary. Identified host-record/time-domain contract gap before implementation.
+- Next: Integrator routes REQ-T06b-1 to existing contracts owner, lands clarification, then resumes this same card for bounded host diagnostics and actual-transport tests.
+- Gotchas: Shared protocol Event cannot represent legacy boot-unknown host measurements; never fabricate robot boot IDs, mix host monotonic ns with device us, or relabel retained historical epochs. Existing network policies and timeouts remain unchanged. Firmware ring export remains T09a.
+- Branch state: `task/T06b` at `/Users/gbernal/dev/RRV2-T06b`, base main `b894515893133e1350ec36b8b64446e540e77116`. Request-only commit; no production implementation, test run or intended untracked file. REQ-T06b-1 pending. Author explicitly QUIESCENT for contract resolution.
