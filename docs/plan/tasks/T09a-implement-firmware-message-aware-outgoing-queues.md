@@ -1,6 +1,6 @@
 # T09a – Implement firmware message-aware outgoing queues
 
-Status: blocked | Lane: network | Branch: task/T09a
+Status: in-progress | Lane: network | Branch: task/T09a
 Depends on: T08b
 Original task: 9
 
@@ -159,3 +159,7 @@ REQ-T09a-3 resolved by main amendment `b5d858b9a02616c00bb95f457c3da5d6d5aa8ef9`
 - Next: Parent accepts M12, records REQ2 provider resolution, rebases this retained tree and explicitly resumes final T09a gates. Then run fullhost/all12/Plusmode1/CAMmode2/coordination/ownership on the complete accepted-provider source and submit REVIEW only on success. No fullsuite/build rerun or claim made in this deliberately limited test-only resumption.
 - Gotchas: REQ3 resolved by grant `b5d858b9a02616c00bb95f457c3da5d6d5aa8ef9`; **REQ2 still pending accepted M12 merge**. Previous2257pass/8fail full run remains historical evidence, not a current passing gate. No other scenario, timing, source, dependency or protocol behavior changed; no hardware/secret/remote work.
 - Branch state: `task/T09a`, `/Users/gbernal/dev/RRV2-T09a`, base main **`f7f094f5ff3cc1184058e28f581a17bef7358106`**, integrator-rebased source **`d683aa9989d2e648ffb518113a13497b84aef1ef`**, last fixture implementation **`0a16f5050205fede253004aa5c5edbf758f858d5`**. Handoff/inbox committed next; tree clean and author processes exited at explicit QUIESCENT report. No further command/edit/amendment until parent resumption.
+
+## Integrator REQ2 resolution and final resumption
+
+REQ-T09a-2 resolved by accepted contracts M12 merge `475eabe5d2574ca5ee2e7a48595a20d811c798d5`: root2355host/all12/ownership4 stableclean. REQ3 migration already completed492239f with94focused and exact preserved deadline/drop semantics. Root reviewed those changes without remaining blocker. After root rebase of retained492239f onto this acceptance, resume final queue audit and exact fullhost/all12/actualPlusmode1+CAMmode2/coord/ownership checks. No unresolved provider request or acceptance waiver; submit review only on complete green source. No second startup.

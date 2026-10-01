@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -599,7 +599,7 @@ Root reattached fully merged branch and fast-forwarded to main `1f196cd6bd86601f
 
 Accepted merge `f1858adf1be860215305c5fddcc2db520ec3f9ef`, source `8e74e3adcd5629d00ebd3a84647f92bb831f816e`, tested main `7d5ad54b4a33e6a66a16d7b5ab30223e5108bf22`. Rootgate15898 passed2251host/16warnings413.27s, all12/ownership4 with stable clean refs. All4 submitted files byte-identical after clean rebase from author review098447a41e87319b07d40c1ad9cfeb93f7fcbb36. Fixture-only change; no new opt-in/production claim. CurrentT21d.json=M11, archivedM10andM10opt-in preserve priorproof. REQ-T09a-1 provider resolved; actual queue acceptance remains pending. No submitted correction quota used.
 
-## Supplemental M12 — priority-aware heartbeat fixture (review)
+## Supplemental M12 — priority-aware heartbeat fixture (done)
 
 Resolve REQ-T09a-2 checkpoint48f223147290618fb686cce13c6f51a64af61c30. Initial/M1–M11 acceptance retained. T09a remains blocked/quiescent; T13a owns disjoint estimation paths.
 
@@ -621,3 +621,13 @@ Root reattached fully merged branch/ff-only main `b5d858b9a02616c00bb95f457c3da5
 - Next: Integrator review/rebase/independent fullhost/all12/ownership gate, merge if accepted, then resolve T09a REQ-T09a-2 with accepted provider SHA and resume consumer. No outstanding author request. Queued future M13 work is unassigned here and untouched.
 - Gotchas: No version1 marker or production queue changed; strict selector tests use synthetic declarations solely to exercise the actual shared helper. Earlier initial/M1–M11 evidence stays intact. Bounded LOG validation follows the existing public contract, not a new diagnostic format. All author setup/test/build/coordination processes exited; no physical evidence claimed.
 - Branch state: `/Users/gbernal/dev/RRV2-T21d`, `task/T21d`; base main `b5d858b9a02616c00bb95f457c3da5d6d5aa8ef9`; root startup `6685f04e7e11b13756d84a3eb5a9f991817b7d6d`; last implementation `3a9b455b0014ee64ba1546b22e531efd039d342a`. This final own-card/inbox handoff commits all intended remaining changes; no intended dirty/untracked files or active author processes remain. **M12 REVIEW / QUIESCENT** after final commit. No further commands, amendments or edits until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `762088b3e4747d265750b63c9006e427111b5534`; tested main `bbee6d57958e1b294a4142113e900fd9d8a27f40`; merge `475eabe5d2574ca5ee2e7a48595a20d811c798d5`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M12 independent acceptance
+
+Accepted merge `475eabe5d2574ca5ee2e7a48595a20d811c798d5`, source `762088b3e4747d265750b63c9006e427111b5534`, testedmain `bbee6d57958e1b294a4142113e900fd9d8a27f40`. Rootgate45041:2355passed/16warnings363.67s, all12 and ownership4, stable clean refs. One inspected card-only rebase conflict; all4submittedfiles byte-identical6f7c28c. Exact fixture-only scope, no new opt-in claim. T21d.json now M12; M11 archived. REQ-T09a-2 resolved; actual queue final acceptance remains T09a. No independent correction quota used.
