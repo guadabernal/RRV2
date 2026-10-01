@@ -51,10 +51,14 @@ async def negotiate(server, s, reader, policy, seconds):
     """
     identity = LegacyIdentity(s.robot_id, s.session_id)
     stopped_at = None
+    last_rx_ns = time.monotonic_ns()
+    deadline_us = time.monotonic_ns() // 1000 + int(seconds * 1_000_000)
     credentials = server._credentials()
 
     def context():
         now = time.monotonic_ns() // 1000
+        if now >= deadline_us:
+            raise TimeoutError('candidate negotiation timeout')
         return ProtocolContext(identity, True,
             stopped_at is not None and 0 <= now - stopped_at <= 350_000,
             now, int(seconds * 1000), None, s.capabilities)
@@ -65,9 +69,11 @@ async def negotiate(server, s, reader, policy, seconds):
         raw = server._value(await server._policy_call(policy.encode, frame))
         if type(raw) is not bytes or len(raw) > 4130:
             raise wire.WireError('candidate outgoing frame')
+        context()  # an asynchronous collaborator cannot extend the total budget
         s.tx_seq = frame.seq
         s.writer.write(raw)
         await s.writer.drain()
+        context()
 
     async def apply(result):
         nonlocal identity
@@ -92,13 +98,15 @@ async def negotiate(server, s, reader, policy, seconds):
     async with asyncio.timeout(seconds):
         await apply(await server._policy_call(policy.begin, context()))
         await write(Frame(wire.COMMAND, s.robot_id, s.session_id, 1, s.uptime_ms,
-                         wire.COMMAND_DATA.pack(wire.WELCOME, 0, 0, 0, bytes(32))))
+                         wire.COMMAND_DATA.pack(wire.WELCOME, 0, 0, 300, bytes(32))))
         while True:
             await apply(await server._policy_call(policy.tick, context()))
+            context()
             active = policy.active_identity()
             if type(active) is Identity and active == identity:
-                return active
+                return active, last_rx_ns
             packet = await server.read_frame(reader, policy, seconds)
+            received_ns = time.monotonic_ns()
             if ((packet.robot_id, packet.session_id) != (s.robot_id, s.session_id)
                     or type(identity) is Identity and packet.boot_id != identity.boot_id
                     or not wire.newer(packet.seq, s.rx_seq)
@@ -107,6 +115,7 @@ async def negotiate(server, s, reader, policy, seconds):
             s.rx_seq = packet.seq
             result = await server._policy_call(policy.received, context(), packet)
             await apply(result)
+            last_rx_ns = received_ns
             if result.dispatch_legacy and packet.kind == wire.STATE:
                 state = wire.unpack_state(packet.payload)
                 stopped_at = time.monotonic_ns() // 1000 if state['pwm_left'] == state['pwm_right'] == 0 else None

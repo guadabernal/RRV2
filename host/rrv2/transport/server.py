@@ -16,7 +16,7 @@ from rrv2.transport.diagnostics import create_diagnostics
 from . import recovery
 from .liveness import Freshness, Link, Slot, AdmissionError
 from rrv2.protocol import session as protocol
-from rrv2.protocol.contracts import Frame, HEADER
+from rrv2.protocol.contracts import Frame, HEADER, decode_frame
 from rrv2.protocol.feature_wire import MEASUREMENT
 from rrv2.protocol.features import Disposition, FeatureHooks, FeatureReplyBuffer, RequestMeta
 from rrv2.protocol.types import Code, Error, Ok, LegacyIdentity, Identity
@@ -113,9 +113,16 @@ class ConnectionServer:
         _, config = self.hooks.context(s) if self.hooks.context else (False, None)
         return min(maximum, config.resolved['policy']['network'][field] / 1000) if config else maximum
 
+    @staticmethod
+    def _teardown_writer(s):
+        # The once-only captured owner cleanup may issue its existing final
+        # STOP. This task-scoped exception never admits another caller or drive.
+        return getattr(s, '_transport_cleanup', None) is asyncio.current_task()
+
     def _slot_current(self, s, binding):
         # Unbound legacy adapters remain usable, but never target a replacement.
-        return (s.connected and self.registry.sessions.get(s.key, s) is s
+        return (s.connected and (not getattr(s, '_transport_retiring', False) or self._teardown_writer(s))
+                and self.registry.sessions.get(s.key, s) is s
                 and self._policies.get(id(s)) is binding
                 and not (binding is not None and binding[2]))
 
@@ -213,7 +220,7 @@ class ConnectionServer:
                     slot.preparing = task
                     slot.retain = 1
                     binding = self._policies[id(s)]
-                    if not self.current(s, binding[1]):
+                    if getattr(s, '_transport_retiring', False) or not self.current(s, binding[1]):
                         raise ConnectionError('stale policy operation')
                     context = self._context(s)
                     result = await self._policy_call(callback, context, *args)
@@ -228,6 +235,10 @@ class ConnectionServer:
                     if not any(a.kind in ('send', 'set_version') for a in result.actions):
                         self._release_preparation(s, slot, force=True)
                 dispatch = await self._execute(s, result)
+                if result.mode == 'active' and self.current(s, binding[1]):
+                    confirmed = binding[0].active_identity()
+                    if type(confirmed) is Identity and confirmed == binding[1]:
+                        s.recovery_identity = confirmed
                 if link is not None and result.mode in ('active', 'legacy') and self.current(s, binding[1]):
                     link.negotiation_deadline_ns = None
                 return dispatch
@@ -237,6 +248,8 @@ class ConnectionServer:
                 if not slot.contenders and not slot.readers and slot.preparing is None:
                     self._slots.pop(id(s), None)
         except Exception as exc:
+            if getattr(s, '_transport_retiring', False):
+                raise
             self._disconnect_cause(s, 3 if isinstance(exc, TimeoutError) else 4,
                                    'policy operation timeout' if isinstance(exc, TimeoutError) else 'protocol rejected')
             await self._failed(s)
@@ -341,7 +354,7 @@ class ConnectionServer:
             while not self.closing:
                 await asyncio.sleep(self._network_seconds(s, 'heartbeat_ms', HEARTBEAT_SECONDS))
                 binding = self._policies.get(id(s))
-                if binding is None or not self.current(s, binding[1]):
+                if binding is None or getattr(s, '_transport_retiring', False) or not self.current(s, binding[1]):
                     return
                 try:
                     self._check_negotiation(s)
@@ -367,7 +380,7 @@ class ConnectionServer:
                 await asyncio.gather(link.heartbeat, return_exceptions=True)
 
     def begin_command(self, s: TransportSession):
-        if not s.connected:
+        if not s.connected or getattr(s, '_transport_retiring', False) and not self._teardown_writer(s):
             raise ConnectionError("robot disconnected")
         if len(s.pending) >= 8:
             raise ConnectionError("command acknowledgment backlog")
@@ -433,12 +446,30 @@ class ConnectionServer:
                 pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
 
+    @staticmethod
+    def _safe_teardown_stop(frame):
+        if (frame.version != 1 or frame.kind != wire.COMMAND
+                or len(frame.payload) != wire.COMMAND_DATA.size):
+            return False
+        expected = wire.COMMAND_DATA.pack(wire.STOP, 0, 0, 300, bytes(32))
+        return frame.payload[:-32] + bytes(32) == expected
+
     async def _write_frame(self, s, frame, *, fence=None, budget=4130, assigned=None):
+        if getattr(s, '_transport_retiring', False) and not (
+                self._teardown_writer(s) and assigned is None and self._safe_teardown_stop(frame)):
+            raise wire.WireError('retired write rejected')
         binding = self._policies.get(id(s))
         policy = binding[0] if binding else self._new_policy(self._credentials())
         raw = self._value(await self._policy_call(policy.encode, frame))
         if type(raw) is not bytes or len(raw) > budget:
             raise wire.WireError('invalid encoded frame')
+        if getattr(s, '_transport_retiring', False):
+            if not (self._teardown_writer(s) and assigned is None and self._safe_teardown_stop(frame)):
+                raise wire.WireError('stale feature completion')
+            encoded = decode_frame(raw, allow_v2=True)
+            if (not self._safe_teardown_stop(encoded) or not self._credentials().authenticate(encoded)
+                    or replace(encoded, payload=frame.payload) != frame):
+                raise wire.WireError('unsafe teardown encoding')
         if fence is not None and not self.current(s, fence):
             raise wire.WireError('stale feature completion')
         if assigned is not None:
@@ -450,7 +481,7 @@ class ConnectionServer:
                     result = Error(Code.FAILED)
             except Exception:
                 result = Error(Code.FAILED)
-            if not self.current(s, fence):
+            if getattr(s, '_transport_retiring', False) or not self.current(s, fence):
                 return Error(Code.STALE)
             if type(result) is Error:
                 return result
@@ -522,12 +553,12 @@ class ConnectionServer:
     async def _feature_call(self, s, callback, value, *, replies=False):
         identity = self._policies[id(s)][1]
         supplied = self._feature_identity(value)
-        if not self.current(s, identity) or supplied != identity:
+        if getattr(s, '_transport_retiring', False) or not self.current(s, identity) or supplied != identity:
             return Error(Code.STALE)
         result = callback(value)
         if inspect.isawaitable(result):
             result = await result
-        if not self.current(s, identity):
+        if getattr(s, '_transport_retiring', False) or not self.current(s, identity):
             return Error(Code.STALE)
         if not isinstance(result, (Ok, Error)):
             raise wire.WireError('invalid feature result')
@@ -550,7 +581,7 @@ class ConnectionServer:
         binding = self._policies.get(id(s))
         identity = binding[1] if binding else None
         meta_identity = self._feature_identity(value)
-        if not self.current(s, identity) or meta_identity != identity:
+        if getattr(s, '_transport_retiring', False) or not self.current(s, identity) or meta_identity != identity:
             return Error(Code.STALE)
         policy = binding[0]
         try:
@@ -598,6 +629,8 @@ class ConnectionServer:
         return Ok(None)
 
     async def _failed(self, s):
+        if getattr(s, '_transport_retiring', False):
+            return  # Retained cleanup owns terminal effects; no duplicate STOP.
         binding = self._policies.get(id(s))
         was_current = binding is not None and self.current(s, binding[1])
         if binding is not None:
@@ -642,7 +675,7 @@ class ConnectionServer:
                 self._check_negotiation(s)
                 if binding[2]:
                     break
-                if not self.current(s, binding[1]):
+                if getattr(s, '_transport_retiring', False) or not self.current(s, binding[1]):
                     raise wire.WireError('stale protocol action')
                 if action.kind == 'send':
                     async with self.command_slot(s):
@@ -665,7 +698,6 @@ class ConnectionServer:
                         raise wire.WireError('selected identity changed')
                     self._value(await self._policy_call(binding[0].select_version, action.frame))
                     binding[1] = Identity(s.robot_id, action.frame.boot_id, s.session_id)
-                    s.recovery_identity = binding[1]
                     link = self._links.get(id(s))
                     if link is not None:
                         # Legacy receipts have no boot/acquisition provenance;
@@ -721,6 +753,9 @@ class ConnectionServer:
     async def _cleanup_session(self, s):
         """Captured teardown must settle before any successor can publish."""
         try:
+            # The receive task signals only after every inline domain callback
+            # has unwound. It can then join this cleanup without a circular wait.
+            await s._transport_receive_done.wait()
             maintenance = s._transport_maintenance
             if maintenance is not None:
                 maintenance.cancel()
@@ -745,6 +780,7 @@ class ConnectionServer:
                 pass
 
     def _cleanup_once(self, s):
+        s._transport_retiring = True
         if s._transport_cleanup is None:
             cleanup = asyncio.create_task(self._cleanup_session(s))
             s._transport_cleanup = cleanup
@@ -760,12 +796,21 @@ class ConnectionServer:
         return s._transport_cleanup
 
     async def _retire(self, old, reader, writer):
+        old._transport_retiring = True
         if old._transport_task is not None and not old._transport_task.done():
             old._transport_task.cancel()
         cleanup = self._cleanup_once(old)
         # Shield owner cleanup: candidate cancellation/timeout may not turn a
         # still-running authority retirement into permission to publish around it.
-        await asyncio.wait_for(asyncio.shield(cleanup), WRITE_SECONDS)
+        try:
+            async with asyncio.timeout(WRITE_SECONDS):
+                await asyncio.shield(cleanup)
+                if old._transport_task is not None:
+                    await asyncio.shield(asyncio.gather(old._transport_task, return_exceptions=True))
+        except TimeoutError:
+            raise
+        except Exception:
+            raise wire.WireError('predecessor cleanup failed') from None
         if reader.at_eof() or writer.is_closing() or self.closing:
             raise ConnectionError('candidate lost during retirement')
 
@@ -776,7 +821,7 @@ class ConnectionServer:
         maintenance = None
         published = False
         admission_key = None
-        if self.closing or len(self.handlers) >= 8:
+        if self.closing or len(self.handlers) + len(self._retiring) >= 8:
             writer.close()
             return
         self.handlers.add(task)
@@ -807,6 +852,8 @@ class ConnectionServer:
             s.recovery_identity = None
             s.recovery_generation = 0
             s._transport_task = s._transport_cleanup = s._transport_maintenance = None
+            s._transport_receive_done = asyncio.Event()
+            s._transport_retiring = False
             self._policies[id(s)] = [policy, LegacyIdentity(s.robot_id, s.session_id), False]
             hooks = self.hooks.features(s) if self.hooks.features else FeatureHooks()
             policy.bind_features(replace(hooks,
@@ -814,18 +861,20 @@ class ConnectionServer:
                 navigation=lambda value: self._feature_call(s, hooks.navigation, value, replies=True),
                 received=lambda value: self._feature_call(s, hooks.received, value)))
             writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            last_rx_ns = received_ns
             if replacing:
-                identity = await recovery.negotiate(self, s, reader, policy, HELLO_SECONDS)
+                identity, last_rx_ns = await recovery.negotiate(self, s, reader, policy, HELLO_SECONDS)
                 self._policies[id(s)][1] = identity
             else:
                 identity = self._policies[id(s)][1]
             generation = self._next_generation()
             evidence = None
-            if self.hooks.prepare_recovery is not None:
+            carried = False
+            if old is None:
+                carried = self.hooks.prepare_session(s, None, first)  # unchanged initial composition
+            else:
                 evidence = recovery.evidence(s, old, identity, generation, received_ns)
                 recovery.notify(self.hooks.prepare_recovery, s, old, first, evidence)
-            elif old is not None:
-                raise wire.WireError('recovery binding unavailable')
             # Validation/preparation above is reversible. Retirement below is
             # not: any failure closes the candidate, never resurrects old owners.
             if old is not None and (old.connected or getattr(old, "_transport_cleanup", None) is not None):
@@ -836,10 +885,10 @@ class ConnectionServer:
             s._transport_task = task
             self.registry.register(s)
             published = True
-            self._links[id(s)] = Link(generation, received_ns)
+            self._links[id(s)] = Link(generation, last_rx_ns)
             self._open_diagnostics(s, identity)
             self._observe_frame(s, first)
-            self.hooks.registered(s, first, False)
+            self.hooks.registered(s, first, carried)
             if evidence is not None:
                 recovery.notify(self.hooks.recovered, s, evidence)
             self._admissions.pop(key, None)
@@ -850,7 +899,7 @@ class ConnectionServer:
                     await self.hooks.started(s)
             maintenance = asyncio.create_task(self._maintain(s))
             s._transport_maintenance = maintenance
-            while not self.closing and not self._policies[id(s)][2]:
+            while not self.closing and not s._transport_retiring and not self._policies[id(s)][2]:
                 await self._policy_step(s, policy.tick)
                 if self._policies[id(s)][2]:
                     break
@@ -898,6 +947,7 @@ class ConnectionServer:
         finally:
             try:
                 if published:
+                    s._transport_receive_done.set()
                     await asyncio.shield(self._cleanup_once(s))
                 else:
                     # Unpublished candidates never touch application teardown,
