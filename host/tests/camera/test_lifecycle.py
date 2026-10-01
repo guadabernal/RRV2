@@ -34,6 +34,7 @@ extern Esp ESP;
 CAMERA = r'''
 #pragma once
 #include "Arduino.h"
+#include <sys/time.h>
 using esp_err_t = int;
 constexpr int ESP_OK = 0, ESP_FAIL = -1;
 constexpr int LEDC_CHANNEL_4 = 4, LEDC_TIMER_2 = 2, PIXFORMAT_JPEG = 1,
@@ -48,7 +49,7 @@ struct sensor_t {
  void set_vflip(sensor_t *, int n) { assert(n == 1); }
  void set_reg(sensor_t *, int, int, int) {}
 };
-struct camera_fb_t { uint8_t *buf; size_t len; };
+struct camera_fb_t { uint8_t *buf; size_t len; size_t width, height; int format; timeval timestamp; };
 extern bool cameraOk, frameOk, driverAllocated, frameBorrowed;
 extern int inits, deinits, frameGets, returns;
 extern void (*initHook)();
@@ -68,7 +69,8 @@ inline sensor_t *esp_camera_sensor_get() { static sensor_t sensor; return &senso
 inline camera_fb_t *esp_camera_fb_get() {
  assert(locked && driverAllocated && !frameBorrowed); ++frameGets;
  static uint8_t bytes[] = {0xff, 0xd8, 0xff, 0xd9};
- static camera_fb_t frame{bytes, sizeof(bytes)};
+ static camera_fb_t frame{bytes, sizeof(bytes), 640, 480, PIXFORMAT_JPEG, {0, 0}};
+ frame.timestamp = {long(nowMs / 1000), int(nowMs % 1000) * 1000};
  if (!frameOk) return nullptr;
  frameBorrowed = true; return &frame;
 }
@@ -123,7 +125,8 @@ inline int httpd_resp_send_chunk(httpd_req_t *r, const char *b, size_t n) {
 def binary(tmp_path_factory, request):
     build = tmp_path_factory.mktemp("camera-recovery")
     for name, contents in {"Arduino.h": ARDUINO, "esp_camera.h": CAMERA,
-                           "esp_http_server.h": HTTP}.items():
+                           "esp_http_server.h": HTTP,
+                           "esp_timer.h": '#pragma once\n#include "Arduino.h"\ninline int64_t esp_timer_get_time() { return int64_t(nowMs) * 1000; }\n'}.items():
         (build / name).write_text(contents)
     pins = "Y2 Y3 Y4 Y5 Y6 Y7 Y8 Y9 XCLK PCLK VSYNC HREF SIOD SIOC".split()
     (build / "board_config.h").write_text("\n".join(
