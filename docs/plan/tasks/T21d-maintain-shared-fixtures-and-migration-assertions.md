@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: in-progress | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -292,7 +292,7 @@ REQ-T21d-M3-2 is approved exactly as proposed above: only test_phase0_boundaries
 
 ## Maintenance M4 — REQ-T07b-6 exact transport expectation migration
 
-M4 status: in-progress; original and M1/M2/M3 accepted baselines remain done.
+M4 status: review; original and M1/M2/M3 accepted baselines remain done.
 
 - Exact M4 editable scope is only `host/tests/contracts/test_authority_provider.py` (concurrent assigned-request case), `host/tests/contracts/test_negotiated_runtime.py` (stalled upgrade-write case), `host/tests/contracts/test_host_transport_migration.py` (independent migration selectors/negative tests), this card and its decision inbox. No production, protocol, runtime, shared global helper or other fixture changes are assigned. Broad historical Owns entries do not expand this maintenance scope.
 - Consume REQ-T07b-6 checkpoint c541b09a2989c240686e6fae080122855b628685 exactly. Already-approved public HOST_DEADLINES_VERSION absent/0 keeps precise old expectations;1 checks whole-command serialization through drain and5s default write budget; unknown/non-int rejects. Test both branches and invalid declarations independently on current main, without importing unmerged source.
@@ -303,3 +303,14 @@ M4 status: in-progress; original and M1/M2/M3 accepted baselines remain done.
 ### M4 serialized assignment
 
 - Root verified prior branch fully merged and no worktree/lease, reattached task/T21d and fast-forwarded to main `efb537b31fdcbfa61b953ed70ea92a624b48f952` without reset. Contracts lease reserved; T07b/T05b authors QUIESCENT. Only M4 exact fixture scope is assigned. Fresh isolated locked environment required; current T21d-M3.json archives preceding acceptance.
+
+
+### M4 final author handoff
+
+- Done: Implemented only REQ-T07b-6's two named shared characterizations and independent selector/assertion tests. Exact integer HOST_DEADLINES_VERSION absent/0 preserves the original concurrent-before-drain and short-close expectations;1 requires only the first receipt/write/transport sequence while all contenders remain unfinished, then exactly three consecutive actual wire sequences and identities after release. Stalled upgrade checks measured3s open/disarmed/deferred, then captured closure after5s within7s total without releasing the drain or barrier. Unknown/non-int declarations reject. Shared until, all negotiation/motion bounds, production and unrelated fixtures are untouched. Independent synthetic cases reject early receipts/writes/reservations, completed contenders, wrong identity/sequence, premature/late close and readiness/barrier release; no unmerged network source imported.
+- Done: Fresh isolated Python3.12.13 environment created with `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups`;50 locked packages including this worktree's editable project installed, Nodev26.5.0 present. Focused three-file suite90 passed2.44s. Final exact `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **1833 passed,16 warnings in216.87s**, `/tmp/T21d-M4-pytest.log`. No failed/skipped/waived check or environment correction in this maintenance.
+- Done: Private include/robot_local.h confirmed absent without reading/copying secrets. All12 exact AGENTS dummy firmware environments passed77.774s (`/tmp/T21d-M4-builds.log`), using `host/.venv/bin/pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest` and exact non-operational AGENTS OTA/build flags. No native product change, additional opt-in claim, upload or hardware operation.
+- Done: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m unittest discover -s scripts/agent -p 'test_*.py'`:30 passed31.621s (`/tmp/T21d-M4-coordination.log`). Ownership5 paths and full-base diff check pass. Task-local plan validator reports only expected supplemental-status `Done task has unfinished dependency: T05a`; integrator validates synchronized main. All author test/build processes have exited.
+- Next: Integrator review/rebase/independent complete gate and M4 merge, then resolve incoming REQ-T07b-6 at the accepted main SHA and resume T07b's actual serialized/deadline implementation. No outgoing request or author blocker. Prior accepted T21d work and proof archives remain unchanged.
+- Gotchas: Synthetic version1 fixtures prove expectation correctness, not the unmerged network consumer's behavior. Current main independently passes the absent/0 branch; T07b must prove actual version1 callers after integration. Bounded fixture timing is local only, never a motion freshness/authority extension or physical reliability claim. Both requesters remained quiescent; no other worktree edited.
+- Branch state: `task/T21d`, `/Users/gbernal/dev/RRV2-T21d`; base main **efb537b31fdcbfa61b953ed70ea92a624b48f952**, startup **70cd26c6202c3a8b8cff81d7fd9f15405c7995c6**, last implementation **b137064ba7639f1dd1a4daf54f3cd0f9e88fbed1**. This final handoff-only commit follows the tested source. Tree clean after commit, no intended untracked files and no active task test/build processes. **M4 REVIEW / QUIESCENT**; no further author writes until reassignment.
