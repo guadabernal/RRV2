@@ -293,7 +293,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T09b | network | todo | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
-| T05a | control | in-progress | `task/T05a` | T04b, T21b, T21d |
+| T05a | control | blocked | `task/T05a` | T04b, T21b, T21d |
 | T05b | control | todo | `task/T05b` | T05a |
 | T11a | control | todo | `task/T11a` | T05b |
 | T11b | control | todo | `task/T11b` | T11a |
@@ -419,3 +419,7 @@ Initial done rows preserve independently accepted dependency baselines. These su
 | Existing card | Maintenance | Status | Request / exclusion |
 |---|---|---|---|
 | T21d | M1 | done | Accepted mergeef55489b4c1b3e677031f4752ea5b5318df9b4ff; REQ-T07b-1/-2, REQ-T05a-3 and REQ-T12b-2 provider resolved. Initial proofs archived. T07b still waits T05a; T05a/T12b resume after rebase. |
+
+| Supplemental task | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
+| T21d | M2 | in-progress | Exact REQ-T05a-4 ACK-timeout shared characterization only. T05a and T07b quiescent; no product behavior changes. |

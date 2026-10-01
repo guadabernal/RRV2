@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-34 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a and T12b. T21d supplemental M1 is also independently accepted. Canonical decisions through D209; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+34 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a and T12b. T21d supplemental M1 is also independently accepted. Canonical decisions through D210; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -77,3 +77,7 @@ All12 environments and exact dummy credential flags are in AGENTS/gate helper; n
 Questions: Q001–3 deployed calibration/physical/GUI; Q004 required diagnostic LOG delivery T09a; Q005 optional camera route cleanup; Q006 diagnostics client surface T09b/T18; Q007 camera boot; Q008 policy projection; Q009 config API exposure T18; Q010 legacy mapping retirement; Q011 optional omitted-callback cancellation cleanup; Q012 required real acquisition-age conversion before navigation integration.
 
 T05a latest author update:39 focused authority cases and combined activation138 pass; all12/2optin/coord30/ownership14 pass. Full host final run beyond93%, no failures reported; await committed review and explicit quiescence before touching its tree/card. Root reviewed ordinary STOP ACK versus proof-only reset/takeover, capability-gated HEALTH and local TIMEOUT handling; no additional concern identified.
+
+## Immediate M2 coordination update
+
+T12b acceptance d0ca8ae completed and tree removed/released. T05a finalauthor full1533pass/1fail requires exact REQ-T05a-4 historical close assertion migration. Sourceb6e0325/checkpoint00945f8, all12/2optin/39focused/coord30/ownership16 pass. It is BLOCKED/QUIESCENT; copied complete card/inbox to main. Assign existing contracts T21d M2 next, shared-fixture-only; all workers currently quiescent. Initial/M1 proofs archived separately before M2. No root gate running. After M2 independent acceptance rebase/resume T05a, then network T07b and control T05b priority.
