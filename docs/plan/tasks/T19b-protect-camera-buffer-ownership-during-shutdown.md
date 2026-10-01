@@ -1,6 +1,6 @@
 # T19b – Protect camera buffer ownership during shutdown
 
-Status: ready | Lane: camera | Branch: task/T19b
+Status: in-progress | Lane: camera | Branch: task/T19b
 Depends on: T19a
 Original task: 19
 
@@ -79,4 +79,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T19b` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T19b` from main `10c5c256ad676e38aacaa4a8a14acd5f88138608` at `/Users/gbernal/dev/RRV2-T19b`. Start commit contains coordination only; no implementation yet.
