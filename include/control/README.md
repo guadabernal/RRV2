@@ -102,9 +102,11 @@ points reject motion and configuration mutation. They cannot bypass the future
 T05a authority checks. STOP remains available, and reboot/reconnect/ACK never
 resume motion. Unconfigured legacy operation retains its existing behavior when
 NVS recovery proves no selected configuration exists. Unreadable startup NVS is
-fail-closed. No new wire capabilities are advertised by this owner.
+fail-closed. This owner declares exactly stamped measurement/configuration bits
+0|1 through `RRV2_CONTROL_CONFIG_FEATURES`. The actual app advertises them only
+under its explicit protocol opt-in; default mode0 remains legacy.
 
-## Tests and remaining host integration
+## Host integration and verification
 
 `host/tests/control/test_config_activation.py` compiles the actual owner sources
 under address/undefined sanitizers. The transaction harness injects storage,
@@ -143,7 +145,42 @@ a synchronous callback; awaiting/throwing/malformed callbacks cannot activate th
 owner. `matches` provides only configuration eligibility and grants no motion
 or authority.
 
-REQ-T04b-1 and REQ-T04b-2 remain pending the contracts-owner merge. The core is
-independently tested through injected callbacks; actual runtime publication,
-caller binding and feature selection are not complete yet. No physical
-calibration or robot operation has occurred.
+REQ-T04b-1/-2 were resolved by T21b merge
+`c32478e195de7fb4cda435ebf146d08635930c08`. `MissionControl` now receives typed
+STATE/RESULT through the real runtime, binds bounded captured control handles,
+and calls the synchronous typed publication callback. Both wire identity and
+captured control ownership must remain current across sends; reusing wire IDs in
+a replacement session cannot mutate its configuration. Disconnect retires only
+the captured owner. A control map/origin reset cancels pending activation proof,
+retains transaction/acquisition history, and requires a fresh transaction plus
+fresh raw STATE. It neither erases nor changes committed device storage. Once raw
+evidence exists, stale or reset evidence cannot fall back to legacy freshness.
+The legacy no-argument publication path retains its existing behavior.
+
+The explicit host caller is
+`await control.configure(robot_key, session_id, transaction_id, candidate=None)`.
+Supply a validated immutable `ConfigSnapshot` to propose a different document;
+omitting it selects the current bound document (an active document becomes an
+epoch-zero proposal for an explicit new transaction). The caller supplies a
+nonzero transaction ID unique within the device boot; repeats of the current
+completed operation return its active snapshot without another write. Service
+consumers can invoke `ServiceCommand(key, "configure", transaction_id,
+{"action": "begin"})`, or `"status"`/`"abort"` for that same ID. Empty legacy
+payloads remain unsupported. Status/abort for a different ID return conflict,
+so an old UI action cannot abort a replacement operation. These calls require
+explicit host negotiation options selecting supported mask3, a currently
+negotiated peer and fresh stopped evidence. Default server/firmware modes never
+start a transaction automatically. There is no GUI or HTTP activation endpoint
+added here.
+
+Configuration success leaves readiness false and does not start a controller.
+Negotiated motion checks require matching active revision and then reject until
+T05a authority support lands. Actual runtime tests send wire BEGIN/CHUNK/COMMIT,
+NACK/RESULT and stamped STATE through negotiation/transport; they prove identical
+Session/estimator/mapper publication, connected retry recovery and no calibrated
+Estimate invention. A native sanitizer harness links actual app, network, policy,
+control, motors and NVS adapter with synthetic SDK operations: the real owner
+feature declaration negotiates mask3, zero-revision STATE precedes activation,
+and persisted active RESULT/STATE agree afterward. It verifies retry idempotency
+and inhibited legacy drive. No physical calibration or robot operation has
+occurred.

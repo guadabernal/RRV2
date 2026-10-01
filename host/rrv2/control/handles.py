@@ -32,6 +32,7 @@ class ControlInputs:
     tofs: object
     tof_at: object
     config_snapshot: object
+    protocol_identity: object = None
 
 
 @dataclass(frozen=True)
@@ -51,3 +52,14 @@ class ControlHandle:
 # Deliberately enumerated, read-only inputs; never forward arbitrary attributes.
 for _name in ControlInputs.__dataclass_fields__:
     setattr(ControlHandle, _name, property(lambda self, name=_name: self.read(name)))
+
+
+def _protocol_identity(handle):
+    # Pre-negotiation and older injected composition readers remain optional.
+    try:
+        return handle.read('protocol_identity')
+    except KeyError:
+        return None
+
+
+ControlHandle.protocol_identity = property(_protocol_identity)

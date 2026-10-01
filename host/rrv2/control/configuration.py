@@ -50,12 +50,15 @@ class _Transaction:
     active: ConfigSnapshot | None = None
     failure: Error | None = None
     send_task: asyncio.Task | None = None
+    fenced: bool = False
 
 
 @dataclass(slots=True)
 class _Peer:
     identity: Identity
     evidence: RawState | None = None
+    observed: bool = False
+    invalidated: bool = False
     transaction: _Transaction | None = None
     charge: int = 4096
     publishing: bool = False
@@ -99,10 +102,27 @@ class ConfigTransactions:
                 peer.transaction.send_task.cancel()
             del self._peers[identity.robot_id]
 
+    def invalidate(self, identity):
+        """Reset local activation proof without forgetting admitted identities."""
+        peer = self._peers.get(identity.robot_id)
+        if peer is None or peer.identity != identity:
+            return
+        peer.invalidated = True
+        txn = peer.transaction
+        if txn is not None:
+            if txn.send_task is not None:
+                txn.send_task.cancel()
+            txn.phase, txn.failure, txn.active = 'failed', Error(Code.CLOSED), None
+            txn.fenced = True
+
+    def has_observed(self, identity):
+        peer = self._peers.get(identity.robot_id)
+        return bool(peer and peer.identity == identity and self._live(peer) and peer.observed)
+
     def _live(self, peer, transaction=None):
         return (self._peers.get(peer.identity.robot_id) is peer
                 and self._is_current(peer.identity)
-                and (transaction is None or peer.transaction is transaction))
+                and (transaction is None or peer.transaction is transaction and not transaction.fenced))
 
     def _expire(self, peer):
         txn = peer.transaction
@@ -110,7 +130,7 @@ class ConfigTransactions:
                 and txn.send_task is None and self._now() > txn.expires_ns):
             txn.phase, txn.failure = 'expired', Error(Code.TIMEOUT)
 
-    def status(self, identity):
+    def status(self, identity, transaction_id=None):
         peer = self._peers.get(identity.robot_id)
         if peer is None or peer.identity != identity or not self._live(peer):
             return Error(Code.STALE)
@@ -118,11 +138,13 @@ class ConfigTransactions:
         txn = peer.transaction
         if txn is None:
             return Error(Code.NOT_READY)
+        if transaction_id is not None and txn.transaction_id != transaction_id:
+            return Error(Code.CONFLICT)
         return txn.failure or Ok(txn.active)
 
     def raw_state(self, identity):
         peer = self._peers.get(identity.robot_id)
-        return peer.evidence if peer and peer.identity == identity and self._live(peer) else None
+        return peer.evidence if peer and peer.identity == identity and self._live(peer) and not peer.invalidated else None
 
     def stopped(self, identity):
         evidence = self.raw_state(identity)
@@ -168,6 +190,7 @@ class ConfigTransactions:
                          or stamp.acquired_us < previous.acquired_us
                          or stamp.received_ns < previous.received_ns):
             return Error(Code.STALE)
+        peer.observed, peer.invalidated = True, False
         peer.evidence = RawState(stamp.identity, stamp.acquisition_id, stamp.acquired_us,
                                  stamp.received_ns, revision, left, right)
         # Valid raw evidence is admitted even if geometry/estimation is unavailable.
@@ -291,13 +314,15 @@ class ConfigTransactions:
         finally:
             txn.send_task = None
 
-    async def abort(self, identity, send):
+    async def abort(self, identity, send, transaction_id=None):
         peer = self._peers.get(identity.robot_id)
         if peer is None or peer.identity != identity or not self._live(peer):
             return Error(Code.STALE)
         txn = peer.transaction
         if txn is None:
             return Error(Code.NOT_READY)
+        if transaction_id is not None and txn.transaction_id != transaction_id:
+            return Error(Code.CONFLICT)
         if txn.send_task is not None or peer.publishing:
             return Error(Code.BUSY)
         txn.phase, txn.failure = 'failed', Error(Code.CLOSED)

@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, replace
 import math
 import time
 
@@ -14,8 +15,10 @@ from .commands import OP_NAMES
 from .exploration import Explorer, sector_ranges_mm
 from .handles import ControlHandle
 from .state import ControlState
+from .configuration import ConfigTransactions, MAX_PEERS
+from rrv2.protocol.features import ConfigResult, Sample
 
-from rrv2.protocol.types import Code, Error, Ok, ReadOnlyJSON, freeze_json, uint
+from rrv2.protocol.types import Code, Error, Ok, ReadOnlyJSON, freeze_json, uint, Identity
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,8 @@ class MissionControl:
     def __init__(self, sessions, closing):
         self._sessions = sessions
         self._closing = closing
+        self._config_handles = {}
+        self.configurations = ConfigTransactions(current=self._config_current, publish=self._publish_config)
 
     @property
     def sessions(self):
@@ -55,10 +60,84 @@ class MissionControl:
         # Reject before interpreting any future domain payload or causing effects.
         if type(command) is not ServiceCommand:
             return Error(Code.INVALID)
-        return Error(Code.UNSUPPORTED)
+        if command.kind != 'configure':
+            return Error(Code.UNSUPPORTED)
+        if not isinstance(command.payload, Mapping):
+            return Error(Code.INVALID)
+        if not command.payload:
+            return Error(Code.UNSUPPORTED)  # unchanged payload-less legacy seam
+        if set(command.payload) != {'action'}:
+            return Error(Code.INVALID)
+        action = command.payload['action']
+        if action not in ('begin', 'status', 'abort'):
+            return Error(Code.INVALID)
+        s = self.sessions.get(command.robot_key)
+        if s is None or not s.connected:
+            return Error(Code.STALE)
+        if action == 'begin':
+            return await self.configure(s.key, s.session_id, command.request_id)
+        identity = getattr(s, 'protocol_identity', None)
+        if type(identity) is not Identity:
+            return Error(Code.UNSUPPORTED)
+        if action == 'status':
+            return self.configurations.status(identity, command.request_id)
+        if action == 'abort':
+            return await self.configurations.abort(identity, self.feature_sender(identity), command.request_id)
+        return Error(Code.INVALID)
+
+    def _config_current(self, identity):
+        bound = self._config_handles.get(identity.robot_id)
+        current = self.sessions.get(wire.robot_key(identity.robot_id))
+        return (bound is not None and current is not None and current.connected
+                and current.control is bound[1].control and bound[0] == identity
+                and bound[1].protocol_identity == identity
+                and current.protocol_identity == identity and not self.closing)
+
+    def _bind_config(self, identity):
+        if type(identity) is not Identity:
+            return Error(Code.UNSUPPORTED)
+        handle = self.sessions.get(wire.robot_key(identity.robot_id))
+        if handle is None or not handle.connected or handle.protocol_identity != identity:
+            return Error(Code.STALE)
+        prior = self._config_handles.get(identity.robot_id)
+        if prior is not None and prior[1].control is not handle.control:
+            # A repeated wire identity still cannot reuse a captured owner.
+            self.configurations.retire(prior[0])
+        if prior is None and len(self._config_handles) >= MAX_PEERS:
+            return Error(Code.FULL)
+        self._config_handles[identity.robot_id] = (identity, handle)
+        return Ok(None)
+
+    def _publish_config(self, snapshot, identity):
+        if not self._config_current(identity):
+            return Error(Code.STALE)
+        handle = self._config_handles[identity.robot_id][1]
+        if handle.activate_config is None:
+            return Error(Code.UNSUPPORTED)
+        return handle.activate_config(snapshot, identity)
+
+    async def configure(self, key, session_id, transaction_id, candidate=None):
+        """Explicit caller for a validated candidate; no activation on plain ACK."""
+        handle = self.sessions.get(key)
+        if handle is None or handle.session_id != session_id:
+            return Error(Code.STALE)
+        identity = handle.protocol_identity
+        bound = self._bind_config(identity)
+        if isinstance(bound, Error):
+            return bound
+        if candidate is None:
+            candidate = handle.config_snapshot
+            if candidate is not None and candidate.readiness == 'active':
+                candidate = replace(candidate, revision=replace(candidate.revision, config_epoch=0),
+                                    readiness='validated')
+        return await self.configurations.begin(identity, transaction_id, candidate, self.feature_sender(identity))
 
     def protocol_stopped(self, s):
         """Fresh stopped evidence, independent of held reconnect/ACK effects."""
+        identity = getattr(s, 'protocol_identity', None)
+        if type(identity) is Identity and self.configurations.has_observed(identity):
+            return (s.connected and self.configurations.stopped(identity) and not s.control.explorer
+                    and not (s.control.goal and s.control.goal.status in ('moving', 'stopping')))
         age = time.monotonic() - s.last_state_at
         return (s.connected and s.last_state_at > 0 and 0 <= age <= .35
                 and not s.control.explorer
@@ -102,7 +181,11 @@ class MissionControl:
         return self._feature_sender(identity)
 
     async def receive_feature(self, event):
-        """Inert until control behavior cards implement typed results."""
+        if type(event) is Sample and event.kind == 'state':
+            bound = self._bind_config(event.stamp.identity)
+            return bound if isinstance(bound, Error) else self.configurations.observe(event)
+        if type(event) is ConfigResult:
+            return self.configurations.receive_result(event)
         return Error(Code.UNSUPPORTED)
 
     async def dispatch_feature(self, request):
@@ -118,6 +201,10 @@ class MissionControl:
             self.start_controller(s, controller)
 
     async def disconnect(self, s):
+        for robot, (identity, handle) in tuple(self._config_handles.items()):
+            if handle.control is s.control:
+                self.configurations.retire(identity)
+                del self._config_handles[robot]
         if s.control.controller:
             s.control.controller.cancel()
             await asyncio.gather(s.control.controller, return_exceptions=True)
@@ -133,6 +220,11 @@ class MissionControl:
         self.event(s, "offline; a waypoint will not resume, an exploration resumes if the robot is back within a minute")
 
     def _can_move(self, s: ControlHandle):
+        identity = getattr(s, 'protocol_identity', None)
+        if type(identity) is Identity:
+            if not self.configurations.matches(identity, s.config_snapshot):
+                raise ValueError(f"{s.key}: waiting for matching active configuration")
+            raise ValueError(f"{s.key}: negotiated motion requires authority support")
         if not s.connected or not s.ready or time.monotonic() - s.last_state_at > .35:
             raise ValueError(f"{s.key}: waiting for fresh telemetry")
         if not s.profile.calibrated:
@@ -245,6 +337,8 @@ class MissionControl:
     async def reset_map(self, key: str):
         """Start mapping from zero: new map, odometry origin at the robot's current position and heading."""
         s = self.sessions[key]
+        if type(s.protocol_identity) is Identity:
+            self.configurations.invalidate(s.protocol_identity)
         s.reset()
         self.event(s, "map and odometry origin reset")
         s.record("reset", session_id=s.session_id)
