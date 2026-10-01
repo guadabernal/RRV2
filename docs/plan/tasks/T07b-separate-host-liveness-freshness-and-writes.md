@@ -1,6 +1,6 @@
 # T07b – Separate host liveness freshness and writes
 
-Status: blocked | Lane: network | Branch: task/T07b
+Status: in-progress | Lane: network | Branch: task/T07b
 Depends on: T07a, T21d, T05a, T12b
 Original task: 7
 
@@ -196,3 +196,7 @@ Q011 is optional and deferred: current shared contract plus `host/tests/contract
 ## REQ7 provider resolution
 
 - Accepted T21d M5 merge `72270ec9bd961fec08e4cd2f2bb974c5296afa93` resolves REQ-T07b-7. All seven requests are resolved. On explicit resumption add truthful native marker1 and fix stale ToF prefix comment, reproduce/fix independent validated-receipt false-silence review and assess mixed-disposition ordering within owned scope. Preserve every owned source/test/inbox on rebase and run final fullhost/all12/2optin/coordination/ownership. No acceptance or independent gate waived.
+
+## Resume after M5
+
+- Integrator rebased retained23f71ace onto maina1cfdd9. Two card-only conflicts restored complete authoritative main with REQ7 scope/resolution; all four production paths, two tests and inbox verified byte-identical. Rebased source `44e285e685b85367a6159b4084b3ec3d972aa20f`. All requests resolved; resume owned final corrections/tests and full gates. No independent submitted gate yet.
