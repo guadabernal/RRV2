@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6 and M7 are also independently accepted. Canonical decisions through D275; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6 and M7 are also independently accepted. Canonical decisions through D275; QUESTIONS Q001–Q013. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -16,7 +16,7 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 - worker_t03b ACTIVE T21d M8, reattached fullymerged/ff-only/reserved contracts at ../RRV2-T21d task/T21d. Basec38255ae36f123c1f8f33850adc03d72c3b98f37/start4a609e84d4356b1421c4d9114be897d405219697. Exactly7 provider paths +card/inbox, detailed M8 scope in card; no historical hosttransport/runtime-server edits while T08b active. Fresh ownlockedenv/fullhost/all12/2optin/coordination/ownership required. Native USB dispatch and snapshot doc must independently pass old baseline.
 - worker_t19a T11b BLOCKED/QUIESCENTee09b245a80cc47c2f78c44cfb9aaf6c374585dd, no source changes/processes. Main mirrors REQ1/2 and rootclarification plus exactREQ3 prior native demandfixture grant; retainedtree lacks mainamendment until provideraccepted/rebase. Wait M8 merge before resume, never startup again. Request-onlycoordination30/ownership2 passed; no fullhost/build claim.
 
-At most3children plusroot. Continue until nothing runnable, no scaffolding splits. Author explicitQUIESCENCE means no further commands/edits/amends. Hold main fixed during rootgate through merge. Main metadata validation67/all21/zerooverlaps and isolated3.12 boundary91passed2.12s after M8 grants. Canonical decisions throughD275; questionsQ001–Q012.
+At most3children plusroot. Continue until nothing runnable, no scaffolding splits. Author explicitQUIESCENCE means no further commands/edits/amends. Hold main fixed during rootgate through merge. Main metadata validation67/all21/zerooverlaps and isolated3.12 boundary91passed2.12s after M8 grants. Canonical decisions throughD275; questionsQ001–Q013.
 
 ## Recent acceptance and request provenance
 
@@ -126,3 +126,6 @@ T08b checkpointc690460/source75a161f BLOCKED/QUIESCENT; actual uncalibrated map=
 ## M8 resumed after scope amendment
 
 M8 worker_t03b ACTIVE again at rebasedc9db205a192d9a754cae9bb903e5369b0e8b6d82 on main31c31268aebf772283384bbe7a8ae923a2e9dbe5. Two inspected card-only conflicts retained complete main mirror+authorcheckpoint+newexactscope with localin-progress;6source/test/inbox files byteidentical4c62ea9, ownership7clean. Exact9providerpaths+card/inbox, including optional-map correction, all fullgates stillpending. T08b andT11b BLOCKED/QUIESCENT. Draft root review also flagged ordinalexhaustion: reject newadmission while preserving drains for finalalreadyaccepted ordinal; worker requested test/correction, not submitted failurequota. Continue source review while implementation proceeds.
+
+
+Q013 records required actual configured acquisition/stopped proof before T13a/T11c readiness; local driver generation alone remains explicitly insufficient. No new card or hardware blocker inferred.
