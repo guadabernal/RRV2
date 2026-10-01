@@ -1,6 +1,6 @@
 # T05b – Separate sensor acquisition from motion lifecycle
 
-Status: in-progress | Lane: control | Branch: task/T05b
+Status: blocked | Lane: control | Branch: task/T05b
 Depends on: T05a, T07b
 Original task: 5
 
@@ -11,6 +11,7 @@ Owns (may edit):
 - `include/sensors/**`
 - `host/rrv2/control/**`
 - `host/tests/control/test_sensor_policy.py`
+- `host/tests/mapping/test_time_frames.py`
 - `docs/plan/tasks/T05b-separate-sensor-acquisition-from-motion-lifecycle.md`
 - `docs/plan/decisions/T05b/DECISIONS.md`
 
@@ -122,3 +123,26 @@ Session boundary:
 ## Integrator resumption after providers
 
 - Retained request-only branch rebased onto main28a88e6. Two inspected card-only conflicts restored complete authoritative main including T07b dependency and both provider resolutions; decision inbox byte-identical85f12c8, no product implementation existed. REQ1/2 resolved. Explicitly resume only this assigned card, consume accepted public interfaces and actual new migration assertions, refresh locked Python3.12 environment, then full host/all12/2optin/coordination/ownership. T08a runs concurrently in disjoint network paths; no new card.
+
+
+## REQ-T05b-3 — exact prior localization test migration for rejected preflight reset
+
+- Target: integrator-approved exact serialized T05b exception in `host/tests/mapping/test_time_frames.py`, only `test_m1_admission_rechecks_quality_and_generation_after_sensor_await`'s two `gap_reset_anchor` branches (waypoint/explore), plus narrow strict declaration selector/expectation tests for those outcomes. Prior T12b owner is done/quiescent, T05b already transitively depends on T12b; no concurrent mapping implementation or general mapping grant is requested. Resolution: pending main amendment.
+- Actual evidence: focused current source reports176 passed/2 failed (`/tmp/rrv2-t05b-compat.log`). Both branches hold a waypoint/explore task inside an awaited SENSORS send, create a localization gap, then call `reset_map` and expect it to replace the origin while that motion preflight remains pending. New required T05b behavior correctly rejects that reset before changing any map/odometry/control/acquisition state. The accepted three shared M3 migrations and all other M1 tests already pass. Restoring this old reset behavior would violate T05b acceptance; no production workaround is proposed.
+- Proposed exact expectation: select using the real `MissionControl.set_demand` declaration, absent retains the existing full gap→reset→anchor-before-continuation branch; present requires a callable asynchronous function and malformed declarations fail, never instance outcomes or exception fallback. In the new two branches, snapshot map/odometry/trajectory/control/acquisition/outbound state and assert the pending reset raises ValueError with those values unchanged. Release the original sensor await; its unknown-localization/token check rejects without creating a goal/explorer. Only after that preflight has completed may explicit stopped reset plus a new encoder anchor restore localization; assert it never revives the old continuation. Independently exercise both selector/expectation branches and malformed declarations.
+- Preserve every other assertion and test: replacement/gap-only admission fencing, scheduled pre-first-gap resume, group-forward replacement/reset-anchor race, raw telemetry, sticky negative quality, no projection, fresh stopped proof, atomic failed reset and strict direct odometry behavior. Those existing full-recovery-before-old-continuation tests remain unchanged where the new reset policy permits the sequence. No shared runtime/provider change or new card is needed.
+- Dependency impact: affected final acceptance is blocked until the integrator records the exact main grant/acceptance amendment SHA and resumes this same card. The requester has not edited the mapping test.
+
+## Author implementation checkpoint pending REQ3
+
+- Done: Refreshed isolated locked Python3.12 project environment (`UV_PROJECT_ENVIRONMENT=host/.venv uv sync --locked --python 3.12 --all-groups`,50 packages checked). Read current contract/query providers and all assigned context. Added an initial fixed native table for8 local consumers plus one finite remote identity/generation aggregate, public local set/release APIs and typed SENSORS routing before motor authority; sensor collecting combines these with unchanged legacy/USB inputs. Typed bit8 is now truthfully advertised by the control declaration. No driver operation is performed in demand admission.
+- Done: Added initial host bounded finite demand owner with separate legacy mission contribution, explicit service command/set/release entrypoints and expiry independent of the motion controller. Per-profile exploration defaults and captured post-await fences are preserved; moving/pending motion reset rejects before map mutation. Added two actual runtime demand tests for independent release/STOP preservation and bounds/expiry during ACK fault. This source remains unfinished and is not submitted for review.
+- Next: Integrator exact REQ3 amendment/resume; then complete actual native typed/local demand coverage, failure/cancellation/replacement/TTL/rate/concurrency audit, heterogeneous layouts and reset atomicity tests. Re-run complete focused compatibility, exact full host, all12 dummy firmware builds, Plus mode1/CAM mode2 opt-in builds, coordination/ownership/diff before review. No skipped check is a pass.
+- Gotchas: Initial native-focused run reported142 passed/22 fixture compile errors because including the full protocol feature codec through the public sensor header polluted a legacy harness's `fleet` variable namespace. Fixed layering by keeping the demand header dependent only on protocol types and validating MotionRequest in control's already-typed TU; the subsequent sensor/control/mapping focused run passes176 with only the two explicit REQ3 behavior migrations failing. Earlier control142 pass evidence precedes the small header refactor and is not a final gate. Legacy Profile supplies no declared acquisition rate, so nonzero minimum-rate requests return NOT_READY without guessing nominal hardware settings. Native local rates use the live owner configuration callback; no hardware rate/power claim.
+- Checks: `/tmp/rrv2-t05b-compat.log`:176 passed/2 required historical-expectation failures in8.57s. Complete owned `test_sensor_policy.py`:2 passed0.46s (`/tmp/rrv2-t05b-demand-initial.log`). No full host/build/coordination acceptance claimed on this partial checkpoint; those remain mandatory after implementation and amendment. No private header/credentials read or copied, no hardware or uploads.
+- Branch state: `/Users/gbernal/dev/RRV2-T05b`, `task/T05b`; resumed base main28a88e6, startup `fbcceb9a64cb81edaf3beacd624eb766488f1e5d`; source checkpoint `fa79aa4d2437464324f0ee0367ce2a343fc07140`. REQ1/2 resolved by accepted M3 `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076` and T07b `f62119dbe6be09b6838ff113b89fc8aef98b8b87`; only new REQ3 unresolved. Intended owned code/tests/inbox/handoff committed, no outside-path edits or intended untracked files. No running task-owned processes. **BLOCKED / QUIESCENT** for exact metadata amendment, not review-ready.
+
+## Integrator REQ3 exact serialized grant
+
+- Grant only the two gap_reset_anchor branches of test_m1_admission_rechecks_quality_and_generation_after_sensor_await in host/tests/mapping/test_time_frames.py, plus narrow strict declaration/expectation tests, exactly as REQ-T05b-3 specifies. No other mapping test or algorithm behavior is assigned. Existing T12b is done/quiescent and the dependency chain T12b→T07b→T05b serializes this exception; future mapping edits remain gated/disjoint. This is an acceptance migration for the already required atomic pending-reset rejection, not permission to waive localization or continuation fencing.
+- Strict real async MissionControl.set_demand declaration selects new rejection/unchanged-state→old-continuation failure→later explicit stopped reset/new anchor. Preserve exact absent-declaration legacy branch, reject malformed declarations, independently exercise both expectations. No exception fallback or weakened motion/estimator bounds. Record this main grant SHA on resumption; all full gates still required. No new card/provider split.
