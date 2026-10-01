@@ -12,6 +12,7 @@ Owns (may edit):
 - `host/tests/contracts/test_config_transaction.py`
 - `host/tests/fixtures/wire/**`
 - `contracts/interfaces/camera.md`
+- `contracts/interfaces/diagnostics.md`
 - `host/tests/foundation/test_firmware_lifecycle_seams.py`
 - `docs/plan/tasks/T04a-implement-configuration-transaction-codec.md`
 - `docs/plan/decisions/T04a/DECISIONS.md`
@@ -47,6 +48,7 @@ Acceptance criteria:
 - Add cross-language round-trip/golden tests for complete, truncated, rejected, duplicate, and incompatible transactions.
 - Specify idempotent retry and transaction limits, including reset between receipt and activation.
 - Keep legacy CONFIG behavior and payload bytes supported.
+- Resolve REQ-T06b-1 in diagnostics.md: explicitly distinguish immutable host-local HostEpoch/HostEvent/HostHealth, LegacyIdentity|Identity, host MonoNs, connection generation and measurement reset epochs, bounded counters/rates/ACK correlation/queue/scheduler metrics and retained loss. Factory starts no worker/socket; lifecycle owns the probe. Do not modify shared device Event/Metric IDs or wire format.
 - Resolve REQ-T19b-2: clarify standalone FrameLease has optional fleet Stamp plus required local acquisition_id and driver acquired_us, no fabricated identity/revision; native capture uses protocol::Result and typed FrameLease& output unchanged on failure. Add only SDK-shaped width/height/format/timeval timestamp and esp_timer fake to the shared camera characterization, preserving all existing behavior assertions and passing independently before T19b activation.
 - Run the full tests and firmware build matrix from AGENTS.md; record commands, results, and any environmental blockers. A blocked check is not a pass.
 - `scripts/agent/check-ownership.sh T04a` succeeds; handoff and task-scoped decision notes are committed.

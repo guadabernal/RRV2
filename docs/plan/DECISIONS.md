@@ -230,3 +230,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D105 (T06a-D1): Bound the detached numeric event ring and single-producer SDK ingress at16 entries each. The network loop assigns monotonic event IDs, reports retention intervals and separate callback drops, and uses no allocation or blocking callback work.
 - D106 (T06a-D2): Reuse stable boot identity, capture session/time at SDK callback delivery, and preserve last-valid RSSI age with explicit SDK source/code and allowlisted symbols. No credentials, raw packet data or arbitrary SDK text enter the ring.
 - D107 (T06a-D3): Attribute connect/WELCOME/send-stall and authentication/framing/policy failures while preserving all original recovery decisions/deadlines. Local-only observation is explicit; existing T09a delivers retained operator records under D100.
+
+- D108 (REQ-T06b-1): Host link diagnostics use explicitly named host-local immutable records and host monotonic time/connection/reset epochs, including legacy boot-unknown identity. Existing T04a clarifies the one shared document; device Event/Metric definitions and wire IDs remain unchanged.
