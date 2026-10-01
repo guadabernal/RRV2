@@ -158,3 +158,9 @@ M9 acceptance755385bb3c5a651d6c7bd170c6471eda5802cf74 committed, T21d tree remov
 ## T08b submitted review / independent gate next
 
 T08b author15fdf5de7ccbf4a065b5c6c4f1bde7f3ff2dcb9d REVIEW/QUIESCENT, sourceaa2afdffb0a48961d522ed1555898716ae923eba; exact2195/16warnings361.84s/all12/coord30/ownership5, clean/noprocesses. Final authoritative /tmp/T08b-submission-host.log and submission-build-<env>.log; older failed/interrupted logs explicitly not acceptance. Root final source/acceptance review complete, no blocker. Historical stopped receipt and safe raw→selected-v2 STOP negative cases are corrected. Publish review/cardstatus under quiescence, rebase, verify all5 filesbyteidentical, independentexacthost/all12/ownership on fixedmain (expect2197 with acceptedM9's2tests). Native unchanged/no newoptinclaim. T11b ACTIVE46d2de1 continuing owned driver/snapshot WIP; rootmustnotedititscard. No submitted correction quota used.
+
+## Current assignments after T08b acceptance
+
+T08b accepted merge f1b5f9ccc81b54c2dace6ce38005150a70032abc, acceptance3388c452366d70c8c3a07d3e23bfc45ad6bf704c; tree removed and network lease released. Helper created T09a from that main, start28f13ec6f55121721acf4cc9743340bcc433c7bb, existing ../RRV2-T09a. Dispatch worker_t06a after this publication; no second startup.
+
+T11b BLOCKED/QUIESCENT4add8bc441a9f42d7118769c62b373d984a272ab; main mirrors complete WIP and REQ5. T21d M10 exact five provider paths plus card/inbox are assigned; next reattach fully merged retained branch, ff-only main, reserve contracts lease/start local card, then dispatch worker_t03b. T21d-M9.json archives the previous gate; current opt-in proof remains M8 and should be archived already. No root gate or submitted correction pending. D001–D290; Q001–Q013.
