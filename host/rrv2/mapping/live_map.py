@@ -168,6 +168,18 @@ class LiveMap:
             self.last_match_ms = ms
             self._match_and_integrate(ms)
 
+    def add_projected_frame(self, sensor, points, odom, acquired_ms):
+        """Typed adapter: caller has proven bounded acquisition-time alignment."""
+        if not points:
+            return
+        self.frames += 1
+        self.pending[sensor] = (odom, points)
+        if not self.cfg.match:
+            self._integrate_pending()
+        elif self.last_match_ms is None or acquired_ms-self.last_match_ms >= self.cfg.match_every_ms:
+            self.last_match_ms = acquired_ms
+            self._match_and_integrate(acquired_ms)
+
     def _world_points(self, corr):
         sx, sy, hx, hy, w = [], [], [], [], []
         for sensor, (odom, points) in self.pending.items():
