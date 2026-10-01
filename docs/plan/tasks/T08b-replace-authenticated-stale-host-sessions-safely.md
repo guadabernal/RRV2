@@ -1,6 +1,6 @@
 # T08b – Replace authenticated stale host sessions safely
 
-Status: blocked | Lane: network | Branch: task/T08b
+Status: in-progress | Lane: network | Branch: task/T08b
 Depends on: T08a
 Original task: 8
 
@@ -113,3 +113,7 @@ Session boundary:
 - Supersedes the broad request wording that all prepublication failures leave the predecessor untouched: proof/preparation failures BEFORE retirement leave it untouched. Entering retirement is the irreversible commit decision. Network consumer holds one bounded per-robot retirement/admission slot and one captured cleanup task, shared by normal finalization/replacement. Await predecessor owner cleanup while registry still points to it, THEN atomically publish the successor without await. Never invoke hooks.disconnect again from a later finalizer. This is required because current authority retirement is wire-identity keyed; old cleanup after same-ID successor acquisition would otherwise revoke it. No control production edit is assigned.
 - Candidate loss or cleanup failure/timeout after retirement starts closes candidate, never resurrects old or publishes around unfinished cleanup. A cleanup ignoring cancellation keeps its bounded slot occupied until settled. Candidate wait can be bounded without claiming preemption of owner cleanup. T08b must test old cleanup already running, paused before authority retirement, same-wire-ID successor admission/acquisition, late finalizer, loss during retirement, exception/timeout, and pre-retirement rejection leaving old live. M7 documents this ordering; actual candidate/once-only cleanup behavior belongs T08b.
 - Optional owner recovery ports expose immutable host-local evidence; absent ports explicitly mean absent consumers. Actual minimum state behavior is fresh owners plus preserved negative legacy-gap evidence, with no fabricated positive continuity/readiness/automatic redrive. Provider independently tests public collaborators, actual cleanup query behavior and exact strict old/new fixture branches. All full gates remain mandatory. Resolution pending accepted M7 merge SHA.
+
+## Integrator REQ-T08b-1 resolution and resumption
+
+Provider resolved at accepted main merge `a98967ebd51fae8b85f3c8acb2ac0785b33b1828` (T21d M7), independently2093tests/all12/ownership7. Exact optional hooks, bounded evidence, retained-generation query, offline fence and strict fixture are now on main. All retirement-order clarification above remains mandatory; this resolves provider work only, not consumer acceptance. Resume the existing retained task tree after integrator rebase, fresh state/no automatic redrive and actual once-only cleanup races required. No new outside-path grant.

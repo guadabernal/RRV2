@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5 and M6 are also independently accepted. Canonical decisions through D266; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6 and M7 are also independently accepted. Canonical decisions through D270; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -102,3 +102,7 @@ T11a acceptanceffccc113ca844c1de89a5d5e556461e38d25f3f8 committed, tree removed/
 ## M7 submitted review
 
 Author934d084bc940e243cde6a9e89708f6b8c2ab531a explicitly REVIEW/QUIESCENT; source92036abae27824541f25121ef158f9ca609beced, full2062passed267.02s/all12/coordination30/ownership7. Root exactscope/source/acceptance review complete, no unresolved defect. Publish review, rebase then hold main fixed through independentgate/merge. T11b prepares exact acquisition/USB/shared snapshot request; no source edits yet. T08b remains blocked until M7 accepted.
+
+## M7 accepted; network resumes
+
+M7 mergea98967ebd51fae8b85f3c8acb2ac0785b33b1828, sourceaa60d3ca5dc12f9bec950b0de257cf432d88e0c5, testedmain1cbf7c94aca3cbc409a353249e368962017aa105. Rootgate17955 exit0:2093passed321.39s/all12/ownership7 stableclean, clean rebase7byteidentical. No submitted correction quota. Commit acceptance, remove/releaseT21d, then rebase/resume retainedT08b worker_t06a (card mirrored in-progress/resolution). T11b request-onlyee09b245a80cc47c2f78c44cfb9aaf6c374585dd BLOCKED/QUIESCENT; mirror and route exact requests1/2 through M8, exact same-lane fixturegrant3. No rootgate remains.

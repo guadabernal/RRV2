@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -426,3 +426,13 @@ Mandatory acceptance:
 - Next: Integrator rebase/review/independent fullhost/all12/ownership gate, merge if accepted, then resolve requester REQ-T08b-1 with accepted merge SHA and resume T08b. T08b alone must implement bounded candidate admission and irreversible once-only predecessor cleanup before successor publication; failed/unfinished cleanup must retain its bounded slot and never resurrect/publish around it. No dependent consumer behavior is claimed here.
 - Gotchas: Candidate/historical identity is explicitly network-attested where current public evidence is unavailable; received_ns remains host receipt only. Same boot/uptime wrap does not prove localization or carry. Optional absent recovery ports mean no consumer. The generation query is retained cleanup ownership, not authentication/liveness/readiness. Current legacy carry/resume remains selected by absent/0; provider declares no version1. All required processes have exited; no pending provider request, product failure or skipped gate. Earlier M1–M6 history is unchanged.
 - Branch state: `/Users/gbernal/dev/RRV2-T21d`, `task/T21d`; base main `3b7f58d071405e5884d58bb2ea85fc0ab5710ee0`; root startup `482b344846f7cf6704faa6446bd7356c210441fb`; last implementation `92036abae27824541f25121ef158f9ca609beced`. This final handoff commit contains only own card/inbox; all intended work committed, no dirty/untracked intended files, no active author test/build process. **REVIEW / QUIESCENT** after final commit; no further author commands, amendments or edits until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `aa60d3ca5dc12f9bec950b0de257cf432d88e0c5`; tested main `1cbf7c94aca3cbc409a353249e368962017aa105`; merge `a98967ebd51fae8b85f3c8acb2ac0785b33b1828`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M7 acceptance summary
+
+Accepted merge `a98967ebd51fae8b85f3c8acb2ac0785b33b1828`, sourceaa60d3ca5dc12f9bec950b0de257cf432d88e0c5, testedmain1cbf7c94aca3cbc409a353249e368962017aa105. Independent2093passed/16warnings321.39s, all12 builds, ownership7, clean stable refs. Clean rebase preserved all7 submitted files byte-identical authorreview934d084bc940e243cde6a9e89708f6b8c2ab531a. No changed native production source; no new opt-in proof required or claimed. Prior M6 proof archivedT21d-M6.json; currentT21d.json=M7. REQ-T08b-1 provider resolved; network consumer must implement actual candidate/once-only cleanup races.
