@@ -441,4 +441,4 @@ T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T
 |---|---|---|---|
 | T21d | M4 | done | Exact REQ-T07b-6 deadline/serialized receipt assertions only; T07b blocked and quiescent until accepted provider. |
 
-| T21d | M5 | review | Exact REQ-T07b-7 HELLO/legacy ACK fixture migration; T07b and T05b quiescent pending accepted provider. |
+| T21d | M5 | done | Exact REQ-T07b-7 HELLO/legacy ACK fixture migration; T07b and T05b quiescent pending accepted provider. |

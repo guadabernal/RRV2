@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -327,7 +327,7 @@ M4 status: done; original and M1/M2/M3 accepted baselines remain done.
 
 ## Maintenance M5 — REQ-T07b-7 capability and legacy ACK expectations
 
-M5 status: review; original and M1–M4 accepted baselines remain done.
+M5 status: done; original and M1–M4 accepted baselines remain done.
 
 - Exact editable scope: `host/tests/foundation/native_network_binding.cpp` legacy HELLO equality only; `host/tests/fixtures/wire/native_callers.cpp` two HELLO equalities only; `host/tests/control/test_authority.py` only test_actual_legacy_ack_fault_does_not_kill_live_transport; `host/tests/contracts/test_transport_heartbeat.py` and `host/tests/contracts/test_host_transport_migration.py` only independent selector/assertion tests; optional new test-only `host/tests/fixtures/wire/heartbeat_expectations.h`; this card and inbox. Historical broad Owns entries grant no additional maintenance edits. No production, protocol, global helper or other fixture changes.
 - Consume exact REQ-T07b-7 committed23f71aceed3627898bf3d01b5f9f656b67b34b25 and mirrored in authoritative main T07b card, including every preservation and negative-test requirement. Native absent/0 RRV2_NETWORK_KEEPALIVE_VERSION means exact old HELLO mask;1 adds only shared KEEPALIVE_CAPABILITY; unknown fails. Test absent/0/1/invalid independently, preserving upgrade/camera bits and identity/token/length/receive-capacity/STOP/mode assertions. T07b supplies truthful marker1 after provider acceptance; do not import unmerged source.
@@ -349,3 +349,13 @@ M5 status: review; original and M1–M4 accepted baselines remain done.
 - Next: Integrator review/rebase/independent complete gate and M5 merge, then resolve incoming REQ-T07b-7 at accepted main SHA and resume consumer. No outgoing request or author blocker. Prior accepted T21d baselines/proofs remain unchanged; both overlapping requesters stayed quiescent and no other worktree was edited.
 - Gotchas: Independent version1 expectation tests prove strict migration branches, not the still-unmerged real consumer. T07b must add its truthful native marker and prove actual version1 callers after provider integration. Pre-idle ACK-fault STOP is distinct from later disconnect cleanup; the latter may issue its own safety STOP. All failed initial author checks and corrections are recorded above; final complete rerun passed.
 - Branch state: `task/T21d`, `/Users/gbernal/dev/RRV2-T21d`; base main **ec943f9de739806ad5834bbce46d688a9400086d**, startup **e888b9fe204bdcb623f71dcfa99d62cdbf772d46**, last implementation **dde8b8a6dedb59fbdf786d96fe3b85e546252e3f** (initial fixture commit8118f562b995383565bbac9cb5d9dee1c0591531). This final handoff-only commit follows the tested source. Clean after commit with no intended untracked files and no active test/build processes. **M5 REVIEW / QUIESCENT**; no further author writes until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `f95199f9e1867664ea51e63c902df0c26005fe79`; tested main `62b553912e9d9fa38b316b4c50a2a354158a6bee`; merge `72270ec9bd961fec08e4cd2f2bb974c5296afa93`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M5 acceptance summary
+
+- Accepted merge `72270ec9bd961fec08e4cd2f2bb974c5296afa93`, source `f95199f9e1867664ea51e63c902df0c26005fe79`, tested main `62b553912e9d9fa38b316b4c50a2a354158a6bee`: independent1867 tests/16warnings189.85s, all12 builds, ownership8, stable clean refs. Current T21d.json is M5; T21d-M4.json archives preceding proof. Exact fixture-only migration, no new product/native opt-in claim. REQ-T07b-7 resolved.

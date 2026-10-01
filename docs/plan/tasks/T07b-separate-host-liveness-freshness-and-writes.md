@@ -192,3 +192,7 @@ Q011 is optional and deferred: current shared contract plus `host/tests/contract
 ## Integrator REQ7 scope approval
 
 - Native network header may additionally declare `RRV2_NETWORK_KEEPALIVE_VERSION 1` only with its implemented canonical keepalive consumer. This is a truthful implementation-version selector, not a new wire field. Exact REQ7 routes to T21d M5; remain BLOCKED/QUIESCENT at23f71ace until accepted provider and explicit resumption.
+
+## REQ7 provider resolution
+
+- Accepted T21d M5 merge `72270ec9bd961fec08e4cd2f2bb974c5296afa93` resolves REQ-T07b-7. All seven requests are resolved. On explicit resumption add truthful native marker1 and fix stale ToF prefix comment, reproduce/fix independent validated-receipt false-silence review and assess mixed-disposition ordering within owned scope. Preserve every owned source/test/inbox on rebase and run final fullhost/all12/2optin/coordination/ownership. No acceptance or independent gate waived.

@@ -4,25 +4,17 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2, M3 and M4 are also independently accepted. Canonical decisions through D239; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2, M3, M4 and M5 are also independently accepted. Canonical decisions through D242; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T21d M5 is ACTIVE: worker_t03b, `/Users/gbernal/dev/RRV2-T21d`, task/T21d, base ec943f9de739806ad5834bbce46d688a9400086d, startup e888b9f. Contracts lease reserved. Exact REQ-T07b-7 fixture migration only; original T21d stays done, supplemental M5 row tracks live status. Previous current proof archived as T21d-M4.json. Fresh env/fullhost/all12/coordination/ownership then root independent rebase/gate required. D240 latest decision. No root gate running.
+T21d M5 accepted merge `72270ec9bd961fec08e4cd2f2bb974c5296afa93`, source f95199f9e1867664ea51e63c902df0c26005fe79, testedmain62b553912e9d9fa38b316b4c50a2a354158a6bee. Independent1867 tests/16warnings189.85s/all12/ownership8 stableclean; gate21841 completed0. T21d.json=M5, M4 proof archived. D242 latest canonical decision. Commit acceptance, remove/release T21d, then rebase/resume T07b. No root gate running.
 
-T07b BLOCKED/QUIESCENT at23f71aceed3627898bf3d01b5f9f656b67b34b25, tree clean, basefa292c2. All four owned product paths, two owned test files and full card/inbox must survive rebase byte-for-byte. REQ1–6 resolved, exact REQ7 mirrored to main. Full author1828passed/32shared failures preceded final cause/deadline refinements; focused final tests pass, all12+2optin builds pass. No independent submission/quota used. Add approved native KEEPALIVE marker1 only on explicit resume after accepted M5. Fix stale 28-byte comment to actual public MEASUREMENT.size56. Then rerun final fullhost/all12/2optin/ownership/coordination.
+T07b BLOCKED/QUIESCENT23f71aceed3627898bf3d01b5f9f656b67b34b25 at retained tree, basefa292c2; all seven requests now resolved in main card. Preserve four product paths/two new tests/inbox byte-for-byte through rebase, resolve only inspected card conflicts from complete authoritative main. Add marker1 and stale comment correction on resume. Independent review findings at bottom require actual reproduction/fix/assessment, then final fullhost/all12/2optin/coordination/ownership. No submitted gate quota used.
 
-T05b stays BLOCKED/QUIESCENT85f12c8b7e38ea3550a97f86a20aecea81cd5503, request-only, until T07b native query independently accepted. REQ1 and REQ2 docs/SDK resolved by T21d M3; query consumer still required.
-
-| Worker | Assignment | State |
-|---|---|---|
-| task_worker_t03b | T21d M5 | ACTIVE exact provider. |
-| task_worker_t06a | T07b | BLOCKED/QUIESCENT23f71ac pending M5. |
-| task_worker_t19a | T05b retained; temporary read-only T07b host audit | No edits/tests/builds; report then QUIESCENT. |
-
-After M5 acceptance resolve REQ7 with merge SHA; rebase/resume T07b. After T07b acceptance resolve native query request, rebase/resume T05b and start new T08a concurrently. Follow exact dependencies for all later cards. Camera software/tooling complete; physical measurements pending. Runtime allows three children plus root; reuse workers without child delegation. No new cards or scaffolding splits.
+Workers: task_worker_t03b QUIESCENT accepted M5; task_worker_t06a QUIESCENT pending explicit T07b resumption; task_worker_t19a QUIESCENT after read-only host review with T05b retained blocked85f12c8b7e38ea3550a97f86a20aecea81cd5503. T05b remains request-only until accepted T07b query. After T07b merge resolve REQ-T05b-2, resume retained T05b and launch new T08a in parallel. All later cards follow dependencies; no new cards. Three children plus root runtime limit.
 
 ## Recent acceptance and request provenance
 
