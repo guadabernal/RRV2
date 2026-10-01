@@ -88,3 +88,9 @@ T05b acceptance committed0f78c66, tree removed/lease released. T11a helper-creat
 ## T08b exact request routed to M7
 
 T08b requestfd8c318b8abd54f482a553ed7a2c1c491620b67d is BLOCKED/QUIESCENT, no product edits/processes. Main mirrors complete card plus exact query/irreversible once-only cleanup clarification. Existing T21d M7 assigned exact runtime/server.py, transport/server.py hook declarations+publicconnection_generation only, interface doc, newprovider tests and exact test_fleet quick-reconnect selector. No control/mapping implementation edit; T11a independent. ArchiveT21d-M6.json preserves priorproof. Next attach fullymerged task/T21d branch, ff-onlymain, reservecontractslease/startlocalcard and dispatchworker_t03b. Do not resume T08b until acceptedproviderSHA. No rootgate active.
+
+## Current workers after provider dispatch
+
+- worker_t03b ACTIVE T21d M7 at ../RRV2-T21d task/T21d, base3b7f58d071405e5884d58bb2ea85fc0ab5710ee0/start482b344. Contracts lease reserved. M7 exactscope only, no other historicalOwns permission. T21d-M6.json archived.
+- worker_t19a ACTIVE T11a source868a605, helperbase0f78c66/start5bfafde. Pure behavior kernel31 actual sanitizer/replay tests pass2.49s; fullhost/all12 underway, optin/coord/ownership required. Root read-only review found no blocker; no runtime activation, upstream cliff/floor evidence and acquisition/safety remainT11b/T11c.
+- worker_t06a T08b BLOCKED/QUIESCENTfd8c318b, no implementation. Root maincard includes accepted extra publicquery and once-only irreversible cleanup ordering. Original requester tree lacks rootappend untilprovider accepted/rebase. No rootgate currently; no submitted corrections used. Continue runnablework, do notstop.
