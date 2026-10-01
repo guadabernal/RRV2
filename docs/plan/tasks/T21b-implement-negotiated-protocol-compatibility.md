@@ -14,6 +14,7 @@ Owns (may edit):
 - `host/tests/fleet_wire_test.cpp`
 - `host/tests/fixtures/wire/**`
 - `docs/FLEET_PROTOCOL.md`
+- `host/rrv2/runtime/server.py`
 - `docs/plan/tasks/T21b-implement-negotiated-protocol-compatibility.md`
 - `docs/plan/decisions/T21b/DECISIONS.md`
 
@@ -45,6 +46,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Resolve REQ-T21b-1 after the independently passing T06b generic policy-selection seams land: explicit instance-local FleetServer protocol_options selects protocol-owned policies, default None preserves legacy behavior; actual host/native opted-in caller tests prove truthful capability advertisement and no replay of held legacy CONFIG/sensor/exploration effects after upgrade. No global policy mutation or tests-only selection.
 - Add old-host/new-device and new-host/old-device compatibility matrices in codec tests.
 - Test unknown capabilities, wraparound, malformed floats, replay, expired commands, and unsupported versions.
 - Ship version-aware fixture helpers so downstream lane tests need not edit legacy tests.
@@ -59,6 +61,8 @@ Session boundary:
 - Dependencies must be `done` on main, not merely implemented on another worktree. One active card per lane; Phase 0 admits only one active card total.
 
 ## Blocked / Requests
+
+- Integrator amendment for REQ-T21b-1 (request983ca9f): only runtime/server.py is additionally granted. T06b owns generic host/native caller seams and must merge independently before T21b uses them; core owned policy/codec work can continue meanwhile. Resolution remains pending that merge.
 
 - None at setup. Format new requests as `REQ-T21b-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
