@@ -5,6 +5,7 @@ Depends on: T21c, T04b
 Original task: 21
 
 Owns (may edit):
+- `host/tests/control/test_authority.py`
 - `host/tests/control/test_config_activation.py`
 - `include/protocol/features.h`
 - `host/rrv2/protocol/contracts.py`
@@ -220,3 +221,17 @@ M2 status: done; initial and M1 accepted baselines remain archived.
 ### M2 integrator acceptance
 
 - Accepted merge `244f8fb31bce00596f2bbeba49317b8f993035f0`, source `3e2d4cbadfe24eb585515205a79be27e72683df4`, tested main `da8674bfb368e170a86b39bbadc74776477b49f1`. Independent1646 tests/16warnings158.72s, all12 firmware builds and ownership3 passed. Exact fixture-only change; no product or additional opt-in claim. Initial and M1 archives retain their earlier provenance; current T21d.json records M2.
+
+## Maintenance M3 — congestion and acquisition providers
+
+M3 status: in-progress; initial/M1/M2 accepted baselines remain archived. T07b request9aac6513 and T05b request85f12c8b authors are explicitly QUIESCENT. No requester implementation exists.
+
+Implement only the following existing-request providers, independently passing on current main. No wire/schema expansion, new cards or feature behavior owned by consumers.
+
+1. REQ-T07b-4: public transport `command_slot(s)` async context manager and actual runtime `_send` scope before begin_command through pending/record/packet construction and awaited write. The initial provider may be inert to preserve current scheduling; T07b supplies bounded captured-session serialization. Preserve existing signatures and exact actual assigned sequence. Tests instrument the real caller for entry/exit/order/failure/cancellation before reservation, never rewrite sequences or inspect private policy state.
+2. REQ-T05b-1: migrate only the three named historical control tests in the request with independently tested exact old/new expectations selected by actual asynchronous MissionControl.set_demand declaration. Absence preserves old assertions, malformed presence rejects. New default heterogeneous configs must not reuse first profile; missing required center rejects boundedly; explicit supplied config compatibility remains. Moving/in-flight origin reset rejects without mutation/hidden continuation. Preserve every unrelated assertion, including STOP/sensor-off with no independent demand, explicit reconnect config and all ACK/freshness edges.
+3. REQ-T05b-2: document exact existing SENSORS bool/U16TTL projection, <=8 host consumers aggregated into one captured-session wire demand, zero unrelated fields, TTL1..5000ms/on and0/off, no consumer/kind/rate wire encoding, independent bounded native local/remote/USB demand and explicit idle. Document native current-session query semantics; implementation stays T07b. Add only deterministic esp_timer and false/unchanged current-session SDK stubs needed in test_sensor_extraction.py and exact prior control test_config_activation.py/test_authority.py. Preserve source-link/behavior assertions. No public query implementation or demand table in this provider.
+4. REQ-T07b-5 composition only: optional public estimator legacy observation/quality/reset and mapping reset preparation ports, with absent-owner compatibility. Adopt precise docs in estimation/control/mapping contracts. Expected ports: observe_legacy_state(profile,encoders,data,uptime_ms,now)->Result[None], read-only legacy_motion_unknown:bool, inherit_legacy_gap(bool)->None (sticky OR), prepare_legacy_reset(profile)->commit, mapping.prepare_reset(calibrated)->commit. Real algorithms and control consumers belong T12b M1. Runtime must normalize only declared observation NOT_READY; preserve all other failures. Admit original raw STATE/uptime/arrival separately from localization. While unknown, skip pose/history/trajectory and ToF projection, expose exact quality through control reader, record pose=None and explicit unknown status. Preserve raw telemetry availability and Session.ready. Carry unknown across reconnect before any legacy mission carry; fail closed on unsupported necessary quality carry. Reset prepares both owners before any publication/mutation, leaves all old pointers/quality/generation on preparation failure, and commits only through existing control-mediated callback. Active configured reset remains rejected. No fabricated gap/time/pose/frame or implicit resume.
+
+- Add independent actual runtime tests in owned contracts/foundation paths with exact fake owner ports covering old absent behavior, gap raw-admission/no-projection/quality reader/record/carry, malformed/error outcomes and atomic reset preparation failure. No import of unmerged T12b/T05b code; actual owner tests remain mandatory after provider acceptance. Do not loosen generic ValueError handling or old strict Odometry tests.
+- All other historical T21d Owns entries are read-only for M3 unless specifically listed above. No firmware production source change planned; native stubs/docs only. Full host/all12/ownership/coordination required; root independently rebases/retests/merges before request resolution. No extra protocol opt-in claim required absent native product changes.

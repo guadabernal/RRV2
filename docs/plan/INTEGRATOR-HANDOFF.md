@@ -4,21 +4,23 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D221; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D223; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T05a accepted merge62da0a362c659894ece1cb040adff2671308f698. Independent gate:1685 passed/16warnings184.04s, all12 builds, ownership15; additional Plus mode1/CAM mode2 builds passed7.02s/7.12s. Exact source/main proofs in T05a.json and T05a-opt-in.json. No gate/process running. REQ-T07b-3 resolved; all retained network requests now resolved.
+T05a accepted merge62da0a362c659894ece1cb040adff2671308f698, acceptance3bb3465,1685/all12/2optin/ownership15. Tree removed/released. T07b and T05b resumed, audited and committed request-only blockers; neither has product changes.
 
-T05a acceptance committed3bb3465 and tree removed/released. T07b rebased clean to45c504c: its request-only commits were already copied to main; card/inbox conflicts resolved to authoritative complete main records. T07b and T05b are now ACTIVE on separate trees, assigned through followup_task; status publishedc0a2b86. No other card ready. Root awaits first review/request and continues autonomous scheduling.
+T07b QUIESCENT checkpoint9aac6513bd4eb8e73715d0582e6965f2386695df; REQ4 command reservation serialization and REQ5 sticky legacy gap recovery. T05b QUIESCENT checkpoint85f12c8b7e38ea3550a97f86a20aecea81cd5503; REQ1 three historical fixtures, REQ2 bounded demand docs/SDK plus native identity/generation query. Main contains both complete card/inbox checkpoints with amended authoritative metadata.
 
-| Worker | Next task | State |
+Next: existing T21d M3 provider, then existing T12b M1 real legacy estimation/control quality, then resume T07b and finally T05b. No new cards. Added exact chain T05a→T12b→T07b→T05b, validator zero overlaps. Original done owner baselines remain done, supplemental statuses distinguish pending work. T21d-M2.json archives prior gate before M3 replaces current proof.
+
+| Worker | Task | State |
 |---|---|---|
-| task_worker_t19a | T05b | ACTIVE in helper-created RRV2-T05b, base45c504c. |
-| task_worker_t06a | T07b | ACTIVE in retained RRV2-T07b, rebased45c504c. All providers resolved. |
-| task_worker_t03b | none | Free; T13a waits T11b. |
+| task_worker_t03b | T21d M3 | Read-only design preparation; ready for serialized reattachment/assignment after metadata commit. |
+| task_worker_t06a | T07b | BLOCKED/QUIESCENT retained tree, request-only9aac6513; wait M3+T12b M1. |
+| task_worker_t19a | T05b | BLOCKED/QUIESCENT retained tree85f12c8b; available for T12b M1 after provider, wait T07b before T05b. |
 
 Priority remains network T06–T09, completed camera goals, and control/standalone teleop T18. Mapping advances for teleop prerequisites; navigation successors wait T15c. Runtime supports three child workers plus root, within user's up-to-four-worker limit. Reuse these workers via followup_task; no child delegation.
 

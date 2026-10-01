@@ -1,7 +1,7 @@
 # T05b – Separate sensor acquisition from motion lifecycle
 
 Status: blocked | Lane: control | Branch: task/T05b
-Depends on: T05a
+Depends on: T05a, T07b
 Original task: 5
 
 Owns (may edit):

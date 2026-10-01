@@ -204,6 +204,9 @@ flowchart TD
   T21b --> T05a
   T21d --> T05a
   T05a --> T05b
+  T07b --> T05b
+  T05a --> T12b
+  T12b --> T07b
   T05b --> T11a
   T11a --> T11b
   T11b --> T11c
@@ -286,7 +289,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
-| T07b | network | in-progress | `task/T07b` | T07a, T21d, T05a |
+| T07b | network | blocked | `task/T07b` | T07a, T21d, T05a, T12b |
 | T08a | network | todo | `task/T08a` | T07b |
 | T08b | network | todo | `task/T08b` | T08a |
 | T09a | network | todo | `task/T09a` | T08b |
@@ -294,7 +297,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T10a | network | todo | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
 | T05a | control | done | `task/T05a` | T04b, T21b, T21d |
-| T05b | control | blocked | `task/T05b` | T05a |
+| T05b | control | blocked | `task/T05b` | T05a, T07b |
 | T11a | control | todo | `task/T11a` | T05b |
 | T11b | control | todo | `task/T11b` | T11a |
 | T11c | control | todo | `task/T11c` | T11b, T13a |
@@ -304,7 +307,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T18d | control | todo | `task/T18d` | T18c |
 | T18e | control | todo | `task/T18e` | T18d |
 | T12a | mapping | done | `task/T12a` | T02g, T03b |
-| T12b | mapping | done | `task/T12b` | T12a, T21b, T21d |
+| T12b | mapping | done | `task/T12b` | T12a, T21b, T21d, T05a |
 | T13a | mapping | todo | `task/T13a` | T12b, T11b |
 | T13b | mapping | todo | `task/T13b` | T13a |
 | T14a | mapping | todo | `task/T14a` | T15b |
@@ -373,14 +376,14 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | contracts / navigation | 4 | 0 |
 | contracts / network | 6 | 0 |
 | contracts / validation | 2 | 0 |
-| control / mapping | 63 | 0 |
+| control / mapping | 56 | 0 |
 | control / navigation | 37 | 0 |
-| control / network | 67 | 0 |
+| control / network | 49 | 0 |
 | control / validation | 11 | 0 |
 | mapping / navigation | 12 | 0 |
-| mapping / network | 86 | 0 |
+| mapping / network | 54 | 0 |
 | mapping / validation | 12 | 0 |
-| navigation / network | 44 | 0 |
+| navigation / network | 34 | 0 |
 | navigation / validation | 6 | 0 |
 | network / validation | 7 | 0 |
 
@@ -423,3 +426,13 @@ Initial done rows preserve independently accepted dependency baselines. These su
 | Supplemental task | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
 | T21d | M2 | done | Accepted merge244f8fb31bce00596f2bbeba49317b8f993035f0; REQ-T05a-4 resolved, exact fixture only. T05a can rebase/resume; T07b waits T05a. |
+
+
+### Congestion and acquisition provider amendments
+
+T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T21d M3 supplies shared adapters/fixtures; existing T12b M1 implements sticky legacy gap recovery with exact temporary control quality paths. T05a→T12b→T07b→T05b serializes all exceptions. T07b additionally owns the exact native current-session query needed by acquisition; no new card or wire/schema field.
+
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
+| T21d | M3 | in-progress | REQ-T07b-4/-5 composition and REQ-T05b-1/-2 shared providers; both requesters quiescent. |
+| T12b | M1 | pending | REQ-T07b-5 real legacy estimator/control quality after M3; original dependency baseline retained. |
