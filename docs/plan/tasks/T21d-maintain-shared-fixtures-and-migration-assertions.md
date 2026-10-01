@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -299,3 +299,7 @@ M4 status: in-progress; original and M1/M2/M3 accepted baselines remain done.
 - Concurrent version1 case: first blocked drain permits only first assignment/write, other calls remain pending before reservation. Release, complete all three under a bound, verify exact distinct increasing receipt/wire sequences and identities. Retain version0 concurrent-before-drain assertions. No permissive timing fallback or token exposure.
 - Stalled upgrade version1 case: at measured3s still open, identity/ready absent and barrier held; without drain release, close within a bounded margin past5s (up to7s total) with barrier never released. Version0 preserves existing short-close assertion. Do not extend shared until or negotiation/motion deadlines.
 - Full host/all12/coordination/ownership and explicit REVIEW/QUIESCENT required, then independent root rebase/gate. Existing T07b implementation remains BLOCKED/QUIESCENT during this owner work; root resolves REQ6 with accepted main SHA before resumption. No new card and no physical validation claim.
+
+### M4 serialized assignment
+
+- Root verified prior branch fully merged and no worktree/lease, reattached task/T21d and fast-forwarded to main `efb537b31fdcbfa61b953ed70ea92a624b48f952` without reset. Contracts lease reserved; T07b/T05b authors QUIESCENT. Only M4 exact fixture scope is assigned. Fresh isolated locked environment required; current T21d-M3.json archives preceding acceptance.
