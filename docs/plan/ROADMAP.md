@@ -266,7 +266,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T02i | foundation | done | `task/T02i` | T02h |
 | T02j | foundation | done | `task/T02j` | T02i |
 | T02k | foundation | done | `task/T02k` | T02j |
-| T02l | foundation | in-progress | `task/T02l` | T02k |
+| T02l | foundation | review | `task/T02l` | T02k |
 | T02m | foundation | todo | `task/T02m` | T02l |
 | T02g | foundation | todo | `task/T02g` | T02m |
 | T03b | contracts | todo | `task/T03b` | T02g |
