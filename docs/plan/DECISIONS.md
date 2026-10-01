@@ -224,3 +224,9 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D103 (T19a-D3): Internal frame borrowing guards reset/off and returns frames on send errors; legacy health fields are individually atomic. Coherent generation-stamped public leases and bounded off/drain remain T19b, not claimed here.
 
 - D104 (REQ-T19b-1/2): Camera leases may exist without fleet authentication: require local acquisition ID and driver capture time, make fleet Stamp explicitly optional, and never fabricate identity/config metadata. Existing T04a owns the narrow camera contract/shared fake clarification; T19b gets only additive prior-camera test/docs adapters. Preserve prior idle timing, while explicit off/pause queues bounded drain. No new scaffold card or global Stamp weakening.
+
+## Accepted T06a decisions (source264d2a1a13bc7267ca7ddcd9f7b4e168f8f972bc; merge9c0ceac14519f30a43c5ef52cad74f8645e7e6e0)
+
+- D105 (T06a-D1): Bound the detached numeric event ring and single-producer SDK ingress at16 entries each. The network loop assigns monotonic event IDs, reports retention intervals and separate callback drops, and uses no allocation or blocking callback work.
+- D106 (T06a-D2): Reuse stable boot identity, capture session/time at SDK callback delivery, and preserve last-valid RSSI age with explicit SDK source/code and allowlisted symbols. No credentials, raw packet data or arbitrary SDK text enter the ring.
+- D107 (T06a-D3): Attribute connect/WELCOME/send-stall and authentication/framing/policy failures while preserving all original recovery decisions/deadlines. Local-only observation is explicit; existing T09a delivers retained operator records under D100.

@@ -1,6 +1,6 @@
 # T06a – Add firmware link diagnostic events
 
-Status: review | Lane: network | Branch: task/T06a
+Status: done | Lane: network | Branch: task/T06a
 Depends on: T02g
 Original task: 6
 
@@ -87,3 +87,9 @@ Session boundary:
 ## Integrator request resolution
 
 - Shared compatibility request resolved on main `5cd0f24029b7e2b97daa4d58dd94d00b2c68d52c` (T03b). Author was explicitly quiescent; branch rebased onto coordination `728010d`. Resume assigned implementation, exercise the new feature-specific adapter paths, and replace stale handoff next/state notes before review.
+
+## Integrator acceptance
+
+- Accepted source `264d2a1a13bc7267ca7ddcd9f7b4e168f8f972bc`; tested main `874888640d9f0331baf9ff36de1ed5b7ff2965c7`; merge `9c0ceac14519f30a43c5ef52cad74f8645e7e6e0`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T06a.json`. Physical evidence remains pending where applicable.

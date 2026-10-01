@@ -1,6 +1,6 @@
 # T06b – Add host link and scheduler diagnostics
 
-Status: todo | Lane: network | Branch: task/T06b
+Status: ready | Lane: network | Branch: task/T06b
 Depends on: T06a
 Original task: 6
 
