@@ -1,6 +1,6 @@
 # T07a – Separate firmware transport and command deadlines
 
-Status: review | Lane: network | Branch: task/T07a
+Status: done | Lane: network | Branch: task/T07a
 Depends on: T06b, T21b
 Original task: 7
 
@@ -90,3 +90,9 @@ Session boundary:
 ## Integrator provider resolution and resume
 
 REQ-T07a-1 resolved by T21c merge `4cbb85125a25d3e9c6b50d90708d63ead4655d7a` on main. Existing retained branch rebased on main4f20ec2; resume original full acceptance in this worktree. No new card or ownership expansion.
+
+## Integrator acceptance
+
+- Accepted source `4b477d1c912325e481f43e08f2a7349da9b3f21a`; tested main `307726f98da4fcb313e3c2361a3f8248f13b2145`; merge `b4c244e2979a8910111a8d7478812f9acf6df378`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T07a.json`. Physical evidence remains pending where applicable.

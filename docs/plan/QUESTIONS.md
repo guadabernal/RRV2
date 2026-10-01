@@ -31,3 +31,5 @@ The integrator collects questions here without interrupting runnable work. No ha
 - Q009 (client follow-up, existing T18 API/teleop cards): Expose T04b's documented typed configure/status/abort flow where needed by operators. The real service caller is implemented/tested; this does not claim a current GUI/HTTP configuration endpoint or authorize motion before T05a authority.
 
 - Q010 (optional legacy mapping migration, T12a): Retire explicitly labelled legacy-unverified replay/no-snapshot mapping adapters once remaining legacy consumers migrate. Configured mapping already rejects missing required geometry and never silently falls back. Dynamic terrain/chassis-tilt floor models require separate evidence; no new prerequisite card.
+
+- Q008 update (accepted T07a): Only native connect_timeout_ms is projected. Network-owned5s send-progress/10s peer defaults are now implemented; independently configurable native projection remains a measured follow-up under existing owners, not a new prerequisite. No claim that JSON write_timeout_ms or transport_idle_ms controls these timers.

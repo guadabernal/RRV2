@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-27 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a and T21c. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D158; questions Q001–Q010.
+28 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c and T07a. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D162; questions Q001–Q010.
 
 Recent accepted proofs:
 
@@ -17,7 +17,7 @@ Foundation completed: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T2
 
 ## Immediate continuation
 
-Latest queue snapshot after interruption recovery: T21c merged, tree removed and lease released. Main dispatch is d6f6bee after provider amendment4e8483a. No integration gate is currently running. Coordination unit tests session5266 was started; poll if still active. Accepted count27, canonical decisions through D158.
+Latest queue snapshot after interruption recovery: T21c merged, tree removed and lease released. Main dispatch is d6f6bee after provider amendment4e8483a. No integration gate is currently running. Coordination unit tests session5266 was started; poll if still active. Accepted count27, canonical decisions through D162.
 
 | Worker | Current task | Exact state |
 |---|---|---|
@@ -63,3 +63,7 @@ Use committed scripts/agent helpers, not /tmp:
 6. `scripts/agent/new-task.sh ID` serially creates/reserves from main; publish ROADMAP in-progress and dispatch. Never also direct-create. `rrv2-plan-status.py` lists ready/occupied; --card only quiescent.
 
 Exact pytest/dummy flags/twelve environments in AGENTS. Fresh isolated Python3.12 and current declared dependencies; check private-header absence only, never copy private files/environments. Loopback permitted; old17 sandbox failures are not product defects. All hardware outcomes stay pending. Coordination suite30 tests; plan67 cards/all21 lane-pair overlaps zero. Q001–3 physical/GUI, Q004 firmware diagnostic delivery, Q005 optional route registration, Q006 client diagnostics, Q007 camera boot, Q008 timing projection, Q009 config client exposure, Q010 legacy mapping migration.
+
+## Latest queue update
+
+T07a accepted source4b477d1c912325e481f43e08f2a7349da9b3f21a/base307726f98da4fcb313e3c2361a3f8248f13b2145; mergeb4c244e2979a8910111a8d7478812f9acf6df378. Independent1223tests/16warnings151.49s/all12/ownership9 pass; proof T07a.json. Root session87728 complete. Remove/release tree next. T21d full author checks finishing; root code/docs reviewed including scoped assigned cancellation and native ResetBarrier. T20b91 focused pass, full gates running. T12b remains95b09a4 blocked. Coordination30 passed17.931s (session5266 done).
