@@ -22,3 +22,35 @@ Proposed by REQ-T02j-3 after early integrator review: canonical `state`, `imu`,
 `tof:0`, `tof:1`, `tof:2` Stamp streams preserve independent acquisition counters
 and the established A/B/C slot mapping. Shared `tof` would collide in the frozen
 (robot, boot, stream, acquisition_id) observation key. No new metadata is inferred.
+
+## T02j-D3 — One bounded vocabulary in both languages (2026-09-30)
+
+Proposed for acceptance. Retain the existing Python Revision/Ok/Error identities
+and add common values under the same module, with native equivalents in namespace
+protocol. Feature modules own the closed tagged request/event vocabulary and
+inert callback defaults. Explicit BootIdentity represents pre-session diagnostic
+identity without weakening connected Identity. Distinct stream labels follow
+resolved REQ-T02j-3/D070. No parser, domain binding, negotiation, clocks, grants or
+configuration activation is introduced by these values.
+
+## T02j-D4 — Whole-frame budgets and atomic publication (2026-09-30)
+
+Proposed for acceptance. Eight-value reply/action caps also enforce 4096 total
+encoded bytes including envelope and metadata. Native publication validates all
+items before modifying output and uses caller-owned fixed value storage; Python
+publishes an immutable tuple only after complete validation. A size check is not
+an encoder, a wire send, or evidence of durable activation. Covariance validation
+retains original symmetry/signs and exponent-scaled correlations rather than
+normalizing away small finite values; paired tests cover extreme and singular
+matrices against an exact rational oracle.
+
+## T02j-D5 — Borrowed native values are not owned payload copies (2026-09-30)
+
+Proposed for acceptance. Native byte/string/array/frame/event views remain borrowed
+through the immediate synchronous consumer, backed by caller storage or retained
+owner storage; callbacks cannot return pointers into expired stack locals.
+Asynchronous/queued/drain execution in T02k/T02l must copy backing content within
+its own bounded storage before suspending. A FeatureReplyBuffer or Disposition
+struct copy does not extend pointee lifetime. SOURCE-MAP documents this explicitly
+for later bindings. Native Result retains bounded UTF-8 redacted detail and no
+allocation; default handlers leave output parameters untouched.

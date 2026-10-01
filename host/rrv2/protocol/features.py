@@ -31,7 +31,7 @@ class ConfigRequest:
     offset: int = 0; data: bytes = b''
     def __post_init__(self):
         require(type(self.meta) is RequestMeta); uint(self.transaction_id, 64)
-        require(self.transaction_id != 0 and self.action in ('begin', 'chunk', 'commit', 'abort'))
+        require(self.transaction_id != 0 and type(self.action) is str and self.action in ('begin', 'chunk', 'commit', 'abort'))
         uint(self.total_bytes, 32); uint(self.schema_version, 32); uint(self.offset, 32)
         hash_value(self.hash); octets(self.data, 4051)
         require((1 <= self.total_bytes <= 65536 and self.schema_version == 1) if self.action == 'begin'
@@ -46,7 +46,7 @@ class AuthorityRequest:
     meta: RequestMeta; action: str; owner_id: int; authority_epoch: int
     config_epoch: int; lease_ms: int; active_hash: bytes
     def __post_init__(self):
-        require(type(self.meta) is RequestMeta and self.action in ('acquire', 'renew', 'release'))
+        require(type(self.meta) is RequestMeta and type(self.action) is str and self.action in ('acquire', 'renew', 'release'))
         uint(self.owner_id, 64); uint(self.authority_epoch, 64); uint(self.config_epoch, 32); uint(self.lease_ms, 16)
         hash_value(self.active_hash); require(self.owner_id != 0 and self.config_epoch != 0)
         require((self.authority_epoch == 0) == (self.action == 'acquire'))
@@ -58,7 +58,7 @@ class MotionRequest:
     config_epoch: int; observed_state_id: int; active_hash: bytes
     left: int = 0; right: int = 0; lease_ms: int = 0; demand: bool = False
     def __post_init__(self):
-        require(type(self.meta) is RequestMeta and self.opcode in ('welcome', 'drive', 'drive_speed', 'stop', 'sensors'))
+        require(type(self.meta) is RequestMeta and type(self.opcode) is str and self.opcode in ('welcome', 'drive', 'drive_speed', 'stop', 'sensors'))
         for value in (self.owner_id, self.authority_epoch, self.observed_state_id): uint(value, 64)
         uint(self.config_epoch, 32); uint(self.lease_ms, 16); hash_value(self.active_hash)
         sint(self.left, 16 if self.opcode == 'drive_speed' else 8); sint(self.right, 16 if self.opcode == 'drive_speed' else 8)
@@ -72,7 +72,7 @@ class WireReservation:
     meta: RequestMeta; action: str; coordinator_epoch: int; grant_id: int
     owner_id: int; expires_us: int; path_id: str; zones: tuple[str, ...]
     def __post_init__(self):
-        require(type(self.meta) is RequestMeta and self.action in ('request', 'grant', 'release', 'deny'))
+        require(type(self.meta) is RequestMeta and type(self.action) is str and self.action in ('request', 'grant', 'release', 'deny'))
         for value in (self.coordinator_epoch, self.grant_id, self.owner_id, self.expires_us): uint(value, 64)
         require(self.coordinator_epoch != 0 and self.owner_id != 0); identifier(self.path_id)
         zones = collection(self.zones, 16)
@@ -97,7 +97,7 @@ class ConfigResult:
         uint(self.transaction_id, 64); uint(self.result, 8); hash_value(self.requested_hash)
         require(self.transaction_id != 0 and self.result <= 8)
         # This record conveys the owner's result; construction performs no persistence.
-        require(self.result != 0 or (self.revision.config_epoch != 0 and self.revision.active_hash == self.requested_hash))
+        require(self.result != 0 or (self.revision.config_epoch != 0 and self.revision.active_hash != ZERO_HASH and self.revision.active_hash == self.requested_hash))
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,10 +120,10 @@ class StateSample:
 class Sample:
     stamp: Stamp; sensor_id: int; kind: str; payload: bytes
     def __post_init__(self):
-        require(type(self.stamp) is Stamp and self.kind in ('state', 'tof', 'imu')); uint(self.sensor_id, 8)
+        require(type(self.stamp) is Stamp and type(self.kind) is str and self.kind in ('state', 'tof', 'imu')); uint(self.sensor_id, 8)
         require(self.sensor_id < 3 if self.kind == 'tof' else self.sensor_id == 0)
-        require(self.stamp.stream == self.kind); octets(self.payload, 4096)
-        require(len(self.payload) == 20 if self.kind == 'state' else len(self.payload) == 45 if self.kind == 'imu' else len(self.payload) > 0)
+        require(self.stamp.stream == (f'tof:{self.sensor_id}' if self.kind == 'tof' else self.kind)); octets(self.payload, 4096)
+        require(len(self.payload) == 20 if self.kind == 'state' else len(self.payload) == 45 if self.kind == 'imu' else len(self.payload) > 0 and self.payload[0] == self.sensor_id)
 
 
 def positive_semidefinite(m):
@@ -158,7 +158,7 @@ class Estimate:
     covariance: tuple[float, ...]; status: str
     def __post_init__(self):
         require(type(self.stamp) is Stamp and type(self.pose) is Pose2 and type(self.velocity) is Velocity)
-        uint(self.odom_epoch, 64); require(self.status in ('ready', 'gap', 'uncertain', 'unconfigured'))
+        uint(self.odom_epoch, 64); require(type(self.status) is str and self.status in ('ready', 'gap', 'uncertain', 'unconfigured'))
         values = collection(self.covariance, 9); require(len(values) == 9)
         for value in values: finite(value)
         require(positive_semidefinite(values))
@@ -228,7 +228,7 @@ class FeatureReplyBuffer:
 class Action:
     kind: str; frame: Frame | None = field(default=None, repr=False); event: FeatureEvent | None = None
     def __post_init__(self):
-        require(self.kind in ('send', 'stop', 'defer_start', 'resume_start', 'set_version', 'close', 'deliver'))
+        require(type(self.kind) is str and self.kind in ('send', 'stop', 'defer_start', 'resume_start', 'set_version', 'close', 'deliver'))
         require((self.frame is not None) == (self.kind in ('send', 'set_version')))
         require((self.event is not None) == (self.kind == 'deliver'))
         if self.frame is not None:
@@ -245,7 +245,7 @@ class Action:
 class Disposition:
     mode: str = 'legacy'; actions: tuple[Action, ...] = (); dispatch_legacy: bool = True
     def __post_init__(self):
-        require(self.mode in ('legacy', 'negotiating', 'active', 'closed') and type(self.dispatch_legacy) is bool)
+        require(type(self.mode) is str and self.mode in ('legacy', 'negotiating', 'active', 'closed') and type(self.dispatch_legacy) is bool)
         actions = collection(self.actions, 8); require(all(type(a) is Action for a in actions))
         require(sum(a.encoded_bytes for a in actions) <= 4096); object.__setattr__(self, 'actions', actions)
 

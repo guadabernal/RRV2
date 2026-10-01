@@ -1,13 +1,34 @@
 #pragma once
 // In-process values only. Views borrow for one callback; asynchronous owners copy.
+// Validate wider/signed inputs before narrowing into these fixed-width fields.
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
 #include <math.h>
 namespace protocol {
 enum class Code : uint8_t { ok, invalid, unsupported, unauthorized, stale, busy, full, not_ready, closed, failed, conflict, timeout };
-struct Result { Code code; bool ok() const { return code == Code::ok; } };
-inline bool valid(Result v) { return v.code <= Code::timeout; }
+struct Text { const char *data; size_t size; }; // Redacted UTF-8, at most 256 bytes.
+inline bool valid(Text text) {
+  if (text.size > 256 || (text.size && !text.data)) return false;
+  for (size_t i = 0; i < text.size;) {
+    uint32_t c = uint8_t(text.data[i++]); if (c < 128) continue;
+    unsigned trailing; uint32_t minimum;
+    if (c >= 0xc2 && c <= 0xdf) { trailing=1; minimum=0x80; c &= 0x1f; }
+    else if (c >= 0xe0 && c <= 0xef) { trailing=2; minimum=0x800; c &= 0xf; }
+    else if (c >= 0xf0 && c <= 0xf4) { trailing=3; minimum=0x10000; c &= 7; }
+    else return false;
+    if (trailing > text.size-i) return false;
+    while (trailing--) { uint8_t next=uint8_t(text.data[i++]); if ((next & 0xc0) != 0x80) return false; c=(c<<6)|(next&0x3f); }
+    if (c < minimum || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) return false;
+  }
+  return true;
+}
+struct Result {
+  Code code; Text detail;
+  Result(Code value, Text text = {nullptr,0}) : code(value), detail(text) {}
+  bool ok() const { return code == Code::ok; }
+};
+inline bool valid(Result v) { return v.code <= Code::timeout && valid(v.detail) && (v.code != Code::ok || !v.detail.size); }
 template<class T> struct Optional { bool present; T value; };
 struct Bytes { const uint8_t *data; size_t size; };
 struct Id { const char *data; size_t size; };

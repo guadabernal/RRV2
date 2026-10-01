@@ -607,3 +607,74 @@ these hooks, atomic rejection, exact u64s, bounded ownership, credential omissio
 subscriber faults, partial-start cleanup and delayed recorder drain. Existing
 extraction characterizations remain unchanged. Builds/simulation do not establish
 physical stopping, calibration, radio or hardware outcomes.
+
+## T02j dormant common and feature vocabulary
+
+`host/rrv2/protocol/types.py` extends the existing Revision/Result/JSON module with
+shared identities, Stamp, Pose2, Velocity and Submit. Existing Revision/Ok/Error
+class identities stay unchanged. BootIdentity explicitly represents diagnostic
+robot/boot identity before a connection; LegacyIdentity has no boot field.
+`include/protocol/types.h` supplies namespace `protocol` equivalents, optional
+fields, bounded borrowed byte/ASCII-ID/UTF-8-text views and Result status/detail
+with typed output parameters. Native callers range-check wider/signed values
+before narrowing to fixed-width fields and call validators at publication.
+Neither language generates clocks, acquisitions, calibration, boot IDs or grants.
+
+`rrv2.protocol.features` and `include/protocol/features.h` define the closed
+config/authority/motion/reservation requests, command/config results, diagnostic
+Event/Metric, Sample/Estimate, SampleStamp/StateSample, FeatureHooks, Action and
+Disposition. Python records are frozen and detach collection inputs; byte payloads
+must already be immutable bytes. Request subtype-unused fields are zero/empty;
+invalid identities, tags, bounds and nonfinite typed numeric values are rejected.
+Estimate covariance checks preserve original symmetry/diagonal signs and use
+exponent-scaled correlations, avoiding loss of small covariance components under
+a global normalization. Native aggregates expose corresponding `valid(...)`
+checks; typed event size/publication checks reject invalid union tags.
+
+Sample stream labels are `state`, `imu`, `tof:0`, `tof:1`, `tof:2` (D070).
+STATE/IMU use sensor zero; ToF labels and the leading legacy payload sensor byte
+must agree with the fixed A/B/C slot index. STATE and IMU retain exact legacy
+20/45-byte body sizes; the original payload bytes remain intact. Full ranging/IMU
+body parsing stays with the future protocol codec, not this in-process vocabulary.
+Equal acquisition IDs across different ToFs remain distinct observation keys.
+Unknown acquisition time/revision and pre-session diagnostics can remain explicit
+local values; they cannot be admitted as complete v2 reply frames.
+
+`FeatureReplyBuffer` and `Disposition` cap publication at eight entries and 4096
+combined encoded bytes, counting the v1/v2 envelope plus all measurement/event
+prefixes. Python constructs immutable tuples; native `publish` validates the
+complete input before copying any record or updating count/used_bytes. Failure
+leaves existing storage unchanged, including when a later item fails. Native
+buffers have eight caller-owned value slots and no dynamic allocation or hidden
+payload arrays. `event_size` / `encodedSize` calculate sizes only; no new wire
+encoder or negotiation is activated. A successful config result requires a
+nonzero epoch/hash matching the requested hash, but only the eventual owner can
+prove persistence; constructing a value or accepting a buffer is not that proof.
+
+**Native view lifetime:** publication copies records, not backing bytes behind
+Sample.payload, Id/zones, diagnostic metrics, Text, or Action.frame/event pointers.
+Inputs borrow only for the synchronous callback. Returned records must use
+caller-provided or owner-retained backing storage that remains alive and stable
+until the immediate synchronous consumer copies/encodes it; producer stack
+locals cannot back returned views. Borrowed output storage must not be reused
+prematurely. T02k/T02l must make bounded owned copies before any deferral, await,
+queued send or drain barrier; copying the record struct alone is insufficient.
+The current scaffolding neither enqueues views nor claims deep native ownership.
+
+FeatureHooks defaults return unsupported/absent without changing caller outputs.
+Action hides its potentially credential-bearing Frame from Python repr; policy
+executors still must keep sealed bytes private. The native header shields the
+legacy codec dependency from Arduino's DISABLED macro and restores the caller's
+macro afterward. These are inert vocabulary modules, not domain/transport hooks:
+T02k binds the real host policies/routing, T02l binds native policies/routing and
+exact acquisition lookup, and T21b later activates negotiation. T02g must still
+verify actual caller reachability; these declarations alone do not satisfy it.
+
+`host/tests/foundation/test_protocol_feature_values.py` and separately compiled
+`protocol_feature_values.cpp` cover bounds, subtype fields, immutable detachment,
+cyclic/invalid inputs, exact u64 values, diagnostic pre-session identity, per-ToF
+keys, frame-size budgets, all-or-nothing publication, unsupported defaults,
+UTF-8 and include-order hazards. Native operator-new traps and fixed-size assertions
+verify allocation-free values; paired extreme/singular covariance cases and a
+deterministic exact rational oracle check numerical boundary parity. Firmware
+compilation and fake-value tests establish no physical result.

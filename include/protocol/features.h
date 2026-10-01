@@ -1,6 +1,14 @@
 #pragma once
 #include "protocol/types.h"
+// Arduino's DISABLED macro must not rewrite the legacy codec enum dependency.
+#ifdef DISABLED
+#pragma push_macro("DISABLED")
+#undef DISABLED
 #include "protocol/contracts.h"
+#pragma pop_macro("DISABLED")
+#else
+#include "protocol/contracts.h"
+#endif
 namespace protocol {
 struct RequestMeta { Identity identity; uint32_t command_seq; };
 inline bool valid(const RequestMeta &v) { return valid(v.identity); }
@@ -48,7 +56,7 @@ inline bool valid(const FeatureRequest &v) {
 struct CommandResult { RequestMeta meta; uint8_t result; };
 struct ConfigResult { RequestMeta meta; uint64_t transaction_id; uint8_t result; Revision revision; Hash requested_hash; };
 inline bool valid(const CommandResult &v) { return valid(v.meta); }
-inline bool valid(const ConfigResult &v) { return valid(v.meta) && v.transaction_id && v.result <= 8 && (v.result || (v.revision.config_epoch && equal(v.revision.active_hash, v.requested_hash))); }
+inline bool valid(const ConfigResult &v) { return valid(v.meta) && v.transaction_id && v.result <= 8 && (v.result || (v.revision.config_epoch && !zero(v.revision.active_hash) && equal(v.revision.active_hash, v.requested_hash))); }
 struct SampleStamp { uint64_t acquisition_id, acquired_us; Revision revision; };
 struct StateSample { int32_t encoder_left, encoder_right, pwm_left, pwm_right; SampleStamp stamp; };
 inline bool valid(const SampleStamp &v) { return v.acquisition_id != 0; }
@@ -57,8 +65,10 @@ enum class SampleKind : uint8_t { state, tof, imu };
 struct Sample { Stamp stamp; uint8_t sensor_id; SampleKind kind; Bytes payload; };
 inline bool valid(const Sample &v) {
   if (!valid(v.stamp) || !valid(v.payload) || v.kind > SampleKind::imu) return false;
-  const Id name = v.kind == SampleKind::state ? Id{"state", 5} : v.kind == SampleKind::tof ? Id{"tof", 3} : Id{"imu", 3};
-  return equal(v.stamp.stream, name) && (v.kind == SampleKind::tof ? v.sensor_id < 3 && v.payload.size :
+  const char *tof[] = {"tof:0", "tof:1", "tof:2"};
+  if (v.kind == SampleKind::tof && v.sensor_id >= 3) return false;
+  const Id name = v.kind == SampleKind::state ? Id{"state", 5} : v.kind == SampleKind::tof ? Id{tof[v.sensor_id], 5} : Id{"imu", 3};
+  return equal(v.stamp.stream, name) && (v.kind == SampleKind::tof ? v.sensor_id < 3 && v.payload.size && v.payload.data[0] == v.sensor_id :
     !v.sensor_id && v.payload.size == (v.kind == SampleKind::state ? 20u : 45u));
 }
 enum class EstimateStatus : uint8_t { ready, gap, uncertain, unconfigured };
