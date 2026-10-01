@@ -17,6 +17,11 @@ ARDUINO = r'''
 #include <vector>
 #include <string>
 #define OUTPUT 1
+struct portMUX_TYPE { int held=0; };
+#define portMUX_INITIALIZER_UNLOCKED {}
+inline int &criticalDepth() { static int value=0; return value; }
+inline void portENTER_CRITICAL(portMUX_TYPE *mux) { assert(!mux->held); ++mux->held; ++criticalDepth(); }
+inline void portEXIT_CRITICAL(portMUX_TYPE *mux) { assert(mux->held==1); --mux->held; --criticalDepth(); }
 #define INPUT_PULLUP 2
 #define OUTPUT_OPEN_DRAIN 3
 #define HIGH 1

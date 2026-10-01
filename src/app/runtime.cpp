@@ -22,6 +22,14 @@
 #include "protocol/session.h"
 #endif
 
+#ifdef RRV2_SENSOR_COMMAND_QUEUE_API
+#include <type_traits>
+static_assert(RRV2_SENSOR_COMMAND_QUEUE_API == 0 || RRV2_SENSOR_COMMAND_QUEUE_API == 1,
+              "RRV2_SENSOR_COMMAND_QUEUE_API must be0 or1");
+static_assert(std::is_same<decltype(RRV2_SENSOR_COMMAND_QUEUE_API), int>::value,
+              "RRV2_SENSOR_COMMAND_QUEUE_API must be an integer declaration");
+#endif
+
 namespace app {
 #if RRV2_PROTOCOL_MODE
 static protocol::NegotiatedState protocolState;
@@ -74,6 +82,9 @@ void setup() {
   usb::logf("boot: RRV2 fw (VL53L5CX + interface), protocol v%d", 1);
 
   sensors::bind({usb::logf, usb::ack, usb::printBanner, usb::sendFrame, usb::captureFrameLed});
+#if defined(RRV2_SENSOR_COMMAND_QUEUE_API) && RRV2_SENSOR_COMMAND_QUEUE_API == 1
+  usb::bindSensorCommands({sensors::submitUsbCommand, sensors::takeUsbReply});
+#endif
   sensors::begin();
 
 #if CAMERA_OV

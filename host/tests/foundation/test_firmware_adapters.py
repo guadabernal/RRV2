@@ -31,6 +31,11 @@ ARDUINO = r'''
 #include <string>
 class Print;
 #define OUTPUT 1
+struct portMUX_TYPE { int held=0; };
+#define portMUX_INITIALIZER_UNLOCKED {}
+inline int &criticalDepth() { static int value=0; return value; }
+inline void portENTER_CRITICAL(portMUX_TYPE *mux) { assert(!mux->held); ++mux->held; ++criticalDepth(); }
+inline void portEXIT_CRITICAL(portMUX_TYPE *mux) { assert(mux->held==1); --mux->held; --criticalDepth(); }
 #define LOW 0
 #define HIGH 1
 extern uint32_t nowMs;
