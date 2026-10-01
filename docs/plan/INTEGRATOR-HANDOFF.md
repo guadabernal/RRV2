@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-38 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a and T05b. T21d supplemental M1, M2, M3, M4, M5 and M6 are also independently accepted. Canonical decisions through D261; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+38 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a and T05b. T21d supplemental M1, M2, M3, M4, M5 and M6 are also independently accepted. Canonical decisions through D262; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -84,3 +84,7 @@ Corrected expiry reconciliation stays in one captured task with50ms→1s capped 
 ## Latest assignment
 
 T05b acceptance committed0f78c66, tree removed/lease released. T11a helper-created from0f78c66 and assigned worker_t19a after this publication; no startup repetition. T08b still preparing exact request; no root gate active.
+
+## T08b exact request routed to M7
+
+T08b requestfd8c318b8abd54f482a553ed7a2c1c491620b67d is BLOCKED/QUIESCENT, no product edits/processes. Main mirrors complete card plus exact query/irreversible once-only cleanup clarification. Existing T21d M7 assigned exact runtime/server.py, transport/server.py hook declarations+publicconnection_generation only, interface doc, newprovider tests and exact test_fleet quick-reconnect selector. No control/mapping implementation edit; T11a independent. ArchiveT21d-M6.json preserves priorproof. Next attach fullymerged task/T21d branch, ff-onlymain, reservecontractslease/startlocalcard and dispatchworker_t03b. Do not resume T08b until acceptedproviderSHA. No rootgate active.

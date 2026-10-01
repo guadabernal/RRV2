@@ -291,7 +291,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T07a | network | done | `task/T07a` | T06b, T21b |
 | T07b | network | done | `task/T07b` | T07a, T21d, T05a, T12b |
 | T08a | network | done | `task/T08a` | T07b |
-| T08b | network | in-progress | `task/T08b` | T08a |
+| T08b | network | blocked | `task/T08b` | T08a |
 | T09a | network | todo | `task/T09a` | T08b |
 | T09b | network | todo | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
@@ -446,3 +446,5 @@ T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T
 | T21d | M6 | done | Exact REQ-T08a-1 additive public SDK disconnect fake; T08a quiescent, T05b concurrent in disjoint owned files. |
 
 Exact serialized exception: T05b may migrate only the two requested pending-reset branches and strict declaration expectation tests in mapping/test_time_frames.py (REQ-T05b-3). T12b→T07b→T05b prevents concurrent ownership; no other mapping work is granted.
+
+| T21d | M7 | in-progress | Exact REQ-T08b-1 recovery hooks/retained-generation query/shared reconnect fixture; T08b quiescent, T11a concurrent in disjoint control logic. |
