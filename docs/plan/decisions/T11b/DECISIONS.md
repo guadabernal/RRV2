@@ -3,3 +3,9 @@
 Append-only task-local inbox. No implementation decisions recorded yet.
 
 Use `date | ID | decision | rationale | affected contracts | status`. The integrator alone appends accepted entries, with task/commit provenance, to `docs/plan/DECISIONS.md`. Never edit another task's inbox or the canonical log from this task branch.
+
+2026-10-01 | T11b-P1 | Proposed: local acquisition metadata must exist independently of optional fleet Stamp and applied canonical revision; a driver-applied local configuration generation is distinct from the USB reporting mirror/control active hash. | Offline sensing precedes authenticated fleet identity, and current native control configuration is not a validated sensor projection. | contracts/interfaces/sensors.md, REQ-T11b-1 | Pending provider/integrator acceptance; no implementation.
+
+2026-10-01 | T11b-P2 | Proposed: activate one acquisition owner only after optional bounded USB command/reply dispatch exists; retain legacy fallback only before activation. Keep ACK after applied readback, and driver work separate from loop-owned sends. | Direct USB driver calls and acquisition LED callback side effects prevent safe worker activation under current wiring. | include/protocol/usb.h, src/protocol/usb.cpp, src/app/runtime.cpp, REQ-T11b-2 | Pending provider/integrator acceptance; no implementation.
+
+2026-10-01 | T11b-P3 | Proposed: migrate only explicit asynchronous worker expectations using the real public declaration, retaining byte/config/demand/expiry assertions and old absent-declaration behavior. Never kill a live bus owner and concurrently rebuild its bus. | Current shared/prior same-lane fixtures intentionally characterize synchronous driver work and forced bring-up task deletion. | REQ-T11b-2/3 | Pending exact grant/provider; no assertion edits performed.
