@@ -4,21 +4,17 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-39 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b and T11a. T21d supplemental M1, M2, M3, M4, M5, M6, M7, M8 and M9 are also independently accepted. Canonical decisions through D284; QUESTIONS Q001–Q013. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+40 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a, T05b T11a and T08b. T21d supplemental M1, M2, M3, M4, M5, M6, M7, M8 and M9 are also independently accepted. Canonical decisions through D289; QUESTIONS Q001–Q013. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-39/67 cards accepted. T21d M9 accepted merged8d67cc4452aea4a7cc3f5a6125f855c092fe93d, sourceee831f0eccb30bdec077ba56fc359c741387ebbe, testedmain5e16f620eebb59cddc079799e8c574dfc0ffbec6; rootgate10884 exact2160/16warnings344.66s/all12/ownership4 stableclean. All4files byte-identical cleanrebase. Prior M8 proofs archived; currentT21d.json=M9, opt-in file retains explicitly M8 proof. D001–D284/Q001–Q013. No rootgate or submitted correction quota pending.
+40/67 cards accepted. T08b accepted mergef1b5f9ccc81b54c2dace6ce38005150a70032abc, source40a324038fccbe0533e0b5b18d84a2c70ee32337, testedmaina82ceda674f9db703d033a979bc4f84e6d7988ed; rootgate56717 exact2197/16warnings341.29s/all12/ownership5 stableclean. Rebase preserved all5 filesbyte-identical authoredreview15fdf5d. No newoptin/nativechange; no submittedcorrectionquota. Commitacceptance, remove/releaseT08b, then startdependency-readyT09a with worker_t06a.
 
-Next commit acceptance, remove/releaseT21d (retainbranch), rebase retainedT11b on acceptance main. Inspect expected card-only conflicts preserving full main mirroredhandsoff/REQ4resolution and product/test/inbox bytes against328945508090437dae6b577c5f88950217a3c219; resume worker_t19a actualT11b. No startup repetition.
+T21d M9 accepted d8d67cc4452aea4a7cc3f5a6125f855c092fe93d, acceptance755385b;2160/all12/ownership4. Contracts tree removed/lease released; branch retained. T11b worker_t19a now BLOCKED/QUIESCENT4add8bc441a9f42d7118769c62b373d984a272ab (maincardstillin-progress untilnextcoordination): root found B/C reads consume A's LEDtransition/requestblink. Exact REQ5 asks side-effect-free commandedLedDuty() cache accessor, fiveproviderpaths in itscard.11ownedpathWIP retained,41focused/30coord/ownership11 pass; nofull/buildclaim, multipleactualdriver/snapshot/demand auditsunfinished. Newglobalgeneration must fence queuedpre-boundaryIMU by actualacquisitiontime; ownedfixpending. NextmirrorcompletequiescentT11bcard, routeexistingT21d M10 exactrequest, archiveM9proof, reattach/reserve/startcontracts worker_t03b. No newcards. T09a and M10 are disjoint.
 
-- worker_t06a T08b ACTIVE sourceaa2afdffb0a48961d522ed1555898716ae923eba, exactfinalhost running/all12+coord30+ownership4 passed. Root review found no remaining blocker after candidate stopped receipt correction and safe encoded legacy→v2 STOP compatibility. Author initial12failed/2170passed then1failed/2183passed development runs preserved; one superseded run interrupted for added negative tests, no claimedpass or independentquota. Final37owned/66networkpolicy tests pass. Await completeauthorhandoff+QUIESCENCE, then rebase/rootgate all12+ownership, merge only exact reviewedsource.
-- worker_t19a T11b QUIESCENT3289455 incomplete9path draft; REQ4 nowresolved on main, statein-progress forresume afterrebase. Snapshot/worker/commands draft retained, actual drivers/timing/failure/concurrency/demand tests unfinished. No hardwareproof; Q013 calibratedprojection/stoppedproof remains absent/NOT_READY. Temporary readonlyT08breview complete/quiescent.
-- worker_t03b M9 complete/quiescent; available aftercleanup for future exactcontracts request.
-
-At most3children+root, no newcards/push/secrets/hardware. Continue until nothing runnable; network/camera/teleop dependencies first.
+Canonical D001–D289/Q001–Q013; no rootgate. Atmost3children+root; continueuntilnothingrunnable, network/camera/teleop priorities. No pushes/secrets/hardware; physicalpending.
 
 ## Recent acceptance and request provenance
 

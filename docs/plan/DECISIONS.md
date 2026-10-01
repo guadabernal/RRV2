@@ -524,3 +524,11 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D283 (REQ-T11b-4): Complete only the existing public IMURST SDK fake collaborators through T21d M9; additive observable hold calls and configured INT readback preserve legacy fixtures without claiming real reset, task ownership or acquisition proof.
 
 - D284 (T21d-M9-D1, merged8d67cc4452aea4a7cc3f5a6125f855c092fe93d): Add only observable existing IMU hold/intLevel fake symbols with main-loop and task signature/call tests. They leave samples, time, tasks, queues and bus state unchanged; actual reset/readback and worker ownership remain consumer evidence.
+
+## Accepted T08b decisions (source40a324038fccbe0533e0b5b18d84a2c70ee32337; mergef1b5f9ccc81b54c2dace6ce38005150a70032abc)
+
+- D285 (T08b-D5): An active-v2 replacement must finish an isolated public-policy stopped handshake within5s, before owner effects. One candidate per robot and a global eight-handler/retirement budget bound work; v1 active duplicates stay rejected and initial preparation stays compatible. Shared-token membership is not unique device identity.
+- D286 (T08b-D6): Retirement immediately fences old work, joins receive callbacks and maintenance, performs one captured owner cleanup, then joins the old finalizer before publishing. A5s candidate timeout does not cancel uncooperative cleanup; retain its slot until settled and never resurrect retired authority.
+- D287 (T08b-D6/D9): Only the captured cleanup task may issue the existing raw canonical best-effort STOP, without an assigned callback. Recheck exact input/encoded identity, sequence, credentials and zero control fields after asynchronous encoding; preserve a safe canonical selected-v2 conversion, rejecting other sends.
+- D288 (T08b-D7/D9): Nonzero host U64 generations never wrap. Historical boot requires completed active_identity, not offer/select. Recovery retains HELLO receipt, link liveness retains the final accepted packet receipt, and350ms stopped proof uses original STATE receipt, never delayed callback completion.
+- D289 (T08b-D2/D5): Reconnects construct fresh owners with no positive pose/map/configuration/mission/manual carry or automatic redrive. Preserve actual sticky negative displacement quality; same boot or uptime ordering is not continuity proof.

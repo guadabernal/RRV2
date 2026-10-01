@@ -1,6 +1,6 @@
 # T08b – Replace authenticated stale host sessions safely
 
-Status: review | Lane: network | Branch: task/T08b
+Status: done | Lane: network | Branch: task/T08b
 Depends on: T08a
 Original task: 8
 
@@ -162,3 +162,13 @@ Accepted provider main merge `230ec364523f0816a40a5f973f86c886813d03d3` (T21d M8
 - Development history, not final evidence: `/tmp/T08b-full-host.log` completed **2170 passed/12 failed** on earlier code (initial preparation/recovery misuse, missing legacy cleanup STOP and associated extra initial records); those owned defects were fixed. `/tmp/T08b-final-host.log` completed **2183 passed/1 failed** (the subsequently fixed legal v2 STOP encoding adapter). `/tmp/T08b-final-accepted-source-host.log` was intentionally interrupted after967 passes to include required new negative tests; it is **superseded, not a full pass**. Earlier owned setup errors and the interrupted focused run were corrected; `/tmp/T08b-stop-focus.log` contains interleaved output from that superseded focused run and is not final evidence. No failed shared assertion was edited/waived, and no submitted integrator failure quota was consumed.
 - Branch state: `/Users/gbernal/dev/RRV2-T08b`, `task/T08b`, accepted rebase base `f3445ca626f20b273292ef817bdd91e92bc4ea03`, resume commit `d940b4c18fdf3587d7e38cca00167873b27b1e70`. Final implementation source **`aa2afdffb0a48961d522ed1555898716ae923eba`**; source predecessors `77e2196c0945d0caeb305c56733ba4d5cab4c83f`, `a4cb54f9f7d80189f64fbf1d6c4000b2abdf499e`, `1d073eacaa016d2a35d6320a0280885fdf2c0d1d`. This final handoff commit changes only the owned card. REQ1 resolved by `a98967ebd51fae8b85f3c8acb2ac0785b33b1828`; REQ2 resolved by `230ec364523f0816a40a5f973f86c886813d03d3`. No outstanding requests, dirty/untracked intended files or task-owned running processes after final commit. **REVIEW / QUIESCENT**.
 - Review-card verification: ownership PASS5 paths; diff check PASS. Plan validator reports only `ROADMAP/card metadata mismatch: T08b` after local status advanced to review (`/tmp/T08b-review-plan.log`); prior final-source in-progress validation passed, and this expected synchronization difference is for the integrator.
+
+## Integrator acceptance
+
+- Accepted source `40a324038fccbe0533e0b5b18d84a2c70ee32337`; tested main `a82ceda674f9db703d033a979bc4f84e6d7988ed`; merge `f1b5f9ccc81b54c2dace6ce38005150a70032abc`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T08b.json`. Physical evidence remains pending where applicable.
+
+### Independent acceptance summary
+
+Accepted merge `f1b5f9ccc81b54c2dace6ce38005150a70032abc`, source `40a324038fccbe0533e0b5b18d84a2c70ee32337`, tested main `a82ceda674f9db703d033a979bc4f84e6d7988ed`. Rootgate56717 exact2197 tests/16warnings341.29s, all12 firmware builds/ownership5 passed with clean stable refs. Clean rebase preserved all5 submitted files byte-identical author15fdf5de7ccbf4a065b5c6c4f1bde7f3ff2dcb9d; M9 contributes2tests beyond author2195. Source/acceptance review complete; no submitted correction quota. No native changes or new opt-in/physical evidence claim. All required candidate/retirement/provenance races pass; future positive continuity requires new explicit evidence, never inferred from uptime.

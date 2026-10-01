@@ -1,6 +1,6 @@
 # T09a – Implement firmware message-aware outgoing queues
 
-Status: todo | Lane: network | Branch: task/T09a
+Status: ready | Lane: network | Branch: task/T09a
 Depends on: T08b
 Original task: 9
 
