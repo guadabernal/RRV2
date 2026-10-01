@@ -1,6 +1,6 @@
 # T07a – Separate firmware transport and command deadlines
 
-Status: blocked | Lane: network | Branch: task/T07a
+Status: in-progress | Lane: network | Branch: task/T07a
 Depends on: T06b, T21b
 Original task: 7
 
@@ -79,3 +79,7 @@ Session boundary:
 - Next: Resolve REQ-T07a-1 exact fixture grant, then implement bounded timers and fake-clock acceptance in this same card. Proposed defaults are 5000 ms connect/independent handshake/no-send-progress and 10000 ms peer silence; discuss projection semantics before changing any shared configuration contract.
 - Gotchas: JSON examples use 1000 ms write timeout, while native PolicyConfig currently exposes only connect_timeout_ms; do not silently claim active write/idle configuration projection. Any valid inbound activity must remain separate from motion leases/freshness. Partial bytes and rejected legacy authentication/replay must not refresh the peer timer. No secrets read, no hardware action.
 - Branch state: `task/T07a` in `/Users/gbernal/dev/RRV2-T07a`, base main `c42e71f333e4f273f14e2d35c5c9a750475b9c47`; last implementation commit: none (start coordination `71693ae359021731eab31374fc876e5d5066117e`). Request-only checkpoint; full pytest/build/coordination gates not yet run. Only own card intended changes; ignored isolated environment created. REQ-T07a-1 pending. Author will explicitly report quiescence with checkpoint SHA before metadata amendment.
+
+## Integrator provider resolution and resume
+
+REQ-T07a-1 resolved by T21c merge `4cbb85125a25d3e9c6b50d90708d63ead4655d7a` on main. Existing retained branch rebased on main4f20ec2; resume original full acceptance in this worktree. No new card or ownership expansion.
