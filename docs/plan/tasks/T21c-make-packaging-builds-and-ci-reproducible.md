@@ -1,6 +1,6 @@
 # T21c – Make packaging builds and CI reproducible
 
-Status: in-progress | Lane: contracts | Branch: task/T21c
+Status: review | Lane: contracts | Branch: task/T21c
 Depends on: T21b
 Original task: 21
 
@@ -74,12 +74,19 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T21c-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
-- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+- No pending outside-path requests. Provider work for REQ-T07a-1 is implemented in `019d177d096a162eff44c171990861c801257e40` under the main grant `cc771c1b0810ad93669452e36e817fa98683c4af`; marker-absent compatibility passes independently. Integrator records the eventual main merge SHA as resolution in retained T07a before its author resumes. T07a worktree was not edited during this assignment.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T21c` from main `cc771c1b0810ad93669452e36e817fa98683c4af` at `/Users/gbernal/dev/RRV2-T21c`. Start commit contains coordination only; no implementation yet.
+- Done: Added installable wheel/sdist and `rrv2-fleet` CLI while retaining legacy fleet wrappers; runtime base dependencies plus explicit UI/analysis/test/firmware groups; hashed `uv.lock` and generated requirements exports. Python 3.12 compatibility, Tk 8.6+ external prerequisite and Node 26.5.0 provisioning are documented. Wheels bundle byte-identical authoritative offline schemas; source/editable validation still uses repository contracts. Installed captures default to the current working directory, checkout defaults remain unchanged. CI pins action SHAs, Python/uv/Node/PlatformIO, uses non-operational credentials, runs loopback/full tests and all twelve build-only environments. Existing espressif32 7.0.1 / Arduino 2.0.17 / IDF 4.4.7 framework artifact and SparkFun 1.0.3 are pinned, not upgraded. Added exact marker-based shared timing fixture compatibility; all 22 legacy/default binding scenarios remain exercised.
+- Next: Integrator reviews, rebases and independently gates this branch, then merges. Resolve retained T07a request with that main merge SHA and resume its network implementation only after assignment; no T07a changes were folded into this provider.
+- Gotchas: Hosted GitHub CI has been configured but not remotely executed/pushed. Tk display and physical hardware outcomes remain pending; local smoke is simulated loopback only. The first full author run had `930 passed, 4 errors` because the T06b native-selection fixture reuses the harness prefix and its `-Werror` detected unused global deadline constants. Moving those constants into the original harness main fixed all four errors without changing the downstream test or assertions; focused 26 scenarios and final full suite pass. Plan validator reports only `ROADMAP/card metadata mismatch: T21c`, expected because branch review is ahead of main's scheduling metadata; integrator synchronizes it. No schema/wire validation semantics, firmware deadlines, control behavior, framework upgrade, private credentials or hardware operation changed.
+- Branch state: `task/T21c`, worktree `/Users/gbernal/dev/RRV2-T21c`, base main `cc771c1b0810ad93669452e36e817fa98683c4af`; last implementation commit `019d177d096a162eff44c171990861c801257e40`. This handoff is the only later intended change. All intended files committed; no dirty/untracked intended files or active task test/build process at submission; ignored `host/.venv` and `.pio` contain local dependencies/build output. Status review, not done. No unresolved requests.
+
+### Exact validation
+
+- Isolated environment: `uv venv --python 3.12 host/.venv` (via `UV_PROJECT_ENVIRONMENT=host/.venv uv sync --locked --python 3.12 --all-groups` creation), CPython 3.12.13; 50 locked packages installed including declared runtime/analysis/test/firmware dependencies. `uv lock --check` passes. `node --version` = `v26.5.0`.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` → **935 passed, 16 warnings in 125.98 s**, exit 0. Includes clean non-editable wheel installation outside source with locked runtime dependencies, valid/invalid schema checks, CLI and loopback start/close, no Tk/analysis imports, archive secret exclusion, byte-identical authoritative schemas and sdist-to-wheel content equality; all native sanitizer/stack/no-allocator checks remain active.
+- Private header absence confirmed with `test ! -e include/robot_local.h` without reading it. `RRV2_OTA_PASSWORD=rrv2-build-check-only PLATFORMIO_BUILD_FLAGS='-DRRV2_WIFI_SSID=\"rrv2-build-check\" -DRRV2_FLEET_TOKEN=\"00000000000000000000000000000000\" -DRRV2_OTA_PASSWORD=\"rrv2-build-check-only\"' host/.venv/bin/pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest` → **12 succeeded in 117.909 s**, exit 0, build only.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m unittest discover -s scripts/agent -p 'test_*.py'` → **30 passed** in 39.235 s. Plan validator caveat above is not reported as passed.
+- `scripts/agent/check-ownership.sh T21c` → **PASS, 13 changed paths within authoritative main Owns**. `git diff --check` passes; final status clean after handoff commit. No test/build session remains running.
