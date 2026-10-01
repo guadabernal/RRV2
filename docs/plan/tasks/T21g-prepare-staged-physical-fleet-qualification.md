@@ -78,3 +78,7 @@ Session boundary:
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Physical outcomes remain unvalidated; tooling and procedures only.
 - Branch state: `task/T21g` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+
+## Qualification context from Q016
+
+Include explicit pending physical loop/each acquisition-worker stack high-water and free/minimum heap measurements for board/IMU/camera/opt-in variants under simultaneous load and delayed-driver/configuration stress. Record exact source/config hashes, workload, peaks/margins and unknowns. Draft T13a6144B reserve and compiler frame totals exclude some prebuilt-library usage; never treat compilation as measured stack safety. Tooling/procedures/fake evidence only in this agent card; humans supply actual outcomes.

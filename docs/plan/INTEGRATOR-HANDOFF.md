@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and the a
 
 ## Accepted state
 
-42/67 cards accepted, including all16 foundation; T21d M1–M15 and T11b M1 supplemental maintenance are independently accepted. Canonical decisions D001–D323; QUESTIONS Q001–Q015. All67/original21/zero-overlap validation passes. Current primary product count does not double-count maintenance.
+42/67 cards accepted, including all16 foundation; T21d M1–M15 and T11b M1 supplemental maintenance are independently accepted. Canonical decisions D001–D324; QUESTIONS Q001–Q016. All67/original21/zero-overlap validation passes. Current primary product count does not double-count maintenance.
 
 Latest T21d M14 accepted merge55fa8a2e03225c7c95f98334643c9a59d166300f: root2580/all12/ownership15. Latest T11b M1 mergeec1227bca1a780e4f81e675d4f968e23f71fc34c: root2632/all12/Plusmode1/CAMmode2/ownership10, source5c3f03e2bdbd562a2b5e2ab1024fc6eddc3c4292 on070486cc779f5e7caa52c919aefe59790f4c273f. Initial proofs remain archived. No physical validation claimed.
 
@@ -47,3 +47,7 @@ Fresh worktree: `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv 
 Exact host: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`. Main's original Python3.9 host/.venv is untouched; root metadata environment is ignored host/.venv-fleet/integrator Python3.12. All12 PIO environments/dummy flags are in AGENTS/gate helper. Never upload.30 coordination tests; run them when scripts change. Validate plan/diff each integration. Use checked subprocess calls so a failed validator cannot be followed by an accidental commit/rebase. Dependency changes require regenerating the overlap count table as well as Mermaid/status metadata.
 
 Send concise progress about every60seconds; waits at most55seconds. Keep main/current SHAs and source evidence in cards; do not claim omitted gates or physical proof. Preserve queued user steering and continue after compaction.
+
+## Resource audit follow-up
+
+T13aworker19 read-onlyauditcomplete/QUIESCENT e402b01e, noedits. Maincardretains exactcompilerchains; Q016/T21g captures pendingphysicalstackhigh-water/libraryunknowns andfinalmatrixresourceevidence. M16worker03active; T09bworker06fullsuiteactive/all12+coordgreen. No rootgate currently.
