@@ -99,3 +99,7 @@ Session boundary:
 ## Integrator request intake
 
 Quiescent checkpoint e1c2d973f641b09108bbc638a41cd22f27802910 preserved. REQ-T09a-1 awaits the existing contracts maintenance assignment after M10 cleanup. No product acceptance or submitted-gate correction quota used.
+
+## Integrator REQ-T09a-1 routing
+
+Assigned existing contracts T21d M11 with exact two shared fixture/test paths. Preserve original absent/0 final-position assertion, strict integer1 priority-aware exact completion/ACK identity/bytes/correlation/order and full contiguous sequence checks; malformed/unsupported selectors reject. No unfinished queue import into provider, no source-list or protocol change. T09a remains blocked/quiescent until accepted merge and rebase; source audits/full checks still required.

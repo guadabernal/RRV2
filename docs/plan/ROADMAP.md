@@ -463,3 +463,7 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
 | T21d | M10 | done | Exact REQ-T11b-5 side-effect-free LED duty accessor and fixtures; T11b quiescent, T09a disjoint. |
+
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
+| T21d | M11 | in-progress | Exact REQ-T09a-1 priority-aware completion fixture and strict selector regressions; T09a quiescent, T11b disjoint. |

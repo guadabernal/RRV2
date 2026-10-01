@@ -10,13 +10,13 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 
 ## Immediate continuation
 
-40/67 cards accepted. T21d M10 accepted merge `8fd0d4411345293d59f20d7f38c4263f7ae026d1`, source `331e8183363828a79fd8618391ca68e6a04da6f8`, tested main `c0146ea0977f98d111c0ff967bd4a115bd3a3f77`. Rootgate39723 passed2201host/16warnings346.66s, all12/ownership7 and actual Plusmode1 8.24s/CAMmode2 7.27s. All7 source files byte-identical author reviewe515bb2 after clean rebase. No gate running; no correction quota used. Finish helper ran once; remove clean T21d tree/release after this coordination commit.
+40/67 accepted; T21d M10 accepted merge8fd0d4411345293d59f20d7f38c4263f7ae026d1/acceptancec4d74ba, root2201host/all12/2optin/ownership7. M10 tree removed/lease released; proof archivedT21d-M10.json/T21d-opt-in-M10.json. No rootgate running. Canonical throughD292, Q001–Q013.
 
-- T11b worker_t19a QUIESCENT WIP4add8bc441a9f42d7118769c62b373d984a272ab. Main card nowin-progress resolvesREQ5 at M10 merge and adds concrete BNO rejected-sample cache corruption review. Root must rebase retained tree preserving all source/test/inbox bytes and complete main handoff, then explicitly resume. No new startup. All actual acquisition/driver/generation/LED/configuration/demand audits/tests/gates remain required.
-- T09a worker_t06a BLOCKED/QUIESCENT e1c2d973f641b09108bbc638a41cd22f27802910; main mirrors fullcard.42 targeted pass/1 shared completion-last-position failure. Exact REQ1 routes existing contracts nextM11 afterM10cleanup; two fixture/test paths only, strict selector and unchanged bytes/control order/sequence. Fullhost/builds not yet claimed.10ownedWIPpaths clean, no processes.
-- worker_t03b QUIESCENT after completed M10 and read-only BNOreview. Available for M11 once approved/reattached. T21d M10proof must be archived before next finish; fixture-only M11 has no new optin claim.
+- worker_t19a ACTIVE T11b in retained ../RRV2-T11b/task/T11b, rootrebaseHEAD06b015c2397cb4b87df1c255ab98b06d14be11c9 on mainc4d74ba. Sole inspected cardconflict restored fullmainmirror/resolutions; all source/test/inbox byte-identical4add8bc. REQ1–5resolved. Resume includes actual acquisition/driver/cache/generation/LED/config/demand/recovery/health/audits/full gates. Known BNO rejected-RVcache and pre-boundary ring generation defects explicitly pending, no acceptance yet.
+- worker_t06a BLOCKED/QUIESCENT T09a e1c2d973f641b09108bbc638a41cd22f27802910.42targetedpass/1sharedcompletion-positionfail, ownership10clean. Main mirrors complete request/WIP. REQ1assigned M11; all fullhost/builds/actual finalsource checks pending. No submitted correction quota used.
+- worker_t03b QUIESCENT available for exact T21d M11; assignment now on main. Next rootreattach fullymerged retainedbranch, ff-onlymain, reservecontractslease, commitlocalin-progressstartup, dispatch. Only native_network_binding.cpp completionselector/helper and new contracts/test_network_queue_provider.py pluscard/inbox, no otherhistoricalOwns. Fullhost/all12/coordownership; fixture-only no newoptinclaim. T11b disjoint. OriginalT21dprimarydone, supplementalM11in-progress.
 
-Canonical throughD291, Q001–Q013. Continue until nothing runnable; prioritize network/teleop dependencies. No new cards/pushes/secrets/hardware. Never edit active author cards. Hold main fixed during independent gate through merge.
+Continue until nothing runnable; no newcards/pushes/secrets/hardware. Mainfixed during gate→merge; quiesce beforecardamendment. Physical evidence pending.
 
 ## Recent acceptance and request provenance
 

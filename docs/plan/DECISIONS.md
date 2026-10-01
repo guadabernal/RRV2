@@ -536,3 +536,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D290 (REQ-T11b-5): Only a successful primary A acquisition consumes the LED transition and requests blink. Auxiliary B/C frames observe synchronized commanded duty without those side effects; preserve their zero state/transition fields and retained acquisition-time duty byte.
 
 - D291 (T21d-M10-D1, merge8fd0d4411345293d59f20d7f38c4263f7ae026d1): Auxiliary LED duty observation reads only the synchronized commanded-duty cache; primary A retains coherent capture and transition/blink effects. Preserve acquisition-time bytes and OFF+DUTY255 semantics. Actual provider bound/unbound/concurrent tests do not substitute for sensor consumer or hardware evidence.
+
+- D292 (REQ-T09a-1): Characterize control-first completion ordering through a strict actual queue-version selector; a telemetry frame may follow the reservation result, but exact copied result/ACK bytes, identity, correlation, control order and contiguous sequence remain mandatory. Legacy final-position behavior stays explicit; existing contracts M11 owns only the fixture/test change.
