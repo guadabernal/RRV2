@@ -13,3 +13,11 @@ It also verifies opt-in, boundaries, every short header/offer, malformed identit
 reserved bytes, oversize/trailing data, immutable/numeric domains, native failure
 output preservation, and deterministic mutated-frame parity. Existing native
 CommandGuard and legacy golden tests remain unchanged and continue to run.
+
+`config-transactions.json` adds T04a's independently packed kind9 BEGIN/CHUNK/
+COMMIT/ABORT and all RESULT-code vectors, including the existing fixed CAM
+canonical document split across two chunks and exact boundary sizes. The native
+`config_transaction.cpp` driver decodes/re-encodes actual protocol headers with
+sanitizers, checks unchanged failure outputs, and exercises the unchanged legacy
+CONFIG CommandGuard. These fixtures describe bytes and identity fences only;
+transaction staging, retry execution and durable activation belong to T04b.
