@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -189,7 +189,7 @@ Approved after requester quiescence0f8e173 (request5c2757c) and provider quiesce
 
 ## Maintenance M2 — REQ-T05a-4 ACK-timeout characterization
 
-M2 status: review; initial and M1 accepted baselines remain done and archived. Requester T05a is explicitly quiescent at00945f80c735200567a2422a86e4684984cad706, sourceb6e0325d329f17a52a91a79fcfbcf1a0867e556f. Its full1533pass/1failure is the exact historical required-close assertion; no submitted independent gate failure. No new card or source ownership grant.
+M2 status: done; initial and M1 accepted baselines remain archived.
 
 - Scope is only `host/tests/foundation/test_host_control_extraction.py`, its exact `test_controller_legacy_period_freshness_and_ack_deadlines` pending_age1.501 connection/fault expectations, and a small independently tested assertion adapter within existing contracts/foundation test ownership. Card/inbox handoff also owned. Do not edit production, wire/schema/runtime, other deadlines, controller behavior, or unrelated tests.
 - Preserve the original closed-link assertion when the real ControlState dataclass lacks acknowledgment_fault. Presence of that actual production field selects the implemented behavior, never its current value: require writer remains open, boolean latch true, control/goal fault status and exact command acknowledgment timeout reason. Validate declaration/default expectations rather than a permissive getattr fallback. No production test-only marker, environment switch, skip/xfail or exception waiver.
@@ -210,3 +210,13 @@ M2 status: review; initial and M1 accepted baselines remain done and archived. R
 - Next: Integrator independent gate and supplemental merge, then record the accepted main resolution SHA for requester REQ-T05a-4 and resume its real implementation. The provider passes independently against the real legacy main; T05a must still demonstrate the new branch with its real field/behavior. No remaining outgoing provider request or author blocker.
 - Gotchas: Field presence is migration evidence only, not motion permission or link-health proof. The helper never selects old behavior because the new latch is false. Physical outcomes, actual requester behavior and transport liveness remain their owners' responsibilities; M2 changes tests only. Initial/M1 accepted work is archived and untouched.
 - Branch state: `task/T21d`, `/Users/gbernal/dev/RRV2-T21d`; base main `9252fcda88f526a7d1fb266e60d55afa63ae9479`; startup `5d2c5af5b972cb7124bdc5d16a19ea3ce00be52e`; last implementation `cfa08931757ea1ea7e0241b54c541fa218761c5e`. This final handoff-only commit follows it. Clean after commit, no intended untracked files and all task-owned test/build processes have exited. **M2 REVIEW / QUIESCENT**, ready for independent gate. No further author writes until reassignment.
+
+## Integrator acceptance
+
+- Accepted source `3e2d4cbadfe24eb585515205a79be27e72683df4`; tested main `da8674bfb368e170a86b39bbadc74776477b49f1`; merge `244f8fb31bce00596f2bbeba49317b8f993035f0`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M2 integrator acceptance
+
+- Accepted merge `244f8fb31bce00596f2bbeba49317b8f993035f0`, source `3e2d4cbadfe24eb585515205a79be27e72683df4`, tested main `da8674bfb368e170a86b39bbadc74776477b49f1`. Independent1646 tests/16warnings158.72s, all12 firmware builds and ownership3 passed. Exact fixture-only change; no product or additional opt-in claim. Initial and M1 archives retain their earlier provenance; current T21d.json records M2.

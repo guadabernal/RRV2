@@ -422,4 +422,4 @@ Initial done rows preserve independently accepted dependency baselines. These su
 
 | Supplemental task | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M2 | review | Exact REQ-T05a-4 ACK-timeout shared characterization only. T05a and T07b quiescent; no product behavior changes. |
+| T21d | M2 | done | Accepted merge244f8fb31bce00596f2bbeba49317b8f993035f0; REQ-T05a-4 resolved, exact fixture only. T05a can rebase/resume; T07b waits T05a. |

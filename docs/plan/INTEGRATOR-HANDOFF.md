@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-34 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a and T12b. T21d supplemental M1 is also independently accepted. Canonical decisions through D210; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+34 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a and T12b. T21d supplemental M1 is also independently accepted. Canonical decisions through D211; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -85,3 +85,5 @@ T12b acceptance d0ca8ae completed and tree removed/released. T05a finalauthor fu
 M2 is now assigned to task_worker_t03b in existing RRV2-T21d, startup5d2c5af. Root verified retained branch fully merged, reattached and fast-forwarded without reset, reserved contracts ledger, and committed local in-progress startup. Fresh isolated dependency setup required. Main retains initial/M1 done plus supplemental M2 in-progress row. No root gate running; wait author review then independent gate.
 
 M2 final author REVIEW/QUIESCENT8bac9188baf544c2f1256074c66366092beb392e, sourcecfa0893, base9252fcd:1646full/16warnings185.34s, all12/39focused/coord30/ownership3 pass. Root reviewed exact helper/17 branch tests; no production changes. Rebase then independent gate next; hold main through merge.
+
+M2 ACCEPTED source3e2d4cbadfe24eb585515205a79be27e72683df4, testedmainda8674bfb368e170a86b39bbadc74776477b49f1, merge244f8fb31bce00596f2bbeba49317b8f993035f0:1646full/16warnings158.72s, all12/ownership3. Current T21d.json is M2; initial and M1 proofs archived, opt-in proof still explicitly M1 source (none newly needed for fixture-only M2). Remove/release after commit; resume/rebase T05a immediately, sameworker_t19a. No root gate running.

@@ -1,7 +1,7 @@
 {
   "task": "T21d",
-  "head": "1d1fe08f7c391b7f68f84fdbbcb703a08dbe508a",
-  "main": "3fd2ca1df370779f0db356a2ad05f725ad768a8c",
+  "head": "3e2d4cbadfe24eb585515205a79be27e72683df4",
+  "main": "da8674bfb368e170a86b39bbadc74776477b49f1",
   "stable": true,
   "results": [
     {
@@ -17,7 +17,7 @@
         "host/tests"
       ],
       "exit": 0,
-      "seconds": 168.96
+      "seconds": 159.24
     },
     {
       "check": "rrv2",
@@ -28,7 +28,7 @@
         "rrv2"
       ],
       "exit": 0,
-      "seconds": 6.88
+      "seconds": 6.91
     },
     {
       "check": "rrv2_wt901",
@@ -39,7 +39,7 @@
         "rrv2_wt901"
       ],
       "exit": 0,
-      "seconds": 6.99
+      "seconds": 6.84
     },
     {
       "check": "rrv2_cam",
@@ -50,7 +50,7 @@
         "rrv2_cam"
       ],
       "exit": 0,
-      "seconds": 7.03
+      "seconds": 7.54
     },
     {
       "check": "rrv2_cam_nocam",
@@ -61,7 +61,7 @@
         "rrv2_cam_nocam"
       ],
       "exit": 0,
-      "seconds": 6.76
+      "seconds": 8.38
     },
     {
       "check": "rrv2_ota",
@@ -72,7 +72,7 @@
         "rrv2_ota"
       ],
       "exit": 0,
-      "seconds": 6.83
+      "seconds": 7.69
     },
     {
       "check": "rrv2_wt901_ota",
@@ -83,7 +83,7 @@
         "rrv2_wt901_ota"
       ],
       "exit": 0,
-      "seconds": 6.84
+      "seconds": 7.46
     },
     {
       "check": "rrv2_cam_ota",
@@ -105,7 +105,7 @@
         "rrv2_cam_nocam_ota"
       ],
       "exit": 0,
-      "seconds": 6.73
+      "seconds": 6.72
     },
     {
       "check": "bringup",
@@ -127,7 +127,7 @@
         "conntest"
       ],
       "exit": 0,
-      "seconds": 3.62
+      "seconds": 3.63
     },
     {
       "check": "tofinit",
@@ -138,7 +138,7 @@
         "tofinit"
       ],
       "exit": 0,
-      "seconds": 4.17
+      "seconds": 4.22
     },
     {
       "check": "camtest",
@@ -158,7 +158,7 @@
         "T21d"
       ],
       "exit": 0,
-      "seconds": 0.86
+      "seconds": 0.87
     }
   ]
 }
