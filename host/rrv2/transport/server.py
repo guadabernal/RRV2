@@ -460,7 +460,8 @@ class ConnectionServer:
 
     async def _write_frame(self, s, frame, *, fence=None, budget=4130, assigned=None):
         if getattr(s, '_transport_retiring', False) and not (
-                self._teardown_writer(s) and assigned is None and frame.version == 1 and self._safe_teardown_stop(frame)):
+                self._teardown_writer(s) and assigned is None and frame.version == 1
+                and (frame.robot_id, frame.session_id) == (s.robot_id, s.session_id) and self._safe_teardown_stop(frame)):
             raise wire.WireError('retired write rejected')
         binding = self._policies.get(id(s))
         policy = binding[0] if binding else self._new_policy(self._credentials())
@@ -468,7 +469,8 @@ class ConnectionServer:
         if type(raw) is not bytes or len(raw) > budget:
             raise wire.WireError('invalid encoded frame')
         if getattr(s, '_transport_retiring', False):
-            if not (self._teardown_writer(s) and assigned is None and frame.version == 1 and self._safe_teardown_stop(frame)):
+            if not (self._teardown_writer(s) and assigned is None and frame.version == 1
+                and (frame.robot_id, frame.session_id) == (s.robot_id, s.session_id) and self._safe_teardown_stop(frame)):
                 raise wire.WireError('stale feature completion')
             encoded = decode_frame(raw, allow_v2=True)
             expected = frame

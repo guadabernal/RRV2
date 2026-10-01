@@ -585,6 +585,9 @@ def test_teardown_exception_is_task_scoped_and_exact_safe_stop_bytes(tmp_path):
                     await server.transport._write_frame(s, Frame(wire.COMMAND, s.robot_id, s.session_id, 2, 100, payload), fence=identity)
             frame = Frame(wire.COMMAND, s.robot_id, s.session_id, 2, 100,
                           wire.COMMAND_DATA.pack(wire.STOP, 0, 0, 300, bytes(32)))
+            for changed in (replace(frame, robot_id=2), replace(frame, session_id=11)):
+                with pytest.raises(wire.WireError):
+                    await server.transport._write_frame(s, changed, fence=identity)
             with pytest.raises(wire.WireError):
                 await server.transport._write_frame(s, frame, fence=identity, assigned=lambda meta: observed.append(meta) or Ok(None))
             corrupt = True
@@ -659,4 +662,44 @@ def test_delayed_candidate_state_cannot_refresh_stopped_evidence(tmp_path):
         finally:
             release.set()
             await finish(server, first, new)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('corruption', ['boot', 'robot', 'session', 'sequence', 'uptime',
+                                        'owner', 'authority', 'config', 'observation', 'hash'])
+def test_selected_teardown_encoding_rejects_changed_header_or_ancillary_fields(tmp_path, corruption):
+    from rrv2.protocol.negotiation import NegotiatedPolicy
+    from rrv2.protocol.feature_wire import MOTION
+    async def run():
+        server = FleetServer(DEMO_TOKEN, capture_dir=tmp_path, protocol_options=PolicyOptions('prefer_v2'))
+        class Policy(NegotiatedPolicy):
+            def encode(self, frame):
+                if self.version == 2 and frame.version == 1:
+                    body = [wire.STOP, bytes(32), 0, 0, 0, 0, bytes(32)]
+                    field = {'owner': 2, 'authority': 3, 'config': 4, 'observation': 5, 'hash': 6}.get(corruption)
+                    if field is not None:
+                        body[field] = bytes([1])*32 if corruption == 'hash' else 1
+                    frame = replace(frame, version=2, boot_id=99, payload=MOTION.pack(*body))
+                    header = {'boot': 'boot_id', 'robot': 'robot_id', 'session': 'session_id',
+                              'sequence': 'seq', 'uptime': 'uptime_ms'}.get(corruption)
+                    if header:
+                        frame = replace(frame, **{header: getattr(frame, header) + 1})
+                return super().encode(frame)
+        server.transport._policy_factory = lambda credentials: Policy(credentials, PolicyOptions('prefer_v2'))
+        first, old = await active(server)
+        before = tuple(first[1].frames)
+        attempted = []
+        async def cleanup(s):
+            attempted.append(s)
+            with pytest.raises(wire.WireError, match='unsafe teardown encoding'):
+                await server._send(s, wire.STOP, purpose='disconnect')
+            s.connected = False
+        server.transport.hooks.disconnect = cleanup
+        try:
+            first[0].feed_eof()
+            await first[2]
+            assert attempted == [old] and tuple(first[1].frames) == before
+            assert not old.connected and first[1].closed
+        finally:
+            await finish(server, first)
     asyncio.run(run())
