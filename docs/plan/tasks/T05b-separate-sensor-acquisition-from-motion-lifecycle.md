@@ -1,6 +1,6 @@
 # T05b – Separate sensor acquisition from motion lifecycle
 
-Status: review | Lane: control | Branch: task/T05b
+Status: done | Lane: control | Branch: task/T05b
 Depends on: T05a, T07b
 Original task: 5
 
@@ -165,3 +165,9 @@ Session boundary:
 - Gotchas: Host TTL is a local consumer deadline; device TTL begins at actual admission. Reject expired queued on assignment, cap encoded TTL5000ms and project off on local expiry; no synchronized host/device expiry or hard transport preemption is claimed. Legacy wire has no TTL guarantee. Host success means transport submission; correlated device ACK means admission, neither means physical sampling. Rate, power, thermal, stopping-distance and actual fleet/hardware validation remain unmeasured. Sensor scheduling/thread-safe snapshots remain their assigned later owner; no new card or prerequisite split.
 - Next: Integrator independently rebase/retest/review this same complete submission, then merge/record decisions and release the clean worktree. No outstanding request: REQ1/docs+SDK resolved by M3 `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076`; REQ2 native provider by T07b `f62119dbe6be09b6838ff113b89fc8aef98b8b87`; REQ3 exact migration grant `59d5b68c25fac3e8962d39b6d6ad656b74193c90`.
 - Branch state: `/Users/gbernal/dev/RRV2-T05b`, `task/T05b`; base main `59d5b68c25fac3e8962d39b6d6ad656b74193c90`, resume `3d7195e37a5acd70351a3aea4283ce8f5f90af20`, final implementation `d53833ac4fddc83969c866361e1bc6c12e005159`. This documentation-only review commit includes the complete append-only decision inbox. No outside edits or intended untracked files, and no running task-owned processes. Tree clean after commit. Author **REVIEW / QUIESCENT** for integration; no further edits or commands after final handoff verification.
+
+## Integrator acceptance
+
+- Accepted source `93fd7bfa75d24b01327ca053478adf95a1765e7a`; tested main `991675ed55d9ae5feebc9ea7080dd53e1a31a351`; merge `168c5a76813e5de9042e0f4376ee00f9c73ef58f`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T05b.json`. Physical evidence remains pending where applicable.

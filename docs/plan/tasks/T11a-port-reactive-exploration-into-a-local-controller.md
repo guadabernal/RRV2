@@ -1,6 +1,6 @@
 # T11a – Port reactive exploration into a local controller
 
-Status: todo | Lane: control | Branch: task/T11a
+Status: ready | Lane: control | Branch: task/T11a
 Depends on: T05b
 Original task: 11
 

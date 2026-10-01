@@ -1,0 +1,32 @@
+{
+  "task": "T05b",
+  "head": "93fd7bfa75d24b01327ca053478adf95a1765e7a",
+  "main": "991675ed55d9ae5feebc9ea7080dd53e1a31a351",
+  "results": [
+    {
+      "board": "rrv2",
+      "mode": 1,
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2"
+      ],
+      "exit": 0,
+      "seconds": 7.05
+    },
+    {
+      "board": "rrv2_cam",
+      "mode": 2,
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_cam"
+      ],
+      "exit": 0,
+      "seconds": 7.14
+    }
+  ],
+  "stable": true
+}

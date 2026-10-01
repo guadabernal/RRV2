@@ -4,19 +4,19 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-37 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b and T08a. T21d supplemental M1, M2, M3, M4, M5 and M6 are also independently accepted. Canonical decisions through D255; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+38 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b, T05a, T07b, T08a and T05b. T21d supplemental M1, M2, M3, M4, M5 and M6 are also independently accepted. Canonical decisions through D261; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T08a accepted merge `7fd046923766c6e2c631ed15ecd417fb46bc1172`, source4e7aaabb7621407fbd47eff2bf1b3188f03d2437, testedmain9a2e2b2c9c15197c275d15efbb296654576406c8. Rootgate38093 exit0:1944passed/16warnings309.44s, all12/ownership11 stableclean. Plusmode1/CAMmode2 independent7.12s/7.18s, samehead/mainstable. All11 submitted files byte-identical authorreviewe6055207 after clean rebase. No submitted failurequota. Commit acceptance, remove/release tree, then start eligible T08b.
+T05b accepted merge `168c5a76813e5de9042e0f4376ee00f9c73ef58f`, source93fd7bfa75d24b01327ca053478adf95a1765e7a, testedmain991675ed55d9ae5feebc9ea7080dd53e1a31a351. Rootgate2685 exit0:1987passed/16warnings259.68s, all12/ownership10 stableclean; actual Plusmode1/CAMmode2 separately7.05s/7.14s. One inspected card-only rebase conflict restored complete authoritative already-mirrored final card; all10 product/test/inbox changes plus card byte-identical authorreviewdcf5c342. No submitted failurequota. Commit acceptance, remove/release tree, start eligible T11a viahelper and worker_t19a.
 
-T05b REVIEW/QUIESCENT authorHEADdcf5c34264917fdabdf1388695b2bdedea693ef4, sourced53833ac4fddc83969c866361e1bc6c12e005159; base59d5b68. Authorfull1945passed/16warnings364.17s, all12+2optin/coord30/ownership11. Root plus bounded secondary review accepted corrected source; no unresolved requests or processes. Rebase on latestmain after T08b startup publication, verify source preservation, exact full/all12/ownership/2optin gate, then integrate T05b and start T11a. Historical transient DNS packaging errors recovered with unchanged full rerun, no waiver or submitted quota.
+T08a accepted merge7fd046923766c6e2c631ed15ecd417fb46bc1172, source4e7aaabb7621407fbd47eff2bf1b3188f03d2437, testedmain9a2e2b2c9c15197c275d15efbb296654576406c8. Rootgate38093:1944passed309.44s/all12/ownership11 plus2optin7.12s/7.18s. Acceptance8aa5d3a; tree removed/lease released.
 
-worker_t06a QUIESCENT/available for T08b after cleanup; worker_t19a QUIESCENT while root integrates T05b; worker_t03b QUIESCENT/available after read-only correction and reconnect audits. At most3 childworkers plusroot. No new cards. No main commits during rootgate→merge; no author commands/edits after explicit QUIESCENCE. M6 handoff-only amendment previously invalidated a gate and required complete restart.
+T08b ACTIVE worker_t06a, helper-created ../RRV2-T08b from8aa5d3a, main991675e publishes. Worker found actual runtime provider blockers and prepares exact committed request: uptime-only automatic carry in _prepare_session; stale post-await offlinepublication; candidate startup/control assumes currentregistry. Minimum fresh owners/no positive pose/map/intent continuity absent ownerapproved stopped+boot+revision/quality proof accepted. Sameboot alone insufficient. Proposed optional synchronous detached recovery hooks, negativegap preservation and actual owner notification ports, explicit absent-consumer behavior. No product implementation yet at latest update. Wait final request/QUIESCENCE, mirror/block/route existing T21d M7 with exact main acceptance; no newcard. Runtime/transport shared exceptions require network authorquiescence; keep T11a concurrent if no control algorithm edits.
 
-T21d M6 accepted merge5d1d9bd5e52043e348e1bd978ffa8bbda16ac36f, acceptance44e6edc, tree removed/lease released. T21d.json=M6; previousM5 archived. Public query remains unchanged across accepted T08a. SDK onebootstrap nuance remains documented in card/decisions.
+worker_t19a QUIESCENT/available for T11a after cleanup; worker_t03b QUIESCENT/available for contracts M7. At most3 childworkers plusroot. No main commits during any rootgate→merge. Authors never run commands/edits after QUIESCENCE. No root gate currently running. T21d M6 accepted/removed/released; archive T21d.json asT21d-M6.json before next accepted supplemental finish overwrites it.
 
 ## Recent acceptance and request provenance
 
@@ -29,7 +29,7 @@ T21d M6 accepted merge5d1d9bd5e52043e348e1bd978ffa8bbda16ac36f, acceptance44e6ed
 
 ## Review state
 
-T08a acceptance complete; T05b submission queued for independent integration. No currently running root gate. Submitted failure correction quota unused for either. Full T05b historical author failures/corrections are recorded in its committed card, not waived.
+T08a and T05b independently accepted. No rootgate or pending submitted correction; T08b prepares a request. All author development/environment failures remain recorded without waiver; no independent failurequota consumed.
 
 ## Accepted behavior constraints
 
@@ -80,7 +80,3 @@ After T08a ownership amendment, main boundary suite91passed2.53s using a new iso
 ## T05b accepted source review before gate
 
 Corrected expiry reconciliation stays in one captured task with50ms→1s capped retry, truthful uncertainty and exact book cleanup; typed success clears uncertainty and new short demand resets old retry timing. Transient/persistent/replacement/close tests plus actual negotiated takeover keep mapping demand. Nonzero host minimum rate is NOT_READY without applied acquisition evidence; native local rate uses live owner config. Public sensor header no longer imports hardware-time dependency, and reset distinguishes harmless WELCOME/SENSORS from pending motion/STOP/config. All shared adapter/reset assertions remain unchanged. Read-only reviewer found no remaining blocker in sourced53833a.
-
-## Latest scheduling update
-
-T08a acceptance committed8aa5d3a, clean tree removed and lease released. T08b helper-created from8aa5d3a; network worker may resume that assigned newtree after publication. Initial acceptance ledger update to T05b review triggered the validator's metadata mismatch because main card was already in-progress from earlier resumption (not todo); root synchronized the complete final T05b card only after explicit author quiescence, then revalidated. No product test/check waived. T05b rebase/gate is next; no source implementation conflict anticipated.
