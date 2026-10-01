@@ -1,6 +1,6 @@
 # T11a – Port reactive exploration into a local controller
 
-Status: ready | Lane: control | Branch: task/T11a
+Status: in-progress | Lane: control | Branch: task/T11a
 Depends on: T05b
 Original task: 11
 
@@ -77,4 +77,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T11a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T11a` from main `0f78c6664a13c5e614925276cbfa30e6693dc23b` at `/Users/gbernal/dev/RRV2-T11a`. Start commit contains coordination only; no implementation yet.
