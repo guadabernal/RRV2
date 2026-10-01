@@ -1,6 +1,6 @@
 # T20a – Provide adaptive independent JPEG capture delivery
 
-Status: ready | Lane: camera | Branch: task/T20a
+Status: in-progress | Lane: camera | Branch: task/T20a
 Depends on: T19b
 Original task: 20
 
@@ -78,4 +78,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T20a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T20a` from main `3c4f1e9eb9f85a3191ad6eb5d2f9d2f0ed04aa29` at `/Users/gbernal/dev/RRV2-T20a`. Start commit contains coordination only; no implementation yet.
