@@ -17,7 +17,7 @@ def acquisition_binary(tmp_path_factory):
     sdk.SPARK=sdk.SPARK.replace('return frequency;', 'while(pauseConfig)fake::yield();return invalidReadback?0:(id&&auxFrequency?auxFrequency:frequency);')
     sdk.SPARK=sdk.SPARK.replace('frequency=v; return true;', 'assert(fake::current());frequency=v; return !failSetter;')
     sdk.HARNESS=sdk.HARNESS.replace('namespace tofm {', 'bool pauseRecovery=false;\nnamespace tofm {')
-    sdk.HARNESS=sdk.HARNESS.replace('assert(continued); fleet=&f;', 'assert(fake::current());while(pauseRecovery)fake::yield();assert(continued); fleet=&f;')
+    sdk.HARNESS=sdk.HARNESS.replace('assert(continued); sensorFleetFake=&f;', 'assert(fake::current());while(pauseRecovery)fake::yield();assert(continued); sensorFleetFake=&f;')
     sdk.SPARK=sdk.SPARK.replace('void record(const char *action) {', 'void record(const char *action) { assert(fake::current());')
     build=tmp_path_factory.mktemp('acquisition-owner')
     # Compile the real source in this TU so boundary/exhaustion probes can seed

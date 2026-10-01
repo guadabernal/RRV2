@@ -29,17 +29,59 @@ acquisition time. Unknown transport delay/time alignment remains explicit;
 no wall-clock synchronization is assumed. V1 estimates retain legacy behavior
 until T12b selects the explicit legacy uncertainty adapter.
 
-Planned firmware `LocalGrid& estimation::createGrid(const GridConfig&)`,
-`integrate(const Sample&,const Estimate&)->Result[None]`,
-`snapshot(GridSnapshot& out)->bool`, `reset(const ResetBarrier&)->Result[None]`.
-`GridConfig(resolution_m:F64,width:U16,height:U16,max_bytes:U32,max_age_ms:U32)`;
-`GridSnapshot(revision:Revision,grid_revision:U64,odom_epoch:U64,stamp:Stamp,
-origin:Pose2,resolution_m:F64,width:U16,height:U16,cells:bytes)` uses one signed
-int8 cell each, -1 unknown, 0..100 occupancy. Max width/height 256; actual allowed
-width*height plus metadata/double-buffer overhead must fit configured grid bytes
-and compiled memory, including no-PSRAM builds. Snapshot publication is atomic;
-caller provides capacity and owns the copied result. Local safety sees one
-coherent revision/age, never a mutable buffer while mapping writes it.
+### Native boot-local grid and lifecycle query (REQ-T13a-2)
+
+Native mapping owns `include/estimation/local_grid.h` and its implementation.
+`include/estimation/service.h` forward-declares `estimation::GridSnapshot` and
+exposes `bool estimation::snapshot(GridSnapshot &out)`. The concrete snapshot is
+value-initializable and trivially copyable, with caller-owned `int8_t *cells` and
+`size_t capacity`, plus detached metadata. It never owns heap storage or retains
+caller backing. `grid_revision` and `odom_epoch` are nonreused U64 identifiers.
+Cells use -1 unknown and 0..100 occupancy. Width and height are each at most256;
+65536 cell bytes suffice for the maximum shape, with metadata separate. Actual
+geometry plus metadata, publication buffers and double-buffer overhead must fit
+both validated configured grid bytes and the compiled budget, including no-PSRAM
+builds. Allocate large backing outside timer stacks.
+
+Native Estimate/GridSnapshot metadata is mapping-owned, distinct from the host
+Estimate and wire Stamp above: actual `protocol::BootIdentity`, stream-local
+nonreused acquisition IDs, acquisition/configuration generation, checked device
+`acquired_us`, applied `protocol::Revision`, odometry epoch, grid revision,
+origin/resolution/dimensions and explicit unconfigured/uncertain/gap/ready status.
+Retain original observation provenance; acquisition time is neither serialization
+time nor a claimed exposure instant. Unknown age, world alignment and gaps remain
+explicit, never inferred from zero values. A full optional `protocol::Stamp` is
+present only with genuine captured connection proof. Boot identity alone cannot
+supply a fleet session or make a boot-only wire Stamp valid; shared protocol,
+wire and host types/validation remain unchanged.
+
+Snapshot returns one complete coherent detached revision/geometry/metadata/cell
+copy. Unconfigured state, unavailable evidence, invalid arguments, insufficient
+capacity or bounded-publication contention returns false with **all metadata and
+backing bytes unchanged**. Sufficient capacity alone confers no readiness. No
+mutable grid view, driver access, motor effect or allocator is part of this query.
+A ready local map does not prove bounded host acquisition age, global alignment,
+motion authority or physical calibration.
+
+The real public service header declares literal integer `RRV2_LOCAL_GRID_API 1`
+only when its implementation exists. Absent/0 preserves the original inert
+begin/service behavior and source set; malformed/unsupported declarations fail
+compilation in shared compatibility fixtures. The version1 lifecycle fixture
+links real service/local_grid and inert navigation against unavailable public
+configuration, sensor, STATE and boot evidence. Repeated begin/service/query
+checks remain bounded and unready with both zero and65536-byte caller capacity;
+false leaves sentinel metadata/backing intact. Mutating reset/configuration,
+heap, motor or driver access is rejected. Synthetic helper tests prove these
+fixture expectations only; actual configured mapping remains T13a acceptance.
+
+Grid activation prepares all state before applying the genuine stopped sensor
+configuration described in sensors.md. Successful configure leaves the existing
+barrier held. T13a calls existing `control::finishReset` once and, only on Ok,
+performs its synchronous non-failing prepared grid commit. Failed or abandoned
+operations must retire/release through legitimate loop-owned control cleanup,
+publish no ready grid and never consume a replacement barrier. Already-applied
+physical settings need not be falsely rolled back. There is no second calibration
+issuer, commitConfiguration API or consumed-barrier query.
 
 Observation buffers use (robot,boot,stream,acquisition_id), retain original
 Revision/Stamp, have item+byte caps, and report exact dropped intervals. Replay
@@ -47,8 +89,8 @@ cannot change live freshness or duplicate integration. T02g retains current
 estimator hooks and creates package/build scaffolding for the future firmware
 owner; algorithms and queue implementation remain T12b/T13a/T13b.
 
-Before the first accepted observation and immediately after a reset, snapshot is
-None. Reset without a fresh sample returns Ok(None); it cannot invent an Estimate
+For the host estimator, before the first accepted observation and immediately
+after a reset, snapshot is None. Reset without a fresh sample returns Ok(None); it cannot invent an Estimate
 with a new origin but old acquisition evidence. Trusted validate_reset is supplied
 by the control issuer described in control.md; absence returns NOT_READY. Structural
 barrier validity alone never authorizes reset or activation. Preflight validates

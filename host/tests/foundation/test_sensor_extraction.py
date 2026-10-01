@@ -234,10 +234,37 @@ inline void assertLiveOwnerTimeout(int version,bool deleted,bool recovered,bool 
 }
 '''
 
+# These public loop-side collaborators deliberately cannot prove configuration
+# or stopped authority. External selection affects only these four definitions.
+CONTROL_UNAVAILABLE = r'''
+#include "protocol/types.h"
+#include <type_traits>
+#define SENSOR_EXTERNAL_STRING_INNER(value) #value
+#define SENSOR_EXTERNAL_STRING(value) SENSOR_EXTERNAL_STRING_INNER(value)
+#ifdef RRV2_SENSOR_TEST_EXTERNAL_CONTROL
+static_assert(sizeof(SENSOR_EXTERNAL_STRING(RRV2_SENSOR_TEST_EXTERNAL_CONTROL))==2 &&
+              (SENSOR_EXTERNAL_STRING(RRV2_SENSOR_TEST_EXTERNAL_CONTROL)[0]=='0'||SENSOR_EXTERNAL_STRING(RRV2_SENSOR_TEST_EXTERNAL_CONTROL)[0]=='1'),
+              "literal 0 or 1 required");
+static_assert(std::is_same<decltype(RRV2_SENSOR_TEST_EXTERNAL_CONTROL),int>::value,
+              "integer external control selector required");
+static_assert(RRV2_SENSOR_TEST_EXTERNAL_CONTROL==0||RRV2_SENSOR_TEST_EXTERNAL_CONTROL==1,
+              "unknown external control selector");
+#endif
+namespace control {
+namespace configuration { struct LocalConfig; }
+#if !defined(RRV2_SENSOR_TEST_EXTERNAL_CONTROL) || RRV2_SENSOR_TEST_EXTERNAL_CONTROL == 0
+protocol::Result readLocalConfig(configuration::LocalConfig &) { return {protocol::Code::not_ready}; }
+bool readRevision(protocol::Revision &) { return false; }
+protocol::Result validateReset(const protocol::ResetBarrier &) { return {protocol::Code::not_ready}; }
+protocol::Result finishReset(const protocol::ResetBarrier &,const protocol::Revision &) { return {protocol::Code::not_ready}; }
+#endif
+}
+'''
+
 HARNESS = r'''
 #include "sensors/service.h"
 #include "protocol/usb.h"
-''' + ACQUISITION_EXPECTATIONS + r'''
+''' + ACQUISITION_EXPECTATIONS + CONTROL_UNAVAILABLE + r'''
 #include <algorithm>
 #include <iostream>
 #include <cstdarg>
@@ -251,7 +278,7 @@ bool discover = true;
 int imuIntLevel = 1;  // configurable INT observation; no GPIO or reset effect
 int mask = 7, banners = 0, assignments = 0;
 uint32_t assignedTimeout = 0;
-tofm::Fleet *fleet = nullptr;
+tofm::Fleet *sensorFleetFake = nullptr;
 std::vector<std::vector<uint8_t>> samples;
 std::vector<int> positions;
 std::vector<imu::Sample> imuSamples;
@@ -269,7 +296,7 @@ void busRecover(int, int, Print *) { events.push_back("recover"); }
 const char *resultName(Result) { return "OK"; }
 bool anySensor(Fleet &) { events.push_back("discover"); return discover; }
 Result assignAll(Fleet &f, Print &, uint32_t timeout, bool continued) {
- assert(continued); fleet=&f; ++assignments; assignedTimeout=timeout;
+ assert(continued); sensorFleetFake=&f; ++assignments; assignedTimeout=timeout;
  for (int i=0;i<N;++i) f.present[i] = mask & (1<<i);
  return mask==7 ? OK : SENSOR_MISSING;
 }
@@ -343,7 +370,7 @@ int main(int argc,char **argv) {
   start(false); Serial.open=false; sensors::serviceSensorPower(); nowMs+=2000; sensors::serviceSensorPower(); assert(events.empty());
  } else if(scenario=="wake_failure") {
   start(); Serial.open=false; power(); nowMs+=1000; power();
-  for(int i=0;i<tofm::N;++i) fleet->sensor[i].powerOk=false;
+  for(int i=0;i<tofm::N;++i) sensorFleetFake->sensor[i].powerOk=false;
   demand=true; events.clear(); power(); assert(!sensors::online()); assert(!has("start:0")); assert(has("rate:10"));
  } else if(scenario=="acquisition" || scenario=="partial") {
   if(scenario=="partial") mask=2; start(); uint32_t profile=0;
@@ -354,7 +381,7 @@ int main(int argc,char **argv) {
   ++nowMs; Serial.open=false; acquire(profile); assert(samples.size()==first*2); assert(u32(samples.back(),2)==1);
   setStream(false); nowMs+=2; acquire(profile); assert(samples.size()==first*2);
   prepareNoReadyAcquisition(acquisitionVersion,
-    []{for(int i=0;i<tofm::N;++i)fleet->sensor[i].ready=false;},[]{setStream(true);});
+    []{for(int i=0;i<tofm::N;++i)sensorFleetFake->sensor[i].ready=false;},[]{setStream(true);});
   nowMs+=2; acquire(profile); assert(samples.size()==first*2);
  } else if(scenario=="recovery") {
   if(acquisitionVersion==1){
