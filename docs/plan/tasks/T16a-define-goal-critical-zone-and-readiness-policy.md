@@ -15,7 +15,7 @@ Reads (context only):
 - `contracts/interfaces/`
 - `contracts/config/`
 - `host/rrv2/navigation/`
-- `host/fleet_navigation.py:147`
+- `host/rrv2/navigation/guidance.py`
 - `docs/plan/SOURCE-MAP.md` once T01a lands; historical symbols move during Phase 0.
 - `docs/plan/DECISIONS.md`
 - `docs/plan/INTEGRATION.md`

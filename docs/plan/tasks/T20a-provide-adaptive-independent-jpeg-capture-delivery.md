@@ -16,7 +16,7 @@ Reads (context only):
 - `src/camera/`
 - `contracts/config/`
 - `contracts/interfaces/`
-- `src/camera_stream.cpp:137`
+- `src/camera/camera_stream.cpp`
 - `docs/plan/SOURCE-MAP.md` once T01a lands; historical symbols move during Phase 0.
 - `docs/plan/DECISIONS.md`
 - `docs/plan/INTEGRATION.md`

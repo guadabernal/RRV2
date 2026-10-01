@@ -16,7 +16,8 @@ Reads (context only):
 - `src/sensors/`
 - `contracts/interfaces/`
 - `STATUS.md`
-- `src/main.cpp:1428`
+- `src/app/runtime.cpp`
+- `src/sensors/service.cpp`
 - `docs/plan/SOURCE-MAP.md` once T01a lands; historical symbols move during Phase 0.
 - `docs/plan/DECISIONS.md`
 - `docs/plan/INTEGRATION.md`

@@ -394,3 +394,7 @@ REQ-T02j-1/2 identified missing shared values and a concrete 900–1400-line imp
 ## Native ownership/executor sizing amendment — 2026-09-30
 
 REQ-T02l-1 separates independently testable header policy/deep-owned buffers (T02l) from real firmware network/application binding (T02m), then T02g. All cumulative native criteria remain required. Foundation now has16 cards; total67, with unchanged post-gate counts and all21 zero-overlap lane pairs. The explicit bounded native PolicyConfig projection carries protocol input only, never full configuration readiness or physical validation by inference.
+
+### T02g downstream context-path audit
+
+The integrator updated 13 historical Reads entries in 12 inactive cards (T06a, T11a, T11b, T12a, T12b, T14b, T15a, T15b, T16a, T19a, T19b, T20a) to concrete extracted modules. Baseline findings remain anchored at c40581c and SOURCE-MAP retains provenance. Owns, dependencies, acceptance and all zero-overlap lane pairs are unchanged. T02g records the detailed audit and resolution commit in PHASE0-REPORT.

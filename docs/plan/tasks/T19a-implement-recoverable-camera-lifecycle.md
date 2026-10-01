@@ -16,7 +16,8 @@ Owns (may edit):
 Reads (context only):
 - `src/camera/`
 - `contracts/interfaces/`
-- `src/main.cpp:1377`
+- `src/app/runtime.cpp`
+- `src/camera/camera_stream.cpp`
 - `docs/plan/SOURCE-MAP.md`
 - `docs/plan/SOURCE-MAP.md` once T01a lands; historical symbols move during Phase 0.
 - `docs/plan/DECISIONS.md`

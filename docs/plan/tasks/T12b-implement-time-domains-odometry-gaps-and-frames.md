@@ -12,8 +12,8 @@ Owns (may edit):
 - `docs/plan/decisions/T12b/DECISIONS.md`
 
 Reads (context only):
-- `host/fleet_navigation.py:98`
-- `host/fleet_map.py:129`
+- `host/rrv2/estimation/odometry.py`
+- `host/rrv2/mapping/live_map.py`
 - `contracts/interfaces/`
 - `host/rrv2/estimation/`
 - `docs/plan/SOURCE-MAP.md` once T01a lands; historical symbols move during Phase 0.

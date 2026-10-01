@@ -14,7 +14,7 @@ Owns (may edit):
 - `docs/plan/decisions/T11a/DECISIONS.md`
 
 Reads (context only):
-- `host/fleet_explore.py:298`
+- `host/rrv2/control/exploration.py`
 - `host/rrv2/control/`
 - `contracts/interfaces/`
 - `src/control/`

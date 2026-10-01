@@ -11,7 +11,7 @@ Owns (may edit):
 - `docs/plan/decisions/T15a/DECISIONS.md`
 
 Reads (context only):
-- `host/fleet_server.py:53`
+- `host/rrv2/storage/recorder.py`
 - `host/rrv2/storage/`
 - `contracts/interfaces/`
 - `docs/plan/DECISIONS.md`

@@ -13,7 +13,7 @@ Owns (may edit):
 
 Reads (context only):
 - `host/rrv2/storage/`
-- `host/fleet_map.py:361`
+- `host/rrv2/mapping/live_map.py`
 - `contracts/interfaces/`
 - `docs/plan/SOURCE-MAP.md` once T01a lands; historical symbols move during Phase 0.
 - `docs/plan/DECISIONS.md`

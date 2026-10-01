@@ -11,7 +11,7 @@ Owns (may edit):
 - `docs/plan/decisions/T12a/DECISIONS.md`
 
 Reads (context only):
-- `host/fleet_map.py:29`
+- `host/rrv2/mapping/live_map.py`
 - `host/rrv2/mapping/`
 - `contracts/config/`
 - `contracts/interfaces/`

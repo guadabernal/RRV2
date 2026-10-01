@@ -16,7 +16,8 @@ Owns (may edit):
 Reads (context only):
 - `src/network/`
 - `contracts/interfaces/diagnostics.md`
-- `src/main.cpp:1382`
+- `src/app/runtime.cpp`
+- `src/network/fleet_network.cpp`
 - `docs/plan/SOURCE-MAP.md`
 - `docs/plan/SOURCE-MAP.md` once T01a lands; historical symbols move during Phase 0.
 - `docs/plan/DECISIONS.md`
