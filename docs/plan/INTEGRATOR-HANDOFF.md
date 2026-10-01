@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D232; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1, M2 and M3 are also independently accepted. Canonical decisions through D232; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -18,7 +18,7 @@ T07b retainedQUIESCENT9aac6513 and T05b retainedQUIESCENT85f12c8b have no produc
 |---|---|---|
 | task_worker_t19a | T12b M1 | ACTIVE T12b M1 in RRV2-T12b from a7f559b; read M1/exactM3 ports, no broader T05b implementation. |
 | task_worker_t06a | T07b | BLOCKED/QUIESCENT retained tree9aac6513; wait T12b M1 accepted SHA. |
-| task_worker_t03b | none | M3 accepted; free after tree cleanup/release. |
+| task_worker_t03b | none | QUIESCENT; active-diff M1 review returned two findings to author. |
 
 Priority remains network T06–T09, completed camera goals, and control/standalone teleop T18. Mapping advances for teleop prerequisites; navigation successors wait T15c. Runtime supports three child workers plus root, within user's up-to-four-worker limit. Reuse these workers via followup_task; no child delegation.
 
@@ -33,17 +33,11 @@ Priority remains network T06–T09, completed camera goals, and control/standalo
 
 ## Active review notes
 
-T05a original source/request3f95df1 and handoff4713dce are preserved in its card/inbox. Root rebased on a5182b0 with doc-only conflicts resolved from the complete already-copied main checkpoint plus provider resolution; all owned code preserved, only accepted M1 lifecycle fixture added. Active author is now task_worker_t19a, not earlier task_worker_t06a.
+T12b M1 is active with task_worker_t19a in RRV2-T12b, basea7f559b, startup2567436. First implementation a44d066b16edbae37e68a0a8ef203198a94849af:93 focused tests, all12 firmware77.244s, coordination30 and ownership8 passed; first full suite still running at last report. This is not a submitted independent gate.
 
-Control must finish: native HEALTH only when admitted selected_features bit3; masks0/3 ACK-only STOP, mask15 correlated stopped HEALTH before first grant. Ordinary highest-priority STOP must work before active config/first owner binding. ACK is acknowledgment only; reset/takeover require explicit stronger stopped proof, and an earlier ordinary STOP ACK cannot satisfy a later proof request. Preserve bounded/coalesced sends and captured-generation fencing. MissionControl.stop/halt must not turn local authority TIMEOUT into healthy socket close. Incoming REQ-T07b-3 old pending-ACK >1.5s branch must pause/fault once, inhibit new drive/late resume, keep bounded STOP/correlation and let transport decide death. The native350ms motion/authority limits remain short.
+Read-only reviewer task_worker_t03b is now QUIESCENT. Two development findings sent to author: exploration timeout sensor cleanup must use captured handles/generation fences across awaits, and localization-unknown early continue must not suppress independent pending-ACK fault detection. Author must resolve and rerun checks before final review. Preserve direct strict Odometry.update, typed500ms behavior, uncalibrated/noencoder timestamp compatibility, one-time localization hold, stopped reset plus actual new anchor, and no auto resume. Captured initialNone token requires a distinct omitted-argument sentinel. No broader T05b behavior or shared fixture edits.
 
-Previously corrected control issues: assigned send under wait_for cancelled the provider and closed healthy delayed links; now local timeout shields bounded retained transport work. Forty repeated STOPs coalesce behind one in-flight send. Nullable test hooks cannot bypass production authority; actual caller binds the arbiter under the motor mutex. Active config/reset/session changes clear eligible STATE observations. Configured remote lease/freshness stricter values are honored, hard350ms ceiling. Actual native owner/host session tests required before final submission. Author development/setup failures are not independent-gate quota.
-
-T12b original request5c2757c/handoff0f8e173 was blocked on runtime NOT_READY classification; accepted M1 now resolves it. Root rebased on a5182b0 preserving owned source and complete card/inbox. Previously deselected real-runtime test now passes. Current62 focused cases include initial IMU/no-pose, out-of-history ToF then good samples on the same connection, staged→active publication, failure atomicity and reset metadata fencing. New MappingState clear preallocates, clears _frames/_history/_typed_generation/_observations/_alignment_lost only on successful changed config/reset, and retains bounded retired-epoch floor. Same-object config binding stays a no-op. Failed allocation/geometry must preserve every old pointer/value.
-
-Estimator invariants: no invented acquisition time/clock alignment; original Stamp/Revision and stream IDs retained. Boot/connection origins are explicit; global world alignment remains unknown, while valid local STATE+IMU evidence can become locally ready. Unknown displacement across loss/gap remains uncertain until a new origin. Bounded128 observation/64KiB retention,64 source identities and128 consumed barriers; strict128-pose history/max250ms interpolation without extrapolation/gap bridging. Config/reset needs trusted stopped proof, atomic preflight and one-time barrier; no fabricated Estimate before a new observation. Mapping epoch/order fences and actual JSONL records tested. Physical calibration remains pending.
-
-T16a correction accepted: original1489-test gate passed but final review found global IDs incorrectly compared across STATE/IMU. Fixed per-stream replay plus independent strict acquired_us publication and epoch fence; current72 owned cases and integrated1567 suite pass. No failed automated-gate quota used. Catalog persists bounded latest revisions atomically; readiness only, no route/authority. Real runtime lacks conservative acquisition-age conversion; Q012 is REQUIRED before production navigation/device-expiry integration. T16b/T17a cards carry the follow-up. No fake converter or small Stamp uncertainty is proof.
+Next: obtain committed author REVIEW and explicit QUIESCENCE with no running checks; mark supplemental M1 row review (original T12b stays done); rebase on current main, independently gate exact full suite/all12/ownership, then finish once. T12b-initial.json already archives original acceptance. Append M1 decisions/proof, resolve REQ-T07b-5, commit, remove/release. Resume retained T07b after root rebase preserving authoritative card metadata and all request resolutions; do not create another tree. T05b waits accepted T07b native session query. Do not stop after M1: continue every runnable card.
 
 ## Accepted behavior constraints
 
@@ -76,40 +70,3 @@ Exact AGENTS host command: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m p
 All12 environments and exact dummy credential flags are in AGENTS/gate helper; never upload. For changed opt-in protocol/native behavior independently also build Plus rrv2 mode1 and CAM rrv2_cam mode2 with the same dummy flags plus RRV2_PROTOCOL_MODE. Coordination suite30 tests; plan67 cards/all21 lane-pair overlaps zero. Re-run coordination tests when scripts change; validate plan every integration.
 
 Questions: Q001–3 deployed calibration/physical/GUI; Q004 required diagnostic LOG delivery T09a; Q005 optional camera route cleanup; Q006 diagnostics client surface T09b/T18; Q007 camera boot; Q008 policy projection; Q009 config API exposure T18; Q010 legacy mapping retirement; Q011 optional omitted-callback cancellation cleanup; Q012 required real acquisition-age conversion before navigation integration.
-
-T05a latest author update:39 focused authority cases and combined activation138 pass; all12/2optin/coord30/ownership14 pass. Full host final run beyond93%, no failures reported; await committed review and explicit quiescence before touching its tree/card. Root reviewed ordinary STOP ACK versus proof-only reset/takeover, capability-gated HEALTH and local TIMEOUT handling; no additional concern identified.
-
-## Immediate M2 coordination update
-
-T12b acceptance d0ca8ae completed and tree removed/released. T05a finalauthor full1533pass/1fail requires exact REQ-T05a-4 historical close assertion migration. Sourceb6e0325/checkpoint00945f8, all12/2optin/39focused/coord30/ownership16 pass. It is BLOCKED/QUIESCENT; copied complete card/inbox to main. Assign existing contracts T21d M2 next, shared-fixture-only; all workers currently quiescent. Initial/M1 proofs archived separately before M2. No root gate running. After M2 independent acceptance rebase/resume T05a, then network T07b and control T05b priority.
-
-M2 is now assigned to task_worker_t03b in existing RRV2-T21d, startup5d2c5af. Root verified retained branch fully merged, reattached and fast-forwarded without reset, reserved contracts ledger, and committed local in-progress startup. Fresh isolated dependency setup required. Main retains initial/M1 done plus supplemental M2 in-progress row. No root gate running; wait author review then independent gate.
-
-M2 final author REVIEW/QUIESCENT8bac9188baf544c2f1256074c66366092beb392e, sourcecfa0893, base9252fcd:1646full/16warnings185.34s, all12/39focused/coord30/ownership3 pass. Root reviewed exact helper/17 branch tests; no production changes. Rebase then independent gate next; hold main through merge.
-
-M2 ACCEPTED source3e2d4cbadfe24eb585515205a79be27e72683df4, testedmainda8674bfb368e170a86b39bbadc74776477b49f1, merge244f8fb31bce00596f2bbeba49317b8f993035f0:1646full/16warnings158.72s, all12/ownership3. Current T21d.json is M2; initial and M1 proofs archived, opt-in proof still explicitly M1 source (none newly needed for fixture-only M2). Remove/release after commit; resume/rebase T05a immediately, sameworker_t19a. No root gate running.
-
-Latest root resumption commit87d5a17 and worker followup: T05a active at97422ff, all other workers quiescent. Preserve existing branch/tree and no provider workaround. No root gate running.
-
-T05a final REVIEW/QUIESCENT83956c575e533773066f30904dc47c1f67684f2d, source97422ff, base87d5a17:1685full/16warnings209.36s, all12/2optin/coord30/ownership15/diff pass. All requests resolved; no implementation changes after provider rebase. Root reviewed full source and remaining proof/timeout changes; independent rebase/gate next, hold main through gate and merge.
-
-
-### M3 implementation review checkpoint
-
-Root approved public snapshot unknown-displacement clarification in D224/main9be2d83881742b5cbf643d44d3211f598f2eb498; no path/metadata expansion. Active author records resolution in own card. Early read-only reset review sent: recheck stopped evidence/current after both preparations, preserve captured need for restoration, reject async callable commit objects before either commit. These are author-development comments, not submitted-gate failures. No root integration gate running. T12b M1 remains unassigned until independent M3 acceptance; its exact temporary control paths already authoritative on main.
-
-
-### M3 boundary fixture amendment
-
-Author checkpoint5b9f27b7a7f632fd040ed9c44db4b7d3c3a394b5, implementationb066ddafa51807eb82dd6f39b655c91b13864f10, QUIESCENT:1743pass/1metadatafail, all12/coord30/ownership15 passed. Main now preserves full card/inbox checkpoint and approves exact REQ-T21d-M3-2 ownership characterization in test_phase0_boundaries.py. Need rebase retained provider preserving all product/tests, resolve doc-only conflicts from complete main checkpoint+approval, then resume author for exact fixture+full gates. No independent submitted gate yet; no quota consumed.
-
-
-M3 resumed after boundary approval17ad98834f3b4f2d257397b1b53999f93fbbb086. Rebased HEAD73d694e4723177a5925acb943b9c3ff92e480eff; all host/contracts/inbox byte-identical to quiescent5b9f27b, only copied doc history/approval/status changed. task_worker_t03b ACTIVE to implement exact metadata fixture and rerun full gates. No other lane runnable until this provider and T12b M1; retained requesters remain quiescent. No root gate running.
-
-
-M3 author REVIEW/QUIESCENT b345d38f7202796ec6172fcdf3744a0631c60f26, implementationb3a67d9735dc227f9e364db666890f52da69e029, base17ad988. Exact1769 tests/16warnings187.22s, all12/coord30/ownership16/diff pass. Root source/contract/fixture review complete; independent current-main rebase/gate next. Source changes after initial provider are only approved exact boundary characterization plus docs. No unresolved requests; no submitted failure quota used.
-
-
-### T12b M1 development review checkpoint
-
-Worker_t19a ACTIVE in RRV2-T12b from a7f559b/start2567436. Five owned production modules changed (~166 lines) plus ongoing tests in test_time_frames.py; no submission/gate yet. Root reviewed early algorithm/control diff. Preserve uncalibrated/noencoder timestamp no-op, strict direct Odometry and typed500ms semantics. Owner corrected optional-token sentinel so captured initialNone cannot bypass gap→reset→anchor cancellation fences; first133 focused compatibility cases pass. Earlier six local fixture failures from dataclass default_factory under Session.__new__ were fixed with class defaultNone plus explicit omitted-argument sentinel, no external provider request/no submitted quota. Direct MappingState.reset preserves in-place trajectory identity; optional prepare_reset preallocates fresh state. Real connection/scheduled-resume/negative tests still being added. T07b/T05b remain quiescent request-only; contracts worker free.
