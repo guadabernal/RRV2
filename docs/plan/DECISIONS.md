@@ -189,3 +189,8 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D084 (T02m-D2): Application-bound typed owners receive exact acquisition metadata and session-correlated completions; local boot identity survives TCP reconnects independently of wire version, and missing metadata is a counted drop rather than fabricated evidence.
 - D085 (T02m-D3): Explicit policy mode preserves the legacy 2000 ms WELCOME timeout while negotiated mode owns its bounded deadline; ticks remain reachable during drain, terminal failure clears work, and empty ticks cannot resume it early. Motor-changing callbacks invalidate stopped evidence.
 - D086 (T02m-D4): Gate proof compiles actual native callers with both default and replacement policies, sanitizer/stack/static-allocation checks and poisoned producer storage; simulation and builds establish software behavior only.
+
+## T02g final gate amendments (audit24b05ec)
+
+- D087 (REQ-T02g-2): Add the missing numeric map-query route as a bounded inert adapter during the serial gate; typed values are protocol-owned, behavior is mapping-owned, and runtime-scoped current inputs plus reset/replacement fencing prevent cross-server/global state. Default queries remain unsupported until T15c.
+- D088 (REQ-T02g-3): Require T11b sensor snapshot publication before T13a local grids; owner-first ordering avoids premature consumers or mutable driver access without implementing acquisition behavior at the gate.

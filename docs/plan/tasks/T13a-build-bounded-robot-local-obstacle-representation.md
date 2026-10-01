@@ -1,7 +1,7 @@
 # T13a – Build bounded robot-local obstacle representation
 
 Status: todo | Lane: mapping | Branch: task/T13a
-Depends on: T12b
+Depends on: T12b, T11b
 Original task: 13
 
 Owns (may edit):
@@ -13,6 +13,8 @@ Owns (may edit):
 - `docs/plan/decisions/T13a/DECISIONS.md`
 
 Reads (context only):
+- `include/sensors/service.h`
+- `contracts/interfaces/sensors.md`
 - `contracts/interfaces/`
 - `contracts/config/`
 - `host/rrv2/mapping/`

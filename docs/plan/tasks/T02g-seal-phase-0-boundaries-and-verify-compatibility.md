@@ -9,6 +9,11 @@ Owns (may edit):
 - `src/app/**`
 - `host/rrv2/runtime/**`
 - `host/rrv2/__init__.py`
+- `host/rrv2/protocol/map_query.py`
+- `host/rrv2/api/client.py`
+- `host/rrv2/mapping/query.py`
+- `contracts/interfaces/mapping.md`
+- `contracts/interfaces/gate-adapters.md`
 - `platformio.ini`
 - `host/tests/foundation/**`
 - `docs/plan/SOURCE-MAP.md`
@@ -38,7 +43,7 @@ Must not edit:
 - configs/fleet.local.json
 - Anything not explicitly listed in Owns, including parents' `__init__.py` files outside the owned subtree.
 
-Goal: Verify that composition and compatibility shims route through the frozen service interfaces and that every future lane can implement its card without editing another lane. Hand ownership of shared contracts and composition to the contracts lane after this gate lands.
+Goal: Close the final instance-bound map-query port gap with an inert, bounded adapter, then verify that composition and compatibility shims route through the frozen service interfaces and that every future lane can implement its card without editing another lane. Hand ownership of shared contracts and composition to the contracts lane after this gate lands.
 
 Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` after extraction):
 - Moving files alone does not isolate failures. Later worker and policy changes must be possible through interfaces without concurrent edits to main.cpp, fleet_server.py, or shared tests.
@@ -47,6 +52,8 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 Acceptance criteria:
 - Verify T02h/T02i/T02j/T02k/T02l/T02m concrete gate adapters against contracts/interfaces/gate-adapters.md with reachable fake-factory/policy tests; do not reimplement their scaffolding or waive missing hooks.
 - Add architecture/import tests for forbidden reverse imports, clear module ownership, and compatible legacy entry points.
+- REQ-T02g-2: Define immutable bounded Readiness/Query/Occupancy/TileRequest/Tile and frozen MapQueryPort in the exact protocol-owned map_query.py path. Follow mapping.md limits and typed Result errors; reject malformed inputs/results without exposing mutable map state. RuntimePorts supplies readiness(robot_key), occupancy(robot_key,Query), tile(robot_key,TileRequest) through a once-per-FleetServer mapping-owned factory with narrow current mapping inputs, never Session/socket/global singleton. Defaults return unsupported with no new workers, grids, rendering or legacy payload changes.
+- Prove real optional navigation/API factories receive the correct query port: two FleetServer instances using the same robot ID cannot cross-read; absent/replaced/reset-generation results are rejected before publication, including reset while the map is absent. Test immutable/bounded query values, malformed/failing callbacks and default unsupported behavior. Freeze exact owner-local factory/callback signatures in the granted contract documents; T15c supplies later behavior without API/runtime edits. Keep total new production adapter surface below the existing split trigger.
 - Run all 66 baseline cases plus added tests and every listed firmware build; record exact commands/results.
 - Verify every interface in BOUNDARIES.md has a documented owner, stable callback/module path, bounded data contract, and compatibility adapter.
 - Audit every downstream Owns/Reads path against SOURCE-MAP.md. Any needed card amendment goes through the integrator before marking this gate done.
@@ -61,6 +68,8 @@ Session boundary:
 - Dependencies must be `done` on main, not merely implemented on another worktree. One active card per lane; Phase 0 admits only one active card total.
 
 ## Blocked / Requests
+
+- Integrator allocation from quiescent audit24b05ec: REQ-T02g-2 exact port paths/acceptance added above; REQ-T02g-3 sensor publication/dependency correction is applied to inactive T11b/T13a cards. Worker must record the amendment SHA after rebase and prove both resolutions before review. No feature activation is authorized.
 
 - None at setup. Format new requests as `REQ-T02g-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.

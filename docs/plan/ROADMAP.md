@@ -211,6 +211,7 @@ flowchart TD
   T12a --> T12b
   T21b --> T12b
   T12b --> T13a
+  T11b --> T13a
   T13a --> T13b
   T15b --> T14a
   T14a --> T14b
@@ -296,7 +297,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T18e | control | todo | `task/T18e` | T18d |
 | T12a | mapping | todo | `task/T12a` | T02g, T03b |
 | T12b | mapping | todo | `task/T12b` | T12a, T21b |
-| T13a | mapping | todo | `task/T13a` | T12b |
+| T13a | mapping | todo | `task/T13a` | T12b, T11b |
 | T13b | mapping | todo | `task/T13b` | T13a |
 | T14a | mapping | todo | `task/T14a` | T15b |
 | T14b | mapping | todo | `task/T14b` | T14a |
@@ -364,8 +365,8 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | contracts / navigation | 14 | 0 |
 | contracts / network | 24 | 0 |
 | contracts / validation | 2 | 0 |
-| control / mapping | 114 | 0 |
-| control / navigation | 42 | 0 |
+| control / mapping | 64 | 0 |
+| control / navigation | 37 | 0 |
 | control / network | 99 | 0 |
 | control / validation | 11 | 0 |
 | mapping / navigation | 12 | 0 |
@@ -398,3 +399,7 @@ REQ-T02l-1 separates independently testable header policy/deep-owned buffers (T0
 ### T02g downstream context-path audit
 
 The integrator updated 13 historical Reads entries in 12 inactive cards (T06a, T11a, T11b, T12a, T12b, T14b, T15a, T15b, T16a, T19a, T19b, T20a) to concrete extracted modules. Baseline findings remain anchored at c40581c and SOURCE-MAP retains provenance. Owns, dependencies, acceptance and all zero-overlap lane pairs are unchanged. T02g records the detailed audit and resolution commit in PHASE0-REPORT.
+
+### T02g final boundary resolutions
+
+REQ-T02g-2 permits one bounded, inert numeric map-query adapter within the serial gate (estimated250–350 production lines), including exact shared value/API/mapping-factory paths and two-runtime/reset-fence proofs. Actual map queries remain T15c behavior. REQ-T02g-3 makes T11b sensor snapshot publication an explicit prerequisite of T13a; local mapping cannot race its sensor interface provider. Counts remain67 cards/16 foundation and all21 concurrent lane pairs have zero ownership overlap.
