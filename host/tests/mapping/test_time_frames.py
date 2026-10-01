@@ -1,0 +1,522 @@
+"""Synthetic time/frame evidence through owner services and real runtime capture.
+
+No physical calibration, synchronized clocks, survey alignment or motion proof.
+"""
+import asyncio
+from dataclasses import replace
+import json
+import math
+from pathlib import Path
+import struct
+import sys
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT/'host'))
+sys.path.insert(0, str(ROOT/'host/tests/contracts'))
+from test_geometry import snapshot, document, flat_sensor
+from test_negotiated_runtime import FleetServer, DEMO_TOKEN, PolicyOptions, connect, finish_upgrade, V
+from peers import until
+import fleet_protocol as wire
+import protocol
+from rrv2.config import runtime as config_runtime
+from rrv2.estimation.service import create_estimator
+from rrv2.estimation import service
+from rrv2.mapping.state import MappingState
+from rrv2.mapping.time_frames import PoseHistory
+from rrv2.protocol.features import Sample, SampleStamp
+from rrv2.protocol.feature_wire import encode_measurement
+from rrv2.protocol.types import Code, Error, Identity, LegacyIdentity, Ok, Pose2, ResetBarrier, Stamp
+
+
+def sample(cfg, number=1, us=1000000, counts=0, *, identity=V.identity, kind='state', raw_ms=12, yaw=0.):
+    if kind == 'state':
+        payload = wire.STATE_DATA.pack(counts, counts, 0, 0, -50, 3, 100000, 0)
+    elif kind == 'imu':
+        payload = wire.IMU_DATA.pack(number, 0, 0, math.sin(yaw/2), math.cos(yaw/2), 0, 0, 0, 0, 0, 0, 3)
+    else:
+        zones = np.zeros(64, dtype=protocol.ZONE_DTYPE)
+        targets = np.zeros(64, dtype=protocol.TARGET_DTYPE)
+        zones['ntgt'] = 1
+        targets['dist'], targets['status'] = 500, 5
+        payload = bytes([0]) + protocol.HEADER_STRUCT.pack(1, 1, number, 0xffffffff, 20, 64, 1, 0, 0, 0, 0, 0, 0, 5, 15, 0) + zones.tobytes() + targets.tobytes()
+    return Sample(Stamp(identity, 'tof:0' if kind == 'tof' else kind, number,
+                        us, raw_ms, 123456789, None, None, cfg.revision), 0, kind, payload)
+
+
+def advance(estimator, cfg, **kwargs):
+    result = estimator.observe(sample(cfg, **kwargs))
+    assert type(result) is Ok, result
+    return result.value
+
+
+def test_first_observation_snapshot_and_detached_unknown_origin():
+    cfg = snapshot(); estimator = create_estimator(cfg)
+    assert estimator.snapshot() is None
+    first = advance(estimator, cfg)
+    second = advance(estimator, cfg, number=2, us=1100000, counts=100)
+    assert first.pose == Pose2(0.,0.,0.) and second.pose.x_m > 0
+    assert first.stamp.received_ns == 123456789 and first.stamp.utc_ns is None
+    assert second.status == 'uncertain' and second.covariance[0] > 0
+    assert estimator.snapshot() is second
+
+
+@pytest.mark.parametrize('delta',[0, -1, -(2**31), 2**31, 2**31+1])
+def test_legacy_half_range_rejects_without_mutation(delta):
+    cfg = snapshot(); estimator = create_estimator(cfg)
+    original = sample(cfg, identity=LegacyIdentity(1,10), us=None, raw_ms=2**31)
+    first = estimator.observe(original)
+    raw = (2**31+delta) & 0xffffffff
+    incoming = sample(cfg, identity=LegacyIdentity(1,10), us=None, raw_ms=raw, counts=1)
+    assert estimator.observe(incoming) == Error(Code.INVALID if delta == 0 else Code.STALE)
+    assert estimator.snapshot() is first.value
+
+
+def test_legacy_wrap_extends_serialization_without_inventing_acquisition():
+    cfg = snapshot(); estimator = create_estimator(cfg); records=[]
+    estimator.bind_record_sink(lambda value: records.append(value) or Ok(None))
+    advance(estimator,cfg,identity=LegacyIdentity(1,10),us=None,raw_ms=0xfffffff0)
+    result=advance(estimator,cfg,number=2,identity=LegacyIdentity(1,10),us=None,raw_ms=84,counts=100)
+    assert result.pose.x_m > 0 and result.status == 'uncertain'
+    assert records[-1].stamp.acquired_us is None and type(records[-1].identity) is LegacyIdentity
+    payload=json.loads(records[-1].payload)
+    assert payload['extended_time_us'] == (2**32+84)*1000
+    assert payload['time_domain'].startswith('legacy-serialization')
+
+
+def test_typed_uptime_wrap_is_irrelevant_and_encoder_wrap_is_small_motion():
+    cfg=snapshot(); est=create_estimator(cfg)
+    advance(est,cfg,counts=2**31-50,raw_ms=0xfffffff0)
+    value=advance(est,cfg,number=2,us=1100000,counts=-2**31+50,raw_ms=84)
+    assert value.pose.x_m == pytest.approx(100*math.pi*.065/1440)
+    assert value.status=='uncertain'
+
+
+@pytest.mark.parametrize('change', [{'number':1,'counts':1}, {'number':0}, {'number':2,'us':999999},
+                                   {'number':2,'us':1000000}, {'identity':Identity(2,99,10)}])
+def test_conflicts_stale_time_identity_rejected(change):
+    cfg=snapshot(); est=create_estimator(cfg); initial=sample(cfg)
+    first=est.observe(initial)
+    assert est.observe(initial)==first
+    if change.get('number')==0:
+        # Older valid acquisition after a later admitted observation.
+        advance(est,cfg,number=2,us=1100000)
+        incoming=initial
+        # Retained identical duplicate remains idempotent.
+        assert est.observe(incoming)==first
+        return
+    result=est.observe(sample(cfg,**change))
+    assert type(result) is Error and est.snapshot() is first.value
+
+
+@pytest.mark.parametrize('case',['long','missing','jump'])
+def test_gap_reanchors_without_integrating_unknown_motion(case):
+    cfg=snapshot(); est=create_estimator(cfg); records=[]
+    est.bind_record_sink(lambda value: records.append(value) or Ok(None))
+    before=advance(est,cfg)
+    n=4 if case=='missing' else 2
+    time=6000000 if case=='long' else 1100000
+    gap=advance(est,cfg,number=n,us=time,counts=100000)
+    assert gap.status=='gap' and gap.pose==before.pose and gap.velocity.v_mps==0
+    assert gap.covariance[0]>=1
+    after=advance(est,cfg,number=n+1,us=time+100000,counts=100100)
+    assert after.pose.x_m==pytest.approx(100*math.pi*.065/1440) and after.status=='uncertain'
+    detail=json.loads(records[-2].payload)
+    assert detail['unknown_motion'] is True
+    assert detail['acquisition_loss']==([2,3] if case=='missing' else None)
+
+
+@pytest.mark.parametrize('identity',[Identity(1,100,10), Identity(1,99,11)])
+def test_boot_or_connection_change_creates_discontinuous_origin(identity):
+    cfg=snapshot(); est=create_estimator(cfg)
+    advance(est,cfg); previous=advance(est,cfg,number=2,us=1100000,counts=100)
+    reboot=advance(est,cfg,identity=identity,us=1,counts=999)
+    assert reboot.odom_epoch>previous.odom_epoch and reboot.pose==Pose2(0.,0.,0.)
+    assert reboot.status=='uncertain'
+    assert est.observe(sample(cfg,number=3,us=1200000))==Error(Code.STALE)
+    assert create_estimator(cfg).epoch>reboot.odom_epoch
+
+
+def test_imu_gap_uses_encoder_heading_without_fusing_delayed_rotation():
+    cfg=snapshot(); est=create_estimator(cfg)
+    assert est.observe(sample(cfg,kind='imu'))==Error(Code.NOT_READY)
+    advance(est,cfg)
+    est.observe(sample(cfg,kind='imu',number=2,us=1050000,yaw=.05))
+    fused=advance(est,cfg,number=2,us=1100000,counts=100)
+    assert fused.pose.yaw_rad==pytest.approx(.05,abs=1e-7)
+    delayed=advance(est,cfg,number=3,us=1300000,counts=200)
+    assert delayed.pose.yaw_rad==fused.pose.yaw_rad and delayed.covariance[8]>fused.covariance[8]
+    assert est.observe(sample(cfg,kind='imu',number=3,us=1049999,yaw=1))==Error(Code.STALE)
+
+
+@pytest.mark.parametrize('time',[999999,1200001,1400000])
+def test_interpolation_never_clamps_outside_history(time):
+    cfg=snapshot(); est=create_estimator(cfg); history=PoseHistory()
+    history.add(advance(est,cfg)); history.add(advance(est,cfg,number=2,us=1200000,counts=100))
+    assert history.at(sample(cfg,kind='tof',us=time).stamp) is None
+    inside=history.at(sample(cfg,kind='tof',us=1100000).stamp)
+    assert inside.x_m==pytest.approx(50*math.pi*.065/1440)
+
+
+@pytest.mark.parametrize('interval',[250001,500000,500001,3000000])
+def test_interpolation_rejects_large_span_or_gap(interval):
+    cfg=snapshot(); est=create_estimator(cfg); history=PoseHistory()
+    history.add(advance(est,cfg)); history.add(advance(est,cfg,number=2,us=1000000+interval,counts=100))
+    assert history.at(sample(cfg,kind='tof',us=1000000+interval//2).stamp) is None
+
+
+def test_interpolation_heading_shortest_arc_identity_and_retention():
+    cfg=snapshot(); est=create_estimator(cfg); history=PoseHistory()
+    a=advance(est,cfg);b=advance(est,cfg,number=2,us=1100000)
+    history.add(replace(a,pose=Pose2(0.,0.,math.pi-.1)))
+    history.add(replace(b,pose=Pose2(1.,0.,-math.pi+.1)))
+    p=history.at(sample(cfg,kind='tof',us=1050000).stamp)
+    assert abs(p.yaw_rad)==pytest.approx(math.pi) and p.x_m==.5
+    assert history.at(sample(cfg,kind='tof',us=1050000,identity=Identity(1,100,10)).stamp) is None
+    for n in range(3,140):history.add(advance(est,cfg,number=n,us=1000000+n*100000))
+    assert len(history.values)==128 and history.dropped==(11,11)
+    assert len(est._retained)==128 and est.retained_bytes<=65536
+    assert est.observe(sample(cfg))==Error(Code.STALE)
+
+
+@pytest.mark.parametrize('proof', [None, lambda _:Error(Code.UNAUTHORIZED), lambda _:True,
+                                   lambda _:Ok(1), lambda _: (_ for _ in ()).throw(RuntimeError('private'))])
+def test_reset_proof_failure_leaves_every_owned_state_unchanged(proof):
+    cfg=snapshot(); est=create_estimator(cfg,validate_reset=proof); advance(est,cfg)
+    before=est.__dict__.copy()
+    result=est.reset(ResetBarrier(1,cfg.revision),Pose2(2.,3.,.4))
+    assert type(result) is Error and est.__dict__==before
+
+
+def test_reset_is_atomic_nonreentrant_consumed_and_does_not_invent_stamp():
+    cfg=snapshot(); nested=[]; barrier=ResetBarrier(1,cfg.revision)
+    def proof(value):
+        nested.append(est.observe(sample(cfg)))
+        nested.append(est.reset(value,Pose2(0.,0.,0.)))
+        return Ok(None)
+    est=create_estimator(cfg,validate_reset=proof); old=advance(est,cfg)
+    assert est.reset(barrier,Pose2(2.,3.,.4))==Ok(None)
+    assert nested==[Error(Code.BUSY),Error(Code.BUSY)] and est.snapshot() is None
+    assert est.epoch>old.odom_epoch
+    current=advance(est,cfg,number=2,us=1200000)
+    assert current.pose==Pose2(2.,3.,.4)
+    assert est.reset(barrier,Pose2(0.,0.,0.))==Error(Code.STALE)
+    newer=snapshot(epoch=2)
+    assert est.activate(newer,ResetBarrier(2,cfg.revision))==Ok(None)
+    assert est.config is newer and est.snapshot() is None
+    assert est.observe(sample(cfg))==Error(Code.STALE)
+
+
+def test_awaitable_proof_is_closed_and_epoch_exhaustion_fails_closed(monkeypatch):
+    cfg=snapshot()
+    async def proof(_):return Ok(None)
+    est=create_estimator(cfg,validate_reset=proof)
+    assert est.reset(ResetBarrier(1,cfg.revision),Pose2(0.,0.,0.))==Error(Code.FAILED)
+    advance(est,cfg);before=est.snapshot()
+    monkeypatch.setattr(service,'_next_epoch',2**64-1)
+    assert est.observe(sample(cfg,identity=Identity(1,100,10)))==Error(Code.FULL)
+    assert est.snapshot() is before
+    with pytest.raises(OverflowError):create_estimator(cfg)
+
+
+def test_map_correction_does_not_feed_back_into_local_odom_or_sensor_transform():
+    doc=document();flat_sensor(doc);cfg=snapshot(doc)
+    est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg)
+    for n in (1,2):
+        raw=sample(cfg,number=n,us=n*100000,counts=(n-1)*100)
+        assert mapping.receive_feature(raw,est.observe(raw).value)==Ok(None)
+    old=est.snapshot();mapping.map.corr=(3.,4.,.2)
+    third=sample(cfg,number=3,us=300000,counts=200)
+    value=est.observe(third).value
+    assert mapping.receive_feature(third,value)==Ok(None)
+    assert value.pose.x_m==pytest.approx(2*old.pose.x_m)
+    frames=mapping.frame_snapshot()
+    assert frames.world_from_map is None and frames.map_from_odom==Pose2(3.,4.,.2)
+    assert frames.odom_from_base is value.pose and frames.base_from_sensors[0][0]=='sensor/000000000001/A'
+    assert mapping.map.pose[0]>3 and value.pose.x_m<.1
+    frame=sample(cfg,kind='tof',us=250000)
+    assert mapping.receive_feature(frame,value)==Ok(None)
+    count=mapping.map.frames
+    assert count==1 and mapping.receive_feature(frame,value)==Ok(None) and mapping.map.frames==count
+    assert mapping.receive_feature(sample(cfg,kind='tof',number=2,us=400000),value)==Error(Code.NOT_READY)
+
+
+@pytest.mark.parametrize('case',['sink-error','sink-raise','sink-invalid'])
+def test_record_failure_is_explicit_not_durability_or_estimation_failure(case):
+    cfg=snapshot();est=create_estimator(cfg)
+    def write(_):
+        if case=='sink-raise':raise OSError('private')
+        return Error(Code.CLOSED) if case=='sink-error' else True
+    est.bind_record_sink(write)
+    value=advance(est,cfg)
+    assert est.snapshot() is value and type(est.record_result) is Error
+
+
+def test_real_runtime_measurement_and_captured_jsonl_provenance(tmp_path,monkeypatch):
+    cfg=snapshot();monkeypatch.setattr(config_runtime,'snapshot_for',lambda _:cfg)
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',1))
+        r,w,t=await connect(server)
+        try:
+            session=await finish_upgrade(server,r,w,features=1)
+            for seq,number,us,counts in ((8,1,1000000,0),(9,2,1100000,100),(10,5,6000000,100000)):
+                payload=sample(cfg,number,us,counts).payload
+                r.feed_data(V.frame(2,seq,encode_measurement(2,payload,SampleStamp(number,us,cfg.revision)),uptime=0xffffffff).encode())
+                await until(lambda: session.estimation.snapshot_estimate() is not None and session.estimation.snapshot_estimate().stamp.acquisition_id==number)
+            assert session.estimation.snapshot_estimate().status=='gap'
+            rows=[row['record'] for row in map(json.loads,server.recorder.path.read_text().splitlines()) if row['event']=='record']
+            assert len(rows)==6 and {row['event'] for row in rows}=={'estimate','mapping'}
+            for row in rows:
+                assert row['identity']==dict(kind='connected',robot_id=1,boot_id=99,session_id=10)
+                assert row['stamp']['serialized_ms']==0xffffffff and row['stamp']['received_ns']>0
+                assert row['stamp']['utc_ns'] is row['stamp']['uncertainty_us'] is None
+                assert row['revision']['active_hash']==cfg.revision.active_hash.hex()
+                detail=json.loads(bytes.fromhex(row['payload_hex']))
+                assert detail['source_namespace'] and detail['frames']['odom'].endswith(str(row['reset_epoch']))
+            assert json.loads(bytes.fromhex(rows[-2]['payload_hex']))['acquisition_loss']==[3,4]
+            # Existing legacy odometry was never used as negotiated continuity evidence.
+            assert session.odom.previous is None
+        finally:r.feed_eof();await t;await server.close()
+    asyncio.run(run())
+
+
+def test_gap_disables_projection_until_a_distinct_origin_even_after_reanchor():
+    cfg=snapshot();est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg)
+    for n,us,count in ((1,1000000,0),(2,6000000,100),(3,6100000,110),(4,6200000,120)):
+        raw=sample(cfg,n,us,count);value=est.observe(raw).value
+        assert mapping.receive_feature(raw,value)==Ok(None)
+    assert mapping.receive_feature(sample(cfg,kind='tof',us=6150000),value)==Error(Code.NOT_READY)
+    assert mapping.map.frames==0
+    reboot=sample(cfg,identity=Identity(1,100,10),us=1)
+    estimate=est.observe(reboot).value
+    assert mapping.receive_feature(reboot,estimate)==Ok(None)
+    assert mapping.receive_feature(sample(cfg,identity=reboot.stamp.identity,kind='tof',us=1),estimate)==Ok(None)
+
+
+def test_recorded_retention_intervals_and_idempotent_reception_metadata():
+    cfg=snapshot();est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg);records=[]
+    est.bind_record_sink(lambda value:records.append(value) or Ok(None))
+    for number in range(1,131):
+        incoming=sample(cfg,number,1000000+number*10000,number)
+        value=est.observe(incoming).value
+        assert mapping.receive_feature(incoming,value)==Ok(None)
+    loss=json.loads(records[-1].payload)['retention_loss']
+    assert loss==[dict(identity=dict(robot_id=1,boot_id=99,session_id=10),stream='state',first=2,last=2)]
+    count=len(mapping.trajectory)
+    replay=replace(incoming,stamp=replace(incoming.stamp,received_ns=999999999,serialized_ms=999))
+    assert est.observe(replay)==Ok(value)
+    assert mapping.receive_feature(replay,value)==Ok(None) and len(mapping.trajectory)==count
+
+
+def test_bad_config_reset_preflight_and_barrier_capacity_do_not_call_proof():
+    cfg=snapshot();calls=[];est=create_estimator(cfg,validate_reset=lambda b:calls.append(b) or Ok(None))
+    initial=advance(est,cfg)
+    assert est.activate(None,ResetBarrier(1,cfg.revision))==Error(Code.INVALID)
+    assert est.reset(ResetBarrier(1,snapshot(epoch=2).revision),Pose2(0.,0.,0.))==Error(Code.STALE)
+    assert not calls and est.snapshot() is initial
+    est._consumed=set(range(1,129))
+    assert est.reset(ResetBarrier(129,cfg.revision),Pose2(0.,0.,0.))==Error(Code.FULL)
+    assert not calls
+
+
+def test_legacy_carry_is_discarded_by_actual_typed_owner_on_first_observation():
+    cfg=snapshot();old=MappingState();new=MappingState()
+    old.bind_config(cfg);new.bind_config(cfg)
+    old.map.corr=(4.,5.,.3);old.map.grid[1,1]=8;old.trajectory.append((4,5))
+    new.carry_from(old)
+    assert new.map is old.map
+    est=create_estimator(cfg);incoming=sample(cfg)
+    assert new.receive_feature(incoming,est.observe(incoming).value)==Ok(None)
+    assert new.map is not old.map and new.map.corr==(0.,0.,0.)
+    assert new.map.grid[1,1]==0 and tuple(new.trajectory)==((0.,0.),)
+
+
+def test_reset_preserves_replay_fence_while_removing_old_sample_snapshot():
+    cfg=snapshot();est=create_estimator(cfg,validate_reset=lambda _:Ok(None))
+    advance(est,cfg,number=10)
+    assert est.reset(ResetBarrier(1,cfg.revision),Pose2(3.,4.,.5))==Ok(None)
+    assert est.snapshot() is None
+    assert est.observe(sample(cfg,number=10))==Error(Code.STALE)
+    value=advance(est,cfg,number=11,us=1100000)
+    assert value.pose==Pose2(3.,4.,.5)
+
+
+@pytest.mark.parametrize('change',[{'us':None},{'cfg_staged':True},{'wrong_revision':True}])
+def test_missing_acquisition_inactive_or_revision_mismatch_fail_closed(change):
+    cfg=snapshot();est=create_estimator(snapshot(active=False) if change.get('cfg_staged') else cfg)
+    incoming=sample(snapshot(epoch=2) if change.get('wrong_revision') else cfg,us=change.get('us',1000000))
+    assert type(est.observe(incoming)) is Error and est.snapshot() is None
+
+
+def test_source_retention_capacity_rejects_new_boot_without_reusing_namespace():
+    cfg=snapshot();est=create_estimator(cfg)
+    for boot in range(1,65):value=advance(est,cfg,identity=Identity(1,boot,10))
+    assert est.observe(sample(cfg,identity=Identity(1,65,10)))==Error(Code.FULL)
+    assert est.snapshot() is value
+
+
+def test_real_runtime_local_ready_does_not_claim_world_alignment(tmp_path,monkeypatch):
+    cfg=snapshot();monkeypatch.setattr(config_runtime,'snapshot_for',lambda _:cfg)
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',1))
+        r,w,t=await connect(server)
+        try:
+            session=await finish_upgrade(server,r,w,features=1)
+            for seq,kind,n,us,count in ((8,'imu',1,1000000,0),(9,'state',1,1000000,0),
+                                       (10,'imu',2,1050000,0),(11,'state',2,1100000,100)):
+                value=sample(cfg,n,us,count,kind=kind)
+                kind_id=7 if kind=='imu' else 2
+                r.feed_data(V.frame(kind_id,seq,encode_measurement(kind_id,value.payload,SampleStamp(n,us,cfg.revision))).encode())
+            await until(lambda: session.estimation.snapshot_estimate() is not None and session.estimation.snapshot_estimate().stamp.acquisition_id==2)
+            assert session.estimation.snapshot_estimate().status=='ready'
+            assert session.mapping.frame_snapshot().world_from_map is None
+            rows=[row['record'] for row in map(json.loads,server.recorder.path.read_text().splitlines()) if row['event']=='record']
+            evidence=json.loads(bytes.fromhex(rows[-2]['payload_hex']))
+            assert evidence['status']=='ready' and evidence['world_alignment']=='unknown'
+            assert not session.ready  # estimate readiness is not motion authorization
+        finally:r.feed_eof();await t;await server.close()
+    asyncio.run(run())
+
+
+def test_config_publication_prepares_new_origin_not_old_pose_continuity():
+    from rrv2.estimation.state import EstimationState
+    from rrv2.estimation.odometry import Odometry
+    from rrv2.config import Profile
+    owner=EstimationState(Odometry(Profile()))
+    cfg=snapshot();owner.bind_config(cfg)
+    owner.receive_feature(sample(cfg));prior=owner.receive_feature(sample(cfg,2,1100000,100)).value
+    staged=snapshot(active=False,epoch=2);owner.bind_config(staged)
+    assert owner.snapshot_estimate() is None
+    assert owner.receive_feature(sample(staged))==Error(Code.NOT_READY)
+    active=snapshot(epoch=2);commit=owner.prepare_config(active)
+    assert owner.config_snapshot is staged
+    commit()
+    first=owner.receive_feature(sample(active,3,1200000,200)).value
+    assert first.pose==Pose2(0.,0.,0.) and first.odom_epoch>prior.odom_epoch and first.status=='uncertain'
+
+
+def test_old_mapper_epoch_cannot_erase_current_map_or_history():
+    cfg=snapshot();est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg)
+    old=sample(cfg);a=est.observe(old).value;mapping.receive_feature(old,a)
+    new=sample(cfg,identity=Identity(1,100,10));b=est.observe(new).value;mapping.receive_feature(new,b)
+    current=mapping.map
+    assert mapping.receive_feature(old,a)==Error(Code.STALE)
+    assert mapping.map is current and mapping.frame_snapshot().odom.endswith(str(b.odom_epoch))
+
+
+def populated_mapping():
+    cfg=snapshot();est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg)
+    incoming=sample(cfg);estimate=est.observe(incoming).value
+    assert mapping.receive_feature(incoming,estimate)==Ok(None)
+    return cfg,est,mapping,incoming,estimate
+
+
+def assert_no_typed_mapping(mapping):
+    assert mapping.frame_snapshot() is None and mapping._history is None
+    assert mapping._typed_generation is None and mapping._observations=={}
+    assert not mapping._alignment_lost
+
+
+@pytest.mark.parametrize('replacement',['active','staged','absent','reset'])
+def test_mapping_publication_or_reset_retires_all_old_typed_metadata(replacement):
+    cfg,est,mapping,incoming,estimate=populated_mapping()
+    if replacement=='reset':mapping.reset(False)
+    else:
+        new=snapshot(epoch=2) if replacement=='active' else snapshot(active=False) if replacement=='staged' else None
+        before=mapping.__dict__.copy();commit=mapping.prepare_config(new)
+        assert mapping.__dict__==before
+        commit()
+    assert_no_typed_mapping(mapping)
+    assert mapping._retired_epoch==estimate.odom_epoch and not mapping.trajectory
+    if replacement in ('reset','active'):
+        active=mapping.config_snapshot
+        # Even re-publication of the prior revision cannot reopen retired epochs.
+        assert mapping.receive_feature(sample(active),replace(estimate,stamp=sample(active).stamp))==Error(Code.STALE)
+        fresh=create_estimator(active);new_sample=sample(active)
+        assert mapping.receive_feature(new_sample,fresh.observe(new_sample).value)==Ok(None)
+        assert mapping.frame_snapshot().odom.endswith(str(fresh.epoch))
+
+
+@pytest.mark.parametrize('operation',['publication','reset'])
+@pytest.mark.parametrize('fault',['geometry','allocation'])
+def test_failed_mapping_preflight_preserves_snapshots_history_and_trajectory(monkeypatch,operation,fault):
+    import rrv2.mapping.state as module
+    cfg,est,mapping,incoming,estimate=populated_mapping()
+    before=mapping.__dict__.copy();trajectory=tuple(mapping.trajectory);history=tuple(mapping._history.values)
+    def fail(*a,**kw):raise MemoryError('synthetic preflight')
+    monkeypatch.setattr(module,'geometry_from_snapshot' if fault=='geometry' else 'LiveMap',fail)
+    with pytest.raises(MemoryError):
+        if operation=='publication':mapping.prepare_config(snapshot(epoch=2))
+        else:mapping.reset(False)
+    assert mapping.__dict__==before
+    assert tuple(mapping.trajectory)==trajectory and tuple(mapping._history.values)==history
+    assert mapping.frame_snapshot() is before['_frames']
+
+
+def test_identical_snapshot_binding_preserves_current_typed_state():
+    cfg,est,mapping,_,_=populated_mapping();before=mapping.__dict__.copy()
+    mapping.bind_config(cfg)
+    assert mapping.__dict__==before
+
+
+def test_actual_runtime_publication_clears_frames_before_fresh_observation(tmp_path,monkeypatch):
+    cfg=snapshot();new=snapshot(epoch=2)
+    monkeypatch.setattr(config_runtime,'snapshot_for',lambda _:cfg)
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',1))
+        r,w,t=await connect(server)
+        try:
+            s=await finish_upgrade(server,r,w,features=1)
+            async def state(seq,n,config):
+                value=sample(config,n,1000000+n*100000,n*100)
+                r.feed_data(V.frame(2,seq,encode_measurement(2,value.payload,SampleStamp(n,value.stamp.acquired_us,config.revision))).encode())
+                await until(lambda:s.estimation.snapshot_estimate() is not None and s.estimation.snapshot_estimate().stamp.acquisition_id==n)
+            await state(8,1,cfg);old=s.estimation.snapshot_estimate();old_frames=s.mapping.frame_snapshot()
+            # Failure in mapping preparation leaves estimator publication untouched.
+            import rrv2.mapping.state as module
+            real=module.LiveMap
+            def fail(*a,**kw):raise MemoryError('synthetic allocation')
+            monkeypatch.setattr(module,'LiveMap',fail)
+            assert server._control_handle(s).activate_config(new,V.identity)==Error(Code.FAILED)
+            assert s.config_snapshot is cfg and s.estimation.snapshot_estimate() is old
+            assert s.mapping.frame_snapshot() is old_frames
+            monkeypatch.setattr(module,'LiveMap',real)
+            assert server._control_handle(s).activate_config(new,V.identity)==Ok(None)
+            assert s.estimation.snapshot_estimate() is None
+            assert_no_typed_mapping(s.mapping)
+            await state(9,2,new)
+            current=s.estimation.snapshot_estimate()
+            assert current.pose==Pose2(0.,0.,0.) and current.odom_epoch>old.odom_epoch
+            assert s.mapping.frame_snapshot().odom.endswith(str(current.odom_epoch))
+            assert not s.ready and s.controller is None
+        finally:r.feed_eof();await t;await server.close()
+    asyncio.run(run())
+
+
+def test_real_runtime_tof_without_history_then_valid_projection_keeps_connection(tmp_path,monkeypatch):
+    cfg=snapshot();monkeypatch.setattr(config_runtime,'snapshot_for',lambda _:cfg)
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',1))
+        r,w,t=await connect(server)
+        try:
+            s=await finish_upgrade(server,r,w,features=1)
+            seq=7
+            async def send(value):
+                nonlocal seq
+                seq+=1;kind=3 if value.kind=='tof' else 2
+                r.feed_data(V.frame(kind,seq,encode_measurement(kind,value.payload,SampleStamp(value.stamp.acquisition_id,value.stamp.acquired_us,cfg.revision))).encode())
+                await until(lambda:w.closed or s.rx_seq==seq)
+                assert not w.closed
+            await send(sample(cfg,kind='tof',us=900000))
+            assert s.estimation.snapshot_estimate() is None and s.mapping.frame_snapshot() is None
+            await send(sample(cfg,number=1,us=1000000))
+            await send(sample(cfg,number=2,us=1200000,counts=100))
+            await send(sample(cfg,kind='tof',number=2,us=950000))
+            assert s.mapping.map.frames==0
+            await send(sample(cfg,kind='tof',number=3,us=1100000))
+            assert s.mapping.map.frames==1 and s.mapping.frame_snapshot() is not None
+            assert not s.ready
+        finally:r.feed_eof();await t;await server.close()
+    asyncio.run(run())

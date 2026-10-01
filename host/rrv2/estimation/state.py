@@ -7,6 +7,9 @@ import math
 
 from .odometry import Odometry, yaw_from_quat
 
+# Explicit characterization marker: configured typed estimates are implemented.
+ESTIMATION_LIFECYCLE_VERSION = 1
+
 
 @dataclass
 class EstimationState:
@@ -21,19 +24,39 @@ class EstimationState:
     imu_count: int = 0
     samples: deque = field(default_factory=lambda: deque(maxlen=40))
 
+    def bind_record_sink(self, write):
+        if getattr(self, '_record_sink', None) is not None or not callable(write):
+            raise ValueError('record sink already bound or invalid')
+        self._record_sink = write
+        if getattr(self, '_estimator', None) is not None:
+            self._estimator.bind_record_sink(write)
+
     def receive_feature(self, sample):
-        """Inert typed input; future estimators consume the bound immutable config."""
         from rrv2.protocol.types import Code, Error
-        return Error(Code.UNSUPPORTED)
+        estimator = getattr(self, '_estimator', None)
+        if estimator is None:
+            return Error(Code.UNSUPPORTED)
+        return estimator.observe(sample)
 
     def snapshot_estimate(self):
-        return None
+        estimator = getattr(self, '_estimator', None)
+        return estimator.snapshot() if estimator is not None else None
 
     def prepare_config(self, snapshot):
-        # Pure preflight; commit must remain a non-failing pointer swap, no effects.
+        # Prepare allocation before composition publishes any owner pointers.
         from rrv2.config.snapshot import check_snapshot
+        from .service import create_estimator
         check_snapshot(snapshot)
-        return lambda: setattr(self, '_config_snapshot', snapshot)
+        current = getattr(self, '_estimator', None)
+        replacement = current if snapshot is self.config_snapshot else (
+            create_estimator(snapshot) if snapshot is not None else None)
+        sink = getattr(self, '_record_sink', None)
+        if replacement is not None and replacement is not current and sink is not None:
+            replacement.bind_record_sink(sink)
+        def commit():
+            self._config_snapshot = snapshot
+            self._estimator = replacement
+        return commit
 
     def bind_config(self, snapshot):
         self.prepare_config(snapshot)()
