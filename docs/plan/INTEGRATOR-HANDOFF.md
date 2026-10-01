@@ -4,23 +4,21 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D225; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D232; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
 ## Immediate continuation
 
-T05a accepted merge62da0a362c659894ece1cb040adff2671308f698, acceptance3bb3465,1685/all12/2optin/ownership15. Tree removed/released. T07b and T05b resumed, audited and committed request-only blockers; neither has product changes.
+T21d M3 accepted mergea368dc59bf6d1c9ab6f3a6becaaf1251169cd076, source7617822a9909c3077ac690cb15ba0a33518792cc, testedmain3a3ac5fcf4d60834d35b1951251114d5a84802c0. Independent1769 tests/16warnings184.98s/all12/ownership16, stable clean refs; gate41999 completed0. Current T21d.json is M3; initial/M1/M2 proof archives retained. No root gate running. Complete acceptance, remove/release T21d, then assign existing T12b M1 immediately. Count stays35/67 because supplemental owner work.
 
-T07b QUIESCENT checkpoint9aac6513bd4eb8e73715d0582e6965f2386695df; REQ4 command reservation serialization and REQ5 sticky legacy gap recovery. T05b QUIESCENT checkpoint85f12c8b7e38ea3550a97f86a20aecea81cd5503; REQ1 three historical fixtures, REQ2 bounded demand docs/SDK plus native identity/generation query. Main contains both complete card/inbox checkpoints with amended authoritative metadata.
+T07b retainedQUIESCENT9aac6513 and T05b retainedQUIESCENT85f12c8b have no product changes. REQ-T07b-4 and T05b-1 resolvedM3; shared portions REQ-T07b-5/T05b-2 resolved. T12b M1 must supply real legacy gap/control quality before T07b resumes; T07b must supply native current-session query before T05b resumes. All resolutions/metadata are on main.
 
-Next: existing T21d M3 provider, then existing T12b M1 real legacy estimation/control quality, then resume T07b and finally T05b. No new cards. Added exact chain T05a→T12b→T07b→T05b, validator zero overlaps. Original done owner baselines remain done, supplemental statuses distinguish pending work. T21d-M2.json archives prior gate before M3 replaces current proof.
-
-| Worker | Task | State |
+| Worker | Next task | State |
 |---|---|---|
-| task_worker_t03b | T21d M3 | ACTIVE M3 in RRV2-T21d, startup85755f9 from mainbedb687, contracts lease reserved. |
-| task_worker_t06a | T07b | BLOCKED/QUIESCENT retained tree, request-only9aac6513; wait M3+T12b M1. |
-| task_worker_t19a | T05b | BLOCKED/QUIESCENT retained tree85f12c8b; available for T12b M1 after provider, wait T07b before T05b. |
+| task_worker_t19a | T12b M1 | QUIESCENT, assign existing fully merged mapping card/tree after metadata and lease setup. Read M1 acceptance and exact M3 ports; no broader T05b implementation. |
+| task_worker_t06a | T07b | BLOCKED/QUIESCENT retained tree9aac6513; wait T12b M1 accepted SHA. |
+| task_worker_t03b | none | M3 accepted; free after tree cleanup/release. |
 
 Priority remains network T06–T09, completed camera goals, and control/standalone teleop T18. Mapping advances for teleop prerequisites; navigation successors wait T15c. Runtime supports three child workers plus root, within user's up-to-four-worker limit. Reuse these workers via followup_task; no child delegation.
 

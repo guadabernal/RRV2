@@ -126,9 +126,13 @@ Provider REQ-T12b-1 resolved65a9718; rebased to current accepted main1756396. Re
 
 ## Maintenance M1 — REQ-T07b-5 legacy gap recovery
 
-M1 status: pending provider; original accepted baseline remains done.
+M1 status: ready; original accepted baseline remains done.
 
 - Implement the exact sticky legacy localization-gap owner behavior recorded in REQ-T07b-5 after T21d M3 composition provider independently lands. Temporary control paths above are granted solely for explicit localization-quality input, current-generation active/admission/post-await mission gating, no-auto-resume carry, and safe explicit stopped reset restoration. No unrelated authority/control changes, no protocol/runtime/shared-fixture edits.
 - Keep direct Odometry.update strict and typed500ms behavior unchanged. Recognize only forward legacy intervals over2s and below the half-range ordering limit; preserve pose and skip missing displacement/yaw. Latch unknown until explicit stopped new-origin reset and actual new anchor. Fresh raw STATE/IMU/ToF, heartbeat/config refresh/reconnect cannot clear it. Unknown localization suppresses map projection, located records and pose-dependent motion; raw telemetry and link stay available. Generic malformed/jump/rollback errors still reject.
 - Actual owner/runtime tests in test_time_frames.py must cover continuous compatibility, >2s gap+continued telemetry, no projection or implicit resume, captured-generation/reused-ID carry, invalid data, reset while moving/stale/failed and successful stopped reset plus new anchor. Existing T05b owns broader independent demand/default exploration/reset changes later. Do not implement that task.
 - Full suite/all12/ownership/coordination and explicit review/quiescence required before root independent gate. Dependencies serialize the exact temporary exception T05a→T12b→T07b→T05b. No implementation assigned until provider acceptance.
+
+### M1 provider resolution
+
+- Required T21d M3 provider independently accepted at `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076`. Read its exact optional owner ports and real runtime tests, then implement only the assigned M1 gap recovery and exact control-quality consumers. No remaining provider blocker identified; serialized root assignment follows.

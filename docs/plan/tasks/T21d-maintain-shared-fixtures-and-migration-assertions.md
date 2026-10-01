@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -224,7 +224,7 @@ M2 status: done; initial and M1 accepted baselines remain archived.
 
 ## Maintenance M3 — congestion and acquisition providers
 
-M3 status: review; initial/M1/M2 accepted baselines remain archived. T07b request9aac6513 and T05b request85f12c8b authors are explicitly QUIESCENT. No requester implementation exists.
+M3 status: done; initial/M1/M2 accepted baselines remain archived. T07b request9aac6513 and T05b request85f12c8b authors are explicitly QUIESCENT. No requester implementation exists.
 
 Implement only the following existing-request providers, independently passing on current main. No wire/schema expansion, new cards or feature behavior owned by consumers.
 
@@ -279,3 +279,13 @@ REQ-T21d-M3-2 is approved exactly as proposed above: only test_phase0_boundaries
 - Next: Integrator review/rebase/independent full gate and supplemental merge; then record accepted provider resolution for requester T07b/T05b and resume the serialized T12b M1 real gap/control owner. No outgoing request or author blocker remains. Incoming request completion on main is the integrator's responsibility; requester trees were not edited.
 - Gotchas: Provider hooks and fake-owner tests prove composition, not bounded network scheduling, sensor-demand implementation, actual sticky-gap detection or physical safety. Unknown quality never fabricates local/world alignment or acquisition age. Reset preparation is non-mutating; prepared commits are trusted synchronous/non-failing/non-reentrant. Absent APIs retain legacy behavior; broader moving/in-flight reset rejection remains T05b. No permanent readiness suppression or automatic mission replay is introduced. Simulation/build results are not physical robot evidence.
 - Branch state: `task/T21d` at `/Users/gbernal/dev/RRV2-T21d`; original M3 base bedb687b8369e044f942797239fe59d0510ef0cc, final rebase base **17ad98834f3b4f2d257397b1b53999f93fbbb086**, resumed implementation73d694e4723177a5925acb943b9c3ff92e480eff, last implementation **b3a67d9735dc227f9e364db666890f52da69e029**. This final handoff-only commit follows the tested source. Clean after commit, no intended untracked files, no active task test/build processes. **M3 REVIEW / QUIESCENT**, no further author writes until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `7617822a9909c3077ac690cb15ba0a33518792cc`; tested main `3a3ac5fcf4d60834d35b1951251114d5a84802c0`; merge `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M3 integrator acceptance
+
+- Accepted merge `a368dc59bf6d1c9ab6f3a6becaaf1251169cd076`, source `7617822a9909c3077ac690cb15ba0a33518792cc`, tested main `3a3ac5fcf4d60834d35b1951251114d5a84802c0`. Independent1769 tests/16warnings184.98s, all12 firmware builds and ownership16 passed. Current T21d.json is M3; initial/M1/M2 proof archives retain exact provenance. No native product changes or additional opt-in claim. REQ4 command caller and T05b fixtures/docs resolved; real legacy gap and native session-query consumers remain required.
