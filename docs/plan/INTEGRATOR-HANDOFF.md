@@ -20,7 +20,7 @@ T07b acceptance committed1ce9448; tree removed/lease released. Current workers:
 
 T08a SDK nuance remains: pinned Arduino2.0.17 package3.20017.241212+sha.dcc1105b WiFiGeneric.cpp:1036,1079–1095 has one static first_connect retry even with autoReconnect(false). Root verified source. Approved one application-owned recurring schedule containing at most that bootstrap subattempt within fixed association/IP window, no overlapping app begins/deadline extension; subsequentSDK recurringretry off. Need actual cancellation via public disconnect(false,false), never erase/radiooff/TCP-drivenradio teardown. Software tests are not RF timing proof.
 
-T21d M5 accepted merge72270ec9bd961fec08e4cd2f2bb974c5296afa93, sourcef95199f9e1867664ea51e63c902df0c26005fe79, testedmain62b553912e9d9fa38b316b4c50a2a354158a6bee; independent1867/all12/ownership8. Acceptancea1cfdd9; tree removed/lease released. T21d.json=M5 with prior proofs archived. D248 latest canonical decision. No root gate running. Continue until nothing runnable; no new cards.
+T21d M5 accepted merge72270ec9bd961fec08e4cd2f2bb974c5296afa93, sourcef95199f9e1867664ea51e63c902df0c26005fe79, testedmain62b553912e9d9fa38b316b4c50a2a354158a6bee; independent1867/all12/ownership8. Acceptancea1cfdd9; tree removed/lease released. T21d.json=M5 with prior proofs archived. D250 latest canonical decision. No root gate running. Continue until nothing runnable; no new cards.
 
 ## Recent acceptance and request provenance
 
@@ -31,9 +31,9 @@ T21d M5 accepted merge72270ec9bd961fec08e4cd2f2bb974c5296afa93, sourcef95199f9e1
 - T21d initial: source d5e070fb05fdb19be7b192d24bd1a564ca72ffcd, merge65a9718cbc29fd110d01ffa2d062f8aed0f48138.1257/all12/ownership22 plus2optin. Receipt/Grant/ResetBarrier/recording provider; archived proofs retain exact details.
 - Earlier T07a1223/all12, T21c1179/all12, T12a1152/all12, T04b1091/all12 plusoptin, T20a992/all12 and T21b931/all12 plusoptin all have accepted cards/proofs. T21c used one submitted correction for integrator-added ownership metadata characterization; no product assertion was waived.
 
-## Active review notes
+## Review state
 
-No active submission. T12b M1 author and read-only reviewer are QUIESCENT. Root reviewed the final source and independently passed gates. Three review corrections are accepted: captured explore timeout cleanup, ACK expiry independent of localization hold without duplicate STOP, and group-forward token/handle retention. Two original author compatibility failures were fixed in owned implementation, never shared fixtures; no submitted independent failure quota used.
+No current submission or independent root gate. T21d M6 author gates run; T05b implementation continues; T08a request-only branch waits its provider. T07b final review corrections are accepted, not outstanding. Submitted-gate correction quota has not been used for these active cards.
 
 ## Accepted behavior constraints
 
@@ -67,24 +67,15 @@ All12 environments and exact dummy credential flags are in AGENTS/gate helper; n
 
 Questions: Q001–3 deployed calibration/physical/GUI; Q004 required diagnostic LOG delivery T09a; Q005 optional camera route cleanup; Q006 diagnostics client surface T09b/T18; Q007 camera boot; Q008 policy projection; Q009 config API exposure T18; Q010 legacy mapping retirement; Q011 optional omitted-callback cancellation cleanup; Q012 required real acquisition-age conversion before navigation integration.
 
-## Current T07b source review
+## Accepted T07b review outcomes
 
-Latest23f71ac includes actual owned host/native regressions, public56-byte typed ToF offsets, bounded command/preparation slots and reader pins, callback delivery outside preparation, total negotiation deadline and captured cause reporting. Root reviewed source; earlier concrete issues were corrected before checkpoint. Native read-only frozen01fed2b review found no product defect. New independent host read-only review of23f71ac is running. No review result substitutes for final consumer gate.
+Two source-reviewed cases were reproduced on old code and corrected before accepted1902-test gate: validated receipt now refreshes link before response drain, separately from owner/stream acceptance; mixed disposition callbacks before later preconstructed sends reject nested sends BUSY before reservation under a bounded callback budget. Terminal deliveries may await replies. Current/replaced/malformed fences and public56-byte ToF prefix are tested. Native canonical heartbeat and active-v2 generation query have actual-source/opt-in build proof. No remaining T07b review correction or provider request.
 
-REQ7 is narrow shared expectation migration: native HELLO exact masks select absent/0 versus1 KEEPALIVE marker; actual old/new legacy ACK test selects existing HOST_DEADLINES_VERSION. Preserve capability and identity assertions, no pre-drain STOP reservation, one post-drain STOP, sticky ACK fault, bounded10s idle. Current M4 negotiation assertion already passes; no timing-origin request. All exact requirements live in main T07b/T21d cards.
+## T08a fixture scope
 
-### Frozen23f71ac independent host review (worker_t19a, read-only)
-
-Reviewer is QUIESCENT, no edits/tests/builds. Source-derived cases sent to T07b author for post-M5 reproduction: authenticated valid frame at9s followed by3s response drain may falsely hit10s idle because accept refreshes receipt only after awaited processing; separate validated receipt from response completion. Also mixed disposition send→awaited delivery/effect→later preconstructed send can be overtaken after preparation release. Real current NegotiatedPolicy emits single actions; public Disposition permits up to8 without order restriction. Evaluate exact support, preserve inline ordering and bounded cleanup, avoid speculative provider expansion. Author must reproduce actual defect and add owned regression on resume. No independent submission quota consumed; stale ToF28-byte comment also pending correction.
-
-### T08a scheduling preparation
-
-Read-only worker_t03b audit complete/QUIESCENT. Root granted exact network diagnostics_harness.cpp/liveness_harness.cpp retry assertions/setup to inactive T08a; shared foundation2s assumptions remain read-only and only require a provider request if actual chosen policy fails. No demonstrated SDK or identity blocker. D243 latest canonical decision. T08a remains unstarted until accepted T07b.
+Exact existing network diagnostics_harness.cpp/liveness_harness.cpp retry assertions/setup and query/query-exhaustion retry identity setup in test_host_heartbeat_native.py are main-granted. Preserve diagnostics, liveness, STOP, heartbeat, boot/session/generation checks. Shared foundation2s assumptions remain read-only; request only a concrete failure from actual chosen policy. The demonstrated missing SDK disconnect fake is M6. No other SDK/provider seam granted.
 
 ### Root-only metadata check environment
 
 After T08a ownership amendment, main boundary suite91passed2.53s using a new isolated ignored `host/.venv-fleet/integrator` environment installed by `UV_PROJECT_ENVIRONMENT=host/.venv-fleet/integrator /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups`. Main's pre-existing host/.venv is Python3.9: accidental initial boundary invocation there produced11 environment failures/80passes (unsupported union/StrEnum). It was left unchanged; no source/test fixes. All prior independent gates used their task-local Python3.12 environments, unaffected. For root-only future checks use the new integrator environment; task gates retain the exact AGENTS command in their own locked environments.
 
-## Latest scheduler checkpoint — T08a request provider
-
-T08a BLOCKED/QUIESCENT d7ceb341ff2b1bc652b4d0295d23dd9a6159afcc, request-only, no product/tests. Complete card/inbox mirrored to main. REQ2 exact native query retry fixture scope granted; REQ1 assigned T21d M6 additive SDK WIFI disconnect fake only with independent owned signature test. T21d previous branch fully merged/tree absent/lease absent; reattach/ff-only/reserve and dispatch worker_t03b after assignment commit. T21d-M5.json archives preceding proof. T05b ACTIVE untouched disjoint paths. D249 latest decision. After accepted M6 resolve REQ1 and rebase/resume retained T08a; no new card.
