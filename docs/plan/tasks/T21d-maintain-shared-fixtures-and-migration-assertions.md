@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a
 Original task: 21
 
@@ -847,3 +847,13 @@ Root reattached fullymerged retainedbranch and ff-only main342d5bafb4654563e774f
 - Next: Integrator review/rebase/independent fullhost/all12/ownership gate, merge if accepted, then resolve requester REQ-T09b-3 with the accepted merge SHA and resume its actual queued integration. No unresolved author request, source blocker or further source change planned. Requester production behavior and exact prior-network capacity assertions remain its own scope.
 - Gotchas: These historical tests deliberately exercise the existing absent-port compatibility path; they do not disable real queue coverage elsewhere. Current-main success proves fixture compatibility, not future queue activation. The initial focused collection failure is recorded honestly and is not a submitted independent-gate failure. No existing assertion or old proof was removed.
 - Branch state: Existing `/Users/gbernal/dev/RRV2-T21d`, **task/T21d**; base main **342d5bafb4654563e774f24309d95f119145b36c**, integrator startup **5bc06d94d9eace9c2ca9c4785424d2291bb4ee82**. Last implementation **77dc82ff67e04c15894ddf3afcf32d1dc60fc1d4**. This final card/inbox handoff commits all intended remaining changes; exact review SHA reported separately. No intended dirty/untracked file or active author process remains. **M15 REVIEW / QUIESCENT** after final commit. No further commands, edits or amendments after explicit quiescence until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `e453ed45dcb1be56fffea9fdf9ccbad414e3f49a`; tested main `356a0af173b8cdfbc24a33b3b87ea261e779a9a4`; merge `5f0368bb758cdc787540411832ef6850cff5e675`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M15 independent acceptance
+
+Accepted merge5f0368bb758cdc787540411832ef6850cff5e675; root sourcee453ed45dcb1be56fffea9fdf9ccbad414e3f49a/testedmain356a0af173b8cdfbc24a33b3b87ea261e779a9a4. All6 submittedfiles byte-identical after inspected card-only rebase;2632tests16warnings413.30s, all12 builds, ownership6 stableclean. Exactly four absent-port setup lines, all assertions unchanged. REQ-T09b-3 resolved; hostfixtureonly no newnativeopt-in or physicalclaims. CurrentT21d.json=M15, priorM14proofarchived.

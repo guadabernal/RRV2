@@ -149,7 +149,7 @@ REQ-T09b-1/-2 resolved by M14 merge55fa8a2e03225c7c95f98334643c9a59d166300f, ind
 
 ## REQ-T09b-3 — explicit absent-port shared characterization setup
 
-Status: unresolved; target existing contracts T21d maintenance, assigned only by integrator. Affected T09b final validation is stopped pending this independently passing fixture migration. No production fallback, shared edit, new card or changed critical-inline assertion is requested.
+Status: resolved by accepted M15 merge5f0368bb758cdc787540411832ef6850cff5e675; target existing contracts T21d maintenance, assigned only by integrator. Affected T09b final validation is stopped pending this independently passing fixture migration. No production fallback, shared edit, new card or changed critical-inline assertion is requested.
 
 Exact paths/scenarios:
 - `host/tests/contracts/test_backpressure_provider.py` — `test_absent_optional_port_remains_inline_and_critical_events_never_queued`: set the optional public `server.transport.submit_consumer = None` explicitly before the first optional STATE publication. Keep immediate STATE assertion, then install existing Paused collaborator and preserve immediate critical reset/no-queue assertions.
@@ -161,7 +161,7 @@ Evidence: exact full command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m
 
 Proposed interface change: none. Explicit public absent-port collaborator setup is already accepted by M14 and must pass independently on current main before T09b merges. Existing absence/critical-inline/negative-quality assertions remain unchanged; no selector that silently skips assertions. Add independent explicit-present-port coverage only if needed to validate the helper; existing M14 Paused coverage and T09b real adapters already supply both paths. Exact owned T09b tests additionally prove two control events remain inline while optional HEALTH coalesces, and pending optional STATE is invalidated by reset while critical reset publishes immediately.
 
-Dependency impact: final T09b full-suite/review submission remains blocked until accepted provider merge is recorded and author explicitly resumed. Resolution SHA: pending.
+Dependency impact: final T09b full-suite/review submission remains blocked until accepted provider merge is recorded and author explicitly resumed. Resolution SHA: 5f0368bb758cdc787540411832ef6850cff5e675.
 
 ## REQ-T09b-4 — narrow former network writer-capacity assertion grant
 
@@ -196,3 +196,7 @@ REQ4 exact two-count migration approved by main342d5ba; record resolution and ap
 - Next: Root accepts M15, records REQ3 merge SHA, rebases this clean checkpoint and explicitly resumes final exact-source fullhost/all12/coordination/ownership checks. All other requests are resolved. Remaining review is source audit plus final required gates; no new card, provider scope or feature design proposed.
 - Gotchas: Context+payload limits are network retained-object accounting; no arbitrary synchronous CPU/disk isolation, typed mapping worker, persistence success or physical result is claimed. Eager tasks still cannot invoke delivery before runtime arms its captured guard. Mapping FIFO across all sensor slots follows actual owner ordinal validation; no stream counter or acquisition metadata is rewritten. Both critical HEALTH control calls remain inline even when optional health snapshots coalesce. Do not widen the two-count test grant.
 - Branch state: Existing `/Users/gbernal/dev/RRV2-T09b`, `task/T09b`; base main342d5bafb4654563e774f24309d95f119145b36c, root resumptiona109eff7d062d824eb149023970c2753bd4542ae. Rebased integration source692d1c89577e6c5aee5124680c29c8ac8813872f (byte-identical formerfe26887); latest test implementationc36be52827a399bb5491fe02f5a638d0b3710254. This final handoff commit changes only own card/inbox. REQ3 remains unresolved pending accepted M15; REQ4 grant and implementation recorded above. Intended precommit dirty files only own card/inbox; no untracked files or active test/build/listener processes. Final checkpoint SHA is reported separately. Author explicitly QUIESCENT after final report, no further commands/edits until root reassignment; task is blocked pending provider, not review.
+
+## Integrator REQ3 resolution and final completion resumption
+
+REQ3 resolved by accepted M15 merge5f0368bb758cdc787540411832ef6850cff5e675, root2632tests413.30s/all12/ownership6. REQ4 remains approved342d5ba and implemented c36be52827a399bb5491fe02f5a638d0b3710254. No unresolved requester contract remains. After root rebase, resume final actualsource fullhost/all12/coordination/ownership checks and reviewhandoff; preserve all existing acceptance and intended source.
