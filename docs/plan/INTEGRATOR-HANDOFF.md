@@ -80,3 +80,7 @@ After T08a ownership amendment, main boundary suite91passed2.53s using a new iso
 ## T05b accepted source review before gate
 
 Corrected expiry reconciliation stays in one captured task with50ms→1s capped retry, truthful uncertainty and exact book cleanup; typed success clears uncertainty and new short demand resets old retry timing. Transient/persistent/replacement/close tests plus actual negotiated takeover keep mapping demand. Nonzero host minimum rate is NOT_READY without applied acquisition evidence; native local rate uses live owner config. Public sensor header no longer imports hardware-time dependency, and reset distinguishes harmless WELCOME/SENSORS from pending motion/STOP/config. All shared adapter/reset assertions remain unchanged. Read-only reviewer found no remaining blocker in sourced53833a.
+
+## Latest scheduling update
+
+T08a acceptance committed8aa5d3a, clean tree removed and lease released. T08b helper-created from8aa5d3a; network worker may resume that assigned newtree after publication. Initial acceptance ledger update to T05b review triggered the validator's metadata mismatch because main card was already in-progress from earlier resumption (not todo); root synchronized the complete final T05b card only after explicit author quiescence, then revalidated. No product test/check waived. T05b rebase/gate is next; no source implementation conflict anticipated.
