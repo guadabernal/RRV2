@@ -4,6 +4,8 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <string.h>
+#include <atomic>
+#include <esp_timer.h>
 
 namespace imu {
 namespace {
@@ -18,19 +20,20 @@ constexpr uint32_t STALL_MS = 2000;         // no INT while running -> reset
 SPIClass spi(FSPI);
 uint8_t rx[RX_MAX];
 uint8_t txSeq[6] = {0, 0, 0, 0, 0, 0};
-uint16_t reportInterval = 10;
-volatile bool rateChange = false;   // setRate() asked for a new interval; applied from the task
+std::atomic<uint16_t> reportInterval(10);
+std::atomic<bool> rateChange(false);   // setRate() asked for a new interval; applied from the task
 
 // One queued outgoing packet (channel + body), sent on the next INT window.
 struct TxPacket { uint8_t channel; uint8_t len; uint8_t body[20]; };
 QueueHandle_t txQueue;
 QueueHandle_t logQueue;
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
-Sample sample; uint32_t lastTaken = 0;
+Sample sample; uint64_t lastTaken = 0;
 constexpr size_t RING = 32; Sample ring[RING]; volatile uint32_t ringHead = 0, ringTail = 0;
-Stats st;
-volatile bool isOnline = false;
-volatile int holdReset = -1;   // -1 normal; 0/1 = task paused, RST parked at that level
+Stats st, cachedStats;
+uint64_t nextAcquisition=1,lastAcquired=0;
+std::atomic<bool> isOnline(false);
+std::atomic<int> holdReset(-1);   // -1 normal; 0/1 = task paused, RST parked at that level
 
 void say(const char *fmt, ...) {
   char b[96];
@@ -89,9 +92,8 @@ inline int16_t s16(const uint8_t *p) { return (int16_t)(p[0] | (p[1] << 8)); }
 
 void parseInputReports(const uint8_t *b, size_t n) {
   size_t i = 0;
-  Sample local;
-  portENTER_CRITICAL(&lock); local = sample; portEXIT_CRITICAL(&lock);
-  bool newRv = false;
+  // Component reports may precede RV; only a fully admitted RV publishes them.
+  static Sample local;
   while (i < n) {
     uint8_t id = b[i];
     if (id == 0xFB || id == 0xFA) { i += 5; continue; }              // timestamp base / rebase
@@ -108,10 +110,15 @@ void parseInputReports(const uint8_t *b, size_t n) {
       // heading is relative to power-up and immune to indoor magnetic fields.
       // 0x05 rotation vector (magnetometer-fused) is parsed the same way if
       // it is ever enabled instead. Both Q14; 0x05 carries an extra accuracy word.
+      const int64_t acquired=esp_timer_get_time();
+      if(!nextAcquisition||acquired<=0||uint64_t(acquired)<lastAcquired){i+=id==0x05?14:12;continue;}
       for (int k = 0; k < 4; ++k) local.q[k] = s16(b + i + 4 + 2 * k) / 16384.0f;
       local.accuracy = b[i + 2] & 0x03;
-      local.seq++; local.ms = millis(); newRv = true;
+      local.acquisition_id=nextAcquisition;local.acquired_us=uint64_t(acquired);lastAcquired=local.acquired_us;
+      nextAcquisition=nextAcquisition==UINT64_MAX?0:nextAcquisition+1;
+      local.seq++; local.ms = millis();
       portENTER_CRITICAL(&lock);
+      sample = local;
       ring[ringHead % RING] = local; ringHead++;
       if (ringHead - ringTail > RING) ringTail = ringHead - RING;   // overwrite oldest
       portEXIT_CRITICAL(&lock);
@@ -119,8 +126,7 @@ void parseInputReports(const uint8_t *b, size_t n) {
     }
     break;   // unknown report: stop parsing this batch rather than desynchronise
   }
-  portENTER_CRITICAL(&lock); sample = local; portEXIT_CRITICAL(&lock);
-  (void)newRv;
+
 }
 
 bool resetAndWaitInt() {
@@ -140,7 +146,9 @@ void task(void *) {
   enum Phase { BOOT, ADVERT, RESET_DONE, ENABLING, RUNNING } phase = BOOT;
   uint32_t lastInt = 0; int enablesSent = 0; uint32_t phaseAt = 0; int badRun = 0; bool quietBoot = false;
   for (;;) {
-    if (holdReset >= 0) { digitalWrite(IMU_RST_PIN, holdReset); isOnline = false; phase = BOOT; vTaskDelay(50); continue; }
+    portENTER_CRITICAL(&lock);cachedStats=st;portEXIT_CRITICAL(&lock);
+    const int heldReset=holdReset.load();
+    if (heldReset >= 0) { digitalWrite(IMU_RST_PIN, heldReset); isOnline = false; phase = BOOT; vTaskDelay(50); continue; }
     if (phase == BOOT) {
       isOnline = false; enablesSent = 0;
       TxPacket drop; while (xQueueReceive(txQueue, &drop, 0)) {}
@@ -148,11 +156,10 @@ void task(void *) {
       if (!quietBoot) say("reset ok, INT after %lu ms", (unsigned long)st.intWaitMs);
       phase = ADVERT; phaseAt = millis(); lastInt = millis();
     }
-    if (phase == RUNNING && rateChange) {
-      rateChange = false;
+    if (phase == RUNNING && rateChange.exchange(false)) {
       uint32_t us = (uint32_t)reportInterval * 1000;
       queueSetFeature(0x08, us); queueSetFeature(0x02, us); queueSetFeature(0x01, us);   // game rotation vector: gyro + accel, no magnetometer
-      say("report interval now %u ms", reportInterval);
+      say("report interval now %u ms", unsigned(reportInterval.load()));
     }
     if (digitalRead(IMU_INT_PIN) == HIGH) {
       if (phase == RUNNING && millis() - lastInt > STALL_MS) { ++st.stalls; say("stream stalled %lu ms, resetting", (unsigned long)STALL_MS); phase = BOOT; }
@@ -195,7 +202,7 @@ void task(void *) {
           // packets, so the first Set Feature must go out on the very next one.
           // Once the rotation vector streams, windows come every reportInterval.
           uint32_t us = (uint32_t)reportInterval * 1000;
-          say("reset complete on channel 1; enabling reports every %u ms", reportInterval);
+          say("reset complete on channel 1; enabling reports every %u ms", unsigned(reportInterval.load()));
           queueSetFeature(0x08, us); queueSetFeature(0x02, us); queueSetFeature(0x01, us);   // game rotation vector: gyro + accel, no magnetometer
           const uint8_t req[2] = {0xF9, 0x00}; queueTx(2, req, 2);
           phase = ENABLING; phaseAt = millis();
@@ -219,6 +226,8 @@ void task(void *) {
 }  // namespace
 
 bool begin(uint16_t reportMs) {
+  static bool attempted=false;static bool started=false;
+  if(attempted)return started;attempted=true;
   reportInterval = reportMs;
   pinMode(IMU_CS_PIN, OUTPUT); digitalWrite(IMU_CS_PIN, HIGH);
   pinMode(IMU_INT_PIN, INPUT_PULLUP);
@@ -227,8 +236,9 @@ bool begin(uint16_t reportMs) {
   spi.setDataMode(SPI_MODE3);   // SCK idles high between transactions
   txQueue = xQueueCreate(8, sizeof(TxPacket));
   logQueue = xQueueCreate(8, 96);
-  xTaskCreatePinnedToCore(task, "imu", 4096, nullptr, 2, nullptr, 0);
-  return true;
+  if(!txQueue||!logQueue)return false;
+  started=xTaskCreatePinnedToCore(task, "imu", 4096, nullptr, 2, nullptr, 0)==pdPASS;
+  return started;
 }
 bool online() { return isOnline; }
 void poll(TwoWire &, uint32_t) {}
@@ -236,8 +246,7 @@ void setRate(uint16_t ms) { if (ms && ms != reportInterval) { reportInterval = m
 void hold(int level) { if (txQueue) holdReset = level; }
 int  intLevel() { return digitalRead(IMU_INT_PIN); }
 bool latest(Sample &out) {
-  portENTER_CRITICAL(&lock); out = sample; portEXIT_CRITICAL(&lock);
-  bool fresh = out.seq != lastTaken; lastTaken = out.seq; return fresh;
+  portENTER_CRITICAL(&lock);out=sample;bool fresh=out.acquisition_id!=lastTaken;lastTaken=out.acquisition_id;portEXIT_CRITICAL(&lock);return fresh;
 }
 size_t drain(Sample *out, size_t max) {
   size_t n = 0;
@@ -246,7 +255,7 @@ size_t drain(Sample *out, size_t max) {
   portEXIT_CRITICAL(&lock);
   return n;
 }
-Stats stats() { return st; }
+Stats stats() { portENTER_CRITICAL(&lock);Stats copy=cachedStats;portEXIT_CRITICAL(&lock);return copy; }
 const char *takeLog() {
   static char b[96];
   if (!logQueue) return nullptr;   // begin() was never called (diagnostic builds)

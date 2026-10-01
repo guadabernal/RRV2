@@ -115,6 +115,17 @@ import sys
 ROOT=Path(__file__).resolve().parents[3]
 
 
+DEMAND_RATE_APPLICATION = r'''
+#if defined(RRV2_SENSOR_COMMAND_QUEUE_API) && RRV2_SENSOR_COMMAND_QUEUE_API==1
+  assert(submitUsbCommand("FREQ","7").ok());ownerStep();
+  usb::SensorCommandReply applied;assert(takeUsbReply(applied)&&applied.success);
+  assert(configuration().freq_hz==7);
+#else
+  configuration().freq_hz=7;
+#endif
+'''
+
+
 @pytest.fixture(scope='module')
 def demand_sensor_binary(tmp_path_factory):
     spec=importlib.util.spec_from_file_location('owned_sensor_sdk',ROOT/'host/tests/foundation/test_sensor_extraction.py')
@@ -145,7 +156,7 @@ int main(int argc,char **argv) {
   assert(setDemand({1,DemandKind::mapping,at,0}).code==Code::invalid);
   assert(setDemand({1,DemandKind::mapping,at+5000001,0}).code==Code::invalid);
   assert(setDemand({1,DemandKind::mapping,at+5000000,11}).code==Code::invalid);
-  configuration().freq_hz=7;
+RATE_APPLICATION
   assert(setDemand({1,DemandKind::mapping,at+5000000,8}).code==Code::invalid);
   assert(setDemand({1,DemandKind::mapping,at+5000000,7}).ok());
   releaseDemand(1);clockUs=-1;
@@ -163,6 +174,15 @@ int main(int argc,char **argv) {
   assert(remoteDemand(remoteIdentity,true,5000).ok());remoteConnected=false;assert(!collecting());
   remoteConnected=true;assert(!collecting()); // reappearance cannot resurrect demand
  } else if(scenario=="power") {
+#if defined(RRV2_SENSOR_COMMAND_QUEUE_API) && RRV2_SENSOR_COMMAND_QUEUE_API==1
+  assert(setDemand({1,DemandKind::recording,at+5000000,10}).ok());::power();
+  demand=true;::power();demand=false;::power();assert(!has("sleep:0"));
+  releaseDemand(1);::power();nowMs+=999;::power();assert(!has("sleep:0"));
+  ++nowMs;::power();assert(has("sleep:0"));
+  Serial.open=true;assert(collecting());Serial.open=false;
+  assert(remoteDemand(remoteIdentity,true,5000).ok());updating=true;remoteConnected=false;
+  ::power();assert(!demand_detail::table().generation);
+#else
   assert(setDemand({1,DemandKind::recording,at+5000000,10}).ok());serviceSensorPower();
   demand=true;serviceSensorPower();demand=false;serviceSensorPower();assert(!has("sleep:0"));
   releaseDemand(1);serviceSensorPower();nowMs+=999;serviceSensorPower();assert(!has("sleep:0"));
@@ -170,10 +190,12 @@ int main(int argc,char **argv) {
   Serial.open=true;assert(collecting());Serial.open=false;
   assert(remoteDemand(remoteIdentity,true,5000).ok());updating=true;remoteConnected=false;
   serviceSensorPower();assert(!demand_detail::table().generation);
+#endif
  } else assert(false);
  return 0;
 }
 '''
+    source=source.replace('RATE_APPLICATION',DEMAND_RATE_APPLICATION)
     return sdk.compile_native(tmp_path_factory.mktemp('demand-sensors'),'service',source,'src/sensors/service.cpp',[])
 
 
@@ -513,3 +535,29 @@ def test_new_successful_short_demand_does_not_inherit_failed_off_backoff(tmp_pat
         assert not s.sensors_on and not server.control.demands.peers
         await server.close()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('declaration,valid,worker',[
+    ('',True,False),('#define RRV2_SENSOR_COMMAND_QUEUE_API 0',True,False),
+    ('#define RRV2_SENSOR_COMMAND_QUEUE_API 1',True,True),
+    ('#define RRV2_SENSOR_COMMAND_QUEUE_API 2',False,False),
+    ('#define RRV2_SENSOR_COMMAND_QUEUE_API true',False,False),
+])
+def test_demand_rate_fixture_strict_legacy_worker_selection(tmp_path,declaration,valid,worker):
+    spec=importlib.util.spec_from_file_location('rate_selector_sdk',ROOT/'host/tests/foundation/test_sensor_extraction.py')
+    sdk=importlib.util.module_from_spec(spec);spec.loader.exec_module(sdk)
+    cpp=tmp_path/'selector.cpp'
+    cpp.write_text('#include <cassert>\n#include <cstring>\n'+declaration+'\n'+sdk.ACQUISITION_EXPECTATIONS+r"""
+struct Config { unsigned freq_hz=10; } config;
+Config &configuration(){return config;} int submissions=0,steps=0,replies=0;
+struct Result{bool ok(){return true;}};
+namespace usb {struct SensorCommandReply {bool success=false;};}
+Result submitUsbCommand(const char *verb,const char *args){assert(!strcmp(verb,"FREQ")&&!strcmp(args,"7"));++submissions;return {};}
+void ownerStep(){assert(submissions==1);++steps;}
+bool takeUsbReply(usb::SensorCommandReply &r){assert(steps==1);++replies;r.success=true;config.freq_hz=7;return true;}
+int main(){
+"""+DEMAND_RATE_APPLICATION+f'\nassert(config.freq_hz==7&&submissions=={int(worker)}&&steps=={int(worker)}&&replies=={int(worker)});}}')
+    compiler=shutil.which('clang++') or shutil.which('g++');assert compiler
+    result=subprocess.run([compiler,'-std=c++11',str(cpp),'-o',str(tmp_path/'selector')],capture_output=True,text=True)
+    assert (result.returncode==0)==valid,result.stderr
+    if valid:subprocess.run([str(tmp_path/'selector')],check=True,capture_output=True)

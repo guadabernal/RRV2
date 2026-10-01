@@ -1,7 +1,7 @@
 // WitMotion WT901 over I2C on its own bus (I2C line 2, GPIO41 SDA / GPIO42 SCL
 // on the Plus carrier, ESP32 internal pull-ups, 100 kHz). Compiled only with
 // -DRRV2_IMU_WT901 (envs rrv2_wt901 / rrv2_wt901_ota); it then replaces the
-// BNO085 transport behind the same imu:: API and is polled from the main loop
+// BNO085 transport behind the same imu:: API and is polled from the acquisition owner
 // (imu::poll). Each poll reads registers 0x34..0x3F in one burst (accel, gyro,
 // mag, roll/pitch/yaw). The chip is put in 6-axis mode (no magnetometer) at
 // 100 Hz output; the fleet packet gets a quaternion built from the Euler
@@ -10,6 +10,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <stdarg.h>
+#include <esp_timer.h>
 #include "imu_bno085.h"
 
 namespace imu {
@@ -23,7 +24,10 @@ constexpr int RING = 16;
 uint16_t interval = 20;
 uint32_t lastPollMs = 0, lastOkMs = 0, lastProbeLogMs = 0;
 bool configured = false, repeatedStart = true, configAccepted = false;
-Stats st;
+Stats st,cachedStats;
+portMUX_TYPE cacheLock=portMUX_INITIALIZER_UNLOCKED;
+uint32_t cachedOkMs=0;
+uint64_t nextAcquisition=1,lastAcquired=0;
 Sample sample; bool freshSample = false;
 Sample ring[RING]; uint32_t ringHead = 0, ringTail = 0;
 char logs[6][96]; int logHead = 0, logTail = 0;
@@ -58,12 +62,13 @@ int16_t s16(const uint8_t *p) { return int16_t(p[0] | (p[1] << 8)); }
 
 bool begin(uint16_t reportMs) { interval = reportMs ? reportMs : 20; return true; }
 void setRate(uint16_t ms) { if (ms) interval = ms; }
-bool online() { return lastOkMs && millis() - lastOkMs < 500; }
+bool online() { portENTER_CRITICAL(&cacheLock);uint32_t at=cachedOkMs;portEXIT_CRITICAL(&cacheLock);return at&&millis()-at<500; }
 void hold(int) {}
 int  intLevel() { return -1; }
-Stats stats() { return st; }
+Stats stats() { portENTER_CRITICAL(&cacheLock);Stats copy=cachedStats;portEXIT_CRITICAL(&cacheLock);return copy; }
 
 void poll(TwoWire &bus, uint32_t restoreHz) {
+  struct PublishStats { ~PublishStats(){portENTER_CRITICAL(&cacheLock);cachedStats=st;portEXIT_CRITICAL(&cacheLock);} } publishStats;
   uint32_t now = millis();
   if (now - lastPollMs < interval) return;
   lastPollMs = now;
@@ -95,7 +100,10 @@ void poll(TwoWire &bus, uint32_t restoreHz) {
     if (configured && lastOkMs && now - lastOkMs > 2000) { configured = false; say("WT901: lost, re-probing"); }
     return;
   }
-  Sample s;
+  const int64_t acquired=esp_timer_get_time();
+  if(!nextAcquisition||acquired<=0||uint64_t(acquired)<lastAcquired)return;
+  Sample s;s.acquisition_id=nextAcquisition;s.acquired_us=uint64_t(acquired);lastAcquired=s.acquired_us;
+  nextAcquisition=nextAcquisition==UINT64_MAX?0:nextAcquisition+1;
   s.seq = sample.seq + 1; s.ms = now;
   for (int k = 0; k < 3; ++k) {
     s.accel[k] = s16(d + 2 * k) / 32768.0f * 16.0f * 9.80665f;                 // +/-16 g full scale
@@ -108,17 +116,19 @@ void poll(TwoWire &bus, uint32_t restoreHz) {
   s.q[1] = cr * sp * cy + sr * cp * sy;   // j
   s.q[2] = cr * cp * sy - sr * sp * cy;   // k
   s.accuracy = configAccepted ? 3 : 1;    // no per-sample confidence on the WT901: 3 = configured as asked
+  portENTER_CRITICAL(&cacheLock);
   sample = s; freshSample = true;
   ring[ringHead % RING] = s; ++ringHead;
   if (ringHead - ringTail > RING) ringTail = ringHead - RING;
-  lastOkMs = now; ++st.reports;
+  lastOkMs = now;cachedOkMs=now;++st.reports;
+  portEXIT_CRITICAL(&cacheLock);
 }
 
-bool latest(Sample &out) { out = sample; bool f = freshSample; freshSample = false; return f; }
+bool latest(Sample &out) { portENTER_CRITICAL(&cacheLock);out=sample;bool f=freshSample;freshSample=false;portEXIT_CRITICAL(&cacheLock);return f; }
 size_t drain(Sample *out, size_t max) {
-  size_t n = 0;
+  size_t n = 0;portENTER_CRITICAL(&cacheLock);
   while (ringTail != ringHead && n < max) { out[n++] = ring[ringTail % RING]; ++ringTail; }
-  return n;
+  portEXIT_CRITICAL(&cacheLock);return n;
 }
 const char *takeLog() {
   if (logHead == logTail) return nullptr;
