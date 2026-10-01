@@ -1,6 +1,6 @@
 # T19a – Implement recoverable camera lifecycle
 
-Status: ready | Lane: camera | Branch: task/T19a
+Status: in-progress | Lane: camera | Branch: task/T19a
 Depends on: T02g
 Original task: 19
 
@@ -78,4 +78,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T19a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T19a` from main `a5b7961a114f1ae17f1eada0c41ab23607c16d18` at `/Users/gbernal/dev/RRV2-T19a`. Start commit contains coordination only; no implementation yet.
