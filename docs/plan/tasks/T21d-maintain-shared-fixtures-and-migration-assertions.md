@@ -224,7 +224,7 @@ M2 status: done; initial and M1 accepted baselines remain archived.
 
 ## Maintenance M3 — congestion and acquisition providers
 
-M3 status: blocked; initial/M1/M2 accepted baselines remain archived. T07b request9aac6513 and T05b request85f12c8b authors are explicitly QUIESCENT. No requester implementation exists.
+M3 status: in-progress; initial/M1/M2 accepted baselines remain archived. T07b request9aac6513 and T05b request85f12c8b authors are explicitly QUIESCENT. No requester implementation exists.
 
 Implement only the following existing-request providers, independently passing on current main. No wire/schema expansion, new cards or feature behavior owned by consumers.
 
@@ -265,3 +265,5 @@ Implement only the following existing-request providers, independently passing o
 ### M3 boundary amendment approval
 
 REQ-T21d-M3-2 is approved exactly as proposed above: only test_phase0_boundaries.py's cross-lane ownership characterization plus narrow positive/negative synthetic cases. This extends the explicit M3 scope exception; every unrelated assertion remains required. Require exact T12b mapping card/three control files and serialized T05a(done control)→T12b→T07b(network)→T05b(control), reject missing/duplicate/wrong lane/path/dependency and directory/shim grants. No production changes or acceptance waiver. Resume after rebase; author records this main approval SHA in request resolution and reruns full gates. This development failure does not consume a submitted independent-gate correction.
+
+- REQ-T21d-M3-2 resolution: main approval `17ad98834f3b4f2d257397b1b53999f93fbbb086`; resumed clean HEAD `73d694e4723177a5925acb943b9c3ff92e480eff`. Exact characterization implementation and complete new gates now authorized; no other scope changes.
