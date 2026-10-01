@@ -1,6 +1,6 @@
 # T08b – Replace authenticated stale host sessions safely
 
-Status: in-progress | Lane: network | Branch: task/T08b
+Status: review | Lane: network | Branch: task/T08b
 Depends on: T08a
 Original task: 8
 

@@ -158,3 +158,7 @@ Author ed042751cb32519ee5808ed40374b01b52d195a4 REVIEW/QUIESCENT, source60ce3951
 ## T11b resumed after M9 acceptance
 
 M9 acceptance755385bb3c5a651d6c7bd170c6471eda5802cf74 committed, T21d tree removed/contractslease released/branch retained. T11b rebased to46d2de1fac173fa81e16a5e69905fd1f025f7f9c on that acceptance; one inspected card-only conflict retained fullmaincard+REQ4resolution. All8 product/test/inbox files byte-identical3289455, ownership8clean. worker_t19a explicitly resumed actualT11b viafollowup; no startup repetition. T08b authorfinalrun onaa2afdff active; no rootgate. Contracts worker idle for exactrequests.
+
+## T08b submitted review / independent gate next
+
+T08b author15fdf5de7ccbf4a065b5c6c4f1bde7f3ff2dcb9d REVIEW/QUIESCENT, sourceaa2afdffb0a48961d522ed1555898716ae923eba; exact2195/16warnings361.84s/all12/coord30/ownership5, clean/noprocesses. Final authoritative /tmp/T08b-submission-host.log and submission-build-<env>.log; older failed/interrupted logs explicitly not acceptance. Root final source/acceptance review complete, no blocker. Historical stopped receipt and safe raw→selected-v2 STOP negative cases are corrected. Publish review/cardstatus under quiescence, rebase, verify all5 filesbyteidentical, independentexacthost/all12/ownership on fixedmain (expect2197 with acceptedM9's2tests). Native unchanged/no newoptinclaim. T11b ACTIVE46d2de1 continuing owned driver/snapshot WIP; rootmustnotedititscard. No submitted correction quota used.
