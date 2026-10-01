@@ -91,3 +91,7 @@ T11b M1 e33dc9064178ba0786eaa5230554a964820337ae explicitly BLOCKED/QUIESCENT, c
 M13 first author full2415passed/2setup errors448.25s revealed one extra exact shared alias consumer in test_acquisition_provider.py:425 (fleet==nullptr). Author preparing owned completeness correction and exact request then quiescence; root will grant only sensorFleetFake substitution. No general scope widening or submitted correction quota.
 
 M13 checkpoint2de7ff2ed0119f1b6de477f1c48d2f9fc4546e5e BLOCKED/QUIESCENT,153focused/9owned clean. Exact one-line extra alias assertion grant committed now; root rebase then resume full checks on acceptedT09abase. No new card, no submitted failure quota.
+
+## Limited mapping work while provider gates run
+
+T13a author may implement only actual pure grid/odometry/ray kernel and owned tests in exact main-card limited assignment after rootrebase. service.h/service.cpp stay inert; no API marker or unfinished provider import, no calibrated-readiness/fullacceptance claim. T11b M1 remains quiescent; same worker will checkpoint mapping and return to M1 final checks after acceptedM13. No new card/split.

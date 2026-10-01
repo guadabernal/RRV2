@@ -1,6 +1,6 @@
 # T13a – Build bounded robot-local obstacle representation
 
-Status: blocked | Lane: mapping | Branch: task/T13a
+Status: in-progress | Lane: mapping | Branch: task/T13a
 Depends on: T12b, T11b
 Original task: 13
 
@@ -120,3 +120,9 @@ Checkpoint6a0be0abca1bbed1fc63a2e51ef993d50f94451d explicitly BLOCKED/QUIESCENT,
 ### Integrator finalizer clarification
 
 Keep one final consumer of the real barrier and the existing Result API. sensors.configure may publish truthful applied/readback/current-config calibration evidence while the real stopped barrier remains held; this does not activate the grid or grant motion. Ok leaves the barrier unconsumed. T13a prepares all local state, completes successful sensor configuration, calls existing control.finishReset once, then performs a synchronous non-failing prepared grid commit only on Ok. No new commitConfiguration or consumed-barrier query is required. Current applied calibration may remain true after legitimate barrier consumption; it is not proof of grid readiness. Pending STOP/config invalidation before final configure poll rejects late calibration publication. T13a must release/retire a failed or abandoned operation through existing legitimate loop-owned control cleanup and publish no ready grid; physical settings already applied need not be falsely rolled back. No indefinite held barrier is accepted.
+
+## Integrator limited independent kernel assignment
+
+REQ1/REQ2 still await accepted T11b M1 and T21d M13. Author is explicitly quiescent after read-only design prep; root now authorizes independent actual rolling-grid/odometry/ray math and owned sanitizer/oracle tests only, within include/estimation/local_grid.h, src/estimation/local_grid.cpp, host/tests/mapping/test_local_grid.py, host/tests/mapping/grid_harness.cpp, this card/inbox. Keep current service.h/service.cpp inert and do not declare RRV2_LOCAL_GRID_API until actual providers are accepted and full service integration is assigned. Do not import unmerged provider implementation or depend on unaccepted concrete types; pure owner values and already approved D306 snapshot constraints suffice.
+
+Implement required bounded cells/unknown/rolling/ray/aging/odometry behavior as actual reusable task implementation, not a new scaffold card. Preserve binary64 geometry and original observation provenance; checked time/counter/generation arithmetic, finite inputs and explicit gaps. Record allocation/storage bounds and positive/negative tests. A kernel alone cannot satisfy full card acceptance or configured readiness. Commit a clean checkpoint with unresolved requests and explicitly quiesce when asked so the same worker can return to final M1 checks once M13 lands. No changes to another tree or provider/driver/motor/shared file. Fullhost/all12/opt-ins/review remain required after complete configured service integration.
