@@ -96,3 +96,7 @@ M13 checkpoint2de7ff2ed0119f1b6de477f1c48d2f9fc4546e5e BLOCKED/QUIESCENT,153focu
 ## Limited mapping work while provider gates run
 
 T13a author may implement only actual pure grid/odometry/ray kernel and owned tests in exact main-card limited assignment after rootrebase. service.h/service.cpp stay inert; no API marker or unfinished provider import, no calibrated-readiness/fullacceptance claim. T11b M1 remains quiescent; same worker will checkpoint mapping and return to M1 final checks after acceptedM13. No new card/split.
+
+## M13 submitted for independent gate
+
+Author01c6294fc7b1a967a4d42c6fd47f9bb5eb150350 explicitly REVIEW/QUIESCENT clean/no processes, testedsourcec624f863 onbased031cba.2433host342.24s/210focused/all12 75.661s/coord30/ownership10. Root reviewed8exactproviderfiles and fullhandoff/inbox with no remaining known blocker. Mirrorinitialdone/suppreview now; rootrebase, verifybyteidentity then fullgate. Holdmainfixed during gate/merge; fixture-only nooptins. T13a purekernel remainsactive, serviceinert.
