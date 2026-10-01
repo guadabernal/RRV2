@@ -12,6 +12,8 @@ from .exploration import Explorer
 
 @dataclass
 class ControlState:
+    localization_fault: bool = False
+    localization_token: object = None  # first gap installs a unique captured fence
     acknowledgment_fault: bool = False  # generation-local latch; late legacy ACK has no effects
     last_drive_at: float = 0
     goal: Waypoint | None = None

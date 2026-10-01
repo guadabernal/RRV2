@@ -185,6 +185,22 @@ class MappingState:
         self.map = replacement
         clear_typed()
 
+    def prepare_reset(self, calibrated):
+        if getattr(self, '_configured_mode', False):
+            replacement = (LiveMap(MapConfig(), geometry=geometry_from_snapshot(self.config_snapshot))
+                           if self._enabled(calibrated) else None)
+        else:
+            replacement = LiveMap(MapConfig()) if calibrated else None
+        trajectory = deque(maxlen=300)
+        tofs, tof_at = {}, {}
+        clear_typed = self._prepare_typed_clear()
+        def commit():
+            self.map, self.trajectory = replacement, trajectory
+            self.tofs, self.tof_at, self.tof = tofs, tof_at, None
+            self.last_tof_at = 0
+            clear_typed()
+        return commit
+
     def observe_pose(self, uptime_ms, calibrated, encoders, pose):
         if self._enabled(calibrated) and encoders and self.map:
             self.map.add_pose(uptime_ms, pose.x_m, pose.y_m, pose.heading_rad)
