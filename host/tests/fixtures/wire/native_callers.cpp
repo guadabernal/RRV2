@@ -114,6 +114,54 @@ static void activateOther(protocol::SessionPolicy& other,uint64_t mask,protocol:
   assert(fleet_contract::encodeOffer(offer,payload,20));f.version=2;f.boot_id=identity.boot_id;f.kind=8;f.seq=3;f.size=20;
   execute(other.received(ctx,f));assert(other.tick(ctx).mode==protocol::Mode::active);
 }
+// BEGIN heartbeat queue expectations: independently compiled by provider tests.
+#define RRV2_HEARTBEAT_STRING_IMPL(value) #value
+#define RRV2_HEARTBEAT_STRING(value) RRV2_HEARTBEAT_STRING_IMPL(value)
+#ifdef RRV2_NETWORK_TX_QUEUE_VERSION
+static_assert(sizeof(RRV2_HEARTBEAT_STRING(RRV2_NETWORK_TX_QUEUE_VERSION))==2 &&
+              (RRV2_HEARTBEAT_STRING(RRV2_NETWORK_TX_QUEUE_VERSION)[0]=='0' ||
+               RRV2_HEARTBEAT_STRING(RRV2_NETWORK_TX_QUEUE_VERSION)[0]=='1'),
+              "unsupported heartbeat queue version: exact integer 0 or 1 required");
+constexpr bool heartbeatPriorityQueue = RRV2_HEARTBEAT_STRING(RRV2_NETWORK_TX_QUEUE_VERSION)[0]=='1';
+#else
+constexpr bool heartbeatPriorityQueue = false;
+#endif
+#undef RRV2_HEARTBEAT_STRING
+#undef RRV2_HEARTBEAT_STRING_IMPL
+void assertHeartbeatReply(const std::vector<fleet_contract::Frame> &sent,size_t first,
+                          uint32_t seq,uint64_t robot,uint64_t boot,uint32_t session) {
+  if(!heartbeatPriorityQueue) {
+    assert(sent.back().kind==4&&fleet::get(sent.back().payload,4)==seq&&sent.back().payload[4]==0);
+    return;
+  }
+  assert(first<sent.size());
+  uint32_t previous=0;
+  for(const auto &f:sent){assert(f.seq==previous+1);previous=f.seq;}
+  bool ackSeen=false;
+  for(size_t i=first;i<sent.size();++i) {
+    const auto &f=sent[i];
+    assert(fleet_contract::valid(f)&&f.version==2&&f.robot_id==robot&&f.boot_id==boot&&f.session_id==session);
+    if(f.kind==fleet::ACK) {
+      uint8_t expected[5]={};fleet::put(expected,seq,4);
+      assert(!ackSeen&&f.size==sizeof(expected)&&memcmp(f.payload,expected,sizeof(expected))==0);
+      ackSeen=true;
+    } else {
+      // captureState is false in this fixture: only redacted UTF-8 LOG may trail.
+      assert(ackSeen&&f.kind==fleet::LOG&&f.size>0&&f.size<=1024&&f.payload);
+      for(size_t at=0;at<f.size;) {
+        const uint8_t lead=f.payload[at];
+        const size_t bytes=lead<0x80?1:(lead&0xe0)==0xc0?2:(lead&0xf0)==0xe0?3:(lead&0xf8)==0xf0?4:1;
+        assert(bytes<=f.size-at&&protocol::valid(protocol::Text{reinterpret_cast<const char*>(f.payload+at),bytes}));
+        at+=bytes;
+      }
+      const auto token=reinterpret_cast<const uint8_t*>(RRV2_FLEET_TOKEN);
+      assert(std::search(f.payload,f.payload+f.size,token,token+32)==f.payload+f.size);
+    }
+  }
+  assert(ackSeen);
+}
+// END heartbeat queue expectations.
+
 int main(int argc,char**argv){
   assert(argc==2);std::string scenario=argv[1];
   contextScenario=scenario=="context";expectedContext=declaredFeatures;
@@ -163,12 +211,13 @@ int main(int argc,char**argv){
   if(scenario=="heartbeat") {
     const int initialStops=stops;
     for(uint32_t seq=5;seq<20;++seq){
+      const size_t heartbeatStart=frames().size();
       nowMs+=3000;uint8_t payload[93]={};memcpy(payload+1,RRV2_FLEET_TOKEN,32);
       fleet_contract::Frame f;f.version=2;f.kind=5;f.robot_id=guard.id;f.session_id=guard.session;f.boot_id=bootId;
       f.seq=seq;f.payload=payload;f.size=93;std::vector<uint8_t>b(127);size_t n;
       assert(fleet_contract::encode(f,b.data(),b.size(),n));feed(b);poll();poll();
       auto sent=frames();assert(sock>=0&&typedCalls==0&&configs==0&&drives==0&&stops==initialStops);
-      assert(sent.back().kind==4&&fleet::get(sent.back().payload,4)==seq&&sent.back().payload[4]==0);
+      assertHeartbeatReply(sent,heartbeatStart,seq,guard.id,bootId,guard.session);
     }
     return 0;
   }
