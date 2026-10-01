@@ -48,7 +48,7 @@ Sibling worktrees and the shared Git directory may be outside a workspace-write 
 
 Only the contracts lane edits the shared schemas, protocol codecs, legacy shared fixtures, dependencies, or application composition after Phase 0. Other lanes commit a request in their own card and mark it blocked. The integrator mirrors blocked status in ROADMAP only. A card amendment requires the author to stop editing explicitly; resume only after the amendment is on main and the task branch has rebased.
 
-The integrator resolves a request by adding a narrow contracts follow-up card (or amending an unstarted one) with explicit Owns, dependencies, acceptance, and task-local decision inbox; update the graph, mapping/status tables, and overlap checks serially. If the next letter for an original task is exhausted, revise the ID format/checker as a separate coordination change rather than reusing an ID. No implementation branch widens its own metadata.
+The integrator resolves a request through an existing contracts card with narrow explicit ownership and acceptance amendments. For an active author, first obtain quiescence, amend metadata on main, then rebase and resume. Update graph and overlap checks if dependencies or ownership change. The current user instruction prohibits new scaffolding/prerequisite cards. No implementation branch widens its own metadata.
 
 Land compatibility scaffolding/contracts before dependent implementation. Do not approve a contract patch that requires simultaneously merging a still-failing dependent branch. Use versioned capabilities and explicit legacy/new test modes. Rebase the blocked task after the contract change, record its resolution SHA, and resume. T14d additionally requires T14c's approved solver/dependency decision; dependency completion does not clear an unresolved request automatically.
 
@@ -81,7 +81,7 @@ The former temporary tools now live in [scripts/agent/README.md](../../scripts/a
 | blocked | Named request/environmental prerequisite prevents progress; lane still occupied. |
 | done | Integrator merged and recorded the task's acceptance evidence on main. |
 
-The launcher accepts todo as well as ready if actual dependency statuses are done, but the integrator should keep ready statuses current. Never mark a parent task complete to bypass an unmet dependency. Cross-lane changes requested after initial implementation get their own cards.
+The launcher accepts todo as well as ready if actual dependency statuses are done, but the integrator should keep ready statuses current. Never mark a parent task complete to bypass an unmet dependency. Cross-lane changes requested after initial implementation use the existing owner card under the amendment procedure above.
 
 ## Ownership grammar and validation
 
@@ -98,6 +98,6 @@ Script tests create disposable Git repositories/worktrees in the temporary direc
 
 ## Scope and failure handling
 
-No broad framework upgrade, live hardware operation, network reconfiguration, or deployment is implicit. Defects found outside a card become requests. Extraction failures are fixed within extraction before downstream work starts. If a task is larger than its session budget, hand off a proposed split and let the integrator amend the plan before more implementation.
+No broad framework upgrade, live hardware operation, network reconfiguration, or deployment is implicit. Defects found outside a card become requests. Extraction failures are fixed within extraction before downstream work starts. If a task exceeds its session budget, commit a precise handoff and continue the same card; implement the minimum complete acceptance and collect optional follow-ups in QUESTIONS.md. Do not split scaffolding or add prerequisite cards.
 
 Planned uncertainty: pose-graph solver/dependency selection (T14c), ESP32 resource budgets, physical stopping distances, radio configuration results, and camera heat/power behavior. These have explicit cards or human procedures. None authorizes overlapping ownership or skipping acceptance.
