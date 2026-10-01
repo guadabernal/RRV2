@@ -20,7 +20,7 @@ Runtime supports three child workers alongside the integrator. Reuse the existin
 |---|---|---|
 | task_worker_t03b | T21b, ../RRV2-T21b, task/T21b | Active; rebased onto ab6afc1 and resumed at a7d0bf4. Finish actual host/native opt-in, safe negotiated readiness, active config publication compatibility, shared camera fake, full suite/all default builds plus opt-in board builds. |
 | task_worker_t06a | T04b, ../RRV2-T04b, task/T04b | Active independent native implementation; rebased onto ab6afc1, resumed bfa7f77. Host publication integration blocked on T21b REQ-T04b-1. |
-| task_worker_t19a | T12a, ../RRV2-T12a, task/T12a | Assigned from6c2d9b5; calibrated geometry is required for T13a→T11c→teleop. T20a remains quiescent in its retained worktree. |
+| task_worker_t19a | T20a, ../RRV2-T20a, task/T20a | Resumed from1e2d60f for required bounded cooldown probes. T12a remains clean/quiescent atb94f9db, awaiting shared T21b provider. |
 
 T20a remains clean and explicitly QUIESCENT at1e2d60febc1d9b13dc916e19fb296845ee9600fb in ../RRV2-T20a. Its58 new focused tests,100 prior camera checks, twelve builds, coordination30 and ownership pass; full host suite awaits T21b shared fake. REQ3 records main1d4894e. There are four retained worktrees but only three active workers. Serialize any return of task_worker_t19a to T20a with an explicit T12a handoff.
 
@@ -66,3 +66,5 @@ Use committed tools under scripts/agent, never /tmp copies. Read scripts/agent/R
 
 
 T21b checkpoint76116b7 is QUIESCENT/clean, with896 passed and one stale boundary-test failure. All12 default and two opt-in builds passed. REQ4 receives only exact test_phase0_boundaries.py ownership and acceptance for the main-approved T21b transport query exception; rebase/resume and repeat full gates before review. This is pre-review compatibility work, not a failed submitted review. T12a now has59 new geometry tests plus37 unchanged characterizations passing, full author gates underway.
+
+T12a checkpoint b94f9db4b1ab692ea8635cac6984b0b4186500c3 (implementation2b9d1ba) is clean/QUIESCENT:61 geometry tests,37 legacy characterizations, all12 builds, coordination30 and ownership7 paths passed. Exact fullsuite846 passed/1 known shared ownership assertion failed. REQ-T12a-1 waits for T21b; ROADMAP blocked. Worker returns to existing T20a only for bounded automatic-recovery follow-up. T21b also awaits concrete REQ-T04b-2 to provide default-inert app owner feature selection and typed STATE/current identity plumbing; no implementation grant inferred yet.
