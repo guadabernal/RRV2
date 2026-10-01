@@ -1,6 +1,6 @@
 # T19a – Implement recoverable camera lifecycle
 
-Status: in-progress | Lane: camera | Branch: task/T19a
+Status: blocked | Lane: camera | Branch: task/T19a
 Depends on: T02g
 Original task: 19
 
@@ -70,12 +70,11 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T19a-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
-- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+- REQ-T19a-1 | target owner: contracts (integrator-approved exact scope on existing T03b) | path: `host/tests/foundation/test_firmware_lifecycle_seams.py` | D042 migration for real-camera startup characterization. Current `sensor-fail` pins absence of HTTP, contradicting required recoverable control availability. Add explicit legacy/new modes selected by the camera-owned public header's `RRV2_CAMERA_LIFECYCLE_VERSION` macro (absent means legacy; T19a will define 1 as its production lifecycle API version). Harness prints a version marker separately from SDK events; Python selects exact expected events, rejects unknown versions, and retains every legacy assertion. Version 1 boot still allocates one mutex, attempts detection, cleans failed initialization, and sleeps a successfully detected sensor before server startup; then always attempts port 80 and port 81, including sensor failure. Successful port 80 registration preserves `/`, `/capture`, `/off` GET, `/off` POST, then adds `/health` GET and `/reset` POST in that order. Version 1 failed server startup still records both server attempts without routes; disabled builds still produce zero SDK events. Preserve boot bool/detected/online/frame assertions and the separate fake-app ordering test unchanged. | acceptance: exact legacy sequences pass current main for all six camera/no-camera and success/sensor-fail/server-fail combinations; exact version 1 sequences exercise actual changed production source once T19a lands; no test-only startup suppression. T19a-owned tests supply cooldown/reset/resource fault coverage. | dependency impact: T19a affected implementation paused until migration is landed on main; no new prerequisite card requested. | resolution commit: pending.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: Created `task/T19a` from main `a5b7961a114f1ae17f1eada0c41ab23607c16d18` at `/Users/gbernal/dev/RRV2-T19a`. Start commit contains coordination only; no implementation yet.
+- Done: Read assignment, current source, frozen camera/gate interfaces, boundary report and D042 characterization. Confirmed camera::boot is sufficient; no app composition edit required. Committed REQ-T19a-1 before behavior implementation.
+- Next: Integrator assigns exact fixture migration to contracts, lands it, rebases this branch, and records resolution SHA; then resume T19a implementation and full checks.
+- Gotchas: Shared test cannot be edited here or bypassed. No implementation/tests/builds run yet; no physical claims. Author QUIESCENT pending shared migration.
+- Branch state: `task/T19a` in `/Users/gbernal/dev/RRV2-T19a`, base main `a5b7961a114f1ae17f1eada0c41ab23607c16d18`; last coordination commit `a54c019`; no implementation commit, no intended dirty/untracked files after this request commit. Outstanding REQ-T19a-1.
