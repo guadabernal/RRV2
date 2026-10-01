@@ -270,7 +270,11 @@ class Selected(protocol.SessionPolicy):
 
     def select_version(self, incoming):
         self.version = 2
+        self._selected_identity = Identity(incoming.robot_id, incoming.boot_id, incoming.session_id)
         return Ok(None)
+
+    def active_identity(self):
+        return getattr(self, '_selected_identity', None) if self.version == 2 else None
 
     def encode(self, outgoing):
         if self.version == 1:
@@ -367,10 +371,10 @@ def test_typed_delivery_routes_owners_and_detached_estimate(tmp_path, monkeypatc
         server._services.subscribe('fake', ('health',), subscribed.append)
         reader.feed_data(frame(wire.LOG, 4, version=2, boot=99).encode())
         await until(lambda: len(subscribed) == 2)
-        assert [v[0] for v in calls] == ['estimation', 'mapping', 'estimation', 'mapping', 'control', 'control', 'navigation', 'control']
-        assert calls[0][1] is calls[1][1] is state and calls[1][2] is current_estimate
-        assert calls[3][1] is tof and calls[3][2] is current_estimate
-        assert calls[0][2] is calls[1][3] is calls[3][3] is s.config_snapshot
+        assert [v[0] for v in calls] == ['control', 'estimation', 'mapping', 'estimation', 'mapping', 'control', 'control', 'navigation', 'control']
+        assert calls[0][1] is calls[1][1] is calls[2][1] is state and calls[2][2] is current_estimate
+        assert calls[4][1] is tof and calls[4][2] is current_estimate
+        assert calls[1][2] is calls[2][3] is calls[4][3] is s.config_snapshot
         with pytest.raises(FrozenInstanceError):
             current_estimate.pose.x_m = 42
         assert calls[-1] == ('control', authority)
@@ -634,6 +638,11 @@ def test_disconnect_and_policy_cleanup_failure_still_closes(tmp_path, monkeypatc
 
 def test_full_stopped_upgrade_uses_policy_sequences_and_keeps_motion_gated(tmp_path, monkeypatch):
     class Handshake(Selected):
+        # This older adapter pins legacy resume semantics. Real negotiated
+        # completion/disarmed release is exercised by the contracts caller tests.
+        def active_identity(self):
+            return None
+
         last_tx = 0
         def encode(self, outgoing):
             self.last_tx = outgoing.seq
