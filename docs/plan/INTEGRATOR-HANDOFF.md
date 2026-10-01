@@ -10,17 +10,19 @@ Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21
 
 ## Immediate continuation
 
-T21d M4 accepted mergef96dbea4d0f596c4474b4e77d0cf59d8f7725c52, source08c87c9c9e2ee468dc1f9b613394d03185c99194, testedmainc9a61a8fd2a6a97448837b8c533a36c1f81f33a4. Independent1833 tests/16warnings189.07s/all12/ownership5, stable clean refs; gate14137 completed0. Current T21d.json is M4; initial/M1/M2/M3 proofs archived. No product code or new opt-in build claim. REQ-T07b-6 resolved; no root gate running. Acceptance committedfa292c2; T21d tree removed/lease released. Root rebased T07b source onto fa292c2, resolving two card-only conflicts from complete authoritative main. All four owned production paths/inbox byte-identical to c541b09a; rebased source01fed2b. Local/main status setin-progress for explicit worker resumption.
+T21d M5 is ACTIVE: worker_t03b, `/Users/gbernal/dev/RRV2-T21d`, task/T21d, base ec943f9de739806ad5834bbce46d688a9400086d, startup e888b9f. Contracts lease reserved. Exact REQ-T07b-7 fixture migration only; original T21d stays done, supplemental M5 row tracks live status. Previous current proof archived as T21d-M4.json. Fresh env/fullhost/all12/coordination/ownership then root independent rebase/gate required. D240 latest decision. No root gate running.
 
-T07b source checkpointc541b09a2989c240686e6fae080122855b628685 is unfinished and now ACTIVE after rebase01fed2b. Preserve its four owned product paths and full card/inbox on rebase. Initial targeted62passed/3failed (two M4 cases now resolved, one local message mismatch corrected but not rerun). Needs owned actual tests/native compilation/policy reservation audit and all gates. T05b remains quiescent85f12c8 until accepted T07b current-session query.
+T07b BLOCKED/QUIESCENT at23f71aceed3627898bf3d01b5f9f656b67b34b25, tree clean, basefa292c2. All four owned product paths, two owned test files and full card/inbox must survive rebase byte-for-byte. REQ1–6 resolved, exact REQ7 mirrored to main. Full author1828passed/32shared failures preceded final cause/deadline refinements; focused final tests pass, all12+2optin builds pass. No independent submission/quota used. Add approved native KEEPALIVE marker1 only on explicit resume after accepted M5. Fix stale 28-byte comment to actual public MEASUREMENT.size56. Then rerun final fullhost/all12/2optin/ownership/coordination.
 
-| Worker | Next task | State |
+T05b stays BLOCKED/QUIESCENT85f12c8b7e38ea3550a97f86a20aecea81cd5503, request-only, until T07b native query independently accepted. REQ1 and REQ2 docs/SDK resolved by T21d M3; query consumer still required.
+
+| Worker | Assignment | State |
 |---|---|---|
-| task_worker_t06a | T07b | ACTIVE resumed01fed2b/basefa292c2; REQ1–6 resolved, real implementation unfinished. |
-| task_worker_t19a | T05b | BLOCKED/QUIESCENT85f12c8; wait accepted T07b query. |
-| task_worker_t03b | none | M4 QUIESCENT/accepted; free after tree cleanup/release. |
+| task_worker_t03b | T21d M5 | ACTIVE exact provider. |
+| task_worker_t06a | T07b | BLOCKED/QUIESCENT23f71ac pending M5. |
+| task_worker_t19a | T05b retained; temporary read-only T07b host audit | No edits/tests/builds; report then QUIESCENT. |
 
-Priority remains network T06–T09, completed camera goals, and control/standalone teleop T18. Mapping advances for teleop prerequisites; navigation successors wait T15c. Runtime supports three child workers plus root, within user's up-to-four-worker limit. Reuse these workers via followup_task; no child delegation.
+After M5 acceptance resolve REQ7 with merge SHA; rebase/resume T07b. After T07b acceptance resolve native query request, rebase/resume T05b and start new T08a concurrently. Follow exact dependencies for all later cards. Camera software/tooling complete; physical measurements pending. Runtime allows three children plus root; reuse workers without child delegation. No new cards or scaffolding splits.
 
 ## Recent acceptance and request provenance
 
@@ -67,30 +69,8 @@ All12 environments and exact dummy credential flags are in AGENTS/gate helper; n
 
 Questions: Q001–3 deployed calibration/physical/GUI; Q004 required diagnostic LOG delivery T09a; Q005 optional camera route cleanup; Q006 diagnostics client surface T09b/T18; Q007 camera boot; Q008 policy projection; Q009 config API exposure T18; Q010 legacy mapping retirement; Q011 optional omitted-callback cancellation cleanup; Q012 required real acquisition-age conversion before navigation integration.
 
-## T07b unfinished source review for resumption
+## Current T07b source review
 
-Root read-only audit c541b09a: public typed measurement prefix is feature_wire.MEASUREMENT `<QQII32s>`=56bytes, not current provisional28; worker already marks offset verification unfinished. Policy-generated begin/tick/received dispositions need reservation contention audit before _execute slot; preserve early incoming receipt/HEALTH delivery while a write drains. Sent both to quiescent worker for later resumption, not authorization to edit during M4. Author owns new actual-source tests and all gates after provider acceptance.
+Latest23f71ac includes actual owned host/native regressions, public56-byte typed ToF offsets, bounded command/preparation slots and reader pins, callback delivery outside preparation, total negotiation deadline and captured cause reporting. Root reviewed source; earlier concrete issues were corrected before checkpoint. Native read-only frozen01fed2b review found no product defect. New independent host read-only review of23f71ac is running. No review result substitutes for final consumer gate.
 
-## Current active T07b review checkpoint
-
-Worker_t06a ACTIVE from resumestart885e66a/source01fed2b/basefa292c2, current main ee4199f before this note. All six requests resolved; no root gate. Must finish actual host/native implementation and tests, not submit prior checkpoint as complete. Root added cause-reporting review: idle timeout must use owned diagnostics/error hook to distinguish reason3 timeout from default5 ordinary disconnect, with captured-link cause tests. Existing public diagnostics supports this; no shared hook needed. Prior public typed ToF56-byte prefix and policy reservation contention notes remain.
-
-Worker_t19a performed bounded READ-ONLY frozen01fed2b native review and is QUIESCENT: no production defect identified in query/legacy heartbeat. Active-v2 gates/false unchanged outputs, generation exhaustion/reuse/retirement-beforecallbacks and canonical authenticated fresh no-STOP heartbeat fit accepted contracts. New actual-source native test file and all builds were not yet present in frozen checkpoint; active author must supply them. No tests/builds/edits by reviewer; no independent-gate failure quota consumed. Worker_t03b QUIESCENT after M4 acceptance, available for bounded independent work.
-
-### Active T07b continuation details
-
-Worker_t06a continues source on top of885e66a; no submission or root gate yet. New owned test_host_liveness.py/test_host_heartbeat_native.py are being added. Author reports81 targeted compatibility cases passed before latest refinements. Public MEASUREMENT.size replaces typed ToF offset. Slot preparation barrier now releases at first writer handoff so incoming HEALTH/receipts remain processable while drain holds the command slot. Root flagged waiting-policy Slot lifetime and mixed send/delivery callback deadlocks; author added reader pins and releases preparation before owner callbacks, with paused-seal cancel/failure, mixed callback and bounded contender/replacement tests under development. Idle timeout preserves reason3 on captured link; ordinary EOF stays5; tests add cause/generation checks. Native frozen audit passed read-only as above, but real scenarios/builds still await author result. Do not treat unfinished source as accepted.
-
-### Latest network deadline review
-
-Author reports _policy_step now labels its outer evaluation/preparation timeout as captured reason3 before cleanup, with explicit test pending; owner delivery runs outside that operation timeout. It is also retaining the initial public ProtocolContext total negotiation deadline and checking it in maintenance/before later actions so delayed drain cannot release a stale negotiation barrier. No private policy deadline read/new interface. Root warned that M4 shared strict5s lower-bound timing starts just before STOP-trigger ACK, slightly after negotiation began: do not stretch real deadlines to fit that assertion; reproduce first and request only an exact timing-origin clarification if it actually fails. No such new request exists yet. Full host/all12/optin gates still pending.
-
-### Latest author gate: pending exact REQ7
-
-Worker_t06a reports full author1828passed/32failed/16warnings305.95s, all12 plus actual Plusmode1/CAMmode2 builds passed. Failures are only three shared families: foundation/native_network_binding.cpp:147 old HELLO==7, fixtures/wire/native_callers.cpp:129/132 old HELLO masks (now missing required bit5), and control/test_authority.py::test_actual_legacy_ack_fault_does_not_kill_live_transport expecting pre-drain STOP reservation plus silent-close within3s. These require exact legacy/new assertion migration through existing T21d M5, not product capability suppression/deadline changes. Latest owned/native/negotiated-runtime35passed; M4 timing passed concretely, so no timing-origin request. Author is preparing precise bundled REQ7/source checkpoint and quiescence; do not copy active card/inbox or start provider until that arrives. Worker_t03b has heads-up only, remains UNASSIGNED/QUIESCENT. Root asked owned follow-up to preserve TimeoutError through _execute so post-drain _check_negotiation does not become generic reason4; record/fix on resumption, no need to rerun full before request checkpoint. No submitted independent-gate quota used.
-
-## Authoritative latest checkpoint — T21d M5 assigned
-
-T07b BLOCKED/QUIESCENT at23f71aceed3627898bf3d01b5f9f656b67b34b25, clean, no processes. Complete own card/inbox copied to main; REQ1–6 resolved, REQ7 pending. Full author1828passed/32shared failures preceded final cause/deadline refinements; final focused tests pass, all12+2optin builds passed, final full rerun required. No independent submission quota consumed. Preserve all four product paths, two new owned tests and inbox byte-for-byte on rebase. Native marker1 authorized only after provider.
-
-T21d M5 exact request scope assigned; original done dependency retained. Archive T21d-M4.json now preserves preceding gate. Reattach fully merged retained branch/ff-only main and reserve contracts; worker_t03b assigned after startup. T07b/T05b stay quiescent. After M5 acceptance resolve REQ7, rebase/resume T07b; then T05b and new T08a in parallel. No root gate running. D240 is latest canonical decision.
+REQ7 is narrow shared expectation migration: native HELLO exact masks select absent/0 versus1 KEEPALIVE marker; actual old/new legacy ACK test selects existing HOST_DEADLINES_VERSION. Preserve capability and identity assertions, no pre-drain STOP reservation, one post-drain STOP, sticky ACK fault, bounded10s idle. Current M4 negotiation assertion already passes; no timing-origin request. All exact requirements live in main T07b/T21d cards.
