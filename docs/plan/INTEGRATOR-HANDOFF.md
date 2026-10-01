@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-30 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d and T20b. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D178; questions Q001–Q011.
+31 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b and T21e. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D181; questions Q001–Q011.
 
 Recent accepted proofs:
 
@@ -17,14 +17,16 @@ Foundation completed: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T2
 
 ## Immediate continuation
 
-T20b just merged; root gate41009 exited0. No integration gate is running. T20b tree removed/released; T07b helper-created fromccde405 and dispatched on maine17155d to task_worker_t19a. Main source after merge57b8afdbc8010752dfa600d03867133bca566287; coordination acceptance follows. Three child slots plus root; reuse workers, no child delegation.
+T21e just merged after independent gate6772:1396 tests/16warnings153.96s, all12 firmware builds and ownership7 passed. Source16f95aeb43e00d83393af982eb0e9dbf368852c1, testedmain493f1ef00d4fc1f61133586ec47d7c8f82057adc, merge3d981c638629e078f7f6c67fc04f7b86ea6c5270. Proof integration/T21e.json. No root gate running. Remove/release its tree after this acceptance commit. Three child slots plus root; reuse workers.
 
 | Worker | Current task | Exact state |
 |---|---|---|
-| task_worker_t03b | T21e | ACTIVE validation fault simulator, sourcec17a380b55ae5951214fe4389a08762ad7add043.45focused pass; initial1266test full pass, final1268expected rerun includes lifecycle fixes. All12/coord30/ownership7passed; await final review/quiescence. Tree from749b13b. |
-| task_worker_t06a | T05a | ACTIVE authority, resumed12040b8 onmain1029c2e; both requests resolved. Native/host actual arbiter implementation underway. |
-| task_worker_t19a | T07b | ACTIVE in helper-created ../RRV2-T07b, baseccde405; main dispatche17155d. Read current T07a/T21d and optional Q011 cancellation finding. |
-| retained | T12b | READY/QUIESCENT3c8ffc8316c097baf5c44868297f8aaec01e6da5, rebased1029c2e. Provider request resolved65a9718; no implementation yet. Resume existing tree when a worker is free. |
+| task_worker_t03b | T21e | Accepted/quiescent; next T20c camera tooling. |
+| task_worker_t06a | T05a | ACTIVE authority; stricter config limits and stale observation fencing implemented; actual production caller tests underway. |
+| task_worker_t19a | T07b | Preparing blocked requests/quiescent handoff: default200ms write fixture, missing harmless heartbeat (native10s idle closure), control1.5s ACK timeout wrongly closes live link. No production changes yet. |
+| retained | T12b | READY/QUIESCENT3c8ffc8316c097baf5c44868297f8aaec01e6da5, rebased1029c2e. Provider request resolved65a9718; no implementation yet. Resume existing tree when worker free. |
+
+T07b requests require existing contracts-owner maintenance and a control-owned timeout fix. Never send unsupported HEALTH/WELCOME as heartbeat: current native legacy WELCOME stops, active v2 rejection may stop. Capability-gate any new no-authority semantics and test old peers. Keep motion lease/freshness short. Root is designing existing-card maintenance with accepted dependency baseline retained; no new cards or bypassed gates. Await precise committed requests before owner amendments. T05a active author must explicitly quiesce before card amendment.
 
 Prioritize network resilience, camera and standalone teleop/control prerequisites. T20c camera thermal/recovery tooling is ready after T20b; assign next free slot after T21e acceptance, then retained T12b for teleop prerequisites. T16a ready but mapping/navigation waits until higher priorities advance. Physical evidence stays pending; no new cards/splits.
 
@@ -39,7 +41,7 @@ T05a early review feedback (not submitted gate failures): nullable motor hooks c
 
 Accepted T21d resolves T05a sequence/Grant/HEALTH request and T12b minimal Record/ResetBarrier/reset/recording request. Assigned receipt follows actual sealing, is not delivery/authority, and fences captured connection. Cancellation after reservation fails closed only for opted-in assigned path; omitted callback remains compatible (optional Q011 for T07b). Frozen payloads/defaultmode/mask3 unchanged; authoritybit2 requires0|1|3. Native/Python ResetBarrier is inert; trusted control issues/proves, estimator consumes atomically. Initial/reset snapshot may beNone. Active configured legacy origin reset without proof rejects before mutation; staged/unconfigured cancellation preserved. Optional captured-session JSONL Record sink preserves original Stamp/revision/unknowns with flush-only success; no timestamp/carry hook. T12b explicit connection discontinuity remains required.
 
-All21 lane-pair overlaps remain zero; contracts/mapping4 after T12b serialization. Canonical D001–D178, QUESTIONS Q001–Q011. All root sessions13595/87728/77247/23657/41009 completed. Coordination30 last passed; run validator for every coordination integration and tests when scripts change.
+All21 lane-pair overlaps remain zero; contracts/mapping4 after T12b serialization. Canonical D001–D181, QUESTIONS Q001–Q011. All root sessions13595/87728/77247/23657/41009 completed. Coordination30 last passed; run validator for every coordination integration and tests when scripts change.
 
 ## Accepted behavior constraints
 

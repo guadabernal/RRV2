@@ -1,6 +1,6 @@
 # T21e – Build reusable network fault simulator
 
-Status: review | Lane: validation | Branch: task/T21e
+Status: done | Lane: validation | Branch: task/T21e
 Depends on: T02g, T21b
 Original task: 21
 
@@ -86,3 +86,9 @@ Session boundary:
 - Private-header absence check `test ! -e include/robot_local.h` passed. Using `RRV2_OTA_PASSWORD=rrv2-build-check-only` and all three exact non-operational `PLATFORMIO_BUILD_FLAGS` from AGENTS.md: `host/.venv/bin/pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest` — 12 succeeded; exit 0. Subsequent lifecycle changes touched only Python simulation/tests, with firmware build inputs unchanged. No upload or physical validation.
 - `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m unittest discover -s scripts/agent -p 'test_*.py'` — 30 passed. `scripts/agent/check-ownership.sh T21e` — 7 paths allowed. `git diff --check` — passed.
 - `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python scripts/agent/validate-plan.py` — expected branch-local result only: `ROADMAP/card metadata mismatch: T21e`. Integrator validates the synchronized ledger in its gate; task author did not edit ROADMAP.
+
+## Integrator acceptance
+
+- Accepted source `16f95aeb43e00d83393af982eb0e9dbf368852c1`; tested main `493f1ef00d4fc1f61133586ec47d7c8f82057adc`; merge `3d981c638629e078f7f6c67fc04f7b86ea6c5270`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21e.json`. Physical evidence remains pending where applicable.
