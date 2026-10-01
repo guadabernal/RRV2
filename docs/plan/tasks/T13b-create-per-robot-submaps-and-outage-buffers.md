@@ -53,6 +53,7 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 - Phase 0 performs moves only; later references must be resolved through SOURCE-MAP.md. Missing required hooks are a request, never permission to expand ownership.
 
 Acceptance criteria:
+- Complete Q015 owner isolation: bounded typed/legacy mapping ingestion preserves original identity/time/config/reset fences and immediate safety/state observations while stalled mapping processing cannot block ACK/control or another robot ingress. Test the actual runtime binding and bounded queue/worker shutdown; cooperative scheduling of an arbitrary synchronous heavy callback alone is not isolation. Request exact runtime/shared provider changes through contracts rather than editing outside Owns.
 - Test travel beyond 6 m, submap rollover, buffer exhaustion, fresh-data priority, and ordered replay after reconnect.
 - Every submap records robot/boot identity, config revision, frame, resolution, and sequence interval.
 - Do not promise unbounded offline recording or alter the transport queues.
