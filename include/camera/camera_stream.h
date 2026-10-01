@@ -8,9 +8,39 @@
 // own task. The sensor runs at 10 MHz, the stream is capped at 10 fps, and the
 // sensor is powered down after 30 s without a request (heat).
 #include <stdint.h>
+#include "protocol/types.h"
 // Local lifecycle API version; independent of fleet wire negotiation.
 #define RRV2_CAMERA_LIFECYCLE_VERSION 1
 namespace camera {
+enum class State : uint8_t { absent, off, starting, ready, capturing, stopping, failed };
+struct CameraHealth {
+  State state;
+  uint64_t generation;
+  bool detected, powered;
+  uint16_t inflight;
+  uint64_t frames, failures;
+  protocol::Optional<uint64_t> last_frame_us;
+  protocol::Optional<protocol::Code> last_reason;
+};
+struct FrameLease {
+  uint64_t id, generation, acquisition_id, acquired_us;
+  protocol::Optional<protocol::Stamp> stamp;
+  protocol::Bytes jpeg;
+  uint16_t width, height;
+};
+// One borrowed driver frame, no payload copies or pending capture queue.
+constexpr size_t MAX_JPEG_DRAM = 65536, MAX_JPEG_PSRAM = 262144;
+constexpr uint64_t MAX_CAPTURE_US = 5000000, DRAIN_TIMEOUT_US = 2000000;
+// At most three publication-copy attempts. On contention returns failed/generation=0/
+// last_reason=busy: other zero fields mean unavailable, never an observed powered-off sensor.
+CameraHealth snapshot();
+// Absolute boot-microsecond deadline; unchanged out on every failure.
+protocol::Result capture(uint64_t deadline_us, FrameLease& out);
+// The successful recipient alone releases its ID; stale/double IDs cannot release another frame.
+protocol::Result release(uint64_t lease_id);
+// Accepted means queued, not powered off. Coalesced requests do not extend the drain deadline.
+protocol::Submit requestOff();
+
 enum class LifecycleState : uint8_t { OFF, INITIALIZING, READY, CAPTURING, BACKOFF, FAULT };
 LifecycleState lifecycleState();
 // Clear a fault on explicit demand, without bypassing the 30-second retry budget.
