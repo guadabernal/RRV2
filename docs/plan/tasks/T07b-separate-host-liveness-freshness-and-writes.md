@@ -1,6 +1,6 @@
 # T07b – Separate host liveness freshness and writes
 
-Status: blocked | Lane: network | Branch: task/T07b
+Status: in-progress | Lane: network | Branch: task/T07b
 Depends on: T07a, T21d, T05a
 Original task: 7
 
