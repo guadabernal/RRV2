@@ -108,3 +108,7 @@ M13 accepted mergec2fce47794092a5a0cf29d8e1f3b4d46a47e7e97, root2433tests323.27s
 T13a kernel author41focused3.79s inclsanitizers/8host-odomseeds/16geometrycombinations, now16samplehistory/stickycurrentcountdiscontinuity, preparing clean checkpoint. Wait explicitquiescence, mirrorfullcard/request2providerresolution with aboveSHA, then rootrebase/resume retainedT11bM1 e33dc906 for acceptedguard/alias adaptation andfinalgates. T11b maincard already recordsREQ6resolution; supplemental status remainsblocked until explicitassignment. Rootnoactivegate afterM13acceptance.
 
 T21d M13 tree removed/lease released. T09b helper-created normally from acceptancef6d9c550669b462511b2aac6bb4a22e3d3ce4cf6 at ../RRV2-T09b/task/T09b, lane reserved, no startup repetition. Root publishes in-progress; assignworker_t06a tocommit exact independently compatible runtime/capacity/opcode/subscription and mapping-owner requests, no outsidepath edits.
+
+## Sensor final integration resumes
+
+T13a kernel033f50b0ab53d8c945a22d62cd2c8ce043b6b565 BLOCKED/QUIESCENT,208focused43new/coord30/ownership6clean, inertservice/no fullgateclaim; mainmirroredfullhandoff+REQ2M13resolution. REQ1stillpendingM1. Rootrebased T11b e33dc906 onto5d9fc8d toHEAD6cb91f7cabce46ef861b6932b9a51dcfb7da331a; one inspectedcard-onlyconflict preservesfullmainresolution/handoff, all9source/test/inboxbyteidentical, ownership10clean. Explicitly assignworker_t19a finalM1 adaptation of newownedtest toacceptedM13 externalcontrolguard/alias then fullhost/all12/actualPlusmode1+CAMmode2/coord/ownership/review. No startup.
