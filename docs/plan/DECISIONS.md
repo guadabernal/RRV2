@@ -522,3 +522,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D282 (M8-D6): Native snapshots use four detached slots and bounded caller backing with truthful local acquisition IDs, driver observation time and applied generation. Optional Stamp/calibration requires genuine proof; unavailable typed configuration remains NOT_READY under Q013.
 
 - D283 (REQ-T11b-4): Complete only the existing public IMURST SDK fake collaborators through T21d M9; additive observable hold calls and configured INT readback preserve legacy fixtures without claiming real reset, task ownership or acquisition proof.
+
+- D284 (T21d-M9-D1, merged8d67cc4452aea4a7cc3f5a6125f855c092fe93d): Add only observable existing IMU hold/intLevel fake symbols with main-loop and task signature/call tests. They leave samples, time, tasks, queues and bus state unchanged; actual reset/readback and worker ownership remain consumer evidence.

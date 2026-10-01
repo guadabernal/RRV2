@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -522,3 +522,13 @@ Root reattached fullymerged retained task/T21d and fast-forwarded to main `c28ab
 - Next: Integrator review/rebase/independent fullhost/all12/ownership gate, merge if accepted, then resolve T11b REQ-T11b-4 with accepted provider SHA and resume its actual implementation. No outstanding author request or skipped required product check.
 - Gotchas: These inert collaborators do not reset hardware, impose worker-only calling rules, or prove real IMURST/readback/GPIO/driver ownership. Actual T11b acceptance remains pending; all physical evidence remains unclaimed. Original and M1–M8 accepted behavior stays unchanged. All author setup/test/build/coordination processes have exited.
 - Branch state: `/Users/gbernal/dev/RRV2-T21d`, `task/T21d`; base main `c28ab2ab50bb4e87eb95a6215bfd344e38cffc25`; root startup `3ac89082259a13a3f1604cb0217b2029dca7c721`; last implementation `60ce39514ebe0e64f048f791073c84100877155a`. This final own-card/inbox commit contains all intended remaining changes; no intended dirty/untracked files or active author processes remain. **M9 REVIEW / QUIESCENT** after final commit. No further commands, amendments or edits until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `ee831f0eccb30bdec077ba56fc359c741387ebbe`; tested main `5e16f620eebb59cddc079799e8c574dfc0ffbec6`; merge `d8d67cc4452aea4a7cc3f5a6125f855c092fe93d`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M9 independent acceptance
+
+Accepted merge `d8d67cc4452aea4a7cc3f5a6125f855c092fe93d`, source `ee831f0eccb30bdec077ba56fc359c741387ebbe`, tested main `5e16f620eebb59cddc079799e8c574dfc0ffbec6`. Rootgate10884 exact2160 tests/16warnings344.66s, all12 builds/ownership4 passed with stable clean refs. Rebase preserved all4 submitted files byte-identical authoredreviewed042751cb32519ee5808ed40374b01b52d195a4. CurrentT21d.json=M9; T21d-M8.json and T21d-opt-in-M8.json preserve previousproof. No native production change or new opt-in claim. REQ-T11b-4 provider resolved; real acquisition/IMURST/physical acceptance remains T11b. No submitted correction quota used.

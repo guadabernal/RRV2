@@ -1,6 +1,6 @@
 # T11b – Isolate acquisition timing from networking
 
-Status: blocked | Lane: control | Branch: task/T11b
+Status: in-progress | Lane: control | Branch: task/T11b
 Depends on: T11a
 Original task: 11
 
@@ -154,3 +154,7 @@ Accepted provider main merge `230ec364523f0816a40a5f973f86c886813d03d3` (T21d M8
 ## Integrator REQ4 routing
 
 REQ-T11b-4 at checkpoint328945508090437dae6b577c5f88950217a3c219 is assigned to existing T21d M9. Only additive public IMU hold/intLevel fake support and narrow independent signature/call tests; no consumer production imported. T11b remains blocked/quiescent with draft preserved until accepted provider resolution and rebase. No submitted gate failure quota used.
+
+## Integrator REQ-T11b-4 resolution and resumption
+
+Provider resolved at main merge `d8d67cc4452aea4a7cc3f5a6125f855c092fe93d` (T21d M9), independently2160host/all12/ownership4. Existing public IMURST fake methods now link and expose exact observable calls/configured INT without effects. Resume retained WIP328945508090437dae6b577c5f88950217a3c219 after integrator rebase; all incomplete actual worker/snapshot/driver/timing/demand/configuration checks listed above remain required. No ownership expansion, new task or physical proof.

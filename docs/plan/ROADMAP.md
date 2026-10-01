@@ -299,7 +299,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T05a | control | done | `task/T05a` | T04b, T21b, T21d |
 | T05b | control | done | `task/T05b` | T05a, T07b |
 | T11a | control | done | `task/T11a` | T05b |
-| T11b | control | blocked | `task/T11b` | T11a |
+| T11b | control | in-progress | `task/T11b` | T11a |
 | T11c | control | todo | `task/T11c` | T11b, T13a |
 | T18a | control | todo | `task/T18a` | T11c |
 | T18b | control | todo | `task/T18b` | T18a |
@@ -450,4 +450,4 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 | T21d | M7 | done | Exact REQ-T08b-1 recovery hooks/retained-generation query/shared reconnect fixture; T08b quiescent, T11b concurrent in disjoint sensor paths. |
 | T21d | M8 | done | Exact REQ-T11b-1/-2 snapshot/USB/app/shared fixtures plus REQ-T08b-2 absent-map repair; both requesters quiescent. |
 
-| T21d | M9 | review | Exact REQ-T11b-4 existing IMU SDK hold/intLevel fake and signature/call tests; T11b quiescent, T08b disjoint. |
+| T21d | M9 | done | Exact REQ-T11b-4 existing IMU SDK hold/intLevel fake and signature/call tests; T11b quiescent, T08b disjoint. |
