@@ -204,3 +204,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D092 (T02g-D7): Give mapping its own retained-key inventory (max16, explicit FULL/CLOSED) and current input lookup, including immutable connectivity metadata; retained offline maps stay accessible while mapping owns readiness and multi-source revision consistency.
 
 - D093 (user-directed helper persistence): Promote the three active integration helpers to portable scripts/agent tools with exact-command/commit/main/ownership guards that survive Python optimization; archive already-applied plan migrations as non-runnable text. Disposable repository tests verify merge/refusal behavior without using product builds as fixtures.
+
+- D094 (REQ-T06a-1 and D042 camera migration): Amend existing contracts T03b with exactly the network SDK and camera lifecycle shared characterization files. Additive fake interfaces and explicit lifecycle capability expectations let compatibility land independently, preserve meaningful assertions, and avoid new scaffolding cards.

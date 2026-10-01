@@ -10,6 +10,8 @@ Owns (may edit):
 - `configs/robots/examples/**`
 - `configs/experiments/examples/**`
 - `host/tests/contracts/test_config_loader.py`
+- `host/tests/foundation/test_native_network_binding.py`
+- `host/tests/foundation/test_firmware_lifecycle_seams.py`
 - `docs/plan/tasks/T03b-implement-layered-config-loading-and-migrations.md`
 - `docs/plan/decisions/T03b/DECISIONS.md`
 
@@ -42,6 +44,8 @@ Baseline findings (references are at `c40581c`; use `git show c40581c:<path>` af
 
 Acceptance criteria:
 - Add tests for precedence, no mutation of source layers, deterministic hashes, rejected invalid overrides, and legacy migration.
+- Resolve REQ-T06a-1 with additive fake Wi-Fi event/reset/minimum-heap/FreeRTOS adapters and discovery/linkage of network-owned diagnostic sources when present; preserve all 22 actual-network scenarios, stack and allocation checks. The change must pass before diagnostics exists and after T06a lands.
+- Migrate the real-camera shared startup characterization using an explicit camera-owned lifecycle capability: retain exact legacy assertions before activation and require control HTTP startup despite failed sensor initialization after activation. Extend only necessary fake SDK adapters; preserve detection/sleep/no-camera/server-error coverage. Coordinate the precise contract with T19a and record its request.
 - Fail closed for incompatible hardware/calibration while permitting read-only telemetry.
 - Expose the resolved snapshot through the agreed interface without changing network or mapping files.
 - Run the full tests and firmware build matrix from AGENTS.md; record commands, results, and any environmental blockers. A blocked check is not a pass.
@@ -56,6 +60,7 @@ Session boundary:
 
 ## Blocked / Requests
 
+- Integrator scope amendment: this existing contracts card owns the two exact shared characterization files above to unblock priority network/camera work; no new prerequisite card is created. Test-only compatibility must land independently of feature implementations.
 - None at setup. Format new requests as `REQ-T03b-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
 - Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
 
