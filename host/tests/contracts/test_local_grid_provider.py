@@ -99,26 +99,53 @@ namespace navigation {void begin(){} void service(){}}
     assert (completed.returncode==0)==(defect is None)
 
 
+
+def native_value_types(tmp_path):
+    # Probe actual public completeness, not a version guess or unfinished owner
+    # import. Snapshot may include the newly concrete projection in a later owner.
+    includes='''
+#include "control/configuration.h"
+#include "sensors/snapshot.h"
+namespace control {namespace configuration {struct LocalConfig;}}
+namespace sensors {struct ConfigSnapshot;}
+'''
+    result,binary=compile_source(tmp_path,includes+r'''
+#include <type_traits>
+#include <stdio.h>
+template<class T,class=void> struct Complete:std::false_type{};
+template<class T> struct Complete<T,decltype(void(sizeof(T)))>:std::true_type{};
+int main(){printf("%d %d",int(Complete<control::configuration::LocalConfig>::value),
+ int(Complete<sensors::ConfigSnapshot>::value));}
+''')
+    assert result.returncode==0,result.stderr
+    flags=subprocess.run([str(binary)],text=True,capture_output=True,check=True).stdout
+    assert flags in ('0 0','0 1','1 0','1 1')
+    local,config=flags.split()
+    if local=='0':
+        includes+='namespace control {namespace configuration {struct LocalConfig {uint64_t robot_id=73;};}}\n'
+    if config=='0':
+        includes+='namespace sensors {struct ConfigSnapshot {}; }\n'
+    return includes
+
+
 CONTROL_CHECK=r'''
 #include "control/service.h"
 #include <assert.h>
 #include <string.h>
 #include <type_traits>
-// Main has no concrete LocalConfig yet. This explicit test-only object proves
-// reference/output semantics, not geometry validation or real calibration.
-namespace control { namespace configuration { struct LocalConfig { uint64_t sentinel=73; }; } }
 static_assert(std::is_same<decltype(&control::readLocalConfig),protocol::Result (*)(control::configuration::LocalConfig &)>::value,"local config signature");
 static_assert(std::is_same<decltype(&control::readRevision),bool (*)(protocol::Revision &)>::value,"revision signature");
 static_assert(std::is_same<decltype(&control::validateReset),protocol::Result (*)(const protocol::ResetBarrier &)>::value,"validate signature");
 static_assert(std::is_same<decltype(&control::finishReset),protocol::Result (*)(const protocol::ResetBarrier &,const protocol::Revision &)>::value,"finish signature");
 void notReady(protocol::Result r){assert(protocol::valid(r)&&r.code==protocol::Code::not_ready);}
 int main(){
- control::configuration::LocalConfig local{};local.sentinel=91;
+ control::configuration::LocalConfig local{};local.robot_id=91;
+ unsigned char localBefore[sizeof(local)];memcpy(localBefore,&local,sizeof(local));
  protocol::Revision revision{};revision.config_epoch=41;revision.calibration_revision=42;revision.active_hash.bytes[0]=43;
  protocol::ResetBarrier barrier{};barrier.id=99;barrier.old_revision=revision;
  unsigned char before[sizeof(barrier)];memcpy(before,&barrier,sizeof(barrier));
  unsigned char revBefore[sizeof(revision)];memcpy(revBefore,&revision,sizeof(revision));
- notReady(control::readLocalConfig(local));assert(local.sentinel==91);
+ notReady(control::readLocalConfig(local));assert(memcmp(localBefore,&local,sizeof(local))==0);
  assert(!control::readRevision(revision));notReady(control::validateReset(barrier));
  notReady(control::finishReset(barrier,revision));
  assert(memcmp(before,&barrier,sizeof(barrier))==0);
@@ -135,12 +162,12 @@ EXTERNAL_FUNCTIONS=[
 ]
 
 
-def control_source(value,missing=None):
+def control_source(tmp_path,value,missing=None):
     declarations='''#include "control/service.h"
 namespace control {namespace configuration {struct LocalConfig;}
 protocol::Result readLocalConfig(configuration::LocalConfig &);}
 '''
-    source=declarations+selection('RRV2_SENSOR_TEST_EXTERNAL_CONTROL',value)+sensor.CONTROL_UNAVAILABLE
+    source=native_value_types(tmp_path)+declarations+selection('RRV2_SENSOR_TEST_EXTERNAL_CONTROL',value)+sensor.CONTROL_UNAVAILABLE
     if value=='1':
         source+='\nint externalCalls=0;\nnamespace control {\n'
         source+='\n'.join(fn for index,fn in enumerate(EXTERNAL_FUNCTIONS) if index!=missing)+'\n}\n'
@@ -151,21 +178,21 @@ protocol::Result readLocalConfig(configuration::LocalConfig &);}
 def test_actual_unavailable_control_ports_and_external_linkage(tmp_path,value):
     # This exact block is concatenated into the production shared HARNESS.
     assert sensor.CONTROL_UNAVAILABLE in sensor.HARNESS
-    result,binary=compile_source(tmp_path,control_source(value))
+    result,binary=compile_source(tmp_path,control_source(tmp_path,value))
     assert result.returncode==0,result.stderr
     subprocess.run([str(binary)],check=True)
 
 
 @pytest.mark.parametrize('missing',range(4))
 def test_external_control_requires_every_collaborator(tmp_path,missing):
-    result,_=compile_source(tmp_path,control_source('1',missing))
+    result,_=compile_source(tmp_path,control_source(tmp_path,'1',missing))
     assert result.returncode!=0
     assert 'Undefined symbols' in result.stderr or 'undefined reference' in result.stderr
 
 
 @pytest.mark.parametrize('value',['-1','2','true','false','1u','0.0','"1"','unknown','','1+0','(1)','01','0x1'])
 def test_external_control_selector_rejects_malformed(tmp_path,value):
-    result,_=compile_source(tmp_path,control_source(value))
+    result,_=compile_source(tmp_path,control_source(tmp_path,value))
     assert result.returncode!=0
 
 
@@ -173,10 +200,10 @@ def test_actual_lifecycle_unavailable_ports_preserve_output(tmp_path):
     # Public declarations + exact lifecycle definitions; use a safe explicit
     # LocalConfig value while its real definition is not yet on main.
     extra=r'''
-namespace control { namespace configuration { struct LocalConfig {uint64_t sentinel=71;}; } }
 int main(){
- control::configuration::LocalConfig local{};
- assert(control::readLocalConfig(local).code==protocol::Code::not_ready&&local.sentinel==71);
+ control::configuration::LocalConfig local{};local.robot_id=71;
+ unsigned char localBefore[sizeof(local)];memcpy(localBefore,&local,sizeof(local));
+ assert(control::readLocalConfig(local).code==protocol::Code::not_ready&&memcmp(localBefore,&local,sizeof(local))==0);
  protocol::Revision revision{};revision.config_epoch=31;
  assert(!control::readRevision(revision)&&revision.config_epoch==31);
  protocol::StateSample state{};unsigned char stateBefore[sizeof(state)];memcpy(stateBefore,&state,sizeof(state));
@@ -192,7 +219,7 @@ int main(){
  assert(!fleetCurrentSession(id,generation)&&id.robot_id==1&&id.boot_id==2&&id.session_id==3&&generation==4);
 }
 '''
-    result,binary=compile_source(tmp_path,'#include <stdlib.h>\n#include <assert.h>\n#include <string.h>\n'+lifecycle.GRID_UNAVAILABLE+extra)
+    result,binary=compile_source(tmp_path,native_value_types(tmp_path)+'#include <stdlib.h>\n#include <assert.h>\n#include <string.h>\n'+lifecycle.GRID_UNAVAILABLE+extra)
     assert result.returncode==0,result.stderr
     subprocess.run([str(binary)],check=True)
 
@@ -208,8 +235,7 @@ int main(){
     'sensors::releaseDemand(1);',
 ])
 def test_unconfigured_lifecycle_rejects_effects(tmp_path,effect):
-    source='#include <stdlib.h>\n'+lifecycle.GRID_UNAVAILABLE+r'''
-namespace sensors { struct ConfigSnapshot {}; }
+    source=native_value_types(tmp_path)+'#include <stdlib.h>\n'+lifecycle.GRID_UNAVAILABLE+r'''
 int main(){protocol::ResetBarrier barrier{};protocol::Revision revision{};sensors::ConfigSnapshot config{};
 (void)barrier;(void)revision;(void)config;
 '''+effect+'}'
@@ -287,3 +313,20 @@ int main(){using D=sensors::Demand;printf("%zu:%zu:%zu:%zu:%zu:%zu",sizeof(D),al
         assert result.returncode==0,result.stderr
         layouts.append(subprocess.run([str(binary)],text=True,capture_output=True,check=True).stdout)
     assert layouts[0]==layouts[1]
+
+
+@pytest.mark.parametrize('complete',[False,True])
+def test_safe_value_completion_uses_public_header_evidence(tmp_path,complete):
+    # Explicit synthetic public headers prove future concrete types never receive
+    # a duplicate fallback definition. No unmerged owner implementation imported.
+    (tmp_path/'control').mkdir();(tmp_path/'sensors').mkdir()
+    local='struct LocalConfig {uint64_t robot_id=17;};' if complete else 'struct LocalConfig;'
+    config='struct ConfigSnapshot {uint64_t sentinel=19;};' if complete else 'struct ConfigSnapshot;'
+    (tmp_path/'control/configuration.h').write_text('#pragma once\n#include <stdint.h>\nnamespace control {namespace configuration {'+local+'}}')
+    (tmp_path/'sensors/snapshot.h').write_text('#pragma once\n#include <stdint.h>\nnamespace sensors {'+config+'}')
+    source=native_value_types(tmp_path)+'\nint main(){control::configuration::LocalConfig local{};sensors::ConfigSnapshot config{};(void)local;(void)config;}'
+    if complete:assert 'robot_id=73' not in source and 'struct ConfigSnapshot {}' not in source
+    else:assert 'robot_id=73' in source and 'struct ConfigSnapshot {}' in source
+    result,binary=compile_source(tmp_path,source)
+    assert result.returncode==0,result.stderr
+    subprocess.run([str(binary)],check=True)
