@@ -1,6 +1,6 @@
 # T04a – Implement configuration transaction codec
 
-Status: ready | Lane: contracts | Branch: task/T04a
+Status: in-progress | Lane: contracts | Branch: task/T04a
 Depends on: T03b
 Original task: 4
 
@@ -71,4 +71,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T04a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T04a` from main `852f08e51ddc9c4fb164c7983809ed609f3ded4b` at `/Users/gbernal/dev/RRV2-T04a`. Start commit contains coordination only; no implementation yet.
