@@ -108,3 +108,8 @@ M3 resumed after boundary approval17ad98834f3b4f2d257397b1b53999f93fbbb086. Reba
 
 
 M3 author REVIEW/QUIESCENT b345d38f7202796ec6172fcdf3744a0631c60f26, implementationb3a67d9735dc227f9e364db666890f52da69e029, base17ad988. Exact1769 tests/16warnings187.22s, all12/coord30/ownership16/diff pass. Root source/contract/fixture review complete; independent current-main rebase/gate next. Source changes after initial provider are only approved exact boundary characterization plus docs. No unresolved requests; no submitted failure quota used.
+
+
+### T12b M1 development review checkpoint
+
+Worker_t19a ACTIVE in RRV2-T12b from a7f559b/start2567436. Five owned production modules changed (~166 lines) plus ongoing tests in test_time_frames.py; no submission/gate yet. Root reviewed early algorithm/control diff. Preserve uncalibrated/noencoder timestamp no-op, strict direct Odometry and typed500ms semantics. Owner corrected optional-token sentinel so captured initialNone cannot bypass gap→reset→anchor cancellation fences; first133 focused compatibility cases pass. Earlier six local fixture failures from dataclass default_factory under Session.__new__ were fixed with class defaultNone plus explicit omitted-argument sentinel, no external provider request/no submitted quota. Direct MappingState.reset preserves in-place trajectory identity; optional prepare_reset preallocates fresh state. Real connection/scheduled-resume/negative tests still being added. T07b/T05b remain quiescent request-only; contracts worker free.
