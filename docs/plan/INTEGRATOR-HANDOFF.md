@@ -120,3 +120,9 @@ T09b requestcheckpoint2f3f2d0e66c7881b88969148667deb0817285446 BLOCKED/QUIESCENT
 T11b M1 author d77fc6e131611653bf5615f8e5d2e47373e4171d froze accepted-provider ownharnessadaptation (productionunchanged);142focusedpassed26.99s; full43711/builds82541/coord52302 active. Awaitfinalsourcechecks/review. No rootgate running.
 
 T09b limited independent queue implementation authorized afterrootrebase: onlynew transport/backpressure.py andnetwork/test_backpressure.py/card/inbox. No server/liveness/registry edit whileM14; publicproviderABI stillpending. This keeps networkalgorithms, M14contracts andM1native checks disjoint. No newcard orfullacceptancewaiver.
+
+## Resumption checkpoint: M14 boundary characterization / M1 review
+
+Contracts M14 request d7527bb7b80a3fa66e21e1201687d0c63cfd99f7 explicitly quiescent; exact foundation ownership checker amendment approved now. Rebase and resume same worker/provider. Current main metadata intentionally requires this strict characterization before the next independent full gate; no test waiver or submitted-failure charge. T09b worker is restricted to new private backpressure module/tests/card/inbox while M14 owns runtime/server compatibility.
+
+T11b M1 REVIEW ee85069b744915b7daa848a067eb8698e57ecd7c, source d77fc6e131611653bf5615f8e5d2e47373e4171d on base5d9fc8d1f86b9f071e817a6f61271858dea2a6e4, explicitly quiescent. Author2485passed16warnings418.96s/all12 77.932s/Plusmode1 7.919s/CAMmode2 8.110s/coord30/ownership10 clean. Await accepted M14 characterization before root rebase/full gate. T13a retained pure kernel033f50b0 blocked/quiescent awaits M1 accepted provider. No root gate running.
