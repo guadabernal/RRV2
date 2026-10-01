@@ -1,6 +1,6 @@
 # T11a – Port reactive exploration into a local controller
 
-Status: review | Lane: control | Branch: task/T11a
+Status: done | Lane: control | Branch: task/T11a
 Depends on: T05b
 Original task: 11
 
@@ -91,3 +91,9 @@ Session boundary:
 - Next: Integrator independently rebase/review/gate this complete card and integrate when accepted; later T11b/T11c bind acquisition scheduling and safety through their assigned interfaces. No required outside change or unresolved request; no new card or prerequisite split.
 - Gotchas: Portable seed0 has an explicit fixed nonzero substitute; randomness is for deterministic behavior, not security/entropy. This kernel performs no driver/network/storage operation and has no allocator or callback path. Fake-source replay and compilation do not validate physical calibration, floor/cliff detection reliability, traction, stopping distances, motor limits or disconnected autonomy. Those claims remain pending their safety/human procedures.
 - Branch state: `/Users/gbernal/dev/RRV2-T11a`, `task/T11a`; base main `0f78c6664a13c5e614925276cbfa30e6693dc23b`; implementation `868a6058eba3f984cd9687e822badf12db91eabf`. This documentation-only review commit contains the append-only decision inbox and exact gate evidence. No intended untracked files or outside-path edits; tree clean after commit. All task-owned processes exited. **REVIEW / QUIESCENT**; no further commands or edits after final verification, pending integrator ownership.
+
+## Integrator acceptance
+
+- Accepted source `85fa1ac4f2d55629377597daf820921d0a37ec3e`; tested main `9f8e461c885e1b9a6cd316c1e484b88610575bb7`; merge `8ea72e1f9e009ab9ea57a566e10dc997b78a3fe6`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T11a.json`. Physical evidence remains pending where applicable.

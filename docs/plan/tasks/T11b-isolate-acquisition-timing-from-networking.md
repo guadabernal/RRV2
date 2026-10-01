@@ -1,6 +1,6 @@
 # T11b – Isolate acquisition timing from networking
 
-Status: todo | Lane: control | Branch: task/T11b
+Status: ready | Lane: control | Branch: task/T11b
 Depends on: T11a
 Original task: 11
 
