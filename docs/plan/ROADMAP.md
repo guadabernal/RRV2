@@ -298,7 +298,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T18c | control | todo | `task/T18c` | T18b |
 | T18d | control | todo | `task/T18d` | T18c |
 | T18e | control | todo | `task/T18e` | T18d |
-| T12a | mapping | blocked | `task/T12a` | T02g, T03b |
+| T12a | mapping | in-progress | `task/T12a` | T02g, T03b |
 | T12b | mapping | todo | `task/T12b` | T12a, T21b |
 | T13a | mapping | todo | `task/T13a` | T12b, T11b |
 | T13b | mapping | todo | `task/T13b` | T13a |
