@@ -790,3 +790,45 @@ def test_m1_real_transport_live_imu_three_second_state_gap_and_invalid_followup(
             assert s.odom.previous==before and s.estimation.legacy_motion_unknown
         finally:reader.feed_eof();await task;await server.close()
     asyncio.run(run())
+
+
+def test_m1_unknown_localization_does_not_disable_independent_ack_fault(legacy_runtime):
+    async def run():
+        server,s=legacy_runtime;await legacy_state(server,s);commands=[]
+        async def send(handle,op,*args,**kwargs):commands.append(op)
+        server._send=send;s.goal=Waypoint(.5,0,time.monotonic())
+        await legacy_state(server,s,3100,100)
+        s.pending[10]=(wire.CONFIG,time.monotonic()-2,'profile')
+        await server._controller(s)
+        assert s.control.acknowledgment_fault and s.estimation.legacy_motion_unknown
+        assert commands.count(wire.STOP)==1 and s.status=='fault' and s.goal.status=='fault'
+        assert not s.writer.closed and s.uptime_ms==3100
+        assert s.resume_explore is None and s.explore_faulted is None
+    asyncio.run(run())
+
+
+def test_m1_explore_timeout_cleanup_never_targets_replacement(legacy_runtime,monkeypatch):
+    async def run():
+        server,s=legacy_runtime;await legacy_state(server,s)
+        second=Session(2,7,Writer(),s.profile,15,'second','fake',1,100,ready=True,speed_mode=True)
+        server.sessions[second.key]=second;await legacy_state(server,second)
+        clock=[time.monotonic()];commands=[];replacement=[]
+        from types import SimpleNamespace
+        monkeypatch.setattr('rrv2.control.mission.time',SimpleNamespace(monotonic=lambda:clock[0]))
+        real_sleep=asyncio.sleep
+        async def tick(delay):clock[0]+=delay
+        monkeypatch.setattr('rrv2.control.mission.asyncio.sleep',tick)
+        async def send(handle,op,*args,**kwargs):
+            commands.append((handle.control,op,args))
+            if handle.key==s.key and op==wire.SENSORS and args[0]==0:
+                await real_sleep(0)
+                new=Session(2,7,Writer(),s.profile,15,'new','fake',1,100,ready=True,speed_mode=True)
+                new.sensors_on=True;replacement.append(new);server.registry.register(new)
+        server._send=send
+        with pytest.raises(ValueError,match='stale localization'):
+            await server.explore([s.key,second.key])
+        new=replacement[0]
+        assert new.sensors_on and not new.writer.frames and new.goal is None and new.explorer is None
+        assert not any(owner is new.control for owner,_,_ in commands)
+        assert len(commands)==3 and second.sensors_on
+    asyncio.run(run())

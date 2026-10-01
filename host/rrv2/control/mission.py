@@ -321,7 +321,6 @@ class MissionControl:
                 s.control.resume_sensors = False
 
     def _can_move(self, s: ControlHandle):
-        self._check_localization(s)
         if s.control.acknowledgment_fault:
             raise ValueError(f"{s.key}: command acknowledgment fault; motion inhibited")
         identity = getattr(s, 'protocol_identity', None)
@@ -369,6 +368,7 @@ class MissionControl:
             s = self.sessions[key]
             if cfg is None:
                 cfg = config_for(s.profile)
+            self._check_localization(s)
             self._can_move(s)
             if not s.capabilities & wire.TOF_SENSOR:
                 raise ValueError(f"{s.key}: exploration needs the ToF sensors")
@@ -388,8 +388,9 @@ class MissionControl:
             if not stale:
                 break
             if now > deadline:
-                for k in keys:
-                    await self.set_sensors(self.sessions[k], False)
+                for handle, token in captured.values():
+                    self._check_localization(handle, token)
+                    await self.set_sensors(handle, False)
                 raise ValueError(f"{stale[0]}: no fresh frame from every sensor the explorer uses")
             await asyncio.sleep(.1)
         now = time.monotonic()
@@ -406,6 +407,7 @@ class MissionControl:
 
     async def waypoint(self, key: str, x_m: float, y_m: float):
         s = self.sessions[key]
+        self._check_localization(s)
         self._can_move(s)
         token = s.control.localization_token
         pose = s.pose
@@ -425,7 +427,9 @@ class MissionControl:
         if not keys or len(keys) != len(set(keys)) or not .03 <= distance <= 2:
             raise ValueError("select unique robots and a distance of 0.03–2 m")
         for key in keys:
-            self._can_move(self.sessions[key])
+            s = self.sessions[key]
+            self._check_localization(s)
+            self._can_move(s)
         for key in keys:
             pose = self.sessions[key].pose
             await self.waypoint(key, pose.x_m + distance * math.cos(pose.heading_rad),
@@ -501,9 +505,9 @@ class MissionControl:
                 current = self.sessions.get(s.key)
                 if current is None or current.control is not s.control:
                     return
-                if s.legacy_motion_unknown:
+                unknown = s.legacy_motion_unknown
+                if unknown:
                     await self._localization_hold(s)
-                    continue
                 now = time.monotonic()
                 # Motion freshness and peer liveness are independent. Latch
                 # this captured control generation once; transport owns death.
@@ -512,11 +516,14 @@ class MissionControl:
                     s.control.resume_explore = None
                     s.control.resume_sensors = False
                     try:
-                        await self.halt(s, "command acknowledgment timeout", "fault")
+                        if not unknown:
+                            await self.halt(s, "command acknowledgment timeout", "fault")
                     except (OSError, ValueError, asyncio.TimeoutError):
                         pass  # bounded best effort; transport retains its own failure policy
                     s.control.explore_faulted = None
                     return
+                if unknown:
+                    continue
                 if s.control.explorer:
                     await self._explore_step(s, now)
                     continue
@@ -549,9 +556,18 @@ class MissionControl:
             self.event(s, f"controller stopped: {str(exc) or type(exc).__name__}")
             s.close()
 
-    async def _resume_explore(self, s: ControlHandle, cfg: ExploreConfig, *, token=_NO_LOCALIZATION_TOKEN):
+    async def _resume_captured(self, s, cfg, token):
+        # Capture before scheduling without changing the injectable two-argument
+        # resume adapter. A job that has not started also retains its old fence.
         try:
-            token = s.control.localization_token if token is _NO_LOCALIZATION_TOKEN else token
+            self._check_localization(s, token)
+        except ValueError:
+            return
+        await self._resume_explore(s, cfg)
+
+    async def _resume_explore(self, s: ControlHandle, cfg: ExploreConfig):
+        try:
+            token = s.control.localization_token
             for _ in range(30):                       # fresh state first (the explorer's preflight needs it)
                 self._check_localization(s, token)
                 if s.state and time.monotonic() - s.last_state_at < .35:
@@ -631,7 +647,7 @@ class MissionControl:
             self.event(s, "wheel-speed control configured from the profile")
             if s.control.resume_explore is not None:
                 cfg, s.control.resume_explore = s.control.resume_explore, None
-                asyncio.create_task(self._resume_explore(s, cfg, token=s.control.localization_token))
+                asyncio.create_task(self._resume_captured(s, cfg, s.control.localization_token))
 
     def observe_encoders(self, s, data, now):
         for i, name in enumerate(("encoder_left", "encoder_right")):
