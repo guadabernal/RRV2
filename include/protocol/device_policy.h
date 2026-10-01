@@ -113,7 +113,9 @@ class NegotiatedState {
     Identity id=r.kind==RequestKind::config?r.config.meta.identity:r.kind==RequestKind::authority?r.authority.meta.identity:r.kind==RequestKind::motion?r.motion.meta.identity:r.reservation.meta.identity;
     if(!same(id,identity_))return {Code::stale};
     if(r.kind==RequestKind::motion&&(r.motion.opcode==MotionOpcode::drive||r.motion.opcode==MotionOpcode::drive_speed)&&!fresh(r.motion,last_now_))return {Code::stale};
-    return r.kind==RequestKind::reservation?features_.navigation(r.reservation,out):features_.control(r,out);
+    if(r.kind==RequestKind::reservation)return features_.navigation(r.reservation,out);
+    FeatureRequest admitted=r;admitted.selected_features=selected_.supported;
+    return features_.control(admitted,out);
   }
   Result encode_event(const FeatureEvent&e,fleet_contract::Frame&out){used_=0;return event(e,out);}
   Result encode_measurement(uint8_t kind,Bytes payload,const SampleStamp&stamp,fleet_contract::Frame&out){
