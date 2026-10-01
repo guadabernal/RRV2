@@ -18,9 +18,9 @@ enum class RadioFallback : uint8_t { dynamic_scan };
 struct IPv4 { uint8_t octets[4]; };
 struct Bssid { uint8_t bytes[6]; };
 struct RadioConfig {
+  double tx_power_dbm; // Requested binary64, naturally aligned; never SDK readback.
   RadioPowerSave power_save;
   uint8_t bandwidth_mhz;
-  double tx_power_dbm; // Requested binary64, never SDK readback.
   RadioAddressMode address_mode;
   IPv4 address, gateway, netmask;
   uint8_t channel;
@@ -50,8 +50,9 @@ struct PolicyConfig {
   Optional<RadioConfig> radio;
   // C++11 preserves {} and old four-field brace calls without missing-field
   // warnings. Still a detached standard-layout, trivially copyable value.
-  PolicyConfig(uint64_t robot=0, Revision rev={}, ConfigReadiness ready=ConfigReadiness::unconfigured,
-               uint32_t timeout=0, Optional<RadioConfig> requested={})
+  PolicyConfig() : robot_id(0),revision{},readiness(ConfigReadiness::unconfigured),connect_timeout_ms(0),radio{} {}
+  PolicyConfig(uint64_t robot, const Revision &rev, ConfigReadiness ready,
+               uint32_t timeout, const Optional<RadioConfig> &requested={})
     : robot_id(robot),revision(rev),readiness(ready),connect_timeout_ms(timeout),radio(requested) {}
 };
 static_assert(sizeof(RadioConfig)<=48 && sizeof(PolicyConfig)<=112,"bounded policy radio projection");
