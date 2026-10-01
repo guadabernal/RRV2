@@ -303,3 +303,33 @@ service events remain inline. Recorder write/flush/close remain synchronous and
 unchanged. A cooperative queue does not isolate arbitrary blocking CPU or disk
 callbacks; typed/legacy processing isolation and storage work remain their owner
 acceptance (Q015/T13b and T15a), not a claimed outcome of this provider.
+
+### Native requested radio settings and SDK seam (REQ-T10a-1/-2)
+
+Network may consume the optional copied RadioConfig from the existing validated
+PolicyConfig context/read hook. Its absence preserves existing behavior. Requested
+power-save mode, HT20 bandwidth, fractional dBm, static/DHCP addresses and optional
+channel/BSSID hints are distinct from successful SDK application and readback;
+network must report failures/mismatches without claiming requested settings were
+applied. This provider does not implement that application, retry/fallback policy,
+SDK timing or physical RF validation. Q008 write/idle/heartbeat projection remains
+outside this addition, and no wire/schema/timer semantics change.
+
+The pinned Arduino2.0.17/IDF4.4.7 public boundary is `WiFi.config(IPAddress,
+IPAddress,IPAddress,IPAddress dns1=0,IPAddress dns2=0)->bool`, five-argument
+`WiFi.begin(const char*,const char*,int32_t,const uint8_t*,bool)->wl_status_t`,
+and the functions declared by `<esp_wifi.h>`:
+`esp_wifi_set_ps(wifi_ps_type_t)`, `esp_wifi_get_ps(wifi_ps_type_t*)`,
+`esp_wifi_set_bandwidth(wifi_interface_t,wifi_bandwidth_t)`,
+`esp_wifi_get_bandwidth(wifi_interface_t,wifi_bandwidth_t*)`,
+`esp_wifi_set_max_tx_power(int8_t)`, `esp_wifi_get_max_tx_power(int8_t*)`, all
+returning `esp_err_t`. Use the real public header, not private fallback declarations.
+
+The shared synthetic SDK supplies these exact callable types, status/failure
+controls and copied address/BSSID observations. Its explicit five-argument begin
+delegates to the unchanged instrumentable two-argument method. Prior setSleep,
+setTxPower and legacy begin behavior remain unchanged. Set/get failures leave
+stored/readback outputs unchanged; tests can independently supply mismatching
+readback. Three assigned shared/control builders emit the header now; the five
+network-owned builders add only header emission after provider acceptance.
+These inert test settings do not imply radio side effects or physical evidence.

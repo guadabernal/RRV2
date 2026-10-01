@@ -12,15 +12,53 @@
 namespace protocol {
 // Protocol-only projection; the control/config owner retains full resolved fields.
 enum class ConfigReadiness : uint8_t { unconfigured, validated, staged, active, mismatch, failed };
+enum class RadioPowerSave : uint8_t { none, min_modem, max_modem };
+enum class RadioAddressMode : uint8_t { dhcp, static_ipv4 };
+enum class RadioFallback : uint8_t { dynamic_scan };
+struct IPv4 { uint8_t octets[4]; };
+struct Bssid { uint8_t bytes[6]; };
+struct RadioConfig {
+  RadioPowerSave power_save;
+  uint8_t bandwidth_mhz;
+  double tx_power_dbm; // Requested binary64, never SDK readback.
+  RadioAddressMode address_mode;
+  IPv4 address, gateway, netmask;
+  uint8_t channel;
+  Optional<Bssid> bssid;
+  RadioFallback fallback;
+};
+inline uint32_t ipv4Word(const IPv4 &v) {
+  return uint32_t(v.octets[0])<<24 | uint32_t(v.octets[1])<<16 |
+    uint32_t(v.octets[2])<<8 | v.octets[3];
+}
+inline bool valid(const RadioConfig &v) {
+  if(v.power_save>RadioPowerSave::max_modem || v.bandwidth_mhz!=20 ||
+     !isfinite(v.tx_power_dbm) || v.tx_power_dbm<0 || v.tx_power_dbm>20 ||
+     v.address_mode>RadioAddressMode::static_ipv4 || v.channel>14 ||
+     v.fallback!=RadioFallback::dynamic_scan)return false;
+  if(!v.bssid.present)for(auto byte:v.bssid.value.bytes)if(byte)return false;
+  const uint32_t a=ipv4Word(v.address),g=ipv4Word(v.gateway),m=ipv4Word(v.netmask);
+  if(v.address_mode==RadioAddressMode::dhcp)return !(a||g||m);
+  const uint32_t inv=~m;
+  return !(inv&(inv+1)) && (a&m)==(g&m) && (a&inv) && (a&inv)!=inv && (g&inv) && (g&inv)!=inv;
+}
 struct PolicyConfig {
   uint64_t robot_id;
   Revision revision;
   ConfigReadiness readiness;
   uint32_t connect_timeout_ms;
+  Optional<RadioConfig> radio;
+  // C++11 preserves {} and old four-field brace calls without missing-field
+  // warnings. Still a detached standard-layout, trivially copyable value.
+  PolicyConfig(uint64_t robot=0, Revision rev={}, ConfigReadiness ready=ConfigReadiness::unconfigured,
+               uint32_t timeout=0, Optional<RadioConfig> requested={})
+    : robot_id(robot),revision(rev),readiness(ready),connect_timeout_ms(timeout),radio(requested) {}
 };
+static_assert(sizeof(RadioConfig)<=48 && sizeof(PolicyConfig)<=112,"bounded policy radio projection");
 inline bool valid(const PolicyConfig &v) {
   return v.robot_id && v.readiness <= ConfigReadiness::failed &&
     v.connect_timeout_ms >= 100 && v.connect_timeout_ms <= 60000 &&
+    (!v.radio.present || valid(v.radio.value)) &&
     (v.readiness != ConfigReadiness::active || (v.revision.config_epoch && v.revision.calibration_revision && !zero(v.revision.active_hash)));
 }
 struct RequestMeta { Identity identity; uint32_t command_seq; };

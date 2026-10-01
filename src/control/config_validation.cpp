@@ -292,6 +292,12 @@ uint8_t DocumentValidation::validate(uint64_t robot, const uint8_t *data, size_t
     };
     uint32_t a,g,m;if(!address("address",a)||!address("gateway",g)||!address("netmask",m))return invalid;
     uint32_t inv=~m;if((inv&(inv+1)) || (a&m)!=(g&m) || !(a&inv) || (a&inv)==inv || !(g&inv) || (g&inv)==inv)return invalid;
+    for(unsigned i=0;i<4;++i) {
+      const unsigned shift=24-8*i;
+      candidate.radio.address.octets[i]=uint8_t(a>>shift);
+      candidate.radio.gateway.octets[i]=uint8_t(g>>shift);
+      candidate.radio.netmask.octets[i]=uint8_t(m>>shift);
+    }
   }
   // Side swapping needs a future arbiter/encoder adapter; reject explicitly.
   if(j.literal(j.get(drive,"swap_sides"),"true"))return unsupported;
@@ -307,6 +313,21 @@ uint8_t DocumentValidation::validate(uint64_t robot, const uint8_t *data, size_t
   if(candidate.kff>=1 || candidate.kp>=1 || candidate.ki>=10)return unsupported;
   candidate.calibration_revision=uint32_t(j.val(calibration,"revision"));
   candidate.connect_timeout_ms=uint32_t(j.val(j.get(policy,"network"),"connect_timeout_ms"));
+  auto &requested=candidate.radio;
+  requested.power_save=j.str(j.get(radio,"power_save"),"none")?protocol::RadioPowerSave::none:
+    j.str(j.get(radio,"power_save"),"min_modem")?protocol::RadioPowerSave::min_modem:protocol::RadioPowerSave::max_modem;
+  requested.bandwidth_mhz=uint8_t(j.val(radio,"bandwidth_mhz"));
+  requested.tx_power_dbm=j.val(radio,"tx_power_dbm");
+  requested.address_mode=ip==missing?protocol::RadioAddressMode::dhcp:protocol::RadioAddressMode::static_ipv4;
+  requested.channel=uint8_t(j.val(radio,"channel"));
+  requested.fallback=protocol::RadioFallback::dynamic_scan;
+  const uint16_t bssid=j.get(radio,"bssid");
+  if(bssid!=missing) {
+    requested.bssid.present=true;
+    const uint8_t *text=data+j.nodes[bssid].start+1;
+    auto hex=[](uint8_t c){return c<='9'?c-'0':c-'a'+10;};
+    for(unsigned i=0;i<6;++i)requested.bssid.value.bytes[i]=uint8_t((hex(text[i*3])<<4)|hex(text[i*3+1]));
+  }
   out=candidate;return durable_active;
 }
 protocol::Result DocumentValidation::project(const Snapshot &snapshot,LocalConfig &out) {

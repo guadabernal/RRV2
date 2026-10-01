@@ -21,10 +21,20 @@ extern Esp ESP;
 '''
 WIFI = r'''
 #pragma once
-#define WL_CONNECTED 3
+#include <stdint.h>
+#include <string.h>
+enum wl_status_t { WL_IDLE_STATUS=0, WL_NO_SSID_AVAIL=1, WL_SCAN_COMPLETED=2, WL_CONNECTED=3,
+ WL_CONNECT_FAILED=4, WL_CONNECTION_LOST=5, WL_DISCONNECTED=6, WL_NO_SHIELD=255 };
 #define WIFI_STA 1
-#define WIFI_PS_MIN_MODEM 1
-#define WIFI_PS_NONE 0
+enum wifi_ps_type_t { WIFI_PS_NONE, WIFI_PS_MIN_MODEM, WIFI_PS_MAX_MODEM };
+enum wifi_interface_t { WIFI_IF_STA=0, WIFI_IF_AP=1 };
+enum wifi_bandwidth_t { WIFI_BW_HT20=1, WIFI_BW_HT40=2 };
+struct IPAddress {
+ uint8_t octets[4];
+ IPAddress(uint32_t value=0) { for(unsigned i=0;i<4;++i)octets[i]=uint8_t(value>>(8*i)); }
+ IPAddress(uint8_t a,uint8_t b,uint8_t c,uint8_t d):octets{a,b,c,d} {}
+ uint8_t operator[](int i) const { return octets[i]; }
+};
 enum wifi_power_t { WIFI_POWER_19dBm, WIFI_POWER_18_5dBm, WIFI_POWER_17dBm, WIFI_POWER_15dBm,
  WIFI_POWER_13dBm, WIFI_POWER_11dBm, WIFI_POWER_8_5dBm, WIFI_POWER_7dBm, WIFI_POWER_5dBm,
  WIFI_POWER_2dBm, WIFI_POWER_19_5dBm, WIFI_POWER_MINUS_1dBm };
@@ -39,9 +49,53 @@ struct Wifi { int state=WL_CONNECTED;
  void persistent(bool) {} void mode(int) {} void setHostname(const char*) {}
  void setSleep(int) {} void setAutoReconnect(bool) {} void begin(const char*,const char*) {}
  bool disconnect(bool wifioff=false, bool eraseap=false) { (void)wifioff; (void)eraseap; return true; }
+ bool configResult=true; wl_status_t beginResult=WL_CONNECTED;
+ IPAddress configuredAddress,configuredGateway,configuredNetmask,configuredDns1,configuredDns2;
+ int32_t beginChannel=0; bool beginConnect=false,beginHasBssid=false; uint8_t beginBssid[6]={};
+ bool config(IPAddress address,IPAddress gateway,IPAddress netmask,IPAddress dns1=IPAddress(),IPAddress dns2=IPAddress()) {
+  if(!configResult)return false;
+  configuredAddress=address;configuredGateway=gateway;configuredNetmask=netmask;configuredDns1=dns1;configuredDns2=dns2;return true;
+ }
+ wl_status_t begin(const char *ssid,const char *password,int32_t channel,const uint8_t *bssid,bool connect) {
+  beginChannel=channel;beginConnect=connect;beginHasBssid=bssid!=nullptr;
+  if(bssid)memcpy(beginBssid,bssid,6);else memset(beginBssid,0,6);
+  begin(ssid,password);return beginResult;
+ }
  void setTxPower(wifi_power_t) {}
 };
 extern Wifi WiFi;
+'''
+ESP_WIFI = r'''
+#pragma once
+#include "WiFi.h"
+using esp_err_t=int;
+#ifndef ESP_OK
+#define ESP_OK 0
+#endif
+#ifndef ESP_FAIL
+#define ESP_FAIL -1
+#endif
+#ifndef ESP_ERR_INVALID_ARG
+#define ESP_ERR_INVALID_ARG 0x102
+#endif
+#define ESP_ERR_WIFI_NOT_INIT 0x3001
+#define ESP_ERR_WIFI_NOT_STARTED 0x3002
+namespace fakeWifi {
+struct Radio {
+ esp_err_t setPsResult=ESP_OK,getPsResult=ESP_OK,setBandwidthResult=ESP_OK,getBandwidthResult=ESP_OK;
+ esp_err_t setTxResult=ESP_OK,getTxResult=ESP_OK;
+ wifi_ps_type_t ps=WIFI_PS_NONE;wifi_bandwidth_t bandwidth=WIFI_BW_HT20;int8_t txPower=78;
+};
+inline Radio &radio(){static Radio value;return value;}
+}
+extern "C" {
+inline esp_err_t esp_wifi_set_ps(wifi_ps_type_t value){auto &s=fakeWifi::radio();if(s.setPsResult)return s.setPsResult;s.ps=value;return ESP_OK;}
+inline esp_err_t esp_wifi_get_ps(wifi_ps_type_t *out){auto &s=fakeWifi::radio();if(!out)return ESP_ERR_INVALID_ARG;if(s.getPsResult)return s.getPsResult;*out=s.ps;return ESP_OK;}
+inline esp_err_t esp_wifi_set_bandwidth(wifi_interface_t iface,wifi_bandwidth_t value){auto &s=fakeWifi::radio();if(iface!=WIFI_IF_STA)return ESP_ERR_INVALID_ARG;if(s.setBandwidthResult)return s.setBandwidthResult;s.bandwidth=value;return ESP_OK;}
+inline esp_err_t esp_wifi_get_bandwidth(wifi_interface_t iface,wifi_bandwidth_t *out){auto &s=fakeWifi::radio();if(iface!=WIFI_IF_STA||!out)return ESP_ERR_INVALID_ARG;if(s.getBandwidthResult)return s.getBandwidthResult;*out=s.bandwidth;return ESP_OK;}
+inline esp_err_t esp_wifi_set_max_tx_power(int8_t value){auto &s=fakeWifi::radio();if(s.setTxResult)return s.setTxResult;s.txPower=value;return ESP_OK;}
+inline esp_err_t esp_wifi_get_max_tx_power(int8_t *out){auto &s=fakeWifi::radio();if(!out)return ESP_ERR_INVALID_ARG;if(s.getTxResult)return s.getTxResult;*out=s.txPower;return ESP_OK;}
+}
 '''
 OTA = r'''
 #pragma once
@@ -93,7 +147,7 @@ def network_binary(tmp_path_factory):
     compiler = shutil.which("clang++") or shutil.which("g++")
     assert compiler
     build = tmp_path_factory.mktemp("native-network")
-    files = {"Arduino.h": ARDUINO, "WiFi.h": WIFI, "ArduinoOTA.h": OTA,
+    files = {"Arduino.h": ARDUINO, "WiFi.h": WIFI, "ArduinoOTA.h": OTA, "esp_wifi.h": ESP_WIFI,
              "esp_system.h": '#pragma once\nenum esp_reset_reason_t { ESP_RST_UNKNOWN, ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_DEEPSLEEP, ESP_RST_BROWNOUT, ESP_RST_SDIO };\ninline esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }\n',
              "freertos/FreeRTOS.h": '#pragma once\ninline bool xPortInIsrContext() { return false; }\n',
              "fleet_config.h": CONFIG, "lwip/sockets.h": SOCKETS,

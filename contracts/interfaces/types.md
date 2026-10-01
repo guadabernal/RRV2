@@ -91,8 +91,9 @@ The two feature modules provide `RequestMeta`, `ConfigRequest`,
 `event_size` and native `encodedSize` name the bounded wire-size checks, not codecs.
 
 REQ-T02l-1 native policy projection (T02l): `protocol::PolicyConfig` lives in
-`include/protocol/features.h`. It contains only `robot_id:U64`, `revision:Revision`,
-`readiness:ConfigReadiness`, and `connect_timeout_ms:U32` (100..60000 inclusive).
+`include/protocol/features.h`. It contains `robot_id:U64`, `revision:Revision`,
+`readiness:ConfigReadiness`, `connect_timeout_ms:U32` (100..60000 inclusive),
+and optional detached `radio:Optional<RadioConfig>` (REQ-T10a-1).
 Native `ConfigReadiness` uses the six names above. Robot ID must be nonzero;
 `active` additionally requires nonzero configuration epoch, calibration revision,
 and active hash. Context construction requires the projection's robot ID to
@@ -146,3 +147,33 @@ supplies actual stopped-state evidence; this provider neither issues that proof
 nor infers selection from a previous grant. Direct legacy callers remain zero
 unless they pass through trusted policy dispatch. Policies share no selection
 state; close and new negotiation replace context even when wire IDs repeat.
+
+### Native requested radio projection (REQ-T10a-1)
+
+`RadioConfig` is a copied native-only value in `protocol/features.h`, with no
+credentials, pointers, strings, SDK types or wire layout:
+
+- `RadioPowerSave:U8` = `none(0)`, `min_modem(1)`, `max_modem(2)`.
+- `bandwidth_mhz:U8` =20; `tx_power_dbm:F64` is finite requested0..20 inclusive,
+  retaining fractional binary64 value without rounding to an SDK power unit.
+- `RadioAddressMode:U8` = `dhcp(0)`, `static_ipv4(1)`.
+  `IPv4 { uint8_t octets[4]; }` stores address-order octets, with `address`,
+  `gateway`, `netmask` values. DHCP requires all twelve octets zero. Static mode
+  requires the same contiguous-mask/subnet/non-network/non-broadcast host checks
+  as canonical validation; no additional RF or reachability assertion is made.
+- `channel:U8` =0..14 (zero means no requested channel hint).
+  `Optional<Bssid> bssid`, where `Bssid { uint8_t bytes[6]; }`; absent requires six
+  zero bytes. Presence preserves all six canonical bytes, with no inferred AP
+  availability or authentication.
+- `RadioFallback:U8` = `dynamic_scan(0)` only.
+
+`valid(RadioConfig)` checks this entire closed value; `valid(PolicyConfig)` also
+checks it when present. Absence preserves the old projection behavior. Radio
+presence never confers active readiness. `RadioConfig{}` is all-zero, not a valid
+requested radio configuration until its required bandwidth is populated.
+`PolicyConfig` has a minimal C++11 constructor accepting the original four
+arguments plus a default-absent fifth radio argument. `{}` zero-initializes all
+values and selects unconfigured readiness; old four-argument brace calls remain
+warning-clean. These remain standard-layout/trivially-copyable detached values,
+not literal aggregates or serialized ABI records. RadioConfig<=48bytes and
+PolicyConfig<=112bytes are compile-time bounds; no dynamic allocation is added.
