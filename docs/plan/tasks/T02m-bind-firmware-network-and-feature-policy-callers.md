@@ -1,6 +1,6 @@
 # T02m – Bind firmware network and feature policy callers
 
-Status: todo | Lane: foundation | Branch: task/T02m
+Status: ready | Lane: foundation | Branch: task/T02m
 Depends on: T02l
 Original task: 2
 

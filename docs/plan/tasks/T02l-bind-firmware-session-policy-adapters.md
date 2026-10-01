@@ -1,6 +1,6 @@
 # T02l – Define native session policy and owned action storage
 
-Status: review | Lane: foundation | Branch: task/T02l
+Status: done | Lane: foundation | Branch: task/T02l
 Depends on: T02k
 Original task: 2
 
@@ -81,3 +81,12 @@ Session boundary:
 - Requests: REQ-T02l-1 resolved by main `fcc6dcfd4e72455376f0dcabb353a46174bdfe3c`; no outstanding requests. Initial base was `241af111051cc5ccfe312f3a02ca23c678966789`; current validated base after integrator rebase is `fcc6dcfd4e72455376f0dcabb353a46174bdfe3c`.
 - Branch state: `task/T02l` at `/Users/gbernal/dev/RRV2-T02l`; last implementation commit `0780307c332eff00b3d281a8d65c8cf23c0d7ce2`. This handoff-only commit follows it. Intended changes all committed; no dirty or untracked intended files. Ignored isolated environment/build outputs remain local.
 - Next: Integrator independently reviews/rebases/reruns full gates, merges and cleans up this worktree. T02m then binds actual network/application callers and proves parser selection, auth/Guard order, partial drains, exact/coherent metadata and session-fenced completions. Author **QUIESCENT** after final handoff commit; no further edits during integration.
+
+## Integrator acceptance
+
+- Accepted source commit: `f682cf5a2017c647767fa2c60a3df493201208a0`; tested against main `cf1de4b5955eeeaa7bc4dedbef7c8ad42f50ef07`; merge `6a79c2f68b4f3afc9498517aee2446483ffa5ebe`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02l.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+
+- Review evidence: independent full suite445 passed/16 warnings; all12 firmware environments, ownership9paths, 23 coordination tests and synchronized67-card validator passed. Integrator additionally compiled native_session_policy.cpp with installed ESP32-S3 g++ C++11/Wall/Wextra/Werror/fsyntax-only. Reviewed two-pass bounds, all pointee rebasing/alignment, inactive-slot handling, private erasure, legacy guard input preservation and explicit future-caller obligations. No failed submitted-review cycle; REQ-T02l-1 resolved.

@@ -174,3 +174,11 @@ Source: `2fbd496b10e3027ea363327adda44892a317dde8`, proposals T02k-D1–D4.
 
 - D078 (REQ-T02l-1, requestc028726): Split native policy and deep-owned storage from actual partial-write/application binding into serial T02l → T02m → T02g. Two independent ownership/executor proofs exceed the combined 600–780-line review surface; every original caller criterion remains required before the gate.
 - D079 (REQ-T02l-1): Define shared native PolicyConfig as an optional by-value protocol projection (robot, revision/hash, readiness, connect budget) with an inert read_config hook. It is not a full parsed configuration or activation proof; this avoids inventing a private domain snapshot or retaining a host JSON tree in firmware.
+
+## T02l accepted decisions — 2026-09-30
+
+Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prerequisite split/projection decisions D078–D079.
+
+- D080: Native policy context copies validated protocol configuration input by value, requires matching robot and nonzero active revision/hash, and distinguishes local boot identity from selected wire version. Missing config uses a labelled policy budget, never invented readiness or changed legacy timing.
+- D081: Own native deferred actions/replies in fixed noncopyable containers with aligned metadata and independent payload arenas. Two-pass admission enforces eight items/4096 encoded bytes and atomic self-alias rejection; copying only active records avoids indeterminate slots, and release erases private payloads. Static object and per-helper stack budgets are separate from wire size.
+- D082: Preserve zero/wrong identity and unknown-op legacy command inputs for CommandGuard's original STOP/error-ACK path. Private credential sealing changes only reserved token bytes; the inert policy activates no version or feature. T02m retains actual network/application and partial-drain proof obligations.
