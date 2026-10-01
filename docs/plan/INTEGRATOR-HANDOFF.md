@@ -12,7 +12,7 @@ Re-read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md and the active card 
 
 ## Active sequence
 
-T02m is accepted; cleanup/release precedes T02g startup. T02g is the last serial foundation gate and is now ready. No parallel lanes before it lands. T02m used one metadata-only submitted-review correction; final validator/467 tests/all12builds/ownership passed independently. After T02g first ready contractsT03b/networkT06a/cameraT19a; runtime allows3 child workers plus integrator, within user maximum4 workers. Use distinct dependency-ready lanes and one merge at a time.
+T02m is accepted, clean worktree removed and lane released. Active T02g at /Users/gbernal/dev/RRV2-T02g on task/T02g, base b377442, fresh task_worker_t02g. It is the last serial foundation gate. No parallel lanes before it lands. T02m used one metadata-only submitted-review correction; final validator/467 tests/all12builds/ownership passed independently. After T02g first ready contractsT03b/networkT06a/cameraT19a; runtime allows3 child workers plus integrator, within user maximum4 workers. Use distinct dependency-ready lanes and one merge at a time.
 
 Review submitted card/decisions/diff, obtain explicit author quiescence, publish ROADMAP review, rebase onto main, independently run exact host/all12build/ownership gate. Main must not advance between testing and merge. Return a failing submission once; second failure blocks with evidence, continue other runnable lanes. Collect human questions in QUESTIONS.md. Only integrator updates main card after quiescence/merge.
 
