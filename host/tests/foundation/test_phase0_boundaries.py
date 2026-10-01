@@ -152,11 +152,50 @@ def test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims():
                     expected = "contracts"
                 else:
                     expected = owners[root]
+                # REQ-T21b-3/4: one serialized, main-approved query amendment.
+                if (path.name == "T21b-implement-negotiated-protocol-compatibility.md"
+                        and lane == "contracts" and owned == "host/rrv2/transport/server.py"):
+                    dependencies = re.search(r'^Depends on: (.*)$', text, re.MULTILINE)
+                    assert dependencies and "T06b" in dependencies.group(1).split(", ")
+                    providers = list(path.parent.glob("T06b-*.md"))
+                    assert len(providers) == 1
+                    assert re.search(r'^Status: done \| Lane: network \|',
+                                     providers[0].read_text(), re.MULTILINE)
+                    expected = "contracts"
                 assert lane == expected, f"{path.name}: {owned} belongs to {expected}"
             if owned.startswith("host/fleet_"):
                 assert owned == "host/fleet_protocol.py" and lane == "contracts"
             if owned.startswith("host/tests/foundation/"):
                 assert lane == "contracts"
+
+
+@pytest.mark.parametrize("case", ["approved", "other_card", "other_lane", "other_file",
+                                  "directory", "missing_dependency", "unfinished_provider",
+                                  "missing_provider", "legacy_shim", "control_grant"])
+def test_negotiated_query_exception_is_exact(tmp_path, monkeypatch, case):
+    cards = tmp_path / "docs/plan/tasks"
+    cards.mkdir(parents=True)
+    name = "T21b-implement-negotiated-protocol-compatibility.md"
+    lane, owned, dependency, provider = "contracts", "host/rrv2/transport/server.py", "T04a, T06b", "done"
+    if case == "other_card": name = "T21c-example.md"
+    elif case == "other_lane": lane = "mapping"
+    elif case == "other_file": owned = "host/rrv2/transport/diagnostics.py"
+    elif case == "directory": owned = "host/rrv2/transport/**"
+    elif case == "missing_dependency": dependency = "T04a"
+    elif case == "unfinished_provider": provider = "review"
+    elif case == "legacy_shim": owned = "host/fleet_server.py"
+    elif case == "control_grant": owned = "host/rrv2/control/mission.py"
+    (cards / name).write_text(f"Status: in-progress | Lane: {lane} | Branch: task/T21b\n"
+                             f"Depends on: {dependency}\n\nOwns (may edit):\n- `{owned}`\n\n")
+    if case != "missing_provider":
+        (cards / "T06b-example.md").write_text(
+            f"Status: {provider} | Lane: network | Branch: task/T06b\n\nOwns (may edit):\n\n")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    if case == "approved":
+        test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()
+    else:
+        with pytest.raises(AssertionError):
+            test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()
 
 
 def test_legacy_launcher_help_is_headless_and_cwd_independent(tmp_path):
