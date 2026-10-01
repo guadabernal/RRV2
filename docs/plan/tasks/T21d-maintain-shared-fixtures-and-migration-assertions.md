@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
