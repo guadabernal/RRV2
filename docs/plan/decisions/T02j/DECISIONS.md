@@ -15,3 +15,10 @@ not duplicate owner-private records. Clarify STATE in the Sample kind contract
 before introducing an implementation. Live negotiation/configuration/authority
 behavior remains deferred to its existing owner cards. No source or contract
 amendment is implemented by this proposal.
+
+## T02j-D2 — Preserve per-sensor stream identity (2026-09-30)
+
+Proposed by REQ-T02j-3 after early integrator review: canonical `state`, `imu`,
+`tof:0`, `tof:1`, `tof:2` Stamp streams preserve independent acquisition counters
+and the established A/B/C slot mapping. Shared `tof` would collide in the frozen
+(robot, boot, stream, acquisition_id) observation key. No new metadata is inferred.
