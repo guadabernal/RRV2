@@ -106,7 +106,9 @@ approved contract. Neither a hash nor boot ID supplies that property.
 
 ## Reserved payload layouts for subsequent codec owners
 
-These fixed prefixes are frozen requirements, not implemented payload APIs.
+These fixed prefixes are frozen requirements. T04a implements the configuration
+transaction payload APIs and retry/reset rules in [config-transaction.md](config-transaction.md);
+the other payload APIs remain assigned to their subsequent codec owners.
 Lengths count bytes after the envelope. Bounded variable suffixes consume the
 remaining payload; no implicit padding/extensions. SHA-256 is 32 raw bytes on
 wire, 64 lowercase hex in JSON. Tokens appear only in HELLO and authenticated
