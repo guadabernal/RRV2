@@ -1,0 +1,163 @@
+{
+  "task": "T02m",
+  "head": "b2da376e0ef211670ceb268f0fd937160d24ec9a",
+  "main": "6512cf86db7390db7da751bc914880707574df8a",
+  "results": [
+    {
+      "check": "pytest",
+      "command": [
+        "host/.venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "--disable-warnings",
+        "host/tests"
+      ],
+      "exit": 0,
+      "seconds": 89.98
+    },
+    {
+      "check": "rrv2",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2"
+      ],
+      "exit": 0,
+      "seconds": 1.66
+    },
+    {
+      "check": "rrv2_wt901",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_wt901"
+      ],
+      "exit": 0,
+      "seconds": 1.48
+    },
+    {
+      "check": "rrv2_cam",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_cam"
+      ],
+      "exit": 0,
+      "seconds": 1.48
+    },
+    {
+      "check": "rrv2_cam_nocam",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_cam_nocam"
+      ],
+      "exit": 0,
+      "seconds": 1.48
+    },
+    {
+      "check": "rrv2_ota",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_ota"
+      ],
+      "exit": 0,
+      "seconds": 1.48
+    },
+    {
+      "check": "rrv2_wt901_ota",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_wt901_ota"
+      ],
+      "exit": 0,
+      "seconds": 1.48
+    },
+    {
+      "check": "rrv2_cam_ota",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_cam_ota"
+      ],
+      "exit": 0,
+      "seconds": 1.47
+    },
+    {
+      "check": "rrv2_cam_nocam_ota",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_cam_nocam_ota"
+      ],
+      "exit": 0,
+      "seconds": 1.48
+    },
+    {
+      "check": "bringup",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "bringup"
+      ],
+      "exit": 0,
+      "seconds": 0.89
+    },
+    {
+      "check": "conntest",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "conntest"
+      ],
+      "exit": 0,
+      "seconds": 0.95
+    },
+    {
+      "check": "tofinit",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "tofinit"
+      ],
+      "exit": 0,
+      "seconds": 1.05
+    },
+    {
+      "check": "camtest",
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "camtest"
+      ],
+      "exit": 0,
+      "seconds": 0.82
+    },
+    {
+      "check": "ownership",
+      "command": [
+        "scripts/agent/check-ownership.sh",
+        "T02m"
+      ],
+      "exit": 0,
+      "seconds": 0.84
+    }
+  ]
+}

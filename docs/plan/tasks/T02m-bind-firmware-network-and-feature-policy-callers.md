@@ -1,6 +1,6 @@
 # T02m – Bind firmware network and feature policy callers
 
-Status: review | Lane: foundation | Branch: task/T02m
+Status: done | Lane: foundation | Branch: task/T02m
 Depends on: T02l
 Original task: 2
 
@@ -86,3 +86,12 @@ Session boundary:
 - Gotchas: Defaults remain inert and preserve legacy behavior; simulation/builds do not validate physical outcomes. Review correction1 fixes required handoff labels only. The original local validator mismatch was superseded after the integrator synchronized ROADMAP and rebased this branch; the missing literal handoff labels caused the subsequent incomplete-card failure and are corrected here. No implementation or build changes accompany this correction.
 - Branch state: Worktree `/Users/gbernal/dev/RRV2-T02m`, branch `task/T02m`; original base main `c53aab35bcc8b2427a70ae3088648c4b25775e79`; integrator-rebased base main `6512cf86db7390db7da751bc914880707574df8a`; rebased startup `7a3bdb5`; rebased last implementation commit `df30f5ac1f36ca053665597603a8314ae6a363f9`; preceding handoff `1f77bcb`. This metadata correction follows that handoff. All intended changes committed on submission; no dirty or untracked intended files. Ignored `.pio`/`host/.venv` remain worktree-local build/test outputs.
 - Next: **QUIESCENT after submission**. Integrator independently reviews, rebases onto current main, reruns full tests/all12 builds/ownership, merges, and alone marks done/cleans the lane. Worker does not merge/push/reset main or edit another worktree. No physical calibration, radio/thermal, stopping-distance or multi-robot validation is claimed.
+
+## Integrator acceptance
+
+- Accepted source commit: `b2da376e0ef211670ceb268f0fd937160d24ec9a`; tested against main `6512cf86db7390db7da751bc914880707574df8a`; merge `aa8380a5b70464acbbeb250c2d9ad3d600ff1c56`.
+- Author quiesced; integrator reviewed scope/acceptance and rebased before independent testing. Full host suite and all twelve firmware environments passed (commands in AGENTS.md); ownership check passed and worktree was clean.
+- Integration gate detail: `docs/plan/integration/T02m.json`. Physical outcomes remain pending where tagged human-in-loop.
+- Next: task complete; successor eligibility is recorded in ROADMAP.
+- Independent final regression: 467 passed,16 warnings in89.62s; all12 firmware environments and ownership passed. Reviewed actual SDK-fake caller tests, legacy error ACK/sequence behavior, owned storage, deadline reachability and session-fenced completion.
+- Review correction1: required Gotchas/Branch state handoff labels were missing; author corrected only card metadata at b2da376. Synchronized validator now passes. No implementation correction was required after submitted review.

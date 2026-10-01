@@ -1,6 +1,6 @@
 # T02g – Seal Phase 0 boundaries and verify compatibility
 
-Status: todo | Lane: foundation | Branch: task/T02g
+Status: ready | Lane: foundation | Branch: task/T02g
 Depends on: T02m
 Original task: 2
 
