@@ -31,10 +31,10 @@ int main(int argc,char **argv){
   for(size_t i=0;i<out.sample_count;++i)if(out.samples[i].sensor_id==0&&out.samples[i].kind==SampleKind::tof)assert(out.samples[i].acquisition_id==UINT64_MAX);
   nowMs+=2;::acquire(elapsed);assert(snapshot(out));assert(acquisitionIds[0]==UINT64_MAX);assert(slots[0].health.state==SensorState::failed);
  }else if(scenario=="led_boundary"){
-  fleet->sensor[0].ready=false;events.clear();capturedLedDuty=73;nowMs+=2;::acquire(elapsed);
+  sensorFleetFake->sensor[0].ready=false;events.clear();capturedLedDuty=73;nowMs+=2;::acquire(elapsed);
   assert(!has("led"));assert(snapshot(out));for(auto &v:slots)if(v.size&&v.sample.sensor_id){assert(v.bytes[13]==0&&v.bytes[14]==73&&v.bytes[15]==0);}
-  fleet->sensor[0].ready=true;fleet->sensor[0].readOk=false;events.clear();nowMs+=2;::acquire(elapsed);assert(!has("led"));
-  fleet->sensor[0].readOk=true;capturedLedDuty=99;events.clear();nowMs+=2;sensors::acquire(elapsed);ownerStep();
+  sensorFleetFake->sensor[0].ready=true;sensorFleetFake->sensor[0].readOk=false;events.clear();nowMs+=2;::acquire(elapsed);assert(!has("led"));
+  sensorFleetFake->sensor[0].readOk=true;capturedLedDuty=99;events.clear();nowMs+=2;sensors::acquire(elapsed);ownerStep();
   assert(std::count(events.begin(),events.end(),"led")==1);assert(slots[0].bytes[13]==1&&slots[0].bytes[14]==99&&slots[0].bytes[15]==1);
   capturedLedDuty=13;sensors::acquire(elapsed);assert(samples.back()[14]==99);
  }else if(scenario=="imu_boundary"){
@@ -77,8 +77,8 @@ int main(int argc,char **argv){
   nowMs+=2;readDelay=7;::acquire(elapsed);assert(slots[0].sample.acquired_us==uint64_t(nowMs)*1000);assert(slots[0].sample.acquired_us>at);
  }else if(scenario=="health"){
   nowMs+=501;assert(snapshot(out)&&out.health[0].state==SensorState::stale);assert(slots[0].health.state==SensorState::ready);
-  failures[0]=UINT32_MAX;losses[0]=UINT32_MAX;fleet->sensor[0].readOk=false;::acquire(elapsed);assert(snapshot(out)&&out.health[0].failures==UINT32_MAX&&out.health[0].state==SensorState::failed);
-  fleet->sensor[0].readOk=true;nowMs+=2;::acquire(elapsed);assert(slots[0].sample.coalesced==UINT32_MAX&&slots[0].health.state==SensorState::ready);
+  failures[0]=UINT32_MAX;losses[0]=UINT32_MAX;sensorFleetFake->sensor[0].readOk=false;::acquire(elapsed);assert(snapshot(out)&&out.health[0].failures==UINT32_MAX&&out.health[0].state==SensorState::failed);
+  sensorFleetFake->sensor[0].readOk=true;nowMs+=2;::acquire(elapsed);assert(slots[0].sample.coalesced==UINT32_MAX&&slots[0].health.state==SensorState::ready);
  }else if(scenario=="ttl"){
   Serial.open=false;const uint64_t at=nowMs*1000;assert(setDemand({1,DemandKind::mapping,at+10000,10}).ok());sensors::serviceSensorPower();ownerStep();
   // No further main-loop pump is necessary for the copied finite deadline to expire.
@@ -114,7 +114,7 @@ int main(int argc,char **argv){
    }
   }
  }else if(scenario=="wake_rate"){
-  Serial.open=false;::power();nowMs+=1000;::power();for(auto &driver:fleet->sensor)driver.startOk=false;
+  Serial.open=false;::power();nowMs+=1000;::power();for(auto &driver:sensorFleetFake->sensor)driver.startOk=false;
   Serial.open=true;::power();assert(!online()&&appliedRate.load()==0);
   assert(setDemand({1,DemandKind::mapping,uint64_t(nowMs)*1000+100000,1}).code==protocol::Code::invalid);
  }else if(scenario=="deferred_recovery"){

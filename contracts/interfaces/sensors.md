@@ -239,3 +239,58 @@ consume A's transition or trigger blink. B/C retain their observed duty byte for
 later serialization, even if a subsequent command changes duty. This separate
 observation is appropriate only for auxiliary duty; do not assemble A's coherent
 triple from separate reads. OFF+DUTY255 still observes commanded255, not applied0.
+
+
+### Native configured projection and one finalizer (T11b M1 / T13a)
+
+`control::readLocalConfig(control::configuration::LocalConfig &out)->Result`
+returns a detached bounded projection of the genuine current validated active
+configuration; failure leaves out unchanged. The control-owned concrete value
+in `control/configuration.h` contains robot identity, full Revision, binary64
+wheel geometry/signs/side mapping/track width, slot-ordered ToF geometry,
+resolution/binary64 ToF rate and calibrated transforms/range parameters, plus
+validated local-grid and obstacle-freshness budgets. Projection preserves a
+schema-valid zero/fractional ToF rate exactly; only configure decides whether
+that requested rate is representable by the actual drivers. Array order cannot replace
+physical slot identity. The projection is not a USB mirror, active hash alone,
+structural barrier or test calibration issuer. `sensors::ConfigSnapshot` in
+`sensors/snapshot.h` contains that copied `LocalConfig local`; no borrowed JSON,
+configuration pointer or caller lifetime crosses into the acquisition task.
+
+`sensors::configure(const ConfigSnapshot &,const protocol::ResetBarrier &)`
+reserves one copied request/result. BUSY means the same operation is pending;
+identical polls are idempotent and cannot enqueue repeated driver work. Competing
+or stale requests cannot replace the admitted operation. The loop validates the
+genuine current projection, real held stopped barrier and acquisition generation.
+Only the acquisition worker applies copied settings and obtains successful actual
+readback from every required physical ToF slot. This proves the documented drive/ToF
+geometry and actual ToF resolution/rate subset, not unrelated IMU rate or every
+JSON policy field. Reject unrepresentable/fractional
+rates, missing slots and partial/mismatched readback rather than claim application.
+No parser, authority query, control callback, send or proof lock spans driver work.
+
+The loop revalidates current projection, real stopped barrier and generation
+before Ok publishes applied calibrated Revision evidence. Pending STOP, config
+replacement, USB/recovery boundaries, cancellation or timeout fence late results;
+no failed application can leave a fabricated success. There is no hard preemption
+or replacement of a live driver owner. One reserved operation/result and bounded
+abandonment bookkeeping suffice; memory cannot grow with polls. Failed/pending
+abandonment is reconciled through the original captured barrier's legitimate
+loop-owned cleanup, without consuming a successor or leaving a barrier held
+indefinitely. No rollback of already-applied physical settings is implied.
+
+Ok proves applied/readback/current-configuration settings while the successful
+barrier remains held, **not** grid activation or motion authorization. The grid
+owner alone calls existing `control::finishReset` once before its prepared
+non-failing commit. Current applied calibration may remain true after legitimate
+barrier consumption; continued possession of a consumed token is not required.
+Publication still retires on configuration/acquisition-generation invalidation.
+Physical calibration, sensor timing and mapping correctness require their actual
+owner evidence; fake SDK tests provide none of those claims.
+
+Shared sensor SDK tests default to unavailable loop-side readLocalConfig,
+readRevision, validateReset and finishReset collaborators with unchanged outputs.
+Literal test-only `RRV2_SENSOR_TEST_EXTERNAL_CONTROL 1` omits just those four
+fake definitions, requiring explicit harness definitions at link time. Absent/0
+keeps the defaults; malformed declarations fail. This does not select production
+behavior or authorize a fallback when proof is unavailable.

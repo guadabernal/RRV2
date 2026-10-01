@@ -422,7 +422,7 @@ int main(int argc,char **argv){
  assert((events==std::vector<std::string>{"hold:0","hold:1","hold:-1"}));
  assert(nowMs==321&&imuOnline&&imuSamples.size()==1);
  assert(imuSamples[0].seq==91&&imuSamples[0].ms==123&&imuSamples[0].accuracy==2&&imuSamples[0].q[0]==.5f);
- assert(samples.empty()&&positions.empty()&&assignments==0&&banners==0&&fleet==nullptr);
+ assert(samples.empty()&&positions.empty()&&assignments==0&&banners==0&&sensorFleetFake==nullptr);
  assert(fake::tasks().size()==tasks&&fake::queues().size()==queues);
  assert(!criticalDepth());
 }

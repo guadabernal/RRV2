@@ -168,11 +168,25 @@ def test_real_camera_boot_preserves_detection_sleep_and_server_gating(camera_bin
         assert events == expected
 
 
-def test_default_estimation_navigation_hooks_are_inert(tmp_path):
-    # Link the complete production modules without hardware/service libraries.
-    # Trap heap use even during static initialization; hooks must start no work.
-    main = tmp_path / "main.cpp"
-    main.write_text(r'''
+# The real public service declaration selects source/link expectations. Independent
+# provider tests mask any inherited declaration before supplying synthetic values.
+GRID_SELECTOR = r'''
+#include <type_traits>
+#define GRID_API_STRING_INNER(value) #value
+#define GRID_API_STRING(value) GRID_API_STRING_INNER(value)
+#ifdef RRV2_LOCAL_GRID_API
+static_assert(sizeof(GRID_API_STRING(RRV2_LOCAL_GRID_API))==2 &&
+              (GRID_API_STRING(RRV2_LOCAL_GRID_API)[0]=='0'||GRID_API_STRING(RRV2_LOCAL_GRID_API)[0]=='1'),
+              "literal 0 or 1 required");
+static_assert(std::is_same<decltype(RRV2_LOCAL_GRID_API),int>::value,"integer local grid API required");
+static_assert(RRV2_LOCAL_GRID_API==0||RRV2_LOCAL_GRID_API==1,"unknown local grid API");
+constexpr int localGridVersion=RRV2_LOCAL_GRID_API;
+#else
+constexpr int localGridVersion=0;
+#endif
+'''
+
+LEGACY_LIFECYCLE = r'''
 #include "estimation/service.h"
 #include "navigation/service.h"
 #include <stddef.h>
@@ -187,7 +201,135 @@ int main() {
     estimation::service(); navigation::service();
   }
 }
-''')
-    binary = compile_binary(tmp_path, [ROOT / "src/estimation/service.cpp",
-                                      ROOT / "src/navigation/service.cpp", main])
-    subprocess.run([str(binary)], check=True)
+'''
+
+# All collaborators are genuine public signatures, deliberately unavailable.
+# No geometry, stopped proof, boot identity or configured sample is fabricated.
+GRID_UNAVAILABLE = r'''
+#include "control/service.h"
+#include "sensors/snapshot.h"
+#include "sensors/demand.h"
+#include "network/diagnostics.h"
+namespace control {
+namespace configuration { struct LocalConfig; }
+protocol::Result readLocalConfig(configuration::LocalConfig &) { return {protocol::Code::not_ready}; }
+bool readRevision(protocol::Revision &) { return false; }
+bool captureState(protocol::StateSample &) { return false; }
+protocol::Result beginReset(protocol::ResetBarrier &) { abort(); }
+protocol::Result validateReset(const protocol::ResetBarrier &) { return {protocol::Code::not_ready}; }
+protocol::Result finishReset(const protocol::ResetBarrier &,const protocol::Revision &) { abort(); }
+void driveBoth(int,int,uint16_t) { abort(); }
+void driveSpeed(int16_t,int16_t,uint16_t) { abort(); }
+void stopAllMotors() { abort(); }
+}
+namespace sensors {
+protocol::Result setDemand(const Demand &) { abort(); }
+void releaseDemand(uint64_t) { abort(); }
+bool snapshot(SensorSnapshot &) { return false; }
+protocol::Result configure(const ConfigSnapshot &,const protocol::ResetBarrier &) { abort(); }
+}
+namespace diagnostics { Health snapshot() { return {}; } }
+bool fleetCurrentSession(protocol::Identity &,uint64_t &) { return false; }
+'''
+
+GRID_LIFECYCLE = r'''
+#include "estimation/service.h"
+#include "estimation/local_grid.h"
+#include "navigation/service.h"
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+''' + GRID_SELECTOR + r'''
+static_assert(localGridVersion==1,"implemented grid declaration required");
+static_assert(std::is_same<decltype(&estimation::snapshot),bool (*)(estimation::GridSnapshot &)>::value,"snapshot signature");
+static_assert(std::is_same<decltype(estimation::GridSnapshot{}.cells),int8_t *>::value,"signed caller cells");
+static_assert(std::is_same<decltype(estimation::GridSnapshot{}.capacity),size_t>::value,"caller capacity");
+static_assert(std::is_trivially_copyable<estimation::GridSnapshot>::value,"detached grid value");
+void *operator new(size_t) { abort(); }
+void *operator new[](size_t) { abort(); }
+void operator delete(void *) noexcept {}
+void operator delete[](void *) noexcept {}
+uint64_t gridClockUs=100000;
+''' + GRID_UNAVAILABLE + r'''
+static int8_t gridCells[256*256];
+static void assertUnavailableGrid(bool sufficient) {
+  estimation::GridSnapshot out{};
+  out.grid_revision=41;out.odom_epoch=43;
+  if(sufficient) { out.cells=gridCells; out.capacity=sizeof(gridCells); }
+  memset(gridCells,73,sizeof(gridCells));
+  unsigned char before[sizeof(out)]; memcpy(before,&out,sizeof(out));
+  assert(!estimation::snapshot(out));
+  assert(memcmp(before,&out,sizeof(out))==0);
+  for(auto cell:gridCells)assert(cell==73);
+}
+int main() {
+  assertUnavailableGrid(false);assertUnavailableGrid(true);
+  estimation::begin(); navigation::begin();
+  for(int i=0;i<100;++i) {
+    gridClockUs+=1000;
+    estimation::service(); navigation::service();
+    assertUnavailableGrid(false);assertUnavailableGrid(true);
+  }
+}
+'''
+
+# Dedicated estimator SDK: camera's fake/timing/assertions remain untouched.
+GRID_ARDUINO = r'''
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include <assert.h>
+extern uint64_t gridClockUs;
+inline uint32_t millis(){return uint32_t(gridClockUs/1000);}
+inline uint32_t micros(){return uint32_t(gridClockUs);}
+using portMUX_TYPE=int;
+#define portMUX_INITIALIZER_UNLOCKED 0
+inline void portENTER_CRITICAL(portMUX_TYPE *lock){assert(!*lock);*lock=1;}
+inline void portEXIT_CRITICAL(portMUX_TYPE *lock){assert(*lock==1);*lock=0;}
+inline bool psramFound(){return false;}
+'''
+
+
+# Demand's production methods are inline; this link-only SDK surface prevents
+# accidental real demand mutation from an unconfigured estimator.
+GRID_DEMAND = r'''
+#pragma once
+#include "protocol/types.h"
+namespace sensors {
+enum class DemandKind : uint8_t { safety, mapping, recording, calibration, viewer };
+struct Demand { uint64_t consumer_id; DemandKind kind; uint64_t expires_us; uint16_t min_rate_hz; };
+protocol::Result setDemand(const Demand &);
+void releaseDemand(uint64_t);
+}
+'''
+
+
+def grid_sdk(build):
+    (build / "sensors").mkdir(exist_ok=True)
+    (build / "sensors/demand.h").write_text(GRID_DEMAND)
+    (build / "Arduino.h").write_text(GRID_ARDUINO)
+    (build / "esp_timer.h").write_text('#pragma once\n#include "Arduino.h"\ninline int64_t esp_timer_get_time(){return int64_t(gridClockUs); }\n')
+    (build / "freertos").mkdir(exist_ok=True)
+    for header in ("FreeRTOS.h", "portmacro.h"):
+        (build / "freertos" / header).write_text('#pragma once\n#include "Arduino.h"\n')
+
+
+def test_default_estimation_navigation_hooks_are_inert(tmp_path):
+    probe=tmp_path / "probe.cpp"
+    probe.write_text('#include "estimation/service.h"\n#include <stdio.h>\n'+GRID_SELECTOR+
+                     'int main(){printf("%d",localGridVersion);}')
+    version=int(subprocess.run([str(compile_binary(tmp_path,[probe]))],
+                               text=True,capture_output=True,check=True).stdout)
+    main=tmp_path / "main.cpp"
+    sources=[ROOT / "src/estimation/service.cpp",ROOT / "src/navigation/service.cpp",main]
+    if version==0:
+        main.write_text(LEGACY_LIFECYCLE)
+    else:
+        assert version==1
+        grid_sdk(tmp_path)
+        main.write_text(GRID_LIFECYCLE)
+        sources.insert(1,ROOT / "src/estimation/local_grid.cpp")
+    binary=compile_binary(tmp_path,sources)
+    subprocess.run([str(binary)],check=True)
