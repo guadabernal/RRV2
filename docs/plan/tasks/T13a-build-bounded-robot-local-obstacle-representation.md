@@ -1,6 +1,6 @@
 # T13a – Build bounded robot-local obstacle representation
 
-Status: ready | Lane: mapping | Branch: task/T13a
+Status: review | Lane: mapping | Branch: task/T13a
 Depends on: T12b, T11b
 Original task: 13
 
@@ -203,3 +203,39 @@ M16 targetinspection proved byteatomic_flag test_and_set emits retrying subwordC
 ## Integrator resolution and final service resumption
 
 REQ-T13a-3 is resolved by accepted M16 merge **980697edc5b51a9a3c30227001ce88e9af50253a**. Independent 2713 host tests, all12 firmware builds, Plus mode1 and CAM mode2, ownership9 and stable clean source passed. Public configurationMatches is available; accepted shared sensor guards now use a single aligned32-bit CAS. Root authorizes the retained T13a branch after rebase to complete real current-revision consumption and its existing immediate-reader regression, plus the exact owned Guard correction already required above. Preserve all original acceptance/freshness/false-unchanged checks; account lock alignment and actual resources. No new card. Existing author checkpoint e402b01e is quiescent; root rebases before resuming. Main status ready reflects resolved request; ROADMAP in-progress reserves its retained lane.
+
+## Final provider resumption checkpoint
+
+Root rebased retained branch onto main f7f48e54c07c431e48e258d8fb5ef8a003aaa488 after accepted M16, inspected three card-only conflicts and preserved full approved card/history. All seven non-card source/test/inbox files remain byte-identical to e402b01e. REQ3 resolved as above; all requests now resolved. Resume actual consumer plus owned Guard correction and complete original acceptance/gates; no new startup, no missing provider workaround.
+
+## Final accepted-provider integration and review evidence
+
+- Done: Resumed root-rebased `d449636` on main `f7f48e54c07c431e48e258d8fb5ef8a003aaa488`; refreshed locked Python3.12 environment (51 resolved/50 checked, `/tmp/T13a-final-env.log`). REQ1/2/3 are all resolved by the accepted SHAs above. Actual snapshot now calls the bounded thread-safe `control::configurationMatches` before copying; it retains the exact revision and successful-check linearization semantics. The original actual activate→immediate-snapshot regression passes unchanged, without any loop-only parser/engine read from a reader.
+- Done: Corrected only the owned publication guard to aligned U32 strong CAS with one attempt and release store; added compiler lock-free/storage/alignment assertions and the worst-case seven-byte interobject padding charge. The actual contention test confirms a failed reader leaves lock1 held and metadata/backing unchanged. Current source commit is **d6b066da011855c74f68c0b56ca51bcf910afbde**. No shared fixture/provider/source was edited. All original configured positive, reset/proof/race/freshness/unknown/decoder/oracle and failure-atomicity coverage remains.
+- Done: Focused command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -s -p no:cacheprovider --disable-warnings host/tests/mapping/test_local_grid.py host/tests/mapping/test_geometry.py host/tests/mapping/test_time_frames.py host/tests/foundation/test_firmware_lifecycle_seams.py` passed **277 in19.03s** (`/tmp/T13a-final-focused.log`). This includes all105 owned sanitizer/oracle/actual control+sensor+grid tests; the previous required configuration-window failure is fixed by the accepted public provider, never skipped or marked expected. Earlier WIP failures/logs remain preserved above. No test failure occurred during this final resumption.
+- Done: All twelve exact AGENTS environments passed with dummy non-operational credentials and additional `-fstack-usage` (`/tmp/T13a-final-builds.log`). Private include/robot_local.h was confirmed absent before builds, never read or copied. Actual Plus `-DRRV2_PROTOCOL_MODE=1` and CAM `-DRRV2_PROTOCOL_MODE=2` passed7.543s/7.806s (`/tmp/T13a-final-plus-mode1.log`, `/tmp/T13a-final-cam-mode2.log`). Changing PlatformIO build flags replaces earlier build directories, so an initial post-opt-in audit tried to read a removed Plus .su path; this was an artifact-collection error, not a build/test failure. Captured CAM proof before changing flags and repeated unchanged Plusmode1 solely to retain its matching disassembly/.su evidence (7.516s, `/tmp/T13a-final-plus-proof-build.log`). No source change or waived check resulted.
+- Done: Actual native symbols/objects for all eight main board/IMU/OTA variants and both opt-ins show State26,208B and aligned guard4B. `xtensa-esp32s3-elf-objdump -d -C .../src/estimation/service.cpp.o` shows exactly one `s32c1i` in each begin/service/snapshot entrypoint, no acquisition retry, and guarded `memw`/word-store unlock. `nm -S -C .../firmware.elf` confirms symbol sizes/alignment. Reports: `/tmp/T13a-final-native-resources.txt`, `/tmp/T13a-final-plus-optin-proof.txt`, `/tmp/T13a-final-cam-optin-proof.txt`. Native owner charge is **26,208 +4 +7 +6144 =32,363B**, below32KiB by405B; host ABI is26,304+4+7+6144=32,459B. No heap-backed grid or PSRAM dependence. Caller-owned detached snapshot storage is outside the owner and never retained.
+- Done: Compiler frame measurements across actual targets: service688B, snapshot208B, grid-copy768B, committed-revision query32B, shared sensor snapshot1104B/configure1184B. Retained transitive audit counts cold current-config projection688+read64+project688+validate304+seven256B parser frames=3536B; the accepted strict resolved schema has maximum depth6, so forged32-level input is not this validated-active path. Main-loop callers add208B. Pending configure/cleanup<=2528B, prepare/model/project1568B, sensor copy1376B, decode/project<=1152B, detached copy1008B are compiler-accounted chains. The6144B reserve covers those measurements; prebuilt numeric/SHA/libm/RTOS/timer/double-helper frames remain unreported and physical stack/heap high-water is **pending Q016**. Sensor worker stacks are separate. Linker totals and software gates do not imply physical stack, timing, sensing, stopping or calibration qualification.
+
+Final linker sizes (bytes, from the exact successful builds):
+
+| Environment | Static RAM /327680 | Flash used / partition |
+|---|---:|---:|
+| rrv2 / rrv2_ota |195704|996477 /6553600|
+| rrv2_wt901 / rrv2_wt901_ota |192808|992205 /6553600|
+| rrv2_cam / rrv2_cam_ota |195416|1074421 /3342336|
+| rrv2_cam_nocam / rrv2_cam_nocam_ota |190792|983137 /3342336|
+| bringup |19460|283893 /3342336|
+| conntest |19200|303777 /6553600|
+| tofinit |20148|387421 /6553600|
+| camtest |22876|316629 /3342336|
+| Actual Plus mode1 |202792|997197 /6553600|
+| Actual CAM mode2 |202504|1075133 /3342336|
+
+- Done: Coordination `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'` passed **30 in30.281s** (`/tmp/T13a-final-coordination.log`). Ownership8 and whitespace checks passed against authoritative main; final clean check follows review handoff commit. Exact full host result and review status follow below only after the still-running full command completes.
+- Next: Integrator independently reviews/rebases/gates this complete software implementation. T11c remains responsible for local control/safety consumption; T13a never activates motion. Existing Q016 physical resource qualification remains pending; no new card or acceptance waiver is proposed.
+- Gotchas: Ready means coherent current-at-check local applied-revision evidence with actual post-reset anchors and fresh required observations; unknown cells remain unknown, and interpolation is an explicit bounded model. It is not future-currentness, motion authority, global alignment or physical evidence. All earlier blocked/WIP entries are retained historical evidence, superseded by accepted provider resolutions and this completed integration.
+- Branch state: `task/T13a`, source **d6b066da011855c74f68c0b56ca51bcf910afbde**, base main **f7f48e54c07c431e48e258d8fb5ef8a003aaa488**. Final handoff changes are own card/inbox only; exact clean review SHA and no-process quiescence will be returned after full regression completes. No commands/edits follow explicit QUIESCENT until reassigned.
+
+
+- Final full regression: exact AGENTS command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` passed **2818 tests,16 warnings in438.45s**, exit0 (`/tmp/T13a-final-full.log`) on source d6b066da011855c74f68c0b56ca51bcf910afbde. All12 builds, both actual opt-ins, focused277, coordination30, target guard/ABI checks and ownership8 pass as recorded. All required software acceptance is complete; all requests resolved. Branch-local status is **review**, never done. Final handoff is documentation-only, with exact review SHA returned to integrator. Full/test/build/coordination processes have exited; no owned process remains. Final clean/diff/ownership verification precedes explicit QUIESCENT; no further commands or amendments afterward until reassigned.
