@@ -1,4 +1,5 @@
 #pragma once
+#include "sensors/demand.h"
 namespace protocol { struct SampleStamp; }
 #include "sensors/tof_multi.h"
 #include "sensors/imu_bno085.h"

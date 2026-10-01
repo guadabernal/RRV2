@@ -1,4 +1,5 @@
 #include "control/service.h"
+#include "sensors/demand.h"
 #include "control/arbiter.h"
 #include "control/config_validation.h"
 #include "control/config_storage.h"
@@ -133,6 +134,17 @@ void bindFeatureEmitter(FeatureEmitter) {
   // configuration has ever been durably selected.
 }
 protocol::Result dispatchFeature(const protocol::FeatureRequest &request, protocol::FeatureReplyBuffer &out) {
+  if(request.kind==protocol::RequestKind::motion && request.motion.opcode==protocol::MotionOpcode::sensors) {
+    const auto &r=request.motion;
+    bool zero=!(r.owner_id || r.authority_epoch || r.config_epoch || r.observed_state_id || r.left || r.right);
+    for(auto byte:r.active_hash.bytes)zero=zero && !byte;
+    const auto result=!(request.selected_features & 256)?protocol::Result{protocol::Code::unsupported}:
+      !protocol::valid(r)||!zero?protocol::Result{protocol::Code::invalid}:
+      sensors::remoteDemand(r.meta.identity,r.demand,r.lease_ms);
+    protocol::FeatureEvent event={};event.kind=protocol::FeatureKind::command;
+    event.command={request.motion.meta,uint8_t(result.ok()?0:result.code==protocol::Code::unsupported?4:3)};
+    return out.publish(&event,1)?protocol::Result{protocol::Code::ok}:protocol::Result{protocol::Code::full};
+  }
   if(request.kind!=protocol::RequestKind::config)return dispatchMotorAuthority(request,out);
   if(!engine || !recovered)return {protocol::Code::not_ready};
   return engine->request(request.config,out);

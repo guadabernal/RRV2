@@ -1,7 +1,7 @@
 #pragma once
 #include "protocol/features.h"
-// Actual stopped configuration, raw STATE, authority and correlated HEALTH (bits 0|1|2|3).
-#define RRV2_CONTROL_CONFIG_FEATURES 0x0000000fu
+// Actual stopped configuration, raw STATE, authority and correlated HEALTH (bits 0|1|2|3|8).
+#define RRV2_CONTROL_CONFIG_FEATURES 0x0000010fu
 namespace control {
 namespace configuration { struct Snapshot; }
 // Borrowed immutable active snapshot; valid until the next stopped activation.

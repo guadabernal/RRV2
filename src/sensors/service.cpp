@@ -243,7 +243,10 @@ static bool auxReady[tofm::N] = {};              // B/C configured at bring-up (
 static bool sensorsActive = true;                // bring-up leaves everything running; loop idles it if nobody collects
 static uint32_t sensorsIdleSinceMs = 0;
 
-bool collecting() { return fleetSensorsWanted() || ((bool)Serial && cfg.streaming); }
+bool collecting() {
+  const bool independent=demandWanted(); // retire remote generation even with legacy/USB demand
+  return independent || fleetSensorsWanted() || ((bool)Serial && cfg.streaming);
+}
 
 static void setTofRanging(bool on) {
   int ranging = 0, present = 0;
@@ -411,6 +414,7 @@ void pollImu() {
 }
 
 void begin() {
+  demand_detail::table().rate=[](){return uint16_t(cfg.freq_hz);};
   tofm::busRecover(I2C_SDA_PIN, I2C_SCL_PIN, nullptr);
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, I2C_HZ);   // frequency given to begin(), same path as the driver rebuild
   Wire.setTimeOut(20);
