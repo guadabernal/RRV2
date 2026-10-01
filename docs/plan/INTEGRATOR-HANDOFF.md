@@ -56,3 +56,7 @@ Send concise progress about every60seconds; waits at most55seconds. Keep main/cu
 ## Latest M14 author gate correction
 
 Frozen12c4a119 passed514focused23.17s/all12 82.406s/coord30 32.878s/ownership14. Root and worker06 read-only review found no ABI blocker, but author self-review found old deadweakref incorrectly matching newNone in mapping context. Author will correct strict identity and geometry-removal regression, record interrupted fullhost (no failure marker), rerun fullhost/all12 finalfreeze. Not submittedgatefailure. Do not gate/merge12c4a119. T09b maincard now records original captured receipt forwarding through owned dispatch (current post-policy timestamp must not refresh deferredage), noextraAPI.
+
+## M14 exact old fixture request granted
+
+Author bc4c021d630e199b00f157cdc7170eab84565bd7 BLOCKED/QUIESCENT clean/noprocesses; source4becc1dbcbf97de2568d10c7e93b4ad9cf69cf17 fixes collectedweakgeometry removal/no fallback;515focused23.07s. Full interrupted677pass168.21s/exit2: sole old test_host_transport_migration.py fake lacks required command_op and waits enteredforever. Exact REQ-T21d-M14-2 now approved for only two fake keyword signatures/STOP assertions/forwarding; preserve all old cancellation/sequence/recorder cases. Rebase/resume, finalsource fullhost/all12/coord/ownership required. Initial12c4a11all12 82.406s remain historical, not finalsourceproof. No submittedfailurequota.
