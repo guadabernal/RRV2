@@ -210,9 +210,48 @@ inline bool ledcWrite(int,uint8_t){assert(!criticalDepth());++physicalWrites();r
 inline void ledcDetach(int){assert(!criticalDepth());}
 '''
 LED_MAIN=r'''
+#include <type_traits>
+static_assert(std::is_same<decltype(&usb::commandedLedDuty),uint8_t (*)()>::value,"public duty ABI");
+void auxiliaryReads(uint8_t expected){
+ const auto priorEvents=events;const auto priorFrames=Serial.writes;
+ unsigned char mirror[sizeof(config)];memcpy(mirror,&config,sizeof(config));
+ const auto time=nowMs;const int writes=physicalWrites();
+ // Actual caller thread reads only the synchronized cache; no loop mirror read.
+ std::thread worker([&]{for(int i=0;i<1000;++i){assert(usb::commandedLedDuty()==expected);assert(!criticalDepth());}});
+ worker.join();
+ assert(events==priorEvents&&Serial.writes==priorFrames&&physicalWrites()==writes);
+ assert(memcmp(mirror,&config,sizeof(config))==0&&nowMs==time&&!criticalDepth());
+}
+void auxiliary(bool bound){
+ auxiliaryReads(255);
+ input("LED ON\nLED BLINK 1\n");
+ int writes=physicalWrites();auxiliaryReads(255);
+ usb::pollCommands();assert(physicalWrites()==writes); // no auxiliary blink request
+ uint8_t state,transition,duty;
+ usb::captureFrameLed(state,transition,duty);
+ assert(state==1&&transition==1&&duty==255); // original transition survives reads
+ assert(physicalWrites()==writes+(bound?0:1));
+ auxiliaryReads(255);
+ usb::pollCommands();assert(physicalWrites()==writes+1); // bound request survives reads
+ auxiliaryReads(255);
+ usb::pollCommands();assert(physicalWrites()==writes+1); // reads never add a request
+ usb::captureFrameLed(state,transition,duty);
+ assert(state==0&&transition==1&&duty==255);
+ input("LED BLINK 0\nLED OFF\nLED DUTY 255\n");
+ auxiliaryReads(255);usb::captureFrameLed(state,transition,duty);assert(state==0&&duty==255);
+ // Retained primary triple and auxiliary frame byte cannot change after capture.
+ const uint8_t retainedA[]={state,transition,duty};
+ const uint8_t retainedB[]={0,0,usb::commandedLedDuty()};
+ input("LED DUTY 17\n");auxiliaryReads(17);
+ usb::captureFrameLed(state,transition,duty);assert(state==0&&transition==0&&duty==17);
+ assert(retainedA[0]==0&&retainedA[2]==255);
+ assert(retainedB[0]==0&&retainedB[1]==0&&retainedB[2]==255);
+}
 int main(int argc,char **argv){
- assert(argc==2);bool bound=std::string(argv[1])=="bound";usb::initializeLed();
+ assert(argc==2);std::string mode=argv[1];bool bound=mode=="bound"||mode=="auxiliary-bound";
+ assert(usb::commandedLedDuty()==255);usb::initializeLed();
  if(bound)assert(usb::bindSensorCommands({submit,take}).ok());
+ if(mode=="auxiliary-bound"||mode=="auxiliary-legacy"){auxiliary(bound);return 0;}
  input("LED OFF\nLED DUTY 255\nLED BLINK 1\n");Serial.writes.clear();events.clear();int writes=physicalWrites();
  uint8_t state=9,transition=9,duty=0;
  usb::captureFrameLed(state,transition,duty);assert(duty==255);
@@ -239,7 +278,7 @@ int main(int argc,char **argv){
  usb::captureFrameLed(state,transition);assert(state==0);
  // Interleave actual capture calls with loop commands under the tiny cache lock.
  ledFails()=false;std::atomic<bool> stop(false);
- std::thread worker([&]{while(!stop.load()){uint8_t a,b,d;usb::captureFrameLed(a,b,d);assert(a<=1&&b<=1&&(d==17||d==255));assert(!criticalDepth());}});
+ std::thread worker([&]{while(!stop.load()){uint8_t a,b,d;usb::captureFrameLed(a,b,d);assert(a<=1&&b<=1&&(d==17||d==255));const auto auxiliaryDuty=usb::commandedLedDuty();assert(auxiliaryDuty==17||auxiliaryDuty==255);assert(!criticalDepth());}});
  for(int i=0;i<1000;++i)input("LED DUTY 17\nLED OFF\n");
  stop=true;worker.join();assert(!criticalDepth());
 }
@@ -248,6 +287,13 @@ int main(int argc,char **argv){
 
 @pytest.mark.parametrize('mode',['legacy','bound'])
 def test_capture_led_cache_before_blink_and_main_failure_reporting(tmp_path,mode):
+    result,binary=compile_provider(tmp_path,led=True)
+    assert result.returncode==0,result.stderr
+    run(binary,mode)
+
+
+@pytest.mark.parametrize('mode',['auxiliary-legacy','auxiliary-bound'])
+def test_auxiliary_duty_reads_preserve_primary_transition_and_blink(tmp_path,mode):
     result,binary=compile_provider(tmp_path,led=True)
     assert result.returncode==0,result.stderr
     run(binary,mode)
@@ -388,3 +434,30 @@ int main(int argc,char **argv){
 @pytest.mark.parametrize('caller',['loop','worker'])
 def test_existing_imu_diagnostics_fake_signatures_observations_and_no_effects(imu_diagnostic_fake_binary,caller):
     subprocess.run([str(imu_diagnostic_fake_binary),caller],check=True,timeout=10)
+
+
+@pytest.mark.parametrize('caller',['loop','worker'])
+def test_sensor_usb_fake_duty_accessor_matches_capture_without_effects(tmp_path,caller):
+    source=adapters._fakes.HARNESS.replace('int main(int argc,char **argv)',
+                                          'int legacy_main(int argc,char **argv)')+r'''
+static_assert(std::is_same<decltype(&usb::commandedLedDuty),uint8_t (*)()>::value,"public duty ABI");
+void auxiliaryObservation(void *){
+ for(int i=0;i<100;++i)assert(usb::commandedLedDuty()==capturedLedDuty);
+}
+int main(int argc,char **argv){
+ assert(argc==2);assert(usb::commandedLedDuty()==255);
+ const bool worker=std::string(argv[1])=="worker";
+ for(uint8_t expected:{uint8_t(255),uint8_t(17),uint8_t(0)}){
+  capturedLedDuty=expected;nowMs=123;
+  if(worker){TaskHandle_t h;xTaskCreatePinnedToCore(auxiliaryObservation,"observe",8192,nullptr,1,&h,1);}
+  events.clear();auto tasks=fake::tasks().size(),queues=fake::queues().size();
+  if(worker)fake::step();else auxiliaryObservation(nullptr);
+  assert(events.empty()&&nowMs==123&&samples.empty()&&positions.empty());
+  assert(fake::tasks().size()==tasks&&fake::queues().size()==queues&&!criticalDepth());
+  uint8_t state,transition,duty;usb::captureFrameLed(state,transition,duty);
+  assert(state==1&&transition==1&&duty==expected&&events==std::vector<std::string>{"led"});
+ }
+}
+'''
+    binary=adapters._fakes.compile_native(tmp_path,'auxiliary_duty',source,'src/sensors/service.cpp',[])
+    subprocess.run([str(binary),caller],check=True,timeout=10)

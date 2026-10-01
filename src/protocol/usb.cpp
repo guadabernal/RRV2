@@ -789,6 +789,13 @@ void pollCommands() {
   serviceLed();
 }
 
+uint8_t commandedLedDuty() {
+  portENTER_CRITICAL(&ledMux);
+  const uint8_t duty = ledCache.commandedDuty;
+  portEXIT_CRITICAL(&ledMux);
+  return duty;
+}
+
 // The callback stays at the original successful A-read point, before emission.
 void captureFrameLed(uint8_t &frameLedState, uint8_t &frameTransition) {
   uint8_t ignored;
