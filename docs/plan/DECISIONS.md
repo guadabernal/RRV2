@@ -534,3 +534,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D289 (T08b-D2/D5): Reconnects construct fresh owners with no positive pose/map/configuration/mission/manual carry or automatic redrive. Preserve actual sticky negative displacement quality; same boot or uptime ordering is not continuity proof.
 
 - D290 (REQ-T11b-5): Only a successful primary A acquisition consumes the LED transition and requests blink. Auxiliary B/C frames observe synchronized commanded duty without those side effects; preserve their zero state/transition fields and retained acquisition-time duty byte.
+
+- D291 (T21d-M10-D1, merge8fd0d4411345293d59f20d7f38c4263f7ae026d1): Auxiliary LED duty observation reads only the synchronized commanded-duty cache; primary A retains coherent capture and transition/blink effects. Preserve acquisition-time bytes and OFF+DUTY255 semantics. Actual provider bound/unbound/concurrent tests do not substitute for sensor consumer or hardware evidence.

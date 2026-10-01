@@ -1,6 +1,6 @@
 # T11b – Isolate acquisition timing from networking
 
-Status: blocked | Lane: control | Branch: task/T11b
+Status: in-progress | Lane: control | Branch: task/T11b
 Depends on: T11a
 Original task: 11
 
@@ -182,3 +182,7 @@ Provider resolved at main merge `d8d67cc4452aea4a7cc3f5a6125f855c092fe93d` (T21d
 ## Integrator REQ5 routing
 
 REQ-T11b-5 from quiescent checkpoint `4add8bc441a9f42d7118769c62b373d984a272ab` is assigned to existing T21d M10. Preserve primary A's capture side effects; auxiliary reads need only a synchronized commanded-duty observation. No consumer code is imported into the provider. T11b remains blocked until the accepted provider SHA and integrator rebase; all unfinished owned audits remain required.
+
+## Integrator REQ-T11b-5 resolution and resumption
+
+Provider resolved at accepted main merge `8fd0d4411345293d59f20d7f38c4263f7ae026d1` (T21d M10), independently2201host/all12/2optin/ownership7. Auxiliary successful B/C observations use commandedLedDuty and retain zero state/transition; only successful A invokes coherent side-effecting capture. Resume retained checkpoint4add8bc441a9f42d7118769c62b373d984a272ab after integrator rebase. All pending consumer audits/tests remain mandatory. Additional concrete read-only review: imu_bno085.cpp114–117 mutates local quaternion/accuracy before rejecting invalid/backward acquisition time or exhausted ID, then line129 publishes rejected values with previous metadata. Validate/stage before accepted-value mutation; add actual-parser latest/drain consistency regression after rejection. This is distinct from queued-pre-boundary generation fencing, and needs no provider change. Author explicitly quiescent during amendment; no ownership expansion.

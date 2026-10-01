@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -555,3 +555,13 @@ Root reattached fully merged task/T21d and fast-forwarded to main `3f6c55a347096
 - Next: Integrator review/rebase/independent fullhost/all12/actual Plusmode1/CAMmode2/ownership gate and merge if accepted, then resolve T11b REQ-T11b-5 with accepted provider SHA and resume actual consumer implementation. No outstanding author request or additional scope needed.
 - Gotchas: Provider tests use synthetic owner/driver collaborators and do not prove actual T11b A/B/C acquisition scheduling or physical LED timing. A capture remains side-effecting by contract; the separate getter cannot substitute for its coherent triple. No fabricated calibration/boot/time or real sensor-worker proof. Initial/M1–M9 accepted work is unchanged. All author test/build/setup/coordination processes have exited.
 - Branch state: `/Users/gbernal/dev/RRV2-T21d`, `task/T21d`; base main `3f6c55a34709638b429992b8cd1d2f889374841b`; root startup `779285144244ad705471cf93d73462a4b60991a9`; last implementation `58eb5c395ad0eb330ecaaace78d72e7588667825`. This final own-card/inbox handoff commits all intended remaining changes; no intended dirty/untracked files or active author processes remain. **M10 REVIEW / QUIESCENT** after final commit. No further commands, amendments or edits until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `331e8183363828a79fd8618391ca68e6a04da6f8`; tested main `c0146ea0977f98d111c0ff967bd4a115bd3a3f77`; merge `8fd0d4411345293d59f20d7f38c4263f7ae026d1`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+### M10 independent acceptance
+
+Accepted merge `8fd0d4411345293d59f20d7f38c4263f7ae026d1`, source `331e8183363828a79fd8618391ca68e6a04da6f8`, tested main `c0146ea0977f98d111c0ff967bd4a115bd3a3f77`. Rootgate39723 passed2201 tests/16warnings346.66s, all12 builds/ownership7 plus actual Plusmode1 8.24s/CAMmode2 7.27s with stable clean refs. All7 submitted files remained byte-identical after rebase from author reviewe515bb207e5232d739e86404236ddea794eb0625. Current T21d.json/opt-in.json record M10; prior M9/M8 proofs archived. REQ-T11b-5 resolved; consumer and physical acceptance remain pending. No submitted correction quota used.

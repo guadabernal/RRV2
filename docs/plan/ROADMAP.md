@@ -292,14 +292,14 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T07b | network | done | `task/T07b` | T07a, T21d, T05a, T12b |
 | T08a | network | done | `task/T08a` | T07b |
 | T08b | network | done | `task/T08b` | T08a |
-| T09a | network | in-progress | `task/T09a` | T08b |
+| T09a | network | blocked | `task/T09a` | T08b |
 | T09b | network | todo | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
 | T05a | control | done | `task/T05a` | T04b, T21b, T21d |
 | T05b | control | done | `task/T05b` | T05a, T07b |
 | T11a | control | done | `task/T11a` | T05b |
-| T11b | control | blocked | `task/T11b` | T11a |
+| T11b | control | in-progress | `task/T11b` | T11a |
 | T11c | control | todo | `task/T11c` | T11b, T13a |
 | T18a | control | todo | `task/T18a` | T11c |
 | T18b | control | todo | `task/T18b` | T18a |
@@ -462,4 +462,4 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M10 | review | Exact REQ-T11b-5 side-effect-free LED duty accessor and fixtures; T11b quiescent, T09a disjoint. |
+| T21d | M10 | done | Exact REQ-T11b-5 side-effect-free LED duty accessor and fixtures; T11b quiescent, T09a disjoint. |
