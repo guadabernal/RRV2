@@ -466,4 +466,4 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M11 | in-progress | Exact REQ-T09a-1 priority-aware completion fixture and strict selector regressions; T09a quiescent, T11b disjoint. |
+| T21d | M11 | review | Exact REQ-T09a-1 priority-aware completion fixture and strict selector regressions; T09a quiescent, T11b disjoint. |
