@@ -271,6 +271,7 @@ def test_optional_rejection_never_closes_peer_or_runs_hidden_callback(tmp_path,m
 def test_absent_optional_port_remains_inline_and_critical_events_never_queued(tmp_path):
     async def run():
         server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);s,r,w,t=await legacy(server)
+        server.transport.submit_consumer = None
         seen=[];server._services.subscribe('test',('state','reset'),seen.append)
         try:
             server._publish_optional(s,'state',{'left_count':0})

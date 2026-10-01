@@ -341,6 +341,7 @@ def test_typed_delivery_routes_owners_and_detached_estimate(tmp_path, monkeypatc
     async def run():
         install(monkeypatch, Delivery)
         server = FleetServer(DEMO_TOKEN, capture_dir=tmp_path)
+        server.transport.submit_consumer = None
         await server.start('127.0.0.1', 0)
         reader, writer = asyncio.StreamReader(), Writer()
         task, s = await selected_connection(server, reader, writer)
