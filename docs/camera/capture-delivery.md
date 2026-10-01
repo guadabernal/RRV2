@@ -16,8 +16,13 @@ invalid or undecodable responses retain the last complete image. There is one
 capture request at a time, one displayed URL and at most one replacement URL;
 obsolete URLs are revoked. Pause/page exit aborts the request and fences late
 completion before requesting sensor shutdown. Pause reports a request, not a
-physical power-off guarantee. Five consecutive failures stop automatic retries;
-retry delays are 1, 2, 4, 4 seconds. Play starts a fresh retry/identity window.
+physical power-off guarantee. Four short retry delays are 1, 2, 4, 4 seconds;
+after five consecutive failures the page probes once every 30 seconds, with one
+request and no backlog. The failure counter saturates at five. A successful
+complete frame resets the streak and restores normal pacing. This bounded-rate
+probe continues through the sensor lifecycle's 30-second or five-minute recovery
+cooldown without requiring Play. Pause/page exit cancels it. Play starts a fresh
+retry/identity window.
 The last complete image remains visible on pause. A device reboot may restart
 local IDs; press Play to reset the page's local freshness window.
 
@@ -62,7 +67,8 @@ at least 400 ms reduce it to 1 fps; five consecutive faster successes restore th
 configured maximum. Pacing measures starts, applies across both endpoints, has no
 accumulated tokens/bursts, and does not delay the lifecycle's exact sensor-backoff
 retry boundary when the sensor itself remains unavailable. Browser retries remain
-bounded even when sensor recovery requires a later manual Play.
+bounded in rate and memory through long sensor recovery: cooldown probes continue
+until success or explicit Pause/page exit.
 
 `deliverySnapshot(DeliveryStats&)` copies coherent counters under a zero-wait
 mutex acquisition, leaving output unchanged on busy/unsupported/not-ready.

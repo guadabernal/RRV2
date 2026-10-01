@@ -399,8 +399,9 @@ async function poll(token){
     })()]);
   }catch(error){
     abort.abort();
-    if(token===epoch && running){++failures; retry=true; st.textContent=failures>=5?'stopped after 5 failures; press Play to retry':'capture failed; retrying';
-      interval=Math.min(4000,500*Math.pow(2,failures)); if(failures>=5) running=false;}
+    if(token===epoch && running){failures=Math.min(5,failures+1); retry=true;
+      st.textContent=failures===5?'camera unavailable; probing every 30 seconds':'capture failed; retrying';
+      interval=failures===5?30000:Math.min(4000,500*Math.pow(2,failures));}
   }finally{
     clearTimeout(timeout); if(candidate) URL.revokeObjectURL(candidate);
     if(controller===abort) controller=null;

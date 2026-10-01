@@ -22,3 +22,16 @@ default PSRAM count two; optional single-buffer/WHEN_EMPTY and per-attempt shutd
 are explicit evaluation modes, without thermal/workload claims from delivery fps.
 Tests execute actual firmware and shipped JavaScript; Node is a test environment
 prerequisite requested from integrator/T21c, not a camera package dependency.
+
+## T20a correction: automatic cooldown probes (supersedes five-failure stop)
+
+Early integrator review found the five-failure stop could precede the device's
+30-second/five-minute lifecycle retry boundary. Keep four short delays at
+1/2/4/4 seconds, then one automatic probe every30 seconds until recovery or
+Pause/page exit. Saturate failure count at5 and retain one request/one timer;
+there is no queued retry backlog. Success resets the streak and resumes normal
+1–2fps. Actual-page tests cover30s/5min outages,64 sustained probes, pause during
+cooldown and one response reader. No fake boot identity is introduced; local
+frame identity across actual device reboot remains a documented explicit Play
+freshness-window reset, with truthful boot-identity integration an optional
+follow-up for the integrator's QUESTIONS list.

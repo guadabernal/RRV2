@@ -189,7 +189,7 @@ BROWSER = r'''
 const vm=require('vm'), fs=require('fs'), assert=require('assert');
 const scenario=process.argv[3], script=fs.readFileSync(process.argv[2],'utf8');
 let now=0, serial=0, calls=0, decodes=0, revoked=[], urls=[], timers=new Map(), answers=[];
-let rejectDecode=false, holdDecode=false, finishDecode=null, lastSignal=null, readCancel=0;
+let rejectDecode=false, holdDecode=false, finishDecode=null, lastSignal=null, readCancel=0, readers=0, maxReaders=0;
 const elements={v:{src:''},st:{textContent:''},play:{},pause:{}};
 const context={document:{getElementById:id=>elements[id]},performance:{now:()=>now},
  window:{addEventListener:()=>{}},navigator:{sendBeacon:()=>{}},AbortController,Uint8Array,Blob,BigInt,
@@ -203,19 +203,36 @@ const flush=async()=>{for(let i=0;i<40;++i)await Promise.resolve();};
 function response(id='1',opts={}){
  let count=0; const metadata={'Content-Type':'image/jpeg','Content-Length':'4','X-Camera-Frame-Id':id,'X-Camera-Generation':'2',
  'X-Camera-Acquired-Us':id,'X-Camera-Deadline-Us':'18446744073709551615','X-Camera-Interval-Ms':'500','X-Camera-Timeout-Ms':'500',...opts.headers};
- return {ok:true,status:200,headers:{get:k=>metadata[k]??null},body:{getReader:()=>({
- read:()=>{if(opts.hang)return new Promise(()=>{});if(count++===0)return Promise.resolve({done:false,value:new Uint8Array(opts.bytes||[255,216,255,217])});
+ return {ok:true,status:200,headers:{get:k=>metadata[k]??null},body:{getReader:()=>{let open=true;const signal=lastSignal;++readers;maxReaders=Math.max(maxReaders,readers);return {
+ read:()=>{if(opts.hang)return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));if(count++===0)return Promise.resolve({done:false,value:new Uint8Array(opts.bytes||[255,216,255,217])});
   return opts.interrupt?Promise.reject(Error('disconnect')):Promise.resolve({done:true});},
- cancel:()=>{++readCancel;return Promise.resolve();}})}};
+ cancel:()=>{++readCancel;if(open){open=false;--readers;}return Promise.resolve();}};}}};
 }
 function reply(id,opts){answers.push(()=>Promise.resolve(response(id,opts)));}
 async function fire(){assert(timers.size);const [id,t]=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];timers.delete(id);now=t.at;t.fn();await flush();}
 function value(expression){return vm.runInContext(expression,context);}
 (async()=>{
- if(scenario==='retry-limit'){
+ if(scenario==='cooldown-rate-bound'){
   for(let i=0;i<5;++i)answers.push(()=>Promise.reject(Error('offline')));
   elements.play.onclick();await flush();for(let i=0;i<4;++i){assert.equal([...timers.values()][0].ms,[1000,2000,4000,4000][i]);await fire();}
-  assert.equal(calls,5);assert.equal(timers.size,0);assert.equal(value('running'),false);assert.equal(urls.length,0);
+  assert.equal(calls,5);assert.equal(timers.size,1);assert.equal(value('running'),true);assert.equal(urls.length,0);
+  for(let i=0;i<64;++i){answers.push(()=>Promise.reject(Error('offline')));
+   assert.equal([...timers.values()][0].ms,30000);await fire();assert.equal(value('failures'),5);assert.equal(timers.size,1);}
+  assert.equal(calls,69);
+ }else if(scenario==='cooldown-30s'||scenario==='cooldown-5min'||scenario==='cooldown-pause'){
+  const readyAt=scenario==='cooldown-30s'?30000:300000;
+  reply('1');elements.play.onclick();await flush();assert.equal(elements.v.src,'blob:0');
+  let outageCalls=0;
+  while(now<readyAt){
+   answers.push(()=>{++outageCalls;return Promise.resolve(now>=readyAt?response('2'):{ok:false,status:500});});
+   await fire();assert.equal(timers.size,1);assert.equal(value('running'),true);
+   if(now<readyAt){assert.equal(elements.v.src,'blob:0');assert(value('failures')<=5);}
+   if(value('failures')===5){assert.equal([...timers.values()][0].ms,30000);
+    if(scenario==='cooldown-pause'){elements.pause.onclick();await flush();assert.equal(timers.size,0);return;}}
+   assert(outageCalls<20);
+  }
+  assert(now<readyAt+30000);assert.equal(elements.v.src,'blob:1');assert.equal(value('failures'),0);
+  assert.deepEqual(revoked,['blob:0']);assert.equal([...timers.values()][0].ms,500);
  }else if(scenario==='deadline'){
   reply('1',{hang:true});reply('2');elements.play.onclick();await flush();await fire();
   assert(lastSignal.aborted);assert.equal(elements.v.src,'');await fire();assert.equal(elements.v.src,'blob:0');
@@ -240,12 +257,12 @@ function value(expression){return vm.runInContext(expression,context);}
   assert(revoked.includes('blob:0'));assert.equal(calls,3);
  }
  elements.pause.onclick();await flush();
- assert.equal(value('running'),false);assert.equal(timers.size,0);
+ assert.equal(value('running'),false);assert.equal(timers.size,0);assert.equal(readers,0);assert(maxReaders<=1);
 })().catch(e=>{console.error(e);process.exitCode=1;});
 '''
 
 
-@pytest.mark.parametrize("scenario",["retry-limit","deadline","pause-decode","latest","latest-one","interrupted","oversize","invalid","length","stale","metadata","decode","decode-late"])
+@pytest.mark.parametrize("scenario",["cooldown-rate-bound","cooldown-30s","cooldown-5min","cooldown-pause","deadline","pause-decode","latest","latest-one","interrupted","oversize","invalid","length","stale","metadata","decode","decode-late"])
 def test_browser_complete_frame_recovery(binary,tmp_path,scenario):
     page=subprocess.run([str(binary),"page","0"],capture_output=True,text=True,timeout=10,check=True).stdout
     script=page.split("<script>")[1].split("</script>")[0]
