@@ -219,6 +219,7 @@ async def controlled(server, *, mixed=False):
                 outgoing=V.frame(wire.LOG,self.last_encoded+1,b'policy reply')
                 actions=(Action('send',outgoing),)
                 if mixed:actions+=(Action('deliver',event=CommandResult(RequestMeta(V.identity,777),0)),)
+                if mixed == 'later-send':actions+=(Action('send',V.frame(wire.LOG,self.last_encoded+2,b'later reply')),)
                 return Disposition('active',actions,False)
             return result
     def factory(credentials):
@@ -403,4 +404,95 @@ def test_negotiation_total_budget_prevents_late_drain_activation(tmp_path,monkey
             assert not s.ready and server.transport.negotiated_identity(s) is None
             assert server.transport.diagnostics.host_replay(epoch,0,100).value[0][-1].reason==3
         finally:await finish(server,(r,w,t,s))
+    asyncio.run(run())
+
+
+def test_valid_receipt_precedes_three_second_policy_reply_drain(tmp_path,monkeypatch):
+    async def run():
+        clock=clocked(monkeypatch)
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        peer,policy=await controlled(server);r,w,t,s=peer
+        try:
+            before=server.transport.freshness(s).value
+            clock.ns+=9_000_000_000
+            received=clock.ns;w.gate=asyncio.Event()
+            r.feed_data(V.frame(wire.LOG,8,b'trigger').encode())
+            await until(lambda:len(w.frames)==5)
+            assert server.transport.freshness(s).value.last_rx_ns==received
+            clock.ns+=3_000_000_000
+            await asyncio.sleep(.03)  # maintenance runs beyond old silence deadline
+            assert not w.closed and s.connected
+            assert server.transport.freshness(s).value.last_state_ns==before.last_state_ns
+            w.gate.set()
+            await until(lambda:not server.transport._slots.get(id(s)))
+            assert server.transport.freshness(s).value.last_rx_ns==received
+        finally:await finish(server,peer)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('version',[1,2])
+def test_malformed_receipt_does_not_refresh_link_proof(tmp_path,monkeypatch,version):
+    async def run():
+        clock=clocked(monkeypatch)
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        if version==1:peer=await legacy(server)
+        else:peer,policy=await controlled(server)
+        r,w,t,s=peer;link=server.transport._links[id(s)];original=link.last_rx_ns
+        try:
+            clock.ns+=9_000_000_000
+            r.feed_data((P if version==1 else V).frame(wire.STATE,8,b'invalid').encode())
+            await until(lambda:w.closed)
+            assert link.last_rx_ns==original
+        finally:await finish(server,peer)
+    asyncio.run(run())
+
+
+def test_mixed_batch_later_send_rejects_nested_senders_without_overtaking(tmp_path):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        peer,policy=await controlled(server,mixed='later-send');r,w,t,s=peer
+        delivered=asyncio.Event();assigned=[]
+        async def receive(event):
+            send=server.control.feature_sender(V.identity)
+            assert [f.seq for f in w.frames[-1:]]==[5]
+            results=await asyncio.gather(*(send(authority_request(),assigned=lambda m:assigned.append(m) or Ok(None)) for _ in range(20)))
+            assert results==[Error(Code.BUSY)]*20 and not assigned
+            # Same-task recursion is rejected before reservation as well.
+            assert await send(authority_request())==Error(Code.BUSY)
+            delivered.set();return Ok(None)
+        server.control.receive_feature=receive
+        try:
+            r.feed_data(V.frame(wire.LOG,8,b'trigger').encode())
+            await asyncio.wait_for(delivered.wait(),1)
+            await until(lambda:len(w.frames)==6)
+            assert [f.seq for f in w.frames[-2:]]==[5,6] and not w.closed
+            assert await server.control.feature_sender(V.identity)(authority_request())==Ok(None)
+            assert w.frames[-1].seq==7
+        finally:await finish(server,peer)
+    asyncio.run(run())
+
+
+def test_delayed_policy_receipt_cannot_refresh_replacement_or_retired_link(tmp_path,monkeypatch):
+    async def run():
+        clock=clocked(monkeypatch)
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
+        peer,policy=await controlled(server);r,w,t,s=peer
+        link=server.transport._links[id(s)];original=link.last_rx_ns
+        entered,release=asyncio.Event(),asyncio.Event()
+        received=policy.received
+        async def delayed(context,frame):
+            result=received(context,frame)
+            entered.set();await release.wait();return result
+        policy.received=delayed
+        try:
+            clock.ns+=9_000_000_000
+            r.feed_data(V.frame(wire.LOG,8,b'trigger').encode())
+            await entered.wait()
+            replacement=Session(1,10,Writer(),Profile(),3,'replacement','fake',1,0)
+            server.registry.register(replacement)
+            release.set();await until(lambda:w.closed)
+            assert link.last_rx_ns==original and not replacement.writer.closed
+            assert server.transport.freshness(s)==Error(Code.STALE)
+        finally:
+            release.set();await finish(server,peer)
     asyncio.run(run())

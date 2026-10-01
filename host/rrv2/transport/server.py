@@ -126,6 +126,8 @@ class ConnectionServer:
             raise ConnectionError('robot disconnected' if not s.connected else 'stale connection')
         slot = self._slots.setdefault(id(s), Slot())
         task = asyncio.current_task()
+        if slot.callback_blocked:
+            raise AdmissionError('policy batch has later reserved sends')
         if slot.owner is task:
             yield
             return
@@ -138,6 +140,9 @@ class ConnectionServer:
                 async with asyncio.timeout(self._network_seconds(s, 'write_timeout_ms', WRITE_SECONDS)):
                     while True:
                         await slot.lock.acquire()
+                        if slot.callback_blocked:
+                            slot.lock.release()
+                            raise AdmissionError('policy batch has later reserved sends')
                         if slot.preparing in (None, task):
                             acquired = True
                             slot.preparing = task
@@ -179,14 +184,16 @@ class ConnectionServer:
             if not slot.contenders and not slot.readers:
                 self._slots.pop(id(s), None)
 
-    async def _policy_step(self, s, callback, *args):
+    async def _policy_step(self, s, callback, *args, receipt=None):
         """Serialize policy-produced sequences against an earlier paused seal.
 
         Sealing releases preparation at first handoff, while its command slot
         remains held through drain. This lets receipt/HEALTH dispatch continue.
         A generated send retains preparation until its bounded batch completes;
         waiting command slots yield to that already-constructed disposition.
-        Owner deliveries execute after preparation is released.
+        Owner deliveries release preparation only after the final generated send.
+        Earlier deliveries reject nested sends before reservation instead of
+        awaiting their own unfinished batch.
         """
         slot = self._slots.setdefault(id(s), Slot())
         slot.readers += 1  # pin the same slot even while waiting for an old seal
@@ -210,6 +217,8 @@ class ConnectionServer:
                     if link is not None and result.mode == 'negotiating' and link.negotiation_deadline_ns is None:
                         link.negotiation_deadline_ns = (context.now_us + context.connect_timeout_ms * 1000) * 1000
                     self._check_negotiation(s)
+                    if receipt is not None and result.mode != 'closed' and not any(a.kind == 'close' for a in result.actions):
+                        self._validated_receipt(s, *receipt)
                     if not any(a.kind in ('send', 'set_version') for a in result.actions):
                         self._release_preparation(s, slot, force=True)
                 dispatch = await self._execute(s, result)
@@ -248,6 +257,31 @@ class ConnectionServer:
         return Ok(Freshness(binding[1], link.generation, time.monotonic_ns(), link.last_rx_ns,
                             link.last_state_ns, link.last_imu_ns, tuple(link.last_tof_ns)))
 
+    def _validated_receipt(self, s, frame, received_ns):
+        """Link proof precedes response drain; owner/stream admission stays later.
+
+        Selected policy validates v2 payloads. Legacy policy delegates payload
+        decoding, so use the same public decoders without moving owner effects
+        or changing their rejection behavior. Raw protocol validity establishes
+        link activity only, never readiness, localization or diagnostic admission.
+        """
+        if frame.version == 1:
+            decoder = {wire.STATE: wire.unpack_state, wire.IMU: wire.unpack_imu,
+                       wire.TOF: wire.unpack_tof}.get(frame.kind)
+            try:
+                if decoder is not None:
+                    decoder(frame.payload)
+                elif frame.kind == wire.ACK:
+                    if len(frame.payload) != wire.ACK_DATA.size:
+                        return
+                elif frame.kind != wire.LOG:
+                    return
+            except ValueError:
+                return  # Existing dispatch retains the actual rejection/effects.
+        link, binding = self._links.get(id(s)), self._policies.get(id(s))
+        if link is not None and binding is not None and self.current(s, binding[1]):
+            link.last_rx_ns = max(link.last_rx_ns, received_ns)
+
     def _accepted_activity(self, s, frame, received_ns):
         link = self._links.get(id(s))
         binding = self._policies.get(id(s))
@@ -259,7 +293,7 @@ class ConnectionServer:
         elif frame.kind == wire.IMU:
             link.last_imu_ns = received_ns
         elif frame.kind == wire.TOF:
-            # Selected typed measurements carry a 28-byte stamp before payload.
+            # Selected typed measurements use the public 56-byte MEASUREMENT prefix.
             offset = MEASUREMENT.size if frame.version == 2 else 0
             if len(frame.payload) > offset and frame.payload[offset] < 3:
                 link.last_tof_ns[frame.payload[offset]] = received_ns
@@ -558,13 +592,35 @@ class ConnectionServer:
         finally:
             s.writer.close()
 
+    @asynccontextmanager
+    async def _owner_delivery(self, s, remaining):
+        slot = self._slots.get(id(s))
+        reserved = any(a.kind in ('send', 'set_version') for a in remaining)
+        if not reserved:
+            self._release_preparation(s, force=True)
+        elif slot is not None:
+            # Preserve inline action order and the policy's preconstructed
+            # sequences. Nested callers receive BUSY, never reserve or wait on
+            # this callback. Already queued waiters receive the same rejection.
+            slot.callback_blocked = True
+            slot.changed.set()
+        try:
+            if reserved:
+                async with asyncio.timeout(self._network_seconds(s, 'write_timeout_ms', WRITE_SECONDS)):
+                    yield
+            else:
+                yield
+        finally:
+            if reserved and slot is not None:
+                slot.callback_blocked = False
+
     async def _execute(self, s, disposition):
         if type(disposition) is not Disposition:
             raise wire.WireError('invalid protocol disposition')
         binding = self._policies[id(s)]
         used_bytes = 0
         try:
-            for action in disposition.actions:
+            for index, action in enumerate(disposition.actions):
                 self._check_negotiation(s)
                 if binding[2]:
                     break
@@ -599,13 +655,13 @@ class ConnectionServer:
                         link.last_tof_ns = [None, None, None]
                     self._open_diagnostics(s, binding[1])
                 elif action.kind == 'deliver':
-                    self._release_preparation(s, force=True)
                     used_bytes += action.encoded_bytes
                     if used_bytes > 4096:
                         raise wire.WireError('protocol action byte limit')
-                    result = binding[0].features.received(action.event)
-                    if inspect.isawaitable(result):
-                        result = await result
+                    async with self._owner_delivery(s, disposition.actions[index + 1:]):
+                        result = binding[0].features.received(action.event)
+                        if inspect.isawaitable(result):
+                            result = await result
                     if not isinstance(result, (Ok, Error)) or isinstance(result, Error) and result.code != Code.UNSUPPORTED:
                         raise wire.WireError('feature delivery failed')
                 elif action.kind == 'close':
@@ -613,8 +669,8 @@ class ConnectionServer:
                     binding[2] = True
                     s.writer.close()
                 elif self.hooks.effect:
-                    self._release_preparation(s, force=True)
-                    await self.hooks.effect(s, action.kind)
+                    async with self._owner_delivery(s, disposition.actions[index + 1:]):
+                        await self.hooks.effect(s, action.kind)
                 else:
                     raise wire.WireError('missing protocol effect')
         except TimeoutError:
@@ -705,7 +761,7 @@ class ConnectionServer:
                 if not credentials.authenticate(packet):
                     raise wire.WireError('invalid fleet token')
                 try:
-                    if await self._policy_step(s, policy.received, packet):
+                    if await self._policy_step(s, policy.received, packet, receipt=(packet, received_ns)):
                         await self.dispatch(s, packet)
                 except Exception:
                     self._reject_frame(packet, receipt)

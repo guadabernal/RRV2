@@ -37,6 +37,7 @@ class Slot:
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     retain: int = 0
     readers: int = 0
+    callback_blocked: bool = False
 
 
 
