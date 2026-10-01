@@ -18,7 +18,7 @@ Next: existing T21d M3 provider, then existing T12b M1 real legacy estimation/co
 
 | Worker | Task | State |
 |---|---|---|
-| task_worker_t03b | T21d M3 | Read-only design preparation; ready for serialized reattachment/assignment after metadata commit. |
+| task_worker_t03b | T21d M3 | ACTIVE M3 in RRV2-T21d, startup85755f9 from mainbedb687, contracts lease reserved. |
 | task_worker_t06a | T07b | BLOCKED/QUIESCENT retained tree, request-only9aac6513; wait M3+T12b M1. |
 | task_worker_t19a | T05b | BLOCKED/QUIESCENT retained tree85f12c8b; available for T12b M1 after provider, wait T07b before T05b. |
 
