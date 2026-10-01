@@ -1,6 +1,6 @@
 # T07a – Separate firmware transport and command deadlines
 
-Status: ready | Lane: network | Branch: task/T07a
+Status: in-progress | Lane: network | Branch: task/T07a
 Depends on: T06b, T21b
 Original task: 7
 
@@ -79,4 +79,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T07a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T07a` from main `c42e71f333e4f273f14e2d35c5c9a750475b9c47` at `/Users/gbernal/dev/RRV2-T07a`. Start commit contains coordination only; no implementation yet.
