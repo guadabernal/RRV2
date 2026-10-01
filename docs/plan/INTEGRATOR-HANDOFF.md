@@ -22,7 +22,7 @@ T21e acceptedc29bf51 and removed/released; gate6772 completed1396/all12/ownershi
 | Worker | Current task | Exact state |
 |---|---|---|
 | task_worker_t03b | T20c | ACTIVE camera qualification tooling in helper-created tree fromc29bf51. |
-| task_worker_t06a | T05a | QUIESCENT checkpoint5886170; root is amending REQ-T07b-3 acceptance, then rebase/resume. Full checkpoint1275pass/1failure corrected inownedreceiver;48focusedpass; fullrerunrequired. All12+optin passed. |
+| task_worker_t06a | T05a | ACTIVE after root amendment1dae62a and rebaseb4e2f36; preserved incoming amendment and historical resume in sole card EOF conflict. Full checkpoint1275pass/1failure corrected inownedreceiver;48focusedpass; fullrerunrequired. All12+optin passed. |
 | task_worker_t19a | T21d M1 | ACTIVE existing contracts maintenance, tree reattached+fast-forwarded83212df/start2f98acf. REQ-T07b-1/-2 provider only; main initialdone remains acceptedbaseline, supplementalROADMAP row trackswork. |
 | retained | T07b | BLOCKED/QUIESCENTbb308a2, request3eaf681. Main copied card/inbox and amended exactnativeconsumerownership+T05adependency83212df. No implementation. Rebase/resume after T21dM1 and T05a accepted; record resolutionSHAs. |
 | retained | T12b | READY/QUIESCENT3c8ffc8, rebased1029c2e; requestresolved65a9718, noimplementation. Resume aftercamera releasesworker for teleop prerequisites. |
@@ -68,3 +68,9 @@ Use committed scripts/agent helpers, not /tmp:
 6. `scripts/agent/new-task.sh ID` serially creates/reserves from main; publish ROADMAP in-progress and dispatch. Never also direct-create. `rrv2-plan-status.py` lists ready/occupied; --card only quiescent.
 
 Exact pytest/dummy flags/twelve environments in AGENTS. Fresh isolated Python3.12 and current declared dependencies; check private-header absence only, never copy private files/environments. Loopback permitted; old17 sandbox failures are not product defects. All hardware outcomes stay pending. Coordination suite30 tests; plan67 cards/all21 lane-pair overlaps zero. Q001–3 physical/GUI, Q004 firmware diagnostic delivery, Q005 optional route registration, Q006 client diagnostics, Q007 camera boot, Q008 timing projection, Q009 config client exposure, Q010 legacy mapping migration.
+
+## Current development review notes
+
+T05a new Authority._exchange originally wrapped assigned send in350ms wait_for, which triggers T21d captured-close on cancellation and recreates congestion disconnects. Worker is correcting intrinsic authority operation-vs-link separation, retaining short local validity and bounded outstanding operations/correlation. Also check repeated STOP superseding an outstanding drain cannot accumulate unbounded send tasks. These are early development observations, not submitted gate failures. Check actual3s delayed captured sends and no grant revival before acceptance.
+
+T20c read-only review covered265-line explicit camera observation CLI and31fake tests: three100-interruption scenarios, truthful abort/recovery/missed-injection/stale-ID, bounded pacing/parsing, physical matrix96cases and header-only measurements. No acceptance concern identified; author full gates underway. It reuses public camera parsing; no production/provider changes. Physical values remainunknown.
