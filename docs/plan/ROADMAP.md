@@ -185,6 +185,7 @@ flowchart TD
   T21b --> T21c
   T04b --> T21d
   T21c --> T21d
+  T12a --> T21d
   T02g --> T06a
   T06a --> T06b
   T06b --> T07a
@@ -285,7 +286,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T04a | contracts | done | `task/T04a` | T03b |
 | T21b | contracts | done | `task/T21b` | T04a, T06b |
 | T21c | contracts | done | `task/T21c` | T21b |
-| T21d | contracts | done | `task/T21d` | T21c, T04b |
+| T21d | contracts | done | `task/T21d` | T21c, T04b, T12a |
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
@@ -293,7 +294,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T08a | network | done | `task/T08a` | T07b |
 | T08b | network | done | `task/T08b` | T08a |
 | T09a | network | done | `task/T09a` | T08b |
-| T09b | network | in-progress | `task/T09b` | T09a |
+| T09b | network | blocked | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
 | T05a | control | done | `task/T05a` | T04b, T21b, T21d |
@@ -372,11 +373,11 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | camera / network | 45 | 0 |
 | camera / validation | 5 | 0 |
 | contracts / control | 2 | 0 |
-| contracts / mapping | 4 | 0 |
+| contracts / mapping | 3 | 0 |
 | contracts / navigation | 4 | 0 |
 | contracts / network | 6 | 0 |
 | contracts / validation | 2 | 0 |
-| control / mapping | 56 | 0 |
+| control / mapping | 55 | 0 |
 | control / navigation | 37 | 0 |
 | control / network | 49 | 0 |
 | control / validation | 11 | 0 |
@@ -479,3 +480,9 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
 | T21d | M13 | done | Exact REQ-T13a-2/REQ-T11b-6 native docs and shared fixture support; both requesters quiescent, network disjoint. |
+
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
+| T21d | M14 | in-progress | Exact REQ-T09b-1/-2 runtime and mapping boundary provider; T09b/T13a quiescent, native T11b M1 disjoint. |
+
+M14 exact temporary mapping state/live_map/new deferred test ownership follows T12a; added T12a→T21d edge serializes historical broad mapping ownership. T12b and all later mapping cards already depend on T21d. T09b requests do not grant network permission to edit mapping/runtime. Actual assigned scope remains M14's eleven paths; historical broader Owns is not a parallel-write grant.

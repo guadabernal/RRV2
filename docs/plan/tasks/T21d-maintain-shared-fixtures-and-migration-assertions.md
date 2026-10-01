@@ -1,10 +1,15 @@
 # T21d – Maintain shared fixtures and migration assertions
 
 Status: done | Lane: contracts | Branch: task/T21d
-Depends on: T21c, T04b
+Depends on: T21c, T04b, T12a
 Original task: 21
 
 Owns (may edit):
+- `host/rrv2/runtime/launcher.py`
+- `host/rrv2/runtime/services.py`
+- `host/rrv2/mapping/state.py`
+- `host/rrv2/mapping/live_map.py`
+- `host/tests/mapping/test_deferred_mapping.py`
 - `host/tests/control/acquisition_harness.cpp`
 - `host/tests/control/test_acquisition_scheduling.py`
 - `include/protocol/usb.h`
@@ -712,3 +717,25 @@ Root will rebase retained tree onto this amendment (including accepted T09a), th
 ### M13 independent acceptance
 
 Accepted mergec2fce47794092a5a0cf29d8e1f3b4d46a47e7e97, sourcebdf441adefecff31f363cacde22056b934032cb8/testedmain665e25cbe2b49661325fbcd0422e84ca7e1c0f87. Rootgate52541:2433passed16warnings323.27s/all12/ownership10, stableclean. Clean7commit rebase preserved all10 submitted files byte-identical01c6294. Exact eight provider paths only; prior loop/worker IMU assertion retains its semantics under the approved fake alias. Fixture/docs only, no new opt-in or configured production proof claimed. CurrentT21d.json=M13; M12 archived. REQ-T11b-6 andREQ-T13a-2 provider resolved, consumer configured integration remains unaccepted. No submitted correction quota used.
+
+## Supplemental M14 — host backpressure caller and owner boundaries (in-progress)
+
+Resolve REQ-T09b-1/-2 from committed request2f3f2d0e66c7881b88969148667deb0817285446. Its exact request and acceptance are authoritative in the main T09b card. Initial/M1–M13 accepted evidence retained. T09b is blocked/quiescent; T13a pure native kernel is blocked/quiescent; T11b M1 native acquisition work is disjoint. No new card.
+
+Exact eleven implementation/test/doc paths plus this card/inbox only:
+- host/rrv2/runtime/server.py: exact integer1–16 capacity/default4, actual command_op propagation, optional guarded consumer admission/routing while critical observation/control/estimation stays inline.
+- host/rrv2/runtime/launcher.py: CLI capacity/demo1–16 and demo<=capacity, defaults preserved.
+- host/rrv2/runtime/services.py: optional bounded consumer admission with detached original ServiceEvent, cancellation/close/subscription fences and explicit rejection semantics.
+- host/rrv2/transport/server.py: ONLY command_slot and begin_command signatures accept keyword-only command_op=None; ignore initially, preserve existing scheduling/correlation behavior. No writer/queue implementation.
+- host/rrv2/mapping/state.py and host/rrv2/mapping/live_map.py: exact owner-controlled immediate latest/safety admission plus bounded immutable captured frame/actual pose/integration work and apply boundary; synchronous compatibility wrapper remains. No submap, scheduler/thread, scan-matching algorithm or storage redesign.
+- contracts/interfaces/transport.md, contracts/interfaces/gate-adapters.md, contracts/interfaces/mapping.md: exact approved ports/budgets/ownership/legacy limits.
+- host/tests/contracts/test_backpressure_provider.py and host/tests/mapping/test_deferred_mapping.py: actual public boundary and compatibility/negative/fencing tests.
+No other historical Owns path is assigned; shared fixtures need a concrete request if actual failures expose old assumptions.
+
+Contract choice: keyword is command_op (not purpose, not an alternate spelling). Admission precedes reservation/recording; provider signatures are inert until T09b, and default runtime with absent optional delivery port remains inline. Freeze a closed immutable value alternative and explicit bounded byte/item/retained callback bookkeeping; no arbitrary borrowed objects or unmeasured closures. Runtime/network captured-session adapter never becomes subscriber data. Guard current connection/config/reset/subscription before mutation, preserve original receipt and observation time, and report full/rejected optional delivery as loss without peer-death or false durability. Critical raw STATE/ACK/authority/config/HEALTH admission remains inline; unchanged legacy STATE pose/history/position remains inline.
+
+Mapping exception is solely the required provider boundary after T12a; T21d now explicitly depends on T12a, and T12b+ already follow T21d. MappingWork never exports mutable map/session/grid; capture real existing owner pose evidence and original data at admission, and reject missing genuine alignment in the new deferred path. Existing synchronous legacy adapter behavior and its explicitly unverified/extrapolating compatibility must remain tested distinctly; do not upgrade old clamped odom_at evidence into bounded acquisition alignment. Preserve existing successful outputs without weakening geometry/unknown-motion/reset tests. Validate frame shape/slot/time before latest-state mutation; no stale deferred work can roll latest safety fields backward. Capture map/config/reset context, including relevant in-place settings changes, and reject reuse/reordering where it could replay retired work. Owner-local nonreused bounds may be used, no synthetic wire identity.
+
+Acceptance: fulfill both committed request acceptance sets with current-main real runtime and mapping ports, including default/4/8/16 constructor/CLI validation, opcode propagation/omitted compatibility, pre-admission rejection no mutations, paused fake consumer preserves stopped/ACK/independent ingress, detached original data/time/pose, rejection/loss, cancellation/replacement/reset/close fences and synchronous absent-port compatibility. Compare receive_frame synchronous map results and immediate latest fields with preserved baseline on calibrated/legacy/no-map cases. Explicit missing/unknown pose remains unavailable. Actual async writer/scale/slow-subscriber behavior belongs to T09b, arbitrary blocking CPU/disk behavior to later mapping/storage owners; no false performance/durability claim.
+
+Run exact fullhost/all12/coord/ownership/clean committed handoff before review; root independent gate required. This host-only provider needs no new native opt-in claim. Record design decisions in own inbox; all incoming requests resolve only after accepted merge SHA.

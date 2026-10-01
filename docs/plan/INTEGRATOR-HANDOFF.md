@@ -112,3 +112,9 @@ T21d M13 tree removed/lease released. T09b helper-created normally from acceptan
 ## Sensor final integration resumes
 
 T13a kernel033f50b0ab53d8c945a22d62cd2c8ce043b6b565 BLOCKED/QUIESCENT,208focused43new/coord30/ownership6clean, inertservice/no fullgateclaim; mainmirroredfullhandoff+REQ2M13resolution. REQ1stillpendingM1. Rootrebased T11b e33dc906 onto5d9fc8d toHEAD6cb91f7cabce46ef861b6932b9a51dcfb7da331a; one inspectedcard-onlyconflict preservesfullmainresolution/handoff, all9source/test/inboxbyteidentical, ownership10clean. Explicitly assignworker_t19a finalM1 adaptation of newownedtest toacceptedM13 externalcontrolguard/alias then fullhost/all12/actualPlusmode1+CAMmode2/coord/ownership/review. No startup.
+
+## M14 routing now assigned
+
+T09b requestcheckpoint2f3f2d0e66c7881b88969148667deb0817285446 BLOCKED/QUIESCENT, ownscard/inboxonly noimplementation. Rootmirroredfullcard and assigned existing T21d M14 exact11providerpaths/card/inbox, including temporary precise mapping state/live_map/deferredtest boundary; addedT12a→T21d dependency toserializehistoricaloverlap and regenerated67card/all21/zerooverlaptable. T13a kernelquiescent; nativeT11bM1disjoint. ArchiveT21d-M13.json. Nextreattach fullymergedT21d/ff-onlymain/reservecontractslease/startlocalcard anddispatchworker03b. No newcard/schema/wire/algorithm/worker grant.
+
+T11b M1 author d77fc6e131611653bf5615f8e5d2e47373e4171d froze accepted-provider ownharnessadaptation (productionunchanged);142focusedpassed26.99s; full43711/builds82541/coord52302 active. Awaitfinalsourcechecks/review. No rootgate running.

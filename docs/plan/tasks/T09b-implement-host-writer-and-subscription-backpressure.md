@@ -1,6 +1,6 @@
 # T09b – Implement host writer and subscription backpressure
 
-Status: ready | Lane: network | Branch: task/T09b
+Status: blocked | Lane: network | Branch: task/T09b
 Depends on: T09a
 Original task: 9
 
@@ -68,12 +68,54 @@ Session boundary:
 
 ## Blocked / Requests
 
-- None at setup. Format new requests as `REQ-T09b-N | target owner | required paths/contract | reason | proposed acceptance | resolution commit`.
-- Check this section again on main before starting. Pending requests prevent dependent work even when the dependency list is otherwise satisfied.
+### REQ-T09b-1 — runtime capacity, STOP admission and optional consumer delivery
+
+Status: unresolved. Target owner: existing contracts card T21d maintenance M14, subject to integrator assignment. No permission is inferred from this request.
+
+Exact proposed paths:
+- `host/rrv2/runtime/server.py`
+- `host/rrv2/runtime/launcher.py`
+- `host/rrv2/runtime/services.py`
+- `host/rrv2/transport/server.py` **only** the two optional keyword signature additions below; serialize against this quiescent requester.
+- `contracts/interfaces/transport.md`
+- `contracts/interfaces/gate-adapters.md`
+- `host/tests/contracts/test_backpressure_provider.py` (new focused provider tests)
+
+Evidence: FleetServer rejects max_robots>4 and both CLI count choices stop at4. Runtime `_send` enters `command_slot(s)` and calls `begin_command(s)` before creating the opcode-bearing packet; transport cannot identify STOP before FIFO admission/the eight-ACK rejection. Runtime mapping/recording and Services listeners remain inline; the current contract explicitly requires that ordering. Network-only queues cannot silently change these owner callbacks.
+
+Proposed independently passing provider:
+
+1. Accept exact integer capacity1..16 in FleetServer/CLI; preserve default4, demo default2 and demo<=capacity validation. Reject bool/noninteger/out-of-range constructor values. No simulator algorithm change. T09b owns subsequent bounded registry/handler admission changes and actual4/8/16 connection tests.
+2. Change only transport signatures to `command_slot(self,s,*,command_op=None)` and `begin_command(self,s,*,command_op=None)`, initially accepting/ignoring the optional keyword with all current behavior unchanged. Runtime `_send` passes its actual opcode to both before reservation; never use free-form purpose as STOP evidence. Existing omitted calls remain compatible. The provider must pass independently on main, without T09b priority implementation. T09b later reserves STOP capacity within the existing maximum8 pending correlations, prioritizes unreserved work, and validates actual command bytes. No ACK is authority, issued correlation eviction, reserved sequence rewrite, active-frame preemption, timeout change, or motion lease extension is authorized.
+3. Freeze a narrow optional runtime-to-transport delivery port, proposed `submit_consumer(s, *, topic, received_ns, value, deliver)->Submit`, discovered with documented optional getattr; absent port retains existing inline behavior. `s` is the existing privileged runtime/network captured-session adapter, not a domain/subscriber value. `value` is detached immutable owner work or an existing immutable ServiceEvent/Record; `deliver(value)` is a runtime-owned guarded owner-loop callback. Admission must be synchronous/nonblocking; network bounds queued plus in-flight item/payload/metadata bytes and schedules cooperative delivery outside receive dispatch. The provider must specify the closed allowed value alternatives and their byte accounting, rather than accept arbitrary objects or unmeasured closures. No queue/task is activated by the inert provider. Bind and test with a public fake admission collaborator; T09b implements the actual port after acceptance.
+4. Preserve authentication/decoding/receipt capture, raw STATE and stopped evidence, ACK/config/authority result routing, estimator updates and sticky gap admission inline. Critical HEALTH/control routing must precede optional delivery. Keep legacy STATE pose/history and position observations inline. Never queue the whole STATE handler. For deferred work capture original receipt, sample/estimate/pose/quality and exact connection/config/reset context at admission; delayed processing must not read a newer pose or refresh readiness. Guard before/after any permitted await and before mutation; replacement/reset/close retires old work. Mapping integration only opts in after REQ-T09b-2's actual owner split exists; do not defer whole `receive_frame` or mutate mapping fields from runtime.
+5. Optional Services delivery preserves the existing synchronous nonblocking listener contract, subscription count bounds, redaction, successful-admission order and idempotent cancellation. Original receipt time survives deferred ServiceEvent publication. Never invoke a closed listener or let one consumer's queue fill block another. Do not silently drop unclassified critical registry/config/reset transitions. Keep Recorder's synchronous write/close and existing successful-record semantics unless its owner provides a nonblocking port; queued admission is not persistence. No arbitrary thread offload of mapping/storage is requested.
+
+Provider acceptance: actual runtime default4/explicit4,8,16 constructor and CLI tests plus invalid limits; actual `_send` keyword propagation for STOP and ordinary opcodes; omitted/new transport keyword compatibility with unchanged current behavior; rejected pre-admission produces no sequence/pending/assigned receipt/TX-record mutation. Actual runtime tests with a bounded fake consumer port prove paused cooperative mapping/subscriber delivery leaves raw stopped evidence/ACKs/current receipt processing live; original detached data and timestamps survive delay; rejected/full consumer submission is observable loss rather than malformed-peer failure; replacement/reset/close invalidates delivery; missing optional port exactly retains old behavior. Mapping split absence must retain synchronous legacy mapping, not claim isolation. T09b subsequently proves actual writer priority, bounded ACK reserve, independent robots, subscriptions/loss and admission capacity through owned tests.
+
+Dependency impact: T09b actual runtime STOP/capacity/deferred-consumer integration waits for the accepted provider and recorded merge SHA. The two transport signature changes require requester quiescence; this checkpoint grants no concurrent edit permission. No wire/config schema changes, private policy reads or new cards. Resolution: pending.
+
+### REQ-T09b-2 — mapping-owned immediate observation and detached integration split
+
+Status: unresolved. Target owner: existing mapping card selected by integrator, with contracts documenting the port in coordination with REQ1. Exact proposed implementation/test paths: `host/rrv2/mapping/state.py`, `host/rrv2/mapping/live_map.py`, `host/tests/mapping/test_deferred_mapping.py` (new focused tests). Exact contract path: `contracts/interfaces/mapping.md` (contracts owner only). This is a required owner boundary, not network permission to edit mapping.
+
+Evidence: `MappingState.receive_frame` both calls `map.add_frame` and publishes `tofs`, `tof_at`, `tof`, `last_tof_at`. Host control consumes those latest observations. Deferring the whole call delays safety evidence. Existing STATE `observe_pose`/`record_position` supply legacy history. No existing public port separates immediate observation from integration with an immutable historical pose input.
+
+Proposed provider: owner-loop synchronous `admit_frame(data,uptime_ms,now,anchored)->Result[MappingWork|None]` publishes validated existing latest/safety observations immediately, then returns a bounded detached integration input; `apply_frame(work)->Result[None]` applies that prepared input only to its captured current map/config/reset generation. MappingWork is mapping-owned immutable data, never Session/map/grid mutation access. It preserves actual observation time, copied frame data and actual available historical pose evidence; missing pose/anchor cannot become a synthetic pose or readiness. Capture an owner-local generation fence, do not invent wire/reset identity. Recheck stale inputs before map mutation. Existing `receive_frame` remains a synchronous compatibility composition of admission plus application with unchanged successful map results and latest-field values. Keep STATE history/position ports inline. Runtime may use the split only when both public methods are implemented; absence retains the legacy path. No scheduler/thread/storage engine is part of this owner provider.
+
+Owner acceptance: actual uncalibrated/no-map and calibrated cases; immediate latest/safety fields with application paused; all sensor IDs/current timestamps unchanged; unchanged synchronous compatibility output; detached original frame/pose despite subsequent STATE/history advancement and source-buffer mutation; explicit unavailable-history/unknown-displacement behavior without extrapolation; old work rejected after reset/config/map replacement; ordered/coalesced delivery never replaces newer latest safety observations with older data. Runtime provider tests must use this actual owner port after it lands, including real control freshness while queued integration waits.
+
+Dependency impact: mandatory before claiming actual deferred legacy ToF integration; independent cooperative external subscriptions need no mapper algorithm change. Arbitrary synchronous CPU/disk blocking is not solved by an asyncio queue: bounded execution/submap work remains T13b and durable asynchronous recording remains T15a. No acceptance is claimed for those future mechanisms. Resolution: pending.
 
 ## Handoff Notes
 
-- Done: Planning card created; no implementation started.
-- Next: Verify dependencies on main, then implement only this card's goal and tests.
-- Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T09b` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Done: Verified helper-created worktree/branch, read current instructions/card/contracts and inspected exact caller/owner gaps. Committed request-only checkpoint for REQ-T09b-1/-2 plus decision proposals. No product/test implementation, startup repeat, environment install, hardware operation or secret access.
+- Next: Integrator routes the exact existing-owner requests, serializes the two transport signature edits, records accepted resolution SHAs and explicitly resumes this same tree. Then implement minimum T09b writer/subscription acceptance. No new card or size split.
+- Gotchas: Preserve T07b sequence/receipt/cancellation/heartbeat deadlines and T08b once-only retirement fences. Reserve STOP before ordinary work consumes the entire8-ACK budget; do not evict issued correlations. Whole legacy ToF deferral is unsafe. Cooperative consumer isolation is distinct from arbitrary synchronous CPU/disk isolation, and queue admission never implies durability or control authority.
+- Branch state: Base main `f6d9c550669b462511b2aac6bb4a22e3d3ce4cf6`; startup `1c65d9e902afcacd96f811502b232c88a3ae5758`; branch `task/T09b` at `/Users/gbernal/dev/RRV2-T09b`. Last implementation commit: none. This request commit contains only this card and own decision inbox; its SHA is reported after commit. Outstanding requests: REQ-T09b-1/-2. No tests/builds run for this documentation-only blocked checkpoint; final full host/all12/coordination gates remain required after implementation. `scripts/agent/check-ownership.sh T09b` passed (2 owned paths, merge base as above); `git diff --check` passed. Intended dirty files before commit: this card and own decision inbox only; no untracked files. No task processes started; author explicitly QUIESCENT after final report, with no further commands until reassigned.
+
+## Integrator provider routing
+
+Checkpoint2f3f2d0e66c7881b88969148667deb0817285446 explicitly BLOCKED/QUIESCENT, request-only/ownership2/clean/no processes. Route REQ1 and the narrow REQ2 owner-boundary provider through existing contracts T21d M14 with an explicit temporary mapping exception, not requester ownership. Mapping T12a/T12b are done; T13a is quiescent and owns no host mapping implementation in its current limited assignment. Add T12a prerequisite to T21d to serialize the historical overlap; T12b and successors already depend on T21d. No new card, broad algorithm/worker change or schema/wire change.
+
+M14 owns the exact mapping admission/application boundary and its tests only, preserving synchronous receive_frame compatibility. The actual network queues/priority/scale evidence remain T09b after provider acceptance. Cooperative backpressure is not arbitrary synchronous CPU/disk isolation; do not claim future submap/storage behavior. Requester remains quiescent during exact transport keyword compatibility changes; root may separately grant independent new owned queue work after those scopes are fixed.
