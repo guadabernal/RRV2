@@ -1,6 +1,6 @@
 # T13a – Build bounded robot-local obstacle representation
 
-Status: ready | Lane: mapping | Branch: task/T13a
+Status: in-progress | Lane: mapping | Branch: task/T13a
 Depends on: T12b, T11b
 Original task: 13
 
@@ -203,3 +203,7 @@ M16 targetinspection proved byteatomic_flag test_and_set emits retrying subwordC
 ## Integrator resolution and final service resumption
 
 REQ-T13a-3 is resolved by accepted M16 merge **980697edc5b51a9a3c30227001ce88e9af50253a**. Independent 2713 host tests, all12 firmware builds, Plus mode1 and CAM mode2, ownership9 and stable clean source passed. Public configurationMatches is available; accepted shared sensor guards now use a single aligned32-bit CAS. Root authorizes the retained T13a branch after rebase to complete real current-revision consumption and its existing immediate-reader regression, plus the exact owned Guard correction already required above. Preserve all original acceptance/freshness/false-unchanged checks; account lock alignment and actual resources. No new card. Existing author checkpoint e402b01e is quiescent; root rebases before resuming. Main status ready reflects resolved request; ROADMAP in-progress reserves its retained lane.
+
+## Final provider resumption checkpoint
+
+Root rebased retained branch onto main f7f48e54c07c431e48e258d8fb5ef8a003aaa488 after accepted M16, inspected three card-only conflicts and preserved full approved card/history. All seven non-card source/test/inbox files remain byte-identical to e402b01e. REQ3 resolved as above; all requests now resolved. Resume actual consumer plus owned Guard correction and complete original acceptance/gates; no new startup, no missing provider workaround.
