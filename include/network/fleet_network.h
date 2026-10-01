@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include "protocol/session.h"
 namespace protocol { struct FeatureHooks; struct FeatureEvent; struct Submit; }
 
 // Hardware callbacks run only from the Arduino loop (except the OTA callback,
@@ -15,6 +16,12 @@ void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
 void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
                 void (*driveSpeed)(int16_t, int16_t, uint16_t),
                 void (*configure)(const FleetSpeedConfig &), const protocol::FeatureHooks &);
+// Optional startup-only policy selection. False leaves networking disabled;
+// callback runs after feature binding and before Wi-Fi/OTA/socket startup.
+void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
+                void (*driveSpeed)(int16_t, int16_t, uint16_t),
+                void (*configure)(const FleetSpeedConfig &), const protocol::FeatureHooks &,
+                bool (*configurePolicy)(protocol::SessionPolicy &));
 protocol::Submit fleetEmitFeature(const protocol::FeatureEvent &);
 void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
                bool sensorOnline, bool streaming, uint32_t tofSeq);
