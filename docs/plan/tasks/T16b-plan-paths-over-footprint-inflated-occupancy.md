@@ -75,3 +75,7 @@ Session boundary:
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
 - Branch state: `task/T16b` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+
+## Integrator follow-up Q012
+
+Read docs/navigation/goal-readiness.md and QUESTIONS Q012. T16a readiness requires actual bounded acquisition-age evidence and named transform availability before production activation. Existing runtime has no timing provider; fake test conversion is not production proof. Consume an approved boot/generation-fenced public provider or request its exact binding through contracts when needed. Preserve original Stamp fields and unknowns; this does not add a new card or authorize outside edits.

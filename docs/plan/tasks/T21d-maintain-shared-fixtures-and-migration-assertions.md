@@ -111,7 +111,7 @@ Session boundary:
 
 ## Maintenance M1 — REQ-T07b-1/-2
 
-Maintenance status: review (initial accepted baseline remains archived).
+Maintenance status: done (initial accepted baseline remains archived).
 
 - Scope: independently passing capability-aware deadline fixture and shared transport-only keepalive. The accepted dependency baseline65a9718 remains valid; T07b is blocked until this supplemental gate lands. T05a and T12b may continue using only the earlier accepted contracts. No new card or prerequisite split.
 - Approved direction: feature bit9 for v2, legacy HELLO bit5, canonical existing COMMAND/WELCOME framing with zero ancillary/authority/config/state/lease fields after capability establishment and completed startup. First legacy WELCOME and peers without support retain existing semantics; never probe unsupported requests. Native v2 policy must consume the admitted keepalive without calling control or STOP; host policy consumes only its own correlated ACK and cannot start welcome/config behavior. Policy API heartbeat(context, command_seq) returns a sealed public Frame/typed failure via normal transport authentication/sequence ownership; bound one outstanding exchange and fence connection/generation. Define cancellation/late/lost ACK semantics explicitly. The heartbeat capability is independent of control mask3/15 and advertised only by implemented native provider. Runtime app change is only that declaration, with mode0 unchanged.

@@ -1,6 +1,6 @@
 # T16a – Define goal critical-zone and readiness policy
 
-Status: review | Lane: navigation | Branch: task/T16a
+Status: done | Lane: navigation | Branch: task/T16a
 Depends on: T02g, T03b
 Original task: 16
 
@@ -110,3 +110,9 @@ Session boundary:
 - Checks: Final exact command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **1499 passed,16 warnings in163.14s**, implementation2e95fa7 (`/tmp/rrv2-t16a-ordering-full.log`). All requested post-correction gates pass. All task tool sessions exited.
 - Next: Submitted review for integrator's independent correction review/rebase/gate; no implementation work remains within this card's acceptance. Previous await-final-suite wording above is superseded by the passing result.
 - Branch state: Final handoff commit leaves clean tracked/untracked state, no outstanding requests and no running tools. Status review, never done. Author explicitly **QUIESCENT**; no T05a/other-lane changes, merges, hardware operations or secrets access.
+
+## Integrator acceptance
+
+- Accepted source `8100528645f638e16a6ade6416ede19fa60ee798`; tested main `a5182b0c4dc4c9602f26a5687c0c57c7a6e7c837`; merge `40d5d549d89c23729672fdbd9262582b883a9a16`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T16a.json`. Physical evidence remains pending where applicable.
