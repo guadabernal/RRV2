@@ -268,8 +268,8 @@ static void setTofRanging(bool on) {
 }
 
 void serviceSensorPower() {
-  if (tofBusy || fleetUpdating()) return;
   bool want = collecting();
+  if (tofBusy || fleetUpdating()) return;
   uint32_t now = millis();
   if (want == sensorsActive) { sensorsIdleSinceMs = 0; return; }
   if (!want) {   // idle only after the host has been gone for a second (reconnects are not idle)

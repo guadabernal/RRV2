@@ -702,10 +702,25 @@ def test_m1_admission_rechecks_quality_and_generation_after_sensor_await(legacy_
         else:
             await legacy_state(server,s,3100,100)
             if change=='gap_reset_anchor':
-                await server.reset_map(s.key);await legacy_state(server,s,3200,110)
-                assert not s.estimation.legacy_motion_unknown
+                if _t05b_pending_reset_contract(type(server.control)):
+                    def snapshot():
+                        return (s.odom,s.map,s.trajectory,tuple(s.trajectory),asdict(s.odom.pose),
+                                s.goal,s.explorer,s.status,s.sensors_on,tuple(s.writer.frames),
+                                s.estimation.legacy_motion_unknown,s.control.localization_token)
+                    before=snapshot();error=None
+                    try:await server.reset_map(s.key)
+                    except ValueError as exc:error=exc
+                    _t05b_reset_expectation(True,error,before,snapshot())
+                else:
+                    await server.reset_map(s.key);await legacy_state(server,s,3200,110)
+                    assert not s.estimation.legacy_motion_unknown
         gate.set()
         with pytest.raises(ValueError):await task
+        if change=='gap_reset_anchor' and _t05b_pending_reset_contract(type(server.control)):
+            assert s.goal is None and s.explorer is None and s.estimation.legacy_motion_unknown
+            await server.reset_map(s.key);await legacy_state(server,s,3200,110)
+            assert not s.estimation.legacy_motion_unknown
+            await asyncio.sleep(0)  # completion cannot revive the retired preflight
         assert s.goal is None and s.explorer is None
         current=server.sessions[s.key]
         assert current.goal is None and current.explorer is None
@@ -862,3 +877,38 @@ def test_m1_group_forward_retains_second_robot_generation_across_first_send(lega
         assert current.goal is None and current.explorer is None and not current.writer.frames
         assert commands==[(first.control,wire.SENSORS)]
     asyncio.run(run())
+
+
+# Exact T05b successor migration: no other localization expectations change.
+def _t05b_pending_reset_contract(owner):
+    import inspect
+    absent=object();method=inspect.getattr_static(owner,'set_demand',absent)
+    if method is absent:return False
+    assert inspect.isfunction(method) and inspect.iscoroutinefunction(method), 'invalid set_demand declaration'
+    return True
+
+
+def _t05b_reset_expectation(modern,error,before,after):
+    if modern:
+        assert isinstance(error,ValueError) and after==before
+    else:
+        assert error is None and after!=before
+
+
+def test_t05b_pending_reset_declaration_and_both_exact_expectations():
+    class Old:pass
+    class New:
+        async def set_demand(self):pass
+    assert not _t05b_pending_reset_contract(Old)
+    assert _t05b_pending_reset_contract(New)
+    _t05b_reset_expectation(False,None,('old',),('new',))
+    _t05b_reset_expectation(True,ValueError(),('old',),('old',))
+    for modern,error,before,after in [(False,ValueError(),1,2),(False,None,1,1),
+                                     (True,None,1,1),(True,ValueError(),1,2)]:
+        with pytest.raises(AssertionError):_t05b_reset_expectation(modern,error,before,after)
+
+
+@pytest.mark.parametrize('declaration',[None,False,1,lambda:None,property(lambda self:None),staticmethod(lambda:None)])
+def test_t05b_pending_reset_rejects_malformed_declarations(declaration):
+    class Bad:set_demand=declaration
+    with pytest.raises(AssertionError):_t05b_pending_reset_contract(Bad)

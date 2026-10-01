@@ -474,6 +474,7 @@ class MissionControl:
         """Ask the robot to run (True) or idle (False) its ToF sensors and full-rate IMU."""
         if await self.demands.mission(s, on):
             return
+        s.control.acquisition_mission = on
         if not s.connected or not s.ready or s.control.sensors_on == on or not s.control.sensors_control:
             return
         s.control.sensors_on = on
@@ -495,9 +496,9 @@ class MissionControl:
         if (not s.connected or s.control.motion_preflight or s.control.explorer or s.pending
                 or s.control.goal and s.control.goal.status in ('moving','stopping')):
             raise ValueError('reset requires an idle control state')
+        s.reset()
         if type(s.protocol_identity) is Identity:
             self.configurations.invalidate(s.protocol_identity)
-        s.reset()
         self.event(s, "map and odometry origin reset")
         s.record("reset", session_id=s.session_id)
 

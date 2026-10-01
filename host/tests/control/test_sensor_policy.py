@@ -62,3 +62,290 @@ def test_demand_bounds_and_expiry_do_not_depend_on_motion_controller(tmp_path):
             server.control.demands.retire(server._control_handle(s))
             await server.close()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('bad', [0, -1, 2**64, True, '1'])
+def test_invalid_consumer_rejects_without_projection(tmp_path,bad):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);s=robot(server)
+        assert await server.control.set_demand(s.key,bad,'mapping',100)==Error(Code.INVALID)
+        assert await server.control.release_demand(s.key,bad)==Error(Code.INVALID)
+        assert not s.writer.frames and not server.control.demands.peers
+        await server.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('action',['cancel','replace','stop'])
+def test_demand_inflight_and_never_started_expiry_task_are_captured(tmp_path,action):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);s=robot(server)
+        entered=asyncio.Event();gate=asyncio.Event();sent=[]
+        async def send(handle,op,*args,**kwargs):
+            sent.append((handle.control,op,args))
+            if op==wire.SENSORS:entered.set();await gate.wait()
+        server._send=send
+        task=asyncio.create_task(server.control.set_demand(s.key,1,'mapping',200))
+        await entered.wait()
+        assert await server.control.set_demand(s.key,2,'recording',200)==Error(Code.BUSY)
+        if action=='cancel':
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):await task
+        elif action=='replace':
+            successor=robot(server)
+            gate.set();assert await task==Error(Code.STALE)
+            assert not successor.sensors_on and not successor.writer.frames
+        else:
+            # STOP retires only mission input while the demand write is pending.
+            await server.halt(s)
+            gate.set();assert await task==Ok(None)
+            assert s.sensors_on
+        gate.set()
+        server.control.demands.retire(server._control_handle(s))
+        await asyncio.sleep(0)
+        assert not server.control.demands.peers
+        await server.close()
+    asyncio.run(run())
+
+
+import importlib.util
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+ROOT=Path(__file__).resolve().parents[3]
+
+
+@pytest.fixture(scope='module')
+def demand_sensor_binary(tmp_path_factory):
+    spec=importlib.util.spec_from_file_location('owned_sensor_sdk',ROOT/'host/tests/foundation/test_sensor_extraction.py')
+    sdk=importlib.util.module_from_spec(spec);spec.loader.exec_module(sdk)
+    sdk.NETWORK=sdk.NETWORK.replace('inline bool fleetCurrentSession(protocol::Identity &, uint64_t &) { return false; }', '''
+extern bool remoteConnected;extern protocol::Identity remoteIdentity;extern uint64_t remoteGeneration;
+inline bool fleetCurrentSession(protocol::Identity &id,uint64_t &generation) {
+ if(!remoteConnected)return false;id=remoteIdentity;generation=remoteGeneration;return true;
+}''')
+    sdk.TIMER='#pragma once\n#include <stdint.h>\nextern int64_t clockUs;\ninline int64_t esp_timer_get_time(){return clockUs;}\n'
+    source=sdk.HARNESS.replace('int main(int argc,char **argv)', 'int legacy_main(int argc,char **argv)')
+    source+='''
+bool remoteConnected=true;protocol::Identity remoteIdentity={1,2,3};uint64_t remoteGeneration=1;
+int64_t clockUs=100000;
+int main(int argc,char **argv) {
+ assert(argc==2);std::string scenario=argv[1];start();Serial.open=false;
+ using namespace sensors;using protocol::Code;
+ auto at=uint64_t(clockUs);assert(!collecting());
+ if(scenario=="local") {
+  for(unsigned i=1;i<=8;++i)assert(setDemand({i,DemandKind::mapping,at+1000000,10}).ok());
+  assert(setDemand({9,DemandKind::viewer,at+1000000,0}).code==Code::full);
+  assert(setDemand({8,DemandKind::recording,at+2000000,10}).ok());
+  for(unsigned i=1;i<=7;++i)releaseDemand(i);
+  assert(collecting());clockUs+=2000000;assert(!collecting());
+ } else if(scenario=="bounds") {
+  assert(setDemand({0,DemandKind::mapping,at+1,0}).code==Code::invalid);
+  assert(setDemand({1,DemandKind(99),at+1,0}).code==Code::invalid);
+  assert(setDemand({1,DemandKind::mapping,at,0}).code==Code::invalid);
+  assert(setDemand({1,DemandKind::mapping,at+5000001,0}).code==Code::invalid);
+  assert(setDemand({1,DemandKind::mapping,at+5000000,11}).code==Code::invalid);
+  configuration().freq_hz=7;
+  assert(setDemand({1,DemandKind::mapping,at+5000000,8}).code==Code::invalid);
+  assert(setDemand({1,DemandKind::mapping,at+5000000,7}).ok());
+  releaseDemand(1);clockUs=-1;
+  assert(setDemand({1,DemandKind::mapping,UINT64_MAX,0}).code==Code::invalid);
+ } else if(scenario=="remote") {
+  assert(remoteDemand(remoteIdentity,true,0).code==Code::invalid);
+  assert(remoteDemand(remoteIdentity,false,1).code==Code::invalid);
+  assert(remoteDemand(remoteIdentity,true,5001).code==Code::invalid);
+  assert(remoteDemand({1,2,4},true,100).code==Code::stale);
+  assert(remoteDemand(remoteIdentity,true,5000).ok());assert(collecting());
+  assert(setDemand({1,DemandKind::safety,at+5000000,10}).ok());
+  ++remoteGeneration;assert(collecting()); // local demand survives repeated wire IDs
+  releaseDemand(1);assert(!collecting());
+  assert(remoteDemand(remoteIdentity,true,1).ok());clockUs+=1000;assert(!collecting());
+  assert(remoteDemand(remoteIdentity,true,5000).ok());remoteConnected=false;assert(!collecting());
+  remoteConnected=true;assert(!collecting()); // reappearance cannot resurrect demand
+ } else if(scenario=="power") {
+  assert(setDemand({1,DemandKind::recording,at+5000000,10}).ok());serviceSensorPower();
+  demand=true;serviceSensorPower();demand=false;serviceSensorPower();assert(!has("sleep:0"));
+  releaseDemand(1);serviceSensorPower();nowMs+=999;serviceSensorPower();assert(!has("sleep:0"));
+  ++nowMs;serviceSensorPower();assert(has("sleep:0"));
+  Serial.open=true;assert(collecting());Serial.open=false;
+  assert(remoteDemand(remoteIdentity,true,5000).ok());updating=true;remoteConnected=false;
+  serviceSensorPower();assert(!demand_detail::table().generation);
+ } else assert(false);
+ return 0;
+}
+'''
+    return sdk.compile_native(tmp_path_factory.mktemp('demand-sensors'),'service',source,'src/sensors/service.cpp',[])
+
+
+@pytest.mark.parametrize('scenario',['local','bounds','remote','power'])
+def test_actual_native_sensor_demands(demand_sensor_binary,scenario):
+    subprocess.run([str(demand_sensor_binary),scenario],check=True,capture_output=True,text=True,timeout=10)
+
+
+sys.path.insert(0,str(ROOT/'host/tests/control'))
+import test_config_activation as config_tests
+sdk_binary=config_tests.sdk_binary
+actual_configuration_caller=config_tests.actual_configuration_caller
+
+
+@pytest.fixture(scope='module')
+def native_demand_caller(actual_configuration_caller,tmp_path_factory):
+    build=tmp_path_factory.mktemp('demand-native-caller')
+    for path in actual_configuration_caller.parent.rglob('*.h'):
+        target=build/path.relative_to(actual_configuration_caller.parent)
+        target.parent.mkdir(parents=True,exist_ok=True);target.write_text(path.read_text())
+    timer=build/'esp_timer.h'
+    timer.write_text('#include "Arduino.h"\n'+timer.read_text().replace('return 123456;', 'return int64_t(millis())*1000;'))
+    source=config_tests.NATIVE_CONFIGURATION_CALLER
+    source=source.replace('#include "esp_timer.h"','#include "esp_timer.h"\n#include "sensors/demand.h"')
+    source=source.replace('o.supported=3','o.supported=271').replace('selected.supported==3','selected.supported==271')
+    marker='assert(!deferred&&policy.version()==2);nowMs+=101;poll();'
+    source=source.replace(marker,marker+'''
+ {using namespace sensors;
+ const uint64_t at=uint64_t(esp_timer_get_time());
+ assert(setDemand({8,DemandKind::recording,at+5000000,0}).ok());
+ auto count=frames().size();uint8_t request[96]={};request[0]=fleet::SENSORS;
+ memcpy(request+1,RRV2_FLEET_TOKEN,32);request[93]=1;fleet::put(request+94,1000,2);
+ typed(5,5,request,sizeof(request));poll();
+ auto sent=frames();assert(sent.size()==count+1 && sent.back().kind==fleet::ACK && !sent.back().payload[4]);
+ assert(demand_detail::table().generation && demandWanted());
+ assert(!control::motorPercent(true)&&!control::motorPercent(false));
+ control::stopAllMotors();assert(demandWanted());
+ request[33]=1;typed(5,6,request,sizeof(request));poll();sent=frames();assert(sent.back().payload[4]!=0);
+ request[33]=0;fleet::put(request+94,5001,2);typed(5,7,request,sizeof(request));poll();assert(frames().back().payload[4]!=0);
+ nowMs+=1000;assert(demandWanted());assert(!demand_detail::table().generation); // local recording remains
+ releaseDemand(8);assert(!demandWanted());
+ fleet::put(request+94,5000,2);typed(5,8,request,sizeof(request));poll();assert(demandWanted());
+ fleetStopSession();assert(!demandWanted());
+ return 0;}
+''')
+    path=build/'caller.cpp';path.write_text(source);binary=build/'caller'
+    sources=['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp']
+    result=subprocess.run([shutil.which('clang++') or shutil.which('g++'),'-std=c++11','-O1',
+        '-Wall','-Wextra','-Werror','-Wno-deprecated-declarations','-fsanitize=address,undefined',
+        '-DRRV2_PROTOCOL_MODE=1','-DCAMERA_OV=0','-I',str(build),'-I',str(ROOT/'include'),'-I',str(ROOT/'src'),str(path),
+        *(str(ROOT/'src/control'/name) for name in sources),str(ROOT/'src/network/diagnostics.cpp'),
+        *([] if sys.platform=='darwin' else ['-lcrypto']),'-o',str(binary)],capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+    return binary
+
+
+def test_actual_native_app_sensors_are_independent_and_generation_scoped(native_demand_caller):
+    result=subprocess.run([str(native_demand_caller),'/dev/null'],capture_output=True,text=True,timeout=10)
+    assert result.returncode==0,result.stderr
+
+
+@pytest.mark.parametrize('failure',['error','cancel'])
+def test_failed_demand_does_not_suppress_retry_wire_request(tmp_path,failure):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);s=robot(server);sent=[]
+        async def bad(handle,op,*args,**kwargs):
+            sent.append((op,args))
+            if failure=='cancel':raise asyncio.CancelledError()
+            raise OSError('synthetic send failure')
+        server._send=bad
+        with pytest.raises(asyncio.CancelledError if failure=='cancel' else OSError):
+            await server.control.set_demand(s.key,1,'mapping',1000)
+        assert not s.sensors_on and not server.control.demands.peers[s.key].entries
+        async def good(handle,op,*args,**kwargs):sent.append((op,args))
+        server._send=good
+        assert await server.control.set_demand(s.key,1,'mapping',1000)==Ok(None)
+        assert sent==[(wire.SENSORS,(1,)),(wire.SENSORS,(1,))]
+        assert await server.control.release_demand(s.key,1)==Ok(None)
+        assert sent[-1]==(wire.SENSORS,(0,)) and not s.sensors_on
+        await server.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('explicit',[False,True])
+def test_heterogeneous_profiles_keep_their_own_defaults(tmp_path,explicit):
+    from rrv2.config import ExploreConfig
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);a=robot(server)
+        a.profile=Profile(calibrated=True,tof_left=0,tof_center=-1,tof_right=1)
+        b=Session(2,8,Writer(),Profile(calibrated=True),15,'fake','fake',1,100,ready=True)
+        server.sessions[b.key]=b
+        for s in (a,b):
+            s.speed_mode=True;s.last_state_at=time.monotonic();s.tof_at={i:time.monotonic() for i in range(3)}
+        async def send(*args,**kwargs):pass
+        server._send=send
+        override=ExploreConfig(sensor_left=0,sensor_center=-1,sensor_right=1) if explicit else None
+        await server.explore([a.key,b.key],override)
+        assert (a.explorer.cfg.sensor_left,a.explorer.cfg.sensor_center,a.explorer.cfg.sensor_right)==(0,-1,1)
+        assert (b.explorer.cfg.sensor_left,b.explorer.cfg.sensor_center,b.explorer.cfg.sensor_right)==((0,-1,1) if explicit else (0,1,2))
+        assert (a.explorer.cfg is b.explorer.cfg)==explicit
+        await server.close()
+    asyncio.run(run())
+
+
+sys.path.insert(0,str(ROOT/'host/tests/contracts'))
+from test_negotiated_runtime import connect,finish_upgrade,V
+from peers import until
+from rrv2.protocol.negotiation import PolicyOptions
+from rrv2.protocol.feature_wire import decode_request
+from rrv2.control.mission import ServiceCommand
+
+
+@pytest.mark.parametrize('supported',[True,False])
+def test_actual_host_typed_projection_is_bounded_without_authority(tmp_path,supported):
+    async def run():
+        mask=257 if supported else 1
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',mask))
+        r,w,t=await connect(server);s=await finish_upgrade(server,r,w,features=mask)
+        before=len(w.frames);state_at=s.last_state_at
+        try:
+            result=await server.control.service_command(ServiceCommand(s.key,'demand',1,
+                dict(action='set',consumer_id=4,kind='mapping',ttl_ms=1000)))
+            if not supported:
+                assert result==Error(Code.UNSUPPORTED) and len(w.frames)==before
+                assert not server.control.demands.peers
+                return
+            assert result==Ok(None) and not s.ready
+            request=decode_request(w.frames[-1],V.identity,lambda _:True)
+            assert request.opcode=='sensors' and request.demand and 1<=request.lease_ms<=1000
+            assert request.owner_id==request.authority_epoch==request.config_epoch==request.observed_state_id==0
+            assert request.active_hash==bytes(32) and request.left==request.right==0
+            assert not s.goal and not s.explorer and s.last_state_at==state_at
+            assert await server.control.release_demand(s.key,4)==Ok(None)
+            request=decode_request(w.frames[-1],V.identity,lambda _:True)
+            assert not request.demand and request.lease_ms==0
+        finally:
+            r.feed_eof();await t;await server.close()
+            assert not server.control.demands.peers
+    asyncio.run(run())
+
+
+def test_queued_typed_demand_expired_before_assignment_never_writes(tmp_path):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',257))
+        r,w,t=await connect(server);s=await finish_upgrade(server,r,w,features=257)
+        gate=asyncio.Event();entered=asyncio.Event()
+        async def occupy():
+            async with server.transport.command_slot(s):entered.set();await gate.wait()
+        blocker=asyncio.create_task(occupy());await entered.wait();before=len(w.frames)
+        demand=asyncio.create_task(server.control.set_demand(s.key,4,'mapping',30))
+        await asyncio.sleep(.05);gate.set();await blocker
+        try:
+            assert await demand==Error(Code.STALE) and len(w.frames)==before
+            assert not s.sensors_on and not server.control.demands.peers and not w.closed
+        finally:
+            r.feed_eof();await t;await server.close()
+    asyncio.run(run())
+
+
+def test_old_expiry_task_cannot_retire_recreated_same_session_owner(tmp_path):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);s=robot(server)
+        async def send(*args,**kwargs):pass
+        server._send=send
+        assert await server.control.set_demand(s.key,1,'mapping',1000)==Ok(None)
+        old=server.control.demands.peers[s.key]
+        await asyncio.sleep(0)  # old expiry loop has started
+        assert await server.control.release_demand(s.key,1)==Ok(None)
+        assert await server.control.set_demand(s.key,2,'recording',1000)==Ok(None)
+        new=server.control.demands.peers[s.key]
+        assert new is not old
+        await asyncio.sleep(0);await asyncio.sleep(0)
+        assert server.control.demands.peers[s.key] is new and new.entries and s.sensors_on
+        server.control.demands.retire(server._control_handle(s));await server.close()
+    asyncio.run(run())
