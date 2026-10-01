@@ -119,3 +119,9 @@ Use `date | ID | decision | rationale | affected contracts | status`. The integr
 
 
 - T21d-M13-V1: After exact alias grant d031cba and clean root rebase including accepted T09a, frozen c624f8636fddc58625bcbe666a96b8269b38d79c passes210 focused/2433 fullhost with16warnings342.24s, all12 dummy builds75.661s,30 coordination31.467s and ownership10/diff. The earlier author-development alias failure and complete correction remain recorded; no submitted independent-gate quota or assertion waiver was used. Local supplemental T05a plan-status mismatch remains explicitly for integrator synchronization. Final card/inbox review precedes no-process quiescence; no later author commands.
+
+
+## M14 — host caller and deferred owner boundaries
+
+- T21d-M14-P1: Use a closed tagged immutable built-in bytes envelope for optional consumer admission so the network never imports runtime/API/mapping implementations. Payload bytes account for original detached frame/pose/event provenance; callback metadata is fixed/bounded scalar bookkeeping with weak owner references. Preserve critical inline observation/control/estimation, synchronous disk behavior, and legacy unverified clamped-pose compatibility. New deferred mapping requires genuine captured bracket evidence and owner/context/reset/settings fences, without newer pose reads at delivery.
+- T21d-M14-REQ1: Existing foundation ownership characterization rejects the main-approved exact mapping exception (one focused test failed0.05s). Request only the canonical T21d exact state.py/live_map.py exception with completed T12a and serialized T12b dependency evidence plus strict negative cases. No import boundary or other lane exception is relaxed; no product change or submitted gate failure at this request-only checkpoint.
