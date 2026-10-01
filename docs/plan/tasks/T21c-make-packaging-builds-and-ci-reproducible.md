@@ -1,6 +1,6 @@
 # T21c – Make packaging builds and CI reproducible
 
-Status: review | Lane: contracts | Branch: task/T21c
+Status: in-progress | Lane: contracts | Branch: task/T21c
 Depends on: T21b
 Original task: 21
 
@@ -96,3 +96,7 @@ Session boundary:
 ## Integrator resume
 
 Main27a5459 grants exact camera.md and REQ-T20b-1 acceptance before this rebase. Provider documentation only: preserve original native/host contracts except explicitly amended host capture identity and host-health distinction. Original packaging acceptance remains required. Author resumes this existing card after explicit quiescence; no new card.
+
+## Integration correction1
+
+Independent source9825689/base43b38c6 gate:1155pass/1fail, all12 builds/ownership passed. The sole failure is the shared ownership characterization rejecting the integrator-approved T21d transport exception introduced on main after author review. Main7aaa755 grants only test_phase0_boundaries.py compatibility/negative-case correction. Preserve existing assertions; implement the exact characterization and rerun full gates. This is the one submitted-review correction attempt. Clean provider rebase completed; no production behavior correction requested.
