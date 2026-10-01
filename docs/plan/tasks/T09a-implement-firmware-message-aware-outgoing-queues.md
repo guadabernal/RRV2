@@ -1,6 +1,6 @@
 # T09a – Implement firmware message-aware outgoing queues
 
-Status: review | Lane: network | Branch: task/T09a
+Status: done | Lane: network | Branch: task/T09a
 Depends on: T08b
 Original task: 9
 
@@ -176,3 +176,11 @@ REQ-T09a-2 resolved by accepted contracts M12 merge `475eabe5d2574ca5ee2e7a48595
 - Next: Integrator reviews, rebases if main advanced, independently runs fullhost/all12/ownership and required opt-ins, then merges and marks done. This author submits REVIEW only and will perform no further commands after explicit QUIESCENT until reassigned.
 - Gotchas: One active frame remains pinned even before its first positive send after EAGAIN; reserved control follows only at a frame boundary. Fully exhausted control storage fails closed. Strict STATE priority may defer sensor streams on sustained slow links; bounded diagnostic opportunity does not claim fair sensor throughput. Optional future sensor fairness tuning remains follow-up, not required work. Diagnostic completion is successful socket handoff, not remote acknowledgment; reconnect intentionally permits deduplicable repeated boot/event IDs. All physical radio/heap/thermal/performance qualification remains pending outside this tooling card.
 - Branch state: **`task/T09a`**, **`/Users/gbernal/dev/RRV2-T09a`**, base **`97ed5547335ad87d6a2edfba69b7e85d2c432920`**, exact tested source **`7d76dca1f6ab516fba715b8f2dbf8f8ac43effc8`** (product correction5b00d20, fixture migrationd768b16 after integrator rebase). Final handoff/inbox commit follows; report its full SHA with clean tracked/untracked state and no author processes. No unresolved requests. Explicit **QUIESCENT** at submission, with no post-submission edits or commands.
+
+## Integrator acceptance
+
+- Accepted source `797bde6bad01cc1dd1be75d43cd535567dfd1bd2`; tested main `1a41987631accd7b83e35455bd5393c0dab10f47`; merge `8fae71ba0dbf85343039732610fe18af4b24a5ab`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T09a.json`. Physical evidence remains pending where applicable.
+
+- Final independent acceptance:2369passed16warnings385.16s/all12/ownership11 stableclean; actual Plusmode1 12.72s/CAMmode2 15.16s passed same source/main. Proof T09a-opt-in.json. Merge8fae71ba0dbf85343039732610fe18af4b24a5ab; all three requests resolved as above; physical tests pending.

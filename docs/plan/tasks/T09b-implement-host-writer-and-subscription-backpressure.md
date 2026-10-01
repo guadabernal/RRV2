@@ -1,6 +1,6 @@
 # T09b – Implement host writer and subscription backpressure
 
-Status: todo | Lane: network | Branch: task/T09b
+Status: ready | Lane: network | Branch: task/T09b
 Depends on: T09a
 Original task: 9
 
