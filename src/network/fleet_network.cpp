@@ -18,7 +18,10 @@
 namespace {
 int sock = -1;
 bool connecting = false, enabled = false, otaStarted = false, updating = false;
-uint32_t retryAt = 0, connectionAt = 0, txSeq = 0, lastStateAt = 0, queuedAt = 0, lastFlushAt = 0, extraCaps = 0;
+uint32_t retryAt = 0, connectionAt = 0, txSeq = 0, lastStateAt = 0, sendProgressAt = 0, lastFlushAt = 0, extraCaps = 0;
+uint32_t handshakeAt = 0, lastPeerAt = 0, observedRxSeq = 0;
+uint32_t connectBudgetMs = fleet_deadlines::connect_ms, handshakeBudgetMs = fleet_deadlines::handshake_ms;
+bool observedRx = false;
 bool flushNow = false;   // an ACK is waiting; do not hold it for the flush cadence
 bool sensorsWanted = false;   // host asked for the sensors (SENSORS command); cleared with the session
 fleet::CommandGuard guard;
@@ -67,6 +70,34 @@ bool context(protocol::ProtocolContext &out) {
   return protocol::makeContext(id, authenticated, stopped, esp_timer_get_time(),
     capabilities(), features, out).ok();
 }
+// Before a session exists, read only the bounded projection, without inventing
+// a connected identity. A malformed owner result fails closed, never falls back.
+bool connectBudget() {
+  protocol::PolicyConfig config = {};
+  connectBudgetMs = fleet_deadlines::connect_ms;
+  if (!features.read_config(config)) return true;
+  if (!protocol::valid(config) || config.robot_id != guard.id) return false;
+  connectBudgetMs = config.connect_timeout_ms;
+  return true;
+}
+void socketOption(int level, int option, int value) {
+  if (setsockopt(sock, level, option, &value, sizeof(value)) < 0)
+    diagnostics::record(diagnostics::Detail::socket_error, 3, 8, errno);
+}
+void keepalive() {
+  // Supplementary kernel probes never refresh application activity or motion.
+  // Failure is diagnosed; application timers remain the decisive fallback.
+  socketOption(SOL_SOCKET, SO_KEEPALIVE, 1);
+#ifdef TCP_KEEPIDLE
+  socketOption(IPPROTO_TCP, TCP_KEEPIDLE, 5); // lwIP seconds, not TCP_KEEPALIVE ms
+#endif
+#ifdef TCP_KEEPINTVL
+  socketOption(IPPROTO_TCP, TCP_KEEPINTVL, 2);
+#endif
+#ifdef TCP_KEEPCNT
+  socketOption(IPPROTO_TCP, TCP_KEEPCNT, 3);
+#endif
+}
 size_t rxWant = 0;   // bytes of the current command packet (header + payload)
 size_t txSize = 0, txSent = 0, rxSize = 0;
 void (*driveMotors)(int, int, uint16_t) = nullptr;
@@ -95,6 +126,7 @@ void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
   if (stopMotors && (sock >= 0 || guard.welcomed)) applyStop();
   if (sock >= 0) close(sock);
   sock = -1; connecting = false; guard.welcomed = false; sensorsWanted = false;
+  observedRx = false;
   txSize = txSent = rxSize = 0; rxWant = 0;
   diagnostics::session(0); diagnostics::queue(0, diagnosticDroppedFrames);
   policy.close(); authenticated = false; deferred = false; sessionMode = protocol::Mode::legacy;
@@ -104,6 +136,20 @@ void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
   protocol::detail::erase(legacyCommand, sizeof(legacyCommand));
   protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
   retryAt = millis() + 2000;
+}
+
+bool sessionDeadlines() {
+  if (sock < 0) return false;
+  const uint32_t now = millis();
+  if (sessionMode == protocol::Mode::legacy && !guard.welcomed &&
+      uint32_t(now - handshakeAt) > handshakeBudgetMs) {
+    disconnect(diagnostics::Detail::welcome_timeout, 0, 3); return false;
+  }
+  if ((guard.welcomed || sessionMode == protocol::Mode::active) &&
+      uint32_t(now - lastPeerAt) > fleet_deadlines::peer_silence_ms) {
+    disconnect(diagnostics::Detail::peer_timeout, 0, 3); return false;
+  }
+  return true;
 }
 
 bool queueFrame(const fleet_contract::Frame &input) {
@@ -124,7 +170,7 @@ bool queueFrame(const fleet_contract::Frame &input) {
   const auto result = policy.encode(frame, tx + txSize, sizeof(tx) - txSize, written);
   protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
   if (!protocol::valid(result) || !result.ok() || written != bytes) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false; }
-  if (txSize == 0) queuedAt = millis();
+  if (txSize == 0) sendProgressAt = millis();
   if (frame.kind == fleet::ACK) flushNow = true;
   txSize += written; txSeq = frame.seq;
   diagnostics::queue(uint32_t(txSize - txSent), diagnosticDroppedFrames);
@@ -246,6 +292,21 @@ void admit(const protocol::Disposition &d) {
   if (actionsPending || !actions.admit(d)) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return; }
   sessionMode = d.mode; actionsPending = true; actionAt = 0; executeActions();
 }
+bool tickPolicy() {
+  protocol::ProtocolContext ctx;
+  if (!context(ctx)) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false; }
+  const auto update = policy.tick(ctx);
+  if (actionsPending) {
+    // A timeout must run before a drained batch can select/resume a version.
+    // A second batch may neither replace nor resume the owned first batch.
+    if (update.mode >= protocol::Mode::closed || update.count || update.used_bytes) {
+      disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false;
+    }
+    sessionMode = update.mode;
+  } else admit(update);
+  return sock >= 0;
+}
+
 void measurement(uint8_t kind, const uint8_t *data, size_t size, const protocol::SampleStamp *stamp) {
   if (policy.version() == 1) { queue(fleet::Type(kind), data, size); return; }
   fleet_contract::Frame frame;
@@ -265,6 +326,7 @@ wifi_power_t txPowerFor(int dbm) {   // the largest driver step that does not ex
 
 void connected() {
   connecting = false;
+  handshakeAt = lastPeerAt = millis(); observedRx = false;
   guard.session = esp_random();
   if (!guard.session) guard.session = 1;
   diagnostics::session(guard.session);
@@ -273,6 +335,7 @@ void connected() {
   authenticated = false; deferred = false; pendingLegacy = Legacy::hello;
   protocol::ProtocolContext ctx;
   if (!context(ctx)) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return; }
+  handshakeBudgetMs = ctx.connect_timeout_ms;
   admit(policy.begin(ctx));
 }
 
@@ -308,6 +371,12 @@ void receive() {
     if (frame.robot_id != guard.id || frame.session_id != guard.session ||
         (frame.version != 1 && frame.boot_id != bootId) || !policy.authenticate(frame)) { disconnect(diagnostics::Detail::authentication_rejected, 0, 4); return; }
     authenticated = true;
+    // Complete authenticated current-identity traffic proves transport activity.
+    // Domain rejection still proves a live peer; replay, fragments and failed
+    // legacy guards do not. Leave acceptance/STOP/ACK behavior to the policy.
+    if (!observedRx || fleet::newer(frame.seq, observedRxSeq)) {
+      observedRx = true; observedRxSeq = frame.seq; lastPeerAt = millis();
+    }
     if (legacy && !deferred) {
       memcpy(legacyCommand, rx, rxSize); legacySize = rxSize; pendingLegacy = Legacy::command;
     }
@@ -383,19 +452,25 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     sockaddr_in address = {};
     address.sin_family = AF_INET; address.sin_port = htons(RRV2_SERVER_PORT);
     if (inet_pton(AF_INET, RRV2_SERVER_IP, &address.sin_addr) != 1) { retryAt = now + 5000; return; }
+    if (!connectBudget()) {
+      diagnostics::record(diagnostics::Detail::policy_rejected, 0, 4);
+      retryAt = now + 2000; return;
+    }
     diagnostics::record(diagnostics::Detail::connect_attempt, 0, 1);
     sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (sock < 0) { diagnostics::record(diagnostics::Detail::socket_error, 3, 8, errno); retryAt = now + 2000; return; }
     if (fcntl(sock, F_SETFL, O_NONBLOCK) < 0) diagnostics::record(diagnostics::Detail::socket_error, 3, 8, errno);
     int one = 1;
     if (setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one)) < 0) diagnostics::record(diagnostics::Detail::socket_error, 3, 8, errno);
-    connectionAt = now;
+    keepalive();
+    connectionAt = millis();
     int status = connect(sock, reinterpret_cast<sockaddr *>(&address), sizeof(address));
     if (status == 0) connected();
     else if (errno == EINPROGRESS) connecting = true;
     else { disconnect(diagnostics::Detail::connect_error, 3, 8, errno); return; }
   }
   if (connecting) {
+    if (uint32_t(millis() - connectionAt) > connectBudgetMs) { disconnect(diagnostics::Detail::connect_timeout, 0, 3); return; }
     fd_set writable; FD_ZERO(&writable); FD_SET(sock, &writable);
     timeval timeout = {};
     const int ready = select(sock + 1, nullptr, &writable, nullptr, &timeout);
@@ -405,23 +480,16 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
       const int result = getsockopt(sock, SOL_SOCKET, SO_ERROR, &error, &size);
       if (result < 0 || error) { disconnect(diagnostics::Detail::connect_error, 3, 8, result < 0 ? errno : error); return; }
       connected();
-    } else if (now - connectionAt > 1000) { disconnect(diagnostics::Detail::connect_timeout, 0, 3); return; }
-    else return;
+    } else return;
   }
+  // Enforce total phase budgets before admitting a late WELCOME or resuming
+  // a previously blocked negotiation. Readable data cannot revive an expiry.
+  if (!sessionDeadlines() || !tickPolicy()) return;
   executeActions();
+  if (!sessionDeadlines()) return;
   if (!actionsPending) receive();
-  if (sock < 0) return;
-  protocol::ProtocolContext ctx;
-  if (!context(ctx)) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return; }
-  const auto update = policy.tick(ctx);
-  if (actionsPending) {
-    // Deadline/close remains reachable during a drain. A second action batch
-    // cannot replace or resume the owned first batch; fail closed on conflict.
-    if (update.mode >= protocol::Mode::closed || update.count || update.used_bytes) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return; }
-    sessionMode = update.mode;
-  } else admit(update);
-  if (sock < 0) return;
-  if (sessionMode == protocol::Mode::legacy && !guard.welcomed && now - connectionAt > 2000) { disconnect(diagnostics::Detail::welcome_timeout, 0, 3); return; }
+  if (!sessionDeadlines()) return;
+  now = millis();
   if (!actionsPending && !deferred && guard.welcomed && now - lastStateAt >= 50) {
     lastStateAt = now;
     uint8_t state[20] = {};
@@ -444,16 +512,22 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
   }
   if (sock < 0) return;
   if (txSize > txSent) {
+    now = millis();
+    // Check even when coalescing suppresses a send; appending frames, ACKs or
+    // socket writability never renew this timer. Only positive send progress does.
+    if (uint32_t(now - sendProgressAt) > fleet_deadlines::send_progress_ms) { disconnect(diagnostics::Detail::send_stall, 0, 3); return; }
     // Coalesce: one TCP segment (one radio frame) per flush period instead of one per packet.
     if (!flushNow && now - lastFlushAt < RRV2_FLEET_FLUSH_MS && txSize - txSent < 1400) return;
     lastFlushAt = now; flushNow = false;
     int n = send(sock, tx + txSent, txSize - txSent, MSG_DONTWAIT);
-    if (n > 0) { protocol::detail::erase(tx + txSent, n); txSent += n; }
+    if (n > 0) { protocol::detail::erase(tx + txSent, n); txSent += n; sendProgressAt = millis(); }
     else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) { disconnect(diagnostics::Detail::send_error, 3, 8, errno); return; }
     if (txSent == txSize) txSent = txSize = 0;
-    else if (now - queuedAt > 1500) disconnect(diagnostics::Detail::send_stall, 0, 3);   // a real stall, not a Wi-Fi hiccup: the host's own timeouts have long fired
     diagnostics::queue(uint32_t(txSize - txSent), diagnosticDroppedFrames);
   }
+  // A send may yield CPU time even though the socket is nonblocking. Recheck
+  // the policy's own negotiation budget before crossing its final drain barrier.
+  if (actionsPending && !tickPolicy()) return;
   executeActions();
 }
 

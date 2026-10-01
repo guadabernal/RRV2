@@ -4,6 +4,20 @@
 #include "protocol/session.h"
 namespace protocol { struct FeatureHooks; struct FeatureEvent; struct Submit; }
 
+// Versioned behavior marker for shared legacy/new deadline characterizations.
+#define RRV2_NETWORK_DEADLINES_VERSION 1
+namespace fleet_deadlines {
+// Millisecond intervals stay below half the uint32_t clock range. Connect and
+// handshake each snapshot the existing validated PolicyConfig connect_timeout_ms
+// when available; handshake starts at TCP success, not at the connect attempt.
+constexpr uint32_t connect_ms = 5000, handshake_ms = 5000;
+constexpr uint32_t send_progress_ms = 5000, peer_silence_ms = 10000;
+// These are network-owned defaults, not projections of JSON write_timeout_ms or
+// transport_idle_ms. Those fields have no native projection yet. Motion leases
+// and command freshness stay entirely with their existing owners.
+}
+
+
 // Hardware callbacks run only from the Arduino loop (except the OTA callback,
 // which also runs from that loop). Networking uses bounded nonblocking sockets.
 // Callbacks: raw PWM drive (DRIVE), wheel-speed drive in counts/s (DRIVE_SPEED),
