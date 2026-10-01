@@ -127,7 +127,7 @@ class ConnectionServer:
                 and not (binding is not None and binding[2]))
 
     @asynccontextmanager
-    async def command_slot(self, s: TransportSession):
+    async def command_slot(self, s: TransportSession, *, command_op=None):
         """FIFO, at most eight admitted/waiting callers per captured connection.
 
         Waiting and admitted operation each have a bounded write budget. An
@@ -379,7 +379,7 @@ class ConnectionServer:
                 link.heartbeat.cancel()
                 await asyncio.gather(link.heartbeat, return_exceptions=True)
 
-    def begin_command(self, s: TransportSession):
+    def begin_command(self, s: TransportSession, *, command_op=None):
         if not s.connected or getattr(s, '_transport_retiring', False) and not self._teardown_writer(s):
             raise ConnectionError("robot disconnected")
         if len(s.pending) >= 8:

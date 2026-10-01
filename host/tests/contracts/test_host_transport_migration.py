@@ -104,7 +104,8 @@ def test_actual_send_enters_slot_before_reservation_and_releases(fleet, outcome)
         entered = asyncio.Event()
         wait = asyncio.Event()
         @asynccontextmanager
-        async def slot(actual):
+        async def slot(actual, *, command_op=None):
+            assert command_op == wire.STOP
             assert actual is s and s.tx_seq == baseline and not s.pending
             events.append('enter')
             entered.set()
@@ -115,10 +116,11 @@ def test_actual_send_enters_slot_before_reservation_and_releases(fleet, outcome)
             finally:
                 events.append('exit')
         begin = fleet.transport.begin_command
-        def reserve(actual):
+        def reserve(actual, *, command_op=None):
+            assert command_op == wire.STOP
             assert events == ['enter']
             events.append('reserve')
-            begin(actual)
+            begin(actual, command_op=command_op)
         async def write(actual, frame):
             assert actual is s and frame.seq == baseline + 1 == s.tx_seq
             assert frame.seq in s.pending

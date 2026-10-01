@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LAN fleet server, capture recorder and waypoint controller (1–4 robots).
+"""LAN fleet server, capture recorder and waypoint controller (1–16 robots).
 
 Run `python host/fleet_server.py --demo` for the native live GUI with two
 simulated TCP robots, or see docs/WIFI_FLEET.md for physical robots.
@@ -13,6 +13,8 @@ from types import MappingProxyType
 from dataclasses import asdict, replace
 from pathlib import Path
 import inspect
+import hashlib
+import weakref
 import re
 import time
 
@@ -32,19 +34,72 @@ from rrv2.navigation import Waypoint, guide, wheel_speeds
 
 from rrv2.storage.recorder import Recorder
 from rrv2.runtime.session import Session
-from rrv2.runtime.services import Services, redact
+from rrv2.runtime.services import Services, redact, consumer_bytes
 from rrv2.runtime.map_queries import bind_queries
 from rrv2.mapping.query import MapInput
+from rrv2.mapping.state import MappingWork
 from rrv2.protocol.types import LegacyIdentity, Identity
 from rrv2.protocol.negotiation import PolicyOptions
 from rrv2.protocol.session import create_policy
 from rrv2.config.snapshot import ConfigSnapshot
 from rrv2.config import runtime as config_runtime
-from rrv2.protocol.types import Code, Error, Ok, freeze_json, uint
+from rrv2.protocol.types import Code, Error, Ok, Submit, freeze_json, uint
 from rrv2.protocol.features import (FeatureHooks, Sample, CommandResult, ConfigResult,
                                     Event, WireReservation, Estimate, Record)
 from rrv2.runtime.paths import ROOT, DEMO_TOKEN
 from rrv2.api.client import ClientAPI, ClientProfile, ClientRobot, MapReader, ServiceEvent
+
+
+class _ConsumerDelivery:
+    """Fixed metadata/weakrefs only; all frame/event/pose bytes stay in the envelope."""
+    __slots__ = ('runtime', 'session', 'owner', 'config', 'had_config', 'epoch',
+                 'generation', 'kind', 'subscription', 'digest', 'armed', 'used')
+
+    def __init__(self, runtime, session, owner, value, generation, subscription):
+        self.runtime, self.session, self.owner = weakref.ref(runtime), weakref.ref(session), weakref.ref(owner)
+        self.had_config = session.config_snapshot is not None
+        self.config = weakref.ref(session.config_snapshot) if self.had_config else None
+        self.epoch = getattr(session, '_consumer_epoch', 0)
+        self.generation, self.kind, self.subscription = generation, value[0], subscription
+        self.digest = hashlib.sha256(value[1]).digest()
+        self.armed = self.used = False
+
+    def current(self):
+        runtime, session, owner = self.runtime(), self.session(), self.owner()
+        if (runtime is None or session is None or owner is None or runtime.closing
+                or runtime._services._closed or not session.connected
+                or runtime.sessions.get(session.key) is not session
+                or getattr(session.writer, 'is_closing', lambda: False)()
+                or getattr(session, '_consumer_epoch', 0) != self.epoch):
+            return False
+        evidence = runtime.transport.connection_generation(session)
+        if type(evidence) is not Ok or type(evidence.value) is not int or evidence.value != self.generation:
+            return False
+        if self.had_config:
+            if self.config() is None or session.config_snapshot is not self.config():
+                return False
+        elif session.config_snapshot is not None:
+            return False
+        return owner is (session.mapping if self.kind == 'mapping' else runtime._services)
+
+    def __call__(self, value):
+        if not self.armed:
+            return Error(Code.BUSY)
+        if self.used or not self.current():
+            return Error(Code.STALE)
+        try:
+            consumer_bytes(value)
+            if value[0] != self.kind or hashlib.sha256(value[1]).digest() != self.digest:
+                return Error(Code.INVALID)
+        except (ValueError, TypeError):
+            return Error(Code.INVALID)
+        self.used = True
+        owner = self.owner()
+        if self.kind == 'mapping':
+            if self.runtime()._legacy_motion_unknown(self.session()):
+                return Error(Code.NOT_READY)
+            return owner.apply_frame(MappingWork(value[1]))
+        return owner.deliver_consumer(value, self.subscription)
 
 
 class FleetServer:
@@ -52,12 +107,13 @@ class FleetServer:
                  capture_dir: Path = ROOT / "data", max_robots: int = 4, *, protocol_options=None):
         if not re.fullmatch(r"[0-9a-fA-F]{32}", token):
             raise ValueError("RRV2_FLEET_TOKEN must be exactly 32 hex characters")
-        if not 1 <= max_robots <= 4:
-            raise ValueError("max_robots must be between 1 and 4")
+        if type(max_robots) is not int or not 1 <= max_robots <= 16:
+            raise ValueError("max_robots must be an integer between 1 and 16")
         if protocol_options is not None and type(protocol_options) is not PolicyOptions:
             raise ValueError('invalid protocol options')
         self._protocol_options = protocol_options
         self._config_publication = False
+        self.consumer_dropped = 0
         self.profiles = profiles or {}
         self.registry = RobotRegistry[Session](max_robots)
         self.recorder = Recorder(capture_dir)
@@ -143,8 +199,8 @@ class FleetServer:
         self.recorder.write(session.key, "event", session_id=session.session_id, text=text)
 
     async def _send(self, s: Session, op: int, left=0, right=0, purpose=""):
-        async with self.transport.command_slot(s):
-            self.transport.begin_command(s)
+        async with self.transport.command_slot(s, command_op=op):
+            self.transport.begin_command(s, command_op=op)
             payload = command_payload(s.profile, op, left, right, self.token)
             packet = wire.Packet(wire.COMMAND, s.robot_id, s.session_id, s.tx_seq, s.uptime_ms, payload)
             s.pending[s.tx_seq] = (op, time.monotonic(), purpose)
@@ -154,6 +210,52 @@ class FleetServer:
                                 uptime_ms=s.uptime_ms, op=op, left=left, right=right,
                                 unit="cps" if op == wire.DRIVE_SPEED else "pwm", lease_ms=300, purpose=purpose)
             await self.transport.write_command(s, packet)
+
+    def _consumer_loss(self):
+        self.consumer_dropped = min(2**64-1, self.consumer_dropped+1)
+        self.events.append('optional consumer delivery rejected')
+
+    def _submit_consumer(self, s, *, topic, received_ns, value, subscription=0):
+        # There is deliberately no queue in this provider. T09b owns bounded
+        # queued+in-flight storage and cooperative owner-loop scheduling.
+        try:
+            consumer_bytes(value)
+            uint(received_ns, 64)
+            evidence = self.transport.connection_generation(s)
+            if type(evidence) is not Ok or type(evidence.value) is not int or not 0 < evidence.value < 2**64:
+                raise ValueError('unavailable captured connection')
+            generation = evidence.value
+            owner = s.mapping if value[0] == 'mapping' else self._services
+            deliver = _ConsumerDelivery(self, s, owner, value, generation, subscription)
+            if not deliver.current():
+                raise ValueError('stale consumer')
+            submit = getattr(self.transport, 'submit_consumer', None)
+            if not callable(submit):
+                raise ValueError('invalid optional consumer port')
+            group = 'mapping:tof' if value[0] == 'mapping' else f'service:{subscription}:{topic}'
+            result = submit(s, topic=group, received_ns=received_ns, value=value, deliver=deliver)
+            if inspect.isawaitable(result):
+                if inspect.iscoroutine(result):
+                    result.close()
+                raise ValueError('asynchronous consumer admission')
+            if type(result) is not Submit or result.accepted and result.reason is not None:
+                raise ValueError('invalid consumer admission')
+            deliver.armed = result.accepted
+            if not result.accepted:
+                self._consumer_loss()
+            return result
+        except Exception:
+            self._consumer_loss()
+            return Submit(False, 0, 1, Code.FAILED)
+
+    def _publish_optional(self, s, topic, data, *, received_ns=None):
+        if getattr(self.transport, 'submit_consumer', None) is None:
+            return self._services.publish(topic, s.key, lambda: data)
+        receipt = time.monotonic_ns() if received_ns is None else received_ns
+        # Transient composition closure is never retained or given to networking.
+        return self._services.publish(topic, s.key, lambda: data, received_ns=receipt,
+            submit=lambda value, ident: self._submit_consumer(s, topic=topic,
+                received_ns=receipt, value=value, subscription=ident))
 
     async def _accept(self, reader, writer):
         await self.transport.accept(reader, writer)
@@ -468,6 +570,10 @@ class FleetServer:
                         sdk_code=event.sdk_code, reset_reason=event.reset_reason,
                         metrics=[dict(id=m.id, value=m.value) for m in event.metrics])
             self.recorder.write(s.key, 'health', session_id=s.session_id, data=data)
+            if getattr(self.transport, 'submit_consumer', None) is not None:
+                result = await self.control.receive_feature(event) if event.category == 5 else Ok(None)
+                self._publish_optional(s, 'health', data, received_ns=event.received_ns)
+                return result
             self._services.publish('health', s.key, lambda: data)
             if event.category == 5:
                 return await self.control.receive_feature(event)
@@ -513,6 +619,7 @@ class FleetServer:
     async def _receive_state(self, s: Session, packet: wire.Packet, now: float):
         if not s.ready and not getattr(s, '_protocol_welcomed', False):
             raise wire.WireError("state before welcome ACK")
+        s._consumer_receipt = (packet.kind, packet.seq, int(now*1e9))
         data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
         self.control.observe_encoders(self._control_handle(s), data, now)
         observe = getattr(s.estimation, 'observe_legacy_state', None)
@@ -544,13 +651,24 @@ class FleetServer:
         if not s.ready or not s.capabilities & wire.TOF_SENSOR:
             raise wire.WireError("unadvertised ToF stream")
         data = wire.unpack_tof(packet.payload)
-        s.mapping.receive_frame(data, packet.uptime_ms, now,
-                                s.odom.previous is not None and not self._legacy_motion_unknown(s))
+        s._consumer_receipt = (packet.kind, packet.seq, int(now*1e9))
+        anchored = s.odom.previous is not None and not self._legacy_motion_unknown(s)
+        admit, apply = getattr(s.mapping, 'admit_frame', None), getattr(s.mapping, 'apply_frame', None)
+        if getattr(self.transport, 'submit_consumer', None) is not None and callable(admit) and callable(apply):
+            result = self._legacy_sync(admit, data, packet.uptime_ms, now, bool(anchored))
+            if type(result) is Ok and type(result.value) is MappingWork:
+                self._submit_consumer(s, topic='tof', received_ns=int(now*1e9),
+                                      value=('mapping', result.value.payload))
+            elif not (type(result) is Ok and result.value is None):
+                self._consumer_loss()  # domain unavailable/rejected, never malformed-peer death
+        else:
+            s.mapping.receive_frame(data, packet.uptime_ms, now, anchored)
         return data
 
     async def _receive_imu(self, s: Session, packet: wire.Packet, now: float):
         if not s.ready or not s.capabilities & wire.IMU_SENSOR:
             raise wire.WireError("unadvertised IMU stream")
+        s._consumer_receipt = (packet.kind, packet.seq, int(now*1e9))
         data = wire.unpack_imu(packet.payload)
         s.estimation.receive_imu(s.profile, data, now)
         return data
@@ -590,7 +708,9 @@ class FleetServer:
 
         topic = {wire.STATE: 'state', wire.TOF: 'tof', wire.IMU: 'imu'}.get(packet.kind)
         if topic:
-            self._services.publish(topic, s.key, lambda: data)
+            receipt = getattr(s, '_consumer_receipt', None)
+            received_ns = receipt[2] if receipt and receipt[:2] == (packet.kind, packet.seq) else None
+            self._publish_optional(s, topic, data, received_ns=received_ns)
 
     def _can_move(self, s: Session):
         return self.control._can_move(self._control_handle(s))
@@ -656,6 +776,9 @@ class FleetServer:
         }
 
         def reset():
+            next_consumer_epoch = getattr(s, '_consumer_epoch', 0)+1
+            if next_consumer_epoch >= 2**64:
+                raise ValueError('consumer epoch exhausted')
             if s.config_snapshot is not None and s.config_snapshot.readiness == 'active':
                 raise ValueError('active configuration reset requires control proof')
             prepare_estimation = getattr(s.estimation, 'prepare_legacy_reset', None)
@@ -690,6 +813,7 @@ class FleetServer:
                 for commit in commits:
                     self._legacy_sync(commit)  # prepared owner commits are synchronous/non-failing
                 s._map_query_generation = object()
+            s._consumer_epoch = next_consumer_epoch
             self._services.publish('reset', s.key, lambda: dict(session_id=s.session_id))
 
         def activate_config(snapshot=None, identity=None):

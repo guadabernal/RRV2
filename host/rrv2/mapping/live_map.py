@@ -168,6 +168,51 @@ class LiveMap:
             self.last_match_ms = ms
             self._match_and_integrate(ms)
 
+    def capture_alignment(self, ms):
+        """Detached legacy-clock bracket evidence; never extrapolate across >250ms.
+
+        This does not establish world alignment or transport/acquisition age.
+        The compatibility odom_at method intentionally retains its old clamping.
+        """
+        if type(ms) not in (int, float) or not math.isfinite(ms) or len(self.poses) < 2:
+            return None
+        poses = tuple(self.poses)  # existing600-entry bound
+        if any(not all(math.isfinite(v) for v in p) for p in poses):
+            return None
+        if any(b[0] <= a[0] for a, b in zip(poses, poses[1:])):
+            return None
+        for left, right in zip(poses, poses[1:]):
+            if left[0] <= ms <= right[0]:
+                dt = right[0]-left[0]
+                if dt > 250:
+                    return None
+                pose = self.odom_at(ms)  # now proven within a genuine bracket
+                turn = abs(math.atan2(math.sin(right[3]-left[3]), math.cos(right[3]-left[3])))
+                return pose, turn/(dt/1000) <= self.cfg.match_max_turn_rate
+        return None
+
+    def add_captured_frame(self, frame, odom, acquired_ms, steady):
+        """Owner-validated deferred work: no current-history/pose lookup."""
+        if self.geometry is None:
+            points = frame_points(frame, self.cfg)
+        else:
+            try:
+                points = self.geometry.project(frame)
+            except ValueError:
+                self.projection_rejected += 1
+                return
+            if not points:
+                return
+        if points is None:
+            return
+        self.frames += 1
+        self.pending[frame["sensor"]] = (odom, points)
+        if not self.cfg.match:
+            self._integrate_pending()
+        elif self.last_match_ms is None or acquired_ms-self.last_match_ms >= self.cfg.match_every_ms:
+            self.last_match_ms = acquired_ms
+            self._match_and_integrate(acquired_ms, steady=steady)
+
     def add_projected_frame(self, sensor, points, odom, acquired_ms):
         """Typed adapter: caller has proven bounded acquisition-time alignment."""
         if not points:
@@ -209,7 +254,7 @@ class LiveMap:
         c, s = math.cos(th), math.sin(th)
         return c * x - s * y + tx, s * x + c * y + ty, heading + th
 
-    def _match_and_integrate(self, ms: float):
+    def _match_and_integrate(self, ms: float, *, steady=None):
         if not self.pending:
             return
         cfg = self.cfg
@@ -217,8 +262,10 @@ class LiveMap:
         centre = self._apply(self.corr, *next(iter(self.pending.values()))[0])
         can_accept = self.last_accept_ms is None or ms - self.last_accept_ms >= cfg.match_accept_every_ms
         corrected = False
-        steady = True
-        if len(self.poses) >= 2:
+        captured_steady = steady
+        if steady is None:
+            steady = True
+        if captured_steady is None and len(self.poses) >= 2:
             (t0, _, _, h0), (t1, _, _, h1) = self.poses[-2], self.poses[-1]
             dt = max(1e-3, (t1 - t0) / 1000)
             steady = abs(math.atan2(math.sin(h1 - h0), math.cos(h1 - h0))) / dt <= cfg.match_max_turn_rate
