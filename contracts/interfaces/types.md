@@ -116,7 +116,9 @@ calibration revision and hash. The native by-value `protocol::Grant` in types.h
 uses the same fixed widths and `valid` checks. These checks are structural: no
 clock, connection liveness, safety or authority is inferred by construction.
 `ResetBarrier(id:U64,old_revision:Revision)` requires a nonzero ID; old revision
-may be unconfigured. It contains no stopped proof (see control.md/estimation.md).
+may be unconfigured. Native `protocol::ResetBarrier` uses the same fixed-width
+ID/Revision fields and nonzero-ID validation. It contains no stopped proof
+(see control.md/estimation.md).
 
 Frozen Python `Record` lives in `rrv2.protocol.features`, with the storage.md
 fields. Identity must exactly equal Stamp.identity; revision must exactly equal

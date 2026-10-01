@@ -56,6 +56,11 @@ inline bool valid(const IdentityValue &v) {
 }
 struct Revision { uint32_t config_epoch, calibration_revision; Hash active_hash; };
 // Inert value; no current connection, freshness or permission is inferred.
+// Structural reset identifier only; current stopped proof belongs to control.
+// Revision's fixed-width fields permit the all-zero unconfigured revision.
+struct ResetBarrier { uint64_t id; Revision old_revision; };
+inline bool valid(const ResetBarrier &value) { return value.id != 0; }
+
 struct Grant { Identity identity; uint64_t owner_id, epoch, expires_us; Revision revision; };
 inline bool valid(const Grant &v) {
   bool hash = false; for (uint8_t byte : v.revision.active_hash.bytes) hash = hash || byte;

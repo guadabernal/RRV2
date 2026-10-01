@@ -3,6 +3,10 @@
 #include <initializer_list>
 using namespace protocol;
 int main(){
+ ResetBarrier barrier={1,{0,0,{}}};assert(valid(barrier));
+ barrier.id=0;assert(!valid(barrier));barrier.id=UINT64_MAX;
+ barrier.old_revision={UINT32_MAX,UINT32_MAX,{}};assert(valid(barrier));
+ barrier.old_revision.active_hash.bytes[31]=255;assert(valid(barrier));
  Revision revision={1,2,{}};revision.active_hash.bytes[0]=3;
  Grant grant={{1,99,10},1,UINT64_MAX,UINT64_MAX,revision};assert(valid(grant));
  auto v=grant;v.identity.boot_id=0;assert(!valid(v));

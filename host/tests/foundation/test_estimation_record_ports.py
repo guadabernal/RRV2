@@ -29,6 +29,7 @@ def test_reset_barrier_and_record_are_structural_immutable_values():
     for value in (0,-1,True,2**64):
         with pytest.raises(ValueError):ResetBarrier(value,barrier.old_revision)
     with pytest.raises(ValueError):ResetBarrier(1,None)
+    assert ResetBarrier(2**64-1,Revision(2**32-1,2**32-1,bytes([255])*32)).id==2**64-1
     value=record()
     assert value.payload==b'{"redacted":true}'
     with pytest.raises(FrozenInstanceError):value.reset_epoch=5
