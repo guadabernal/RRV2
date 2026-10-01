@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+namespace protocol { struct FeatureHooks; struct FeatureEvent; struct Submit; }
 
 // Hardware callbacks run only from the Arduino loop (except the OTA callback,
 // which also runs from that loop). Networking uses bounded nonblocking sockets.
@@ -10,6 +11,11 @@ struct FleetSpeedConfig { int8_t motorSign[2], encSign[2]; float kff, kp, ki; ui
 void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
                 void (*driveSpeed)(int16_t, int16_t, uint16_t) = nullptr,
                 void (*configure)(const FleetSpeedConfig &) = nullptr);
+// Hooks borrow only during synchronous calls and live for the application lifetime.
+void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
+                void (*driveSpeed)(int16_t, int16_t, uint16_t),
+                void (*configure)(const FleetSpeedConfig &), const protocol::FeatureHooks &);
+protocol::Submit fleetEmitFeature(const protocol::FeatureEvent &);
 void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
                bool sensorOnline, bool streaming, uint32_t tofSeq);
 // TOF packet payload = [sensor index 0..2][legacy v1 ranging payload].

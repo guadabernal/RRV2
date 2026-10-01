@@ -5,6 +5,7 @@
 #include "board_config.h"
 #include "fleet_network.h"
 #include "control/motors.h"
+#include "control/service.h"
 #include "sensors/service.h"
 #include "estimation/service.h"
 #include "navigation/service.h"
@@ -12,6 +13,19 @@
 #include "protocol/usb.h"
 
 namespace app {
+static protocol::Result captureState(protocol::StateSample &out) {
+  return {control::captureState(out) ? protocol::Code::ok : protocol::Code::unsupported};
+}
+static protocol::FeatureHooks featureHooks() {
+  protocol::FeatureHooks hooks;
+  hooks.control = control::dispatchFeature;
+  hooks.navigation = navigation::dispatchFeature;
+  hooks.read_revision = control::readRevision;
+  hooks.read_config = control::readPolicyConfig;
+  hooks.capture_state = captureState;
+  hooks.sample_stamp = sensors::sampleStamp;
+  return hooks;
+}
 void setup() {
   control::createMotorMutex();
   usb::initializeLed();  // RRV2: always false (no LED hardware)
@@ -19,7 +33,9 @@ void setup() {
 
   Serial.begin(921600);
   Serial.setTxTimeoutMs(10);
-  fleetBegin(control::driveBoth, control::stopAllMotors, control::driveSpeed, control::configureSpeed);
+  control::bindFeatureEmitter(fleetEmitFeature);
+  navigation::bindFeatureEmitter(fleetEmitFeature);
+  fleetBegin(control::driveBoth, control::stopAllMotors, control::driveSpeed, control::configureSpeed, featureHooks());
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 3000) delay(10);  // native CDC: wait briefly for the host, never forever
 

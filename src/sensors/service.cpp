@@ -504,3 +504,7 @@ uint32_t busHz() { return i2cHz; }
 uint32_t sequence() { return seqNum; }
 const imu::Sample &lastImu() { return imuLast; }
 }  // namespace sensors
+
+namespace sensors {
+bool sampleStamp(uint8_t, uint8_t, uint32_t, protocol::SampleStamp &) { return false; }
+}

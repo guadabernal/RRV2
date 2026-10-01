@@ -1,4 +1,5 @@
 #pragma once
+namespace protocol { struct SampleStamp; }
 #include "sensors/tof_multi.h"
 #include "sensors/imu_bno085.h"
 
@@ -34,6 +35,7 @@ struct Hooks {
   void (*usbFrame)(const uint8_t *, size_t);
   void (*frameLed)(uint8_t &state, uint8_t &transition);
 };
+bool sampleStamp(uint8_t kind, uint8_t sensor, uint32_t seq, protocol::SampleStamp &);
 void bind(const Hooks &hooks);
 void begin();
 void serviceTofBringUp();
