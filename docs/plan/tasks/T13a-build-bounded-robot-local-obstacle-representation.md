@@ -1,6 +1,6 @@
 # T13a – Build bounded robot-local obstacle representation
 
-Status: todo | Lane: mapping | Branch: task/T13a
+Status: ready | Lane: mapping | Branch: task/T13a
 Depends on: T12b, T11b
 Original task: 13
 

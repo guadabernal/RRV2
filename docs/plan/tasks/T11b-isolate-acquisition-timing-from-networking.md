@@ -1,6 +1,6 @@
 # T11b – Isolate acquisition timing from networking
 
-Status: review | Lane: control | Branch: task/T11b
+Status: done | Lane: control | Branch: task/T11b
 Depends on: T11a
 Original task: 11
 
@@ -205,3 +205,13 @@ Provider resolved at accepted main merge `8fd0d4411345293d59f20d7f38c4263f7ae026
 - Next: Integrator independently review, rebase and gate this retained branch before merge. No unresolved request or known author blocker; do not treat author checks as integration acceptance.
 - Gotchas: Preserve the truthful unavailable calibration/Stamp and physical-evidence limits above. Existing Q013 and hardware validation remain outside this tooling completion; no new task/card was created.
 - Branch state: source `c63d9782b354db35de4c47b865be70cc28ac59c8`; final review SHA reported separately after committing these documentation-only results. Full pytest, firmware builds, opt-in builds and coordination processes all exited successfully. Final ownership/diff/clean-tree check follows commit; no author processes remain. Author explicitly QUIESCENT at final handoff, with no further commands or amendments until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `159a0c02da29117ee8ba2339b7d7d8a27b33c4d4`; tested main `7331c023ba660f62eb9c787085fda1104b2853e3`; merge `9983387c18b075d7ca2a87643ece4198fd1da29c`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T11b.json`. Physical evidence remains pending where applicable.
+
+### Independent final gate
+
+Root gate41434:2312 passed,16 warnings391.60s; all12 firmware environments and ownership12 passed with stable clean refs. All12 submitted paths byte-identical after rebase from author6dac48e. Additional actual Plus rrv2 mode1 and CAM rrv2_cam mode2 passed7.33s/7.26s; provenance in integration/T11b-opt-in.json. No submitted correction quota used. Q013 configured acquisition/control-stopped proof and all physical evidence remain pending; explorer activation is T11c.
