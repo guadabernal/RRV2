@@ -245,7 +245,7 @@ class MappingState:
         context = (refs, settings, (current.n, current.origin) if current else ())
         previous = getattr(self, '_deferred_context', None)
         same = (previous is not None and all(
-                    (old is None and new is None) or (old is not None and old() is new)
+                    (old is None and new is None) or (old is not None and new is not None and old() is new)
                     for old, new in zip(previous[0], objects)) and context[1:] == previous[1:])
         if not same:
             generation = getattr(self, '_deferred_generation', 0)

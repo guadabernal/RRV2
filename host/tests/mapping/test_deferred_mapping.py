@@ -168,3 +168,15 @@ def test_captured_turn_classification_does_not_read_latest_history():
     value.map._match_and_integrate=lambda at,*,steady:seen.append((at,steady))
     assert value.apply_frame(work)==Ok(None)
     assert seen==[(100,True)]
+
+
+def test_collected_calibrated_geometry_removal_never_falls_back_to_legacy():
+    import gc
+    import weakref
+    value=owner(True)
+    work=value.admit_frame(frame(zone=36),100,1,True).value
+    old=weakref.ref(value.map.geometry)
+    value.map.geometry=None;gc.collect()
+    assert old() is None
+    assert value.apply_frame(work)==Error(Code.STALE)
+    assert value.map.frames==value.map.rays==0 and not value.map.pending
