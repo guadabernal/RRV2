@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D224; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
+35 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a, T21d, T20b, T21e, T20c, T16a, T12b and T05a. T21d supplemental M1 is also independently accepted. Canonical decisions through D225; QUESTIONS Q001–Q012. All accepted source/gate/main/merge provenance is in cards and docs/plan/integration/*.json. Completed trees are removed and leases released; branches retained.
 
 Foundation sequence: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T21a→T02h→T02i→T02j→T02k→T02l→T02m→T02g. SOURCE-MAP and PHASE0-REPORT retain boundary evidence.
 
@@ -99,3 +99,8 @@ T05a final REVIEW/QUIESCENT83956c575e533773066f30904dc47c1f67684f2d, source97422
 ### M3 implementation review checkpoint
 
 Root approved public snapshot unknown-displacement clarification in D224/main9be2d83881742b5cbf643d44d3211f598f2eb498; no path/metadata expansion. Active author records resolution in own card. Early read-only reset review sent: recheck stopped evidence/current after both preparations, preserve captured need for restoration, reject async callable commit objects before either commit. These are author-development comments, not submitted-gate failures. No root integration gate running. T12b M1 remains unassigned until independent M3 acceptance; its exact temporary control paths already authoritative on main.
+
+
+### M3 boundary fixture amendment
+
+Author checkpoint5b9f27b7a7f632fd040ed9c44db4b7d3c3a394b5, implementationb066ddafa51807eb82dd6f39b655c91b13864f10, QUIESCENT:1743pass/1metadatafail, all12/coord30/ownership15 passed. Main now preserves full card/inbox checkpoint and approves exact REQ-T21d-M3-2 ownership characterization in test_phase0_boundaries.py. Need rebase retained provider preserving all product/tests, resolve doc-only conflicts from complete main checkpoint+approval, then resume author for exact fixture+full gates. No independent submitted gate yet; no quota consumed.
