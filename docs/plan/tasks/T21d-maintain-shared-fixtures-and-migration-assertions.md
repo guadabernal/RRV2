@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b
 Original task: 21
 
@@ -501,10 +501,24 @@ T08b BLOCKED/QUIESCENTc690460 pending this accepted provider. T11b remains block
 
 Accepted merge `230ec364523f0816a40a5f973f86c886813d03d3`; source `ae63fe22ee2f57e7afc08dd88df45433591c1fbb`; tested main `413efb3fcf2f935600bb4b89fda3bef104c2f519`. Independent exact2158 tests/16warnings340.43s, all12 firmware builds, ownership11 and clean stable refs. Actual Plusmode1/CAMmode2 builds7.32s/7.21s passed on the same source/main. Clean rebase preserved all11 submitted files byte-identical author6663b164685132dbda0a653c34a49ec937e053d6. Prior M7 gate and M1 opt-in proofs archived; current T21d.json and T21d-opt-in.json are M8. No submitted correction quota consumed. REQ-T08b-2 and REQ-T11b-1/-2 provider work resolved; actual consumer acceptance remains required. Physical evidence and Q013 configured acquisition proof remain pending.
 
-## Supplemental M9 — existing IMURST SDK collaborators (assigned)
+## Supplemental M9 — existing IMURST SDK collaborators (review)
 
 Resolve exact REQ-T11b-4 from authoritative T11b card/checkpoint328945508090437dae6b577c5f88950217a3c219. T11b blocked/quiescent; T08b may continue in disjoint network files. Initial/M1–M8 remain done. This is a narrow existing-card fixture correction, no new card or production behavior.
 
 Exact scope: host/tests/foundation/test_sensor_extraction.py only additive HARNESS imu::hold(int) and imu::intLevel() collaborators plus minimal observable fake state; host/tests/contracts/test_acquisition_provider.py only independent compile/link/public-signature/call tests for these methods; own card/inbox. No other historical Owns path is granted.
 
 Mandatory acceptance: match existing public header signatures, record hold0/1/-1 observably and return configurable deterministic INT level default1 without GPIO/reset/task/sample/time effects. No generic worker-only restriction: legacy callers remain valid; actual bus ownership is consumer acceptance. Preserve source lists and every existing byte/topology/power/demand/recovery assertion. Provider must pass independently on accepted main, with no unmerged sensor source or fabricated acquisition proof. Run focused tests, exact full host/all12/coordination/ownership; commit complete handoff and explicit no-process QUIESCENCE. Actual T11b IMURST/readback/thread behavior remains unvalidated until that card's acceptance.
+
+### M9 serialized startup
+
+Root reattached fullymerged retained task/T21d and fast-forwarded to main `c28ab2ab50bb4e87eb95a6215bfd344e38cffc25`; contracts lease reserved. Exact two fixture paths+card/inbox only; historical broad Owns is not a grant. T11b quiescent, T08b disjoint. No implementation in this startup.
+
+### M9 final author handoff
+
+- Done: Added only the two existing public IMU collaborators and one configurable observation variable to the shared sensor HARNESS. `hold(int)` records exact hold:0/hold:1/hold:-1 events; `intLevel()` returns configurable default1. Independent actual-header signature/link tests exercise both direct main-loop and parked fake-task callers, checking unchanged sample/time/task/queue/critical-section state. No source lists, prior assertions, production code or unmerged consumer source changed. Root read-only source review found no remaining blocker.
+- Done: Fresh isolated CPython3.12.13/project setup via `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups` succeeded (`/tmp/T21d-M9-setup.log`); Nodev26.5.0. Focused acquisition-provider plus sensor-extraction tests: **79 passed24.31s** (`/tmp/T21d-M9-focused.log`). Exact `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`: **2160 passed,16 warnings in367.53s**, exit0 (`/tmp/T21d-M9-pytest.log`). All evidence is on implementation60ce39514ebe0e64f048f791073c84100877155a; final changes are own card/inbox only.
+- Done: Confirmed private include/robot_local.h absent without reading/copying secrets. Exact prescribed non-operational SSID/token/OTA flags built all12 environments successfully76.312s (`/tmp/T21d-M9-builds.log`): rrv2,rrv2_wt901,rrv2_cam,rrv2_cam_nocam, their four OTA variants, bringup,conntest,tofinit,camtest. No upload/hardware or new opt-in proof required/claimed for this fixture-only correction.
+- Done: Coordination unittest **30 passed31.979s** (`/tmp/T21d-M9-coordination.log`); ownership4 paths and diff whitespace passed (`/tmp/T21d-M9-ownership.log`, `/tmp/T21d-M9-diff.log`). Task-local plan validator reports only `Done task has unfinished dependency: T05a` from supplemental T21d status (`/tmp/T21d-M9-plan.log`), not represented as a local pass; integrator validates synchronized statuses on main. Final ownership/diff checks repeated after this handoff edit.
+- Next: Integrator review/rebase/independent fullhost/all12/ownership gate, merge if accepted, then resolve T11b REQ-T11b-4 with accepted provider SHA and resume its actual implementation. No outstanding author request or skipped required product check.
+- Gotchas: These inert collaborators do not reset hardware, impose worker-only calling rules, or prove real IMURST/readback/GPIO/driver ownership. Actual T11b acceptance remains pending; all physical evidence remains unclaimed. Original and M1–M8 accepted behavior stays unchanged. All author setup/test/build/coordination processes have exited.
+- Branch state: `/Users/gbernal/dev/RRV2-T21d`, `task/T21d`; base main `c28ab2ab50bb4e87eb95a6215bfd344e38cffc25`; root startup `3ac89082259a13a3f1604cb0217b2029dca7c721`; last implementation `60ce39514ebe0e64f048f791073c84100877155a`. This final own-card/inbox commit contains all intended remaining changes; no intended dirty/untracked files or active author processes remain. **M9 REVIEW / QUIESCENT** after final commit. No further commands, amendments or edits until reassigned.

@@ -248,6 +248,7 @@ TwoWire Wire(0), Wire1(1);
 void (*taskFn)(void *) = nullptr;
 bool demand = false, updating = false, owns = false, imuOnline = false;
 bool discover = true;
+int imuIntLevel = 1;  // configurable INT observation; no GPIO or reset effect
 int mask = 7, banners = 0, assignments = 0;
 uint32_t assignedTimeout = 0;
 tofm::Fleet *fleet = nullptr;
@@ -274,6 +275,8 @@ Result assignAll(Fleet &f, Print &, uint32_t timeout, bool continued) {
 }
 }
 namespace imu {
+void hold(int level) { events.push_back("hold:"+std::to_string(level)); }
+int intLevel() { return imuIntLevel; }
 bool begin(uint16_t rate) { assert(rate == 10); return true; }
 bool online() { return imuOnline; }
 void setRate(uint16_t rate) { events.push_back("rate:"+std::to_string(rate)); }
