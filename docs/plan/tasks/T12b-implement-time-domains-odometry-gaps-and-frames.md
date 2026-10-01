@@ -1,6 +1,6 @@
 # T12b – Implement time domains odometry gaps and frames
 
-Status: blocked | Lane: mapping | Branch: task/T12b
+Status: ready | Lane: mapping | Branch: task/T12b
 Depends on: T12a, T21b, T21d
 Original task: 12
 
@@ -86,3 +86,7 @@ Session boundary:
 - Gotchas: The legacy reset callback is not a proven stopped barrier. Never mint ResetBarrier or fake boot/acquisition metadata in runtime/estimator; absence of proof must fail before any epoch/pose/map mutation. Keep prior legacy behavior assertions and configured T12a geometry binding. No-sample snapshot is None, not synthetic identity. T20b remains QUIESCENT at `d58d57ff0fac831eb6dbab56678e36020ca3fb31`; camera has priority on provider resolution. No hardware/private configuration access.
 - Checks: Fresh isolated `uv venv --python 3.12 host/.venv` uses Python3.12.13; `uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt` completed. No implementation tests/full suite/build matrix run or claimed passed in this investigation-only checkpoint.
 - Branch state: `task/T12b`, `/Users/gbernal/dev/RRV2-T12b`, base main `7aaa755ed2d0f94414d81553036d8377c22fbf86`, startup `36a5142`. Initial request `d96d221` followed by the narrowed request/handoff commit changes only the owned card and inbox. No implementation commit yet; clean after commit, no running task-owned processes. **QUIESCENT**, blocked on REQ-T12b-1 and explicit integrator resume.
+
+## Integrator provider resolution
+
+REQ-T12b-1 resolved by independently accepted T21d merge `65a9718cbc29fd110d01ffa2d062f8aed0f48138`. Shared values, real caller provider tests and contracts are on main. Existing retained task/T12b worktree awaits an available worker; ready for explicit resumption, do not create another tree. Conservative connection discontinuity/no carry hook remains required.

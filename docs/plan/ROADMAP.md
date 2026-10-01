@@ -280,18 +280,18 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T04a | contracts | done | `task/T04a` | T03b |
 | T21b | contracts | done | `task/T21b` | T04a, T06b |
 | T21c | contracts | done | `task/T21c` | T21b |
-| T21d | contracts | review | `task/T21d` | T21c |
+| T21d | contracts | done | `task/T21d` | T21c |
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
-| T07b | network | todo | `task/T07b` | T07a, T21d |
+| T07b | network | ready | `task/T07b` | T07a, T21d |
 | T08a | network | todo | `task/T08a` | T07b |
 | T08b | network | todo | `task/T08b` | T08a |
 | T09a | network | todo | `task/T09a` | T08b |
 | T09b | network | todo | `task/T09b` | T09a |
 | T10a | network | todo | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
-| T05a | control | blocked | `task/T05a` | T04b, T21b, T21d |
+| T05a | control | in-progress | `task/T05a` | T04b, T21b, T21d |
 | T05b | control | todo | `task/T05b` | T05a |
 | T11a | control | todo | `task/T11a` | T05b |
 | T11b | control | todo | `task/T11b` | T11a |
@@ -302,7 +302,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T18d | control | todo | `task/T18d` | T18c |
 | T18e | control | todo | `task/T18e` | T18d |
 | T12a | mapping | done | `task/T12a` | T02g, T03b |
-| T12b | mapping | blocked | `task/T12b` | T12a, T21b, T21d |
+| T12b | mapping | ready | `task/T12b` | T12a, T21b, T21d |
 | T13a | mapping | todo | `task/T13a` | T12b, T11b |
 | T13b | mapping | todo | `task/T13b` | T13a |
 | T14a | mapping | todo | `task/T14a` | T15b |

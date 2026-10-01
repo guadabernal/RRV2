@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, QUESTIONS.md, DECISIONS.md and activ
 
 ## Accepted state
 
-28 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c and T07a. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D162; questions Q001–Q010.
+29 of 67 cards are done: all 16 foundation cards plus T03b, T04a, T06a, T06b, T19a, T19b, T21b, T20a, T04b, T12a, T21c, T07a and T21d. Each passed independent acceptance review, rebase, full host suite, all 12 firmware builds and ownership before merge. Accepted trees are removed, leases released, branches retained. Canonical decisions through D170; questions Q001–Q011.
 
 Recent accepted proofs:
 
@@ -17,7 +17,7 @@ Foundation completed: T01a→T02a→T02b→T02c→T02d→T02e→T02f→T03a→T2
 
 ## Immediate continuation
 
-Latest queue snapshot after interruption recovery: T21c merged, tree removed and lease released. Main dispatch is d6f6bee after provider amendment4e8483a. No integration gate is currently running. Coordination unit tests session5266 was started; poll if still active. Accepted count27, canonical decisions through D162.
+Latest queue snapshot after interruption recovery: T21c merged, tree removed and lease released. Main dispatch is d6f6bee after provider amendment4e8483a. No integration gate is currently running. Coordination unit tests session5266 was started; poll if still active. Accepted count27, canonical decisions through D170.
 
 | Worker | Current task | Exact state |
 |---|---|---|
@@ -67,3 +67,7 @@ Exact pytest/dummy flags/twelve environments in AGENTS. Fresh isolated Python3.1
 ## Latest queue update
 
 T07a accepted source4b477d1c912325e481f43e08f2a7349da9b3f21a/base307726f98da4fcb313e3c2361a3f8248f13b2145; mergeb4c244e2979a8910111a8d7478812f9acf6df378. Independent1223tests/16warnings151.49s/all12/ownership9 pass; proof T07a.json. Root session87728 complete. Remove/release tree next. T21d full author checks finishing; root code/docs reviewed including scoped assigned cancellation and native ResetBarrier. T20b91 focused pass, full gates running. T12b remains95b09a4 blocked. Coordination30 passed17.931s (session5266 done).
+
+## Latest integration and dispatch (authoritative over older snapshots)
+
+T21d accepted source d5e070fb05fdb19be7b192d24bd1a564ca72ffcd/base2430c7c01dbb883954e8261741b3c1f0bfd92b78, merge65a9718cbc29fd110d01ffa2d062f8aed0f48138:1257tests/16warnings152.17s,all12/ownership22 and independent Plusmode1/CAMmode2 builds passed. Proofs T21d.json/T21d-opt-in.json; root sessions77247/23657 complete. Next remove/release T21d and rebase/resume retained T05a with task_worker_t06a. T12b provider request resolved, retained tree95b09a4 ready for later worker (no recreation). T07b ready; prioritize it for next available worker. task_worker_t03b now ACTIVE T21e in helper-created tree from749b13b, main dispatch18c8550; network fault simulator supports resilience priority while provider was pending. task_worker_t19a ACTIVE T20b;91 focused checks pass, author full suite caught domain→client import (not submitted review); it is fixing locally by hosting server/page in camera and keeping separate optional browser client. No shared assertion waiver. Q011 records optional legacy cancellation cleanup; new assigned path is robust and omitted path preserved.

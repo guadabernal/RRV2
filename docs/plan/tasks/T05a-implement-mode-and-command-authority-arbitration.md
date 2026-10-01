@@ -1,6 +1,6 @@
 # T05a – Implement mode and command authority arbitration
 
-Status: blocked | Lane: control | Branch: task/T05a
+Status: in-progress | Lane: control | Branch: task/T05a
 Depends on: T04b, T21b, T21d
 Original task: 5
 
@@ -104,3 +104,7 @@ Session boundary:
 - Gotchas: the existing AUTHORITY payload does not contain a mode; do not invent extra bits or claim local autonomy. Bit2 currently lacks its grant-delivery HEALTH dependency. The sender's current RequestMeta.command_seq is a placeholder and must never be guessed as wire identity. Native config remains fail-closed; raw PWM is not a fallback for rejected active config. No hardware operation, secret access, environment copying, merges or pushes.
 - Branch state: `/Users/gbernal/dev/RRV2-T05a`, `task/T05a`; base main `82d463eabe91ad19c9abae039365ca39b7d7c1ab`; helper start `d458ec5`; no implementation commit yet. This checkpoint changes only own card and decision inbox. After commit, clean tree/no intended untracked files/no running sessions; author explicitly **QUIESCENT** for exact amendments. Outstanding REQ-T05a-1/-2 unresolved. No full suite/build pass claimed for an unimplemented card.
 - Checks: `/Users/gbernal/.local/bin/uv venv --python 3.12 host/.venv` and `uv pip install --python host/.venv/bin/python -r host/requirements.txt -r host/requirements-fleet.txt` passed. Audit is read-only apart from these owned coordination notes; ownership/diff checks recorded in final checkpoint report. Full author gates deferred until implementation, never waived.
+
+## Integrator provider resolution
+
+REQ-T05a-1 resolved by independently accepted T21d merge `65a9718cbc29fd110d01ffa2d062f8aed0f48138`. Shared values, real caller provider tests and contracts are on main. REQ-T05a-2 exact test source-link grant resolved main43b38c6. Resume existing retained branch after integrator rebase; control owns actual authority and trusted barrier proof.

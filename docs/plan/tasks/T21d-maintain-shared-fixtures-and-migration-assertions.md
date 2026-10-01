@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c
 Original task: 21
 
@@ -93,3 +93,9 @@ Session boundary:
 - Confirmed `include/robot_local.h` absent. All twelve AGENTS environments passed with `RRV2_OTA_PASSWORD=rrv2-build-check-only` and exact dummy `PLATFORMIO_BUILD_FLAGS` from AGENTS: `pio run -e rrv2 -e rrv2_wt901 -e rrv2_cam -e rrv2_cam_nocam -e rrv2_ota -e rrv2_wt901_ota -e rrv2_cam_ota -e rrv2_cam_nocam_ota -e bringup -e conntest -e tofinit -e camtest`. Initial run12 succeeded107.875s; final native-source rebuild12 succeeded74.156s at `/tmp/rrv2-t21d-pio-final.log`. No upload. Real production opt-in builds with same dummy flags plus `-DRRV2_PROTOCOL_MODE=1` for `rrv2` and `-DRRV2_PROTOCOL_MODE=2` for `rrv2_cam` passed; final-source rechecks passed (Plusmode1 in7.437s, CAMmode2 in7.660s); logs `/tmp/rrv2-t21d-pio-plus-mode1-final.log` and `/tmp/rrv2-t21d-pio-cam-mode2-final.log`.
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`:30 passed. `PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/validate-plan.py`: only expected `ROADMAP/card metadata mismatch: T21d` (branch-local review ahead of unsynchronized ROADMAP). No other validation error.
 - `scripts/agent/check-ownership.sh T21d`:22 paths within main Owns, base4e8483a. `git diff 4e8483aa6265d93ff9076876d181425be50a860a --check`: passed. All task test/build sessions exited; author is QUIESCENT for integration.
+
+## Integrator acceptance
+
+- Accepted source `d5e070fb05fdb19be7b192d24bd1a564ca72ffcd`; tested main `2430c7c01dbb883954e8261741b3c1f0bfd92b78`; merge `65a9718cbc29fd110d01ffa2d062f8aed0f48138`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
