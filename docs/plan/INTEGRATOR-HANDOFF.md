@@ -154,3 +154,7 @@ T21d M9 worker_t03b ACTIVE at ../RRV2-T21d task/T21d, basec28ab2ab50bb4e87eb95a6
 ## M9 submitted review
 
 Author ed042751cb32519ee5808ed40374b01b52d195a4 REVIEW/QUIESCENT, source60ce39514ebe0e64f048f791073c84100877155a.2160host/16warnings367.53s/all12/coordination30/ownership4, no remaining source-review blocker; exact two fixtures+card/inbox. Rebase then independent gate on fixed main through merge. T08b source77e2196 ACTIVE finalchecks but root identified candidate stopped_at must use original received_ns, not time after awaitedpolicy; fix/test requested beforefinalsubmission. T11b remains3289455 blocked/quiescent; temporary read-only T08b reviewer finished/noedits/no processes. No independent failurequota.
+
+## T11b resumed after M9 acceptance
+
+M9 acceptance755385bb3c5a651d6c7bd170c6471eda5802cf74 committed, T21d tree removed/contractslease released/branch retained. T11b rebased to46d2de1fac173fa81e16a5e69905fd1f025f7f9c on that acceptance; one inspected card-only conflict retained fullmaincard+REQ4resolution. All8 product/test/inbox files byte-identical3289455, ownership8clean. worker_t19a explicitly resumed actualT11b viafollowup; no startup repetition. T08b authorfinalrun onaa2afdff active; no rootgate. Contracts worker idle for exactrequests.
