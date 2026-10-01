@@ -186,6 +186,24 @@ def test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims():
                     dependencies = re.search(r'^Depends on: (.*)$', successor, re.MULTILINE)
                     assert dependencies and "T21d" in dependencies.group(1).split(", ")
                     expected = "contracts"
+                # REQ-T21d-M14-1: only the serialized deferred-mapping boundary.
+                elif (path.name == "T21d-maintain-shared-fixtures-and-migration-assertions.md"
+                        and lane == "contracts" and owned in (
+                            "host/rrv2/mapping/state.py", "host/rrv2/mapping/live_map.py")):
+                    assert len(list(path.parent.glob("T21d-*.md"))) == 1
+                    dependencies = re.search(r'^Depends on: (.*)$', text, re.MULTILINE)
+                    assert dependencies and "T12a" in dependencies.group(1).split(", ")
+                    for task, status, predecessor in (("T12a", "done", None),
+                                                       ("T12b", "[a-z-]+", "T21d")):
+                        cards = list(path.parent.glob(task + "-*.md"))
+                        assert len(cards) == 1
+                        related = cards[0].read_text()
+                        assert re.search(r'^Status: ' + status + r' \| Lane: mapping \|',
+                                         related, re.MULTILINE)
+                        if predecessor:
+                            dependencies = re.search(r'^Depends on: (.*)$', related, re.MULTILINE)
+                            assert dependencies and predecessor in dependencies.group(1).split(", ")
+                    expected = "contracts"
                 # REQ-T21d-M3-2: three exact legacy-quality control ports, with
                 # completed prior owner and the entire approved serialization.
                 elif (path.name == "T12b-implement-time-domains-odometry-gaps-and-frames.md"
@@ -354,3 +372,42 @@ def test_legacy_quality_exception_requires_exact_serialization(tmp_path, monkeyp
     else:
         with pytest.raises(AssertionError):
             test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()
+
+
+@pytest.mark.parametrize("owned", ["state.py", "live_map.py"])
+@pytest.mark.parametrize("case", [
+    "approved_planned", "approved_review", "other_card", "other_lane", "other_file",
+    "directory", "legacy_shim", "additional_grant", "duplicate_owner",
+    "missing_dependency", "dependency_substring", "missing_provider", "duplicate_provider",
+    "wrong_provider_lane", "unfinished_provider", "missing_successor", "duplicate_successor",
+    "wrong_successor_lane", "missing_successor_dependency", "successor_dependency_substring",
+])
+def test_deferred_mapping_exception_requires_exact_serialization(tmp_path, monkeypatch, owned, case):
+    cards=tmp_path / "docs/plan/tasks";cards.mkdir(parents=True)
+    name="T21d-maintain-shared-fixtures-and-migration-assertions.md"
+    lane,dependency="contracts","T12a"
+    paths=["host/rrv2/mapping/"+owned]
+    if case=="other_card":name="T21c-example.md"
+    elif case=="other_lane":lane="network"
+    elif case=="other_file":paths=["host/rrv2/mapping/geometry.py"]
+    elif case=="directory":paths=["host/rrv2/mapping/**"]
+    elif case=="legacy_shim":paths=["host/fleet_server.py"]
+    elif case=="additional_grant":paths.append("host/rrv2/mapping/geometry.py")
+    elif case=="missing_dependency":dependency="T21c"
+    elif case=="dependency_substring":dependency="T12a-extra"
+    def card(filename,status,lane,dependency="none",paths=()):
+        (cards/filename).write_text(f"Status: {status} | Lane: {lane} | Branch: task/{filename.split('-')[0]}\n"
+            f"Depends on: {dependency}\n\nOwns (may edit):\n"+"".join(f"- `{p}`\n" for p in paths)+"\n")
+    card(name,"review" if case=="approved_review" else "todo",lane,dependency,paths)
+    if case=="duplicate_owner":card("T21d-duplicate.md","todo","contracts","T12a")
+    if case!="missing_provider":card("T12a-example.md","review" if case=="unfinished_provider" else "done",
+        "contracts" if case=="wrong_provider_lane" else "mapping")
+    if case=="duplicate_provider":card("T12a-duplicate.md","done","mapping")
+    if case!="missing_successor":card("T12b-example.md","todo",
+        "contracts" if case=="wrong_successor_lane" else "mapping",
+        "T12a" if case=="missing_successor_dependency" else "T21d-extra" if case=="successor_dependency_substring" else "T21d")
+    if case=="duplicate_successor":card("T12b-duplicate.md","todo","mapping","T21d")
+    monkeypatch.setattr(sys.modules[__name__],"ROOT",tmp_path)
+    if case.startswith("approved_"):test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()
+    else:
+        with pytest.raises(AssertionError):test_postgate_cards_do_not_reclaim_other_lanes_or_compatibility_shims()

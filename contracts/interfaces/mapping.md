@@ -176,3 +176,45 @@ Unknown legacy displacement suppresses observe_pose, trajectory append and ToF
 projection, while raw telemetry remains available. Mapping.receive_frame receives
 anchored=False; it may retain the unprojected observation but cannot manufacture a
 pose. Explicit reset removes old origin/history together and does not resume motion.
+
+### Detached legacy observation work (T21d M14)
+
+`MappingState.admit_frame(decoded, uptime_ms, now, anchored) -> Result[MappingWork|None]`
+validates bounded decoded ToF slot, unsigned32 device time, finite bounded host
+receipt,16/64 zones and consistent1–4 target arrays before latest/safety mutation.
+Distance/status retain their signed16/unsigned8 wire values: a negative range or
+bad measurement status is valid observation data, not a malformed transport frame.
+Strings, booleans, ragged targets, mismatched metadata and arbitrary values are
+invalid. It then detaches the original observation and immediately updates latest
+per-slot frame/receipt and safety-visible ToF fields. Older host observations are
+STALE. No map yields Ok(None), meaning retained observation only.
+
+Optional projection requires anchored=True and actual finite strictly increasing
+existing pose history bracketing original esp_millis, with bracket span<=250ms.
+Missing/single/outside/gapped/backward/wrapped history yields NOT_READY after
+retaining the observation; no extrapolation, host-age proof, world alignment or
+wire identity is invented. `LiveMap.capture_alignment` captures interpolated
+odom pose and segment turn-rate classification once. Original frame, acquisition
+time, receipt, pose and that classification reside in immutable canonical bytes
+<=65536 in frozen `MappingWork(payload:bytes)`; no mutable map/grid/Session crosses
+this boundary. The host local work token/generation is not a robot boot identity.
+
+`apply_frame(work) -> Result[None]` checks owner issuance, nonreused u64 generation/
+ordinal and current map/config/geometry/settings/grid context before integration.
+A fixed32-byte owner-local integrity key seals the bounded canonical work; this
+prevents altered/cross-owner work without retaining an unbounded work ledger.
+It is not wire authentication or calibration evidence. A scalar applied ordinal
+rejects duplicates/reordered older work; dropped work need not be retained.
+Generation/ordinal exhaustion fails closed without reuse. Reset, map/config
+replacement and relevant in-place settings changes retire old work. Apply uses
+captured pose/time/turn classification only and never rewinds latest safety data
+or rereads a newer pose. One attempt is consumed before integration; a failing
+callback must not be blindly retried. Matching/integration math is unchanged.
+
+The synchronous `receive_frame` compatibility adapter retains its exact original
+successful outputs and immediate behavior, including legacy `odom_at` clamping;
+that path is explicitly **legacy-unverified** and does not gain bounded acquisition
+alignment from this provider. Typed receive_feature/projected-frame paths remain
+inline and retain existing geometry, reset, gap and record semantics. The new
+port supplies cooperative deferral for actual legacy ToF integration only, not a
+worker/thread, CPU isolation, map reset policy, freshness provider or algorithm.

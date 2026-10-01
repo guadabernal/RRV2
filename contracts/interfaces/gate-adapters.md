@@ -354,3 +354,30 @@ fences for replacement/reset (including map None→None), config-snapshot change
 removal/disconnect/closure, malformed/failing callbacks, exact immutable bounds,
 unsupported defaults and unchanged legacy consumers. No global singleton,
 rendered-pixel query, new worker or numeric-map algorithm satisfies this gate.
+
+### Host optional consumer composition (T21d M14)
+
+Runtime's optional delivery adapter uses the closed byte envelope, public grouping
+keys and 2048+payload byte charge in transport.md. It captures exact Session,
+current public Ok(generation), config identity, successful-reset epoch and exact
+owner using fixed weak references/scalars. It checks them again before the
+once-only callback. Old callbacks cannot target a replacement even with repeated
+wire session IDs. Failed reset preflight does not rotate this delivery epoch.
+Mapping application additionally checks its original owner work/context and
+sticky unknown localization; no deferred projection can restore readiness.
+
+Services uses nonreused u64 subscription IDs (exhaustion rejects), existing eight
+subscriptions per service owner and detached immutable ServiceEvent values with
+original host receipt. Cancel/close or a replaced subscription rejects old work.
+Subscriber invocation remains synchronous, nonreentrant and on its owner loop;
+awaitable callbacks are rejected/closed, failed subscribers cancelled. Optional
+admission failure or oversize value records loss without cancelling a healthy
+subscriber. Registry/config/reset callbacks retain their inline critical path;
+STATE/IMU/ToF/HEALTH/map_revision notification deferral is optional. No new service
+owner, scheduler, task, disk barrier or unbounded callback registry is introduced.
+
+Validated raw STATE/stopped evidence and command ACKs always reach their original
+control owners inline. The original typed Sample estimation/mapping and recording
+paths are not deferred. HEALTH control processing precedes optional notification
+when this port exists; absent-port legacy ordering is unchanged. Delivery success
+means that callback ran, not durable recording, physical calibration or authority.

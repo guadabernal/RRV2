@@ -229,3 +229,77 @@ it never resurrects the old authority or publishes around unfinished cleanup.
 Uncancellable cleanup retains its bounded slot until settled. T08b must implement
 and test those lifecycle races; this composition provider makes no such algorithm
 claim and does not inspect private transport or owner state to simulate one.
+
+### Optional host consumer admission and opcode context (T21d M14)
+
+`ConnectionServer.command_slot(session, *, command_op=None)` and
+`begin_command(session, *, command_op=None)` accept the legacy numeric opcode.
+The current provider ignores it and preserves omitted-call behavior. Runtime
+passes the actual opcode to both, entering the asynchronous slot before sequence,
+pending-command, diagnostic text or recorder mutation. T09b owns priority and the
+reserved STOP allowance within the existing eight pending commands; this provider
+adds no queue or priority behavior. FleetServer and CLI accept exact integer
+capacity1–16, default4; demo defaults to2 and cannot exceed capacity.
+
+A future network owner may implement the optional, synchronous, nonblocking port
+`submit_consumer(session, *, topic, received_ns, value, deliver) -> Submit`.
+Absence preserves inline delivery. `Submit` describes queue admission/loss only,
+not callback completion, persistence, map projection, readiness or authority.
+Rejected admission cannot schedule a hidden success. No callback may run until
+submission returns, including with an eager task factory: the runtime delivery
+guard is armed only after an exact accepted Submit. Malformed/awaitable admission
+is rejected; returned coroutines are closed without execution. Optional rejection
+increments bounded loss diagnostics and never declares peer death.
+
+The only value is an exact built-in immutable tuple `(kind, payload_bytes)`:
+`kind` is exactly `mapping` or `service`; payload is exact bytes, nonempty and
+at most65536 bytes of canonical UTF-8 JSON (sorted keys, compact separators,
+no nonfinite numbers). Arbitrary objects, subclasses, borrowed frame lists and
+Session/map objects are not alternatives. Queue accounting charges **2048 fixed
+bytes plus the complete payload length per entry**, including envelope, delivery
+guard, bounded scalar/hash/weak-reference metadata and queue bookkeeping. Keep
+that charge through in-flight completion, not merely dequeue. Each configured
+queue must have finite item, byte and context limits. Callbacks retain only weak
+owner/session/config references and bounded scalars/hash; no hidden full frame,
+pose, event, Session or map. This is a conservative logical budget, not a claim of
+CPython allocator/RSS isolation. Network may not import runtime, mapping or API.
+
+The public grouping `topic` is bounded ASCII: exactly `mapping:tof`, or
+`service:<subscription>:<stream>`, where subscription is the canonical nonzero
+u64 decimal spelling and stream is one of `state`, `imu`, `tof`, `health`,
+`map_revision`. Maximum43 bytes. Context identity is captured transport connection
+generation plus **mapping**, or generation plus **subscription**; stream is a
+separate per-context topic. Mapping A/B/C share one FIFO because mapping work
+uses one global increasing admission ordinal. Distinct subscribers must not
+coalesce or drop one another's observations. Bound the number of retained
+contexts and remove idle contexts so nonreused subscription churn cannot grow
+memory without bound. Parse only these public scalar/envelope fields, never
+private delivery-object attributes. Validate matching kind and, for service,
+outer topic/subscription/received_ns against the exact canonical body below;
+body storage is included in the byte charge.
+
+Service bodies have exactly `subscription`, `topic`, `robot_key`, `received_ns`,
+`data`; subscription is the same u64, topic the same stream, robot_key the captured
+session key, receipt the original u64 host time, and data bounded JSON. Mapping
+bytes are owner-issued opaque canonical work with its own validation; networking
+does not infer pose, identity or acceptance from them. `deliver(value)` runs
+synchronously on the owner loop and returns Result[None]; errors are loss, not
+permission to retry potentially partially applied work. Preserve per-context
+FIFO and never substitute newer pose/event data or receipt time.
+
+Admission and callback execution must reject network-owned retirement, closure,
+replaced objects and stale generations. In particular `_transport_retiring`
+must reject optional work even while `connection_generation` still returns Ok
+for cleanup. Runtime uses the public exact `Ok(nonzero_u64)` generation query,
+registry/writer/connected/config/reset/owner fences; it does not inspect private
+transport state or treat retained-generation evidence as liveness permission.
+Network owns its additional retirement fence and queued task cancellation.
+
+M14 defers only validated legacy ToF mapping integration and allowlisted optional
+service notifications. Raw STATE/stopped/ACK/control/authority/config admission,
+estimator work, legacy pose/history/position and typed Sample mapping stay inline.
+Critical HEALTH reaches control before optional publication. Registry/config/reset
+service events remain inline. Recorder write/flush/close remain synchronous and
+unchanged. A cooperative queue does not isolate arbitrary blocking CPU or disk
+callbacks; typed/legacy processing isolation and storage work remain their owner
+acceptance (Q015/T13b and T15a), not a claimed outcome of this provider.

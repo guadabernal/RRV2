@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LAN fleet server, capture recorder and waypoint controller (1–4 robots).
+"""LAN fleet server, capture recorder and waypoint controller (1–16 robots).
 
 Run `python host/fleet_server.py --demo` for the native live GUI with two
 simulated TCP robots, or see docs/WIFI_FLEET.md for physical robots.
@@ -76,8 +76,8 @@ async def run(args, publish=None, ready=None, shutdown=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="connect simulated robots over real loopback TCP")
-    parser.add_argument("--robots", type=int, choices=range(1, 5), default=2, help="demo robot count")
-    parser.add_argument("--max-robots", type=int, choices=range(1, 5), default=4)
+    parser.add_argument("--robots", type=int, choices=range(1, 17), default=2, help="demo robot count")
+    parser.add_argument("--max-robots", type=int, choices=range(1, 17), default=4)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--test-forward", action="store_true", help="automated 0.5 m test; requires --demo --headless")
     parser.add_argument("--bind")

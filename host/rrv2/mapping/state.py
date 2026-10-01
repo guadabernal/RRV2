@@ -2,13 +2,40 @@
 
 Composition supplies pose reads and encoder-anchor presence explicitly. No map
 operation receives the legacy Session facade or writes estimator/control state.
-All work remains synchronous, including frame integration and rendering.
+Integration remains owner-loop synchronous. The optional detached work boundary
+lets composition schedule it later; it creates no worker or background task.
 """
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+import hashlib
+import hmac
+import json
+import math
+import secrets
+import weakref
+
+from rrv2.protocol.types import Code, Error, Ok, freeze_json
 
 from .live_map import LiveMap, MapConfig
 from .geometry import geometry_from_snapshot
+
+
+WORK_BYTES = 65536
+
+
+def _canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+@dataclass(frozen=True, slots=True)
+class MappingWork:
+    """Bounded immutable owner-issued bytes; no map, grid, Session or callback."""
+    payload: bytes
+
+    def __post_init__(self):
+        if type(self.payload) is not bytes or not 0 < len(self.payload) <= WORK_BYTES:
+            raise ValueError("invalid mapping work bytes")
 
 
 @dataclass
@@ -207,6 +234,132 @@ class MappingState:
 
     def record_position(self, x_m, y_m):
         self.trajectory.append((x_m, y_m))
+
+    def _work_context(self):
+        # Keep one current context, never a per-work ledger or retained frame.
+        current = self.map
+        settings = _canonical(asdict(current.cfg)) if current else b""
+        objects = (current, current.geometry if current else None, self.config_snapshot,
+                   current.grid if current else None)
+        refs = tuple(weakref.ref(value) if value is not None else None for value in objects)
+        context = (refs, settings, (current.n, current.origin) if current else ())
+        previous = getattr(self, '_deferred_context', None)
+        same = (previous is not None and all(
+                    (old is None and new is None) or (old is not None and old() is new)
+                    for old, new in zip(previous[0], objects)) and context[1:] == previous[1:])
+        if not same:
+            generation = getattr(self, '_deferred_generation', 0)
+            if generation >= 2**64-1:
+                raise ValueError("mapping generation exhausted")
+            self._deferred_generation = generation+1
+            self._deferred_context = context
+        return self._deferred_generation
+
+    def admit_frame(self, data, uptime_ms, now, anchored):
+        """Publish valid latest/safety observation now; capture bounded optional work.
+
+        Missing alignment still admits latest telemetry, but returns NOT_READY.
+        Local bracket provenance is not calibrated/world/host-age proof.
+        """
+        try:
+            if (type(data) is not dict or type(anchored) is not bool
+                    or type(uptime_ms) is not int or not 0 <= uptime_ms < 2**32
+                    or type(now) not in (int, float) or not math.isfinite(now)
+                    or not 0 <= now*1e9 < 2**64):
+                return Error(Code.INVALID)
+            slot = data.get('sensor')
+            at = data.get('esp_millis', uptime_ms)
+            dist, status = data.get('dist'), data.get('status')
+            if (type(slot) is not int or slot not in (0, 1, 2)
+                    or type(at) is not int or not 0 <= at < 2**32
+                    or type(dist) not in (list, tuple) or len(dist) not in (16, 64)
+                    or type(status) not in (list, tuple) or len(status) != len(dist)):
+                return Error(Code.INVALID)
+            # Match decoded signed-i16 distance/u8 status arrays, including bad
+            # measurements. Booleans/strings/ragged target counts are not data.
+            targets = len(dist[0]) if type(dist[0]) in (list, tuple) else 0
+            if not 1 <= targets <= 4:
+                return Error(Code.INVALID)
+            for name, lower, upper in (('dist', -32768, 32767), ('status', 0, 255),
+                                       ('sig', 0, 2**32-1), ('sigma', 0, 65535), ('refl', 0, 255)):
+                if name not in data:
+                    continue
+                zones = data[name]
+                if (type(zones) not in (list, tuple) or len(zones) != len(dist)
+                        or any(type(zone) not in (list, tuple) or len(zone) != targets
+                               or any(type(v) is not int or not lower <= v <= upper for v in zone)
+                               for zone in zones)):
+                    return Error(Code.INVALID)
+            for name, upper in (('amb', 2**32-1), ('spads', 2**32-1), ('ntgt', 255)):
+                if name in data and (type(data[name]) not in (list, tuple) or len(data[name]) != len(dist)
+                        or any(type(v) is not int or not 0 <= v <= upper for v in data[name])):
+                    return Error(Code.INVALID)
+            for name, expected in (('resolution', len(dist)), ('targets_per_zone', targets)):
+                if name in data and (type(data[name]) is not int or data[name] != expected):
+                    return Error(Code.INVALID)
+            # Bounded canonical copy rejects arbitrary objects/nonfinite/deep input
+            # before safety/latest mutation; individual invalid zones remain data.
+            freeze_json(data, max_bytes=60000)
+            detached = json.loads(_canonical(data))
+            if self.map and self.map.geometry:
+                geometry = next((g for g in self.map.geometry.sensors if g.slot == slot), None)
+                if geometry is None or geometry.rows**2 != len(dist):
+                    return Error(Code.INVALID)
+            if now < self.tof_at.get(slot, 0):
+                return Error(Code.STALE)
+            self.tofs[slot] = detached
+            self.tof_at[slot] = now
+            if slot == 0:
+                self.tof = detached
+            self.last_tof_at = max(self.last_tof_at, now)
+            if self.map is None:
+                return Ok(None)
+            alignment = self.map.capture_alignment(at) if anchored else None
+            if alignment is None:
+                return Error(Code.NOT_READY)
+            generation = self._work_context()
+            ordinal = getattr(self, '_work_ordinal', 0)
+            if ordinal >= 2**64-1:
+                return Error(Code.FULL)
+            if not hasattr(self, '_work_key'):
+                self._work_key = secrets.token_bytes(32)  # bounded local work integrity, no wire identity
+            body = dict(version=1, generation=generation, ordinal=ordinal+1,
+                        frame=detached, uptime_ms=uptime_ms, received_ns=int(now*1e9),
+                        acquired_ms=at, pose=alignment[0], steady=alignment[1])
+            encoded = _canonical(body)
+            payload = _canonical(dict(body=body, seal=hmac.digest(self._work_key, encoded, 'sha256').hex()))
+            work = MappingWork(payload)
+            self._work_ordinal = ordinal+1
+            return Ok(work)
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            return Error(Code.INVALID)
+
+    def apply_frame(self, work):
+        """Consume once, in increasing admission order, without changing latest state."""
+        if type(work) is not MappingWork:
+            return Error(Code.INVALID)
+        try:
+            envelope = json.loads(work.payload)
+            if type(envelope) is not dict or set(envelope) != {'body', 'seal'}:
+                return Error(Code.INVALID)
+            body = envelope['body']
+            if (type(body) is not dict or set(body) != {'version', 'generation', 'ordinal', 'frame',
+                    'uptime_ms', 'received_ns', 'acquired_ms', 'pose', 'steady'}
+                    or type(envelope['seal']) is not str or len(envelope['seal']) != 64
+                    or _canonical(envelope) != work.payload or not hasattr(self, '_work_key')
+                    or not hmac.compare_digest(envelope['seal'], hmac.digest(self._work_key, _canonical(body), 'sha256').hex())):
+                return Error(Code.INVALID)
+            if (body['generation'] != self._work_context() or self.map is None
+                    or body['ordinal'] <= getattr(self, '_work_applied', 0)):
+                return Error(Code.STALE)
+            # Seal proves the captured shape/pose/time and owner; only this scalar
+            # high-water mark is retained. Dropped/unapplied work consumes no ledger.
+            self._work_applied = body['ordinal']
+            self.map.add_captured_frame(body['frame'], tuple(body['pose']),
+                                       body['acquired_ms'], body['steady'])
+            return Ok(None)
+        except (ValueError, TypeError, OverflowError, RecursionError, KeyError):
+            return Error(Code.INVALID)
 
     def receive_frame(self, data, uptime_ms, now, anchored):
         self.tofs[data["sensor"]] = data
