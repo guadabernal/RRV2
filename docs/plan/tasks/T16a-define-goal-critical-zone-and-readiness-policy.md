@@ -1,6 +1,6 @@
 # T16a – Define goal critical-zone and readiness policy
 
-Status: ready | Lane: navigation | Branch: task/T16a
+Status: in-progress | Lane: navigation | Branch: task/T16a
 Depends on: T02g, T03b
 Original task: 16
 
@@ -75,4 +75,4 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T16a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T16a` from main `5465206ec1e8357cee1e3c885f7fb5fc3d20ffa9` at `/Users/gbernal/dev/RRV2-T16a`. Start commit contains coordination only; no implementation yet.
