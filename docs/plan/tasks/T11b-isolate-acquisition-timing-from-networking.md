@@ -222,7 +222,7 @@ Provider resolved at accepted main merge `8fd0d4411345293d59f20d7f38c4263f7ae026
 
 Root gate41434:2312 passed,16 warnings391.60s; all12 firmware environments and ownership12 passed with stable clean refs. All12 submitted paths byte-identical after rebase from author6dac48e. Additional actual Plus rrv2 mode1 and CAM rrv2_cam mode2 passed7.33s/7.26s; provenance in integration/T11b-opt-in.json. No submitted correction quota used. Q013 configured acquisition/control-stopped proof and all physical evidence remain pending; explorer activation is T11c.
 
-## Supplemental M1 — configured acquisition projection/application (blocked)
+## Supplemental M1 — configured acquisition projection/application (in-progress)
 
 Resolve REQ-T13a-1, request checkpoint6a0be0abca1bbed1fc63a2e51ef993d50f94451d, and Q013 through this accepted control/sensor owner. Initial T11b acceptance remains done. T13a requester is blocked/quiescent; no other control author is assigned. Existing contracts M12 and network fixture migration have disjoint ownership.
 
@@ -263,3 +263,7 @@ Root reattached fully merged branch/ff-only main `9c07d9eb97c04e3826e7c4f063b103
 ### Integrator REQ6 routing
 
 Checkpoint8998263c46bae4cfab1ff0cff20ecf0ba2a75206 explicitly BLOCKED/QUIESCENT; coherent unfinished source preserved,119owned/config tests passed, no fullgate claim. Exact shared HARNESS alias/four unavailable control ports and prior-fixture alias references assigned existing contracts M13. M1 may resume independent owned testing only on explicit root assignment; shared acceptance still awaits accepted provider. No source workaround or independent failure quota used.
+
+### Integrator independent M1 work resumption while REQ6 awaits provider
+
+M13 scope accepted at main `a83b0cd` and assigned; its seven provider paths exclude this M1's exact seven production paths/newtest. After root rebase, author may continue only independent owned application/projection audits and positive/race/memory tests. Do not edit historical control fixtures, shared providers or consume unmerged M13 code. REQ6 remains pending accepted provider; full shared acceptance/review must wait. This is explicit limited resumption, preserving every acceptance criterion. Root will quiesce before any subsequent rebase/amendment.
