@@ -1686,3 +1686,17 @@ Acceptance: use accepted strict actual-header config_tests.local_api_version(bui
 ## M23 startup
 
 Reattached fully merged retained branch and fast-forwarded to main 71f54ceb66b63dcc452a01b940545cb42a819ee2. Only exact two fixture files plus own card/inbox authorized; no production or active control edits. Fresh isolated environment required.
+
+### M23 implementation checkpoint
+
+Done: Replaced only native_demand_caller source selection and expansion with the
+accepted actual-header helpers. Additive actual-assembly tests cover absent/0/1
+and malformed declarations without importing unfinished T11c. Every existing
+caller body/assertion is unchanged. Fresh locked Python3.12.13 own environment
+installed with `UV_PROJECT_ENVIRONMENT=host/.venv uv sync --locked --python 3.12 --all-groups`.
+Focused provider+sensor-policy suite99 passed21.01s, `/tmp/T21d-M23-focused.log`.
+Next: Freeze source, exact fullhost/all12/coordination/ownership and final handoff.
+Gotchas: This is fixture compatibility only; no production or new opt-in claim.
+Branch state: task/T21d, main base71f54ceb66b63dcc452a01b940545cb42a819ee2,
+startupf2c6935. Four exact paths intended, status in-progress; no outside blocker.
+REQ-T11c-6 implementation supplied here; integrator records accepted merge SHA.
