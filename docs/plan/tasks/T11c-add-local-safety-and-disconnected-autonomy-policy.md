@@ -141,3 +141,7 @@ Worker19 identifies continuous swept-disc/cell-square geometry as the minimal sp
 ## M20 accepted fixture resolution
 
 REQ-T11c-2/-3 resolved by accepted merge `1ea1a0346097f91473ba6c3d84f7b522e787497b`: real semaphore return parity and strict optional actual local-service positive evidence with 24x24 grid, no future-time laundering. Root3123/all12/ownership10 pass. Synthetic fixture evidence is not real cold-start or physical proof. Resume owned safety after integrator rebase; all draft correctness fixes remain required.
+
+## M22 accepted grid and fixture resolution
+
+REQ-T11c-4/-5 resolved by accepted merge `9ff191a1669784ac79166aa2cd075e3de622287b` after independent3290/all12/Plus1/CAM2/ownership6. Actual continuous ray traversal now records skipped positive-length cells; strict pre-grid motion fixture preserves rejection. Author explicitly quiescent at04110c6b1d37efc01857d400ceaf81283e7eedb0; integrator will rebase retained work preserving all owned source, then resume required checked-in default cold positive and final gates. No outside edits or safety acceptance waived.

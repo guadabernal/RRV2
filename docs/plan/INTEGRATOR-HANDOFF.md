@@ -142,3 +142,7 @@ T11c86e4fe8 adds pose-acquisition-anchored checked-horizon expiry, remote250ms r
 ## M22 independent integration window
 
 Author explicitly REVIEW/QUIESCENT at37affbf9be7ef5492f89fcb75abd2f2128073d93, corrected source76a729194d06acaf9a2c367ad4db109bb1b84188/basef6e15f9. Final3290host/16warnings512.66s, all12/Plus1/CAM2/coord32/ownership6/focused250 passed; all sessions exited/collected, clean tree. Root reviewed exact traversal, strict fixture and independent rational oracle; no known blocker. Rebase/compare all six submitted files and independently fullgate/+2; freeze refs until checks collected. T11c active owned fixes include deterministic latched-stall restart semantics from final read-only review; no provider/cold proof yet.
+
+## M22 accepted; resume safety only
+
+Accepted merge 9ff191a1669784ac79166aa2cd075e3de622287b; root source d5e723087af597ef09e19fbac98facc192de7c08/tested mainfcc826d35772a7f60a5a943c9630f6c8ec612a4c. Session42058 exit0 collected3290/16warnings473.30s/all12/ownership6; optin71584 exit0 collectedPlus1 7.94s/CAM2 8.05s. Stable proofs archived M22; all six source blobs unchanged. Remove/release contracts then rebase quiescent T11c04110c6/source706b815, preserve all16 owned paths and record REQ4/5resolution. Required actual checked-in cold positive and final gates remain before T18a. T13b remains paused,19deferred. Q019 records configuration provision/export limitation for final handoff. No root gate remains active.

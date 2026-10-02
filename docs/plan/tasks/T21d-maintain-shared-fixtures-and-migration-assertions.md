@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1656,3 +1656,13 @@ Final handoff commit follows. Intended six paths committed/clean, all author gat
 sessions collected/exited and no test/build processes remain. Status **REVIEW**;
 author **QUIESCENT** after final verification/report, then no further commands,
 edits or amendments until explicitly reassigned.
+
+## Integrator acceptance
+
+- Accepted source `d5e723087af597ef09e19fbac98facc192de7c08`; tested main `fcc826d35772a7f60a5a943c9630f6c8ec612a4c`; merge `9ff191a1669784ac79166aa2cd075e3de622287b`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+## M22 accepted resolution
+
+REQ-T11c-4/-5 resolved by `9ff191a1669784ac79166aa2cd075e3de622287b`. Root3290 tests/16warnings473.30s, all12, Plus1/CAM2 and ownership6 passed on stable d5e723087af597ef09e19fbac98facc192de7c08/mainfcc826d35772a7f60a5a943c9630f6c8ec612a4c; all six submitted paths byte-identical after rebase. Archived M22 proofs. Actual cold default startup remains T11c; physical validation pending.
