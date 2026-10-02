@@ -8,7 +8,11 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, active cards, DECISIONS.md and QUEST
 
 LATEST USER STOPPING POINT supersedes all historical scheduling below: finish T11c → T18a → T18b and necessary contracts launch support only. No new mapping/navigation/coordination/validation work. Defer remaining cards; preserve clean T13b591906e request-only checkpoint paused. After T18b merge run fullhost/all12 once on merged state, write HANDOFF-TO-USER.md with per-robot flash targets, Wi-Fi/camera test and actual teleop launch, then stop. Never start replay M21; any next maintenance is limited to necessary headless teleop launch.
 
-T11c quiescent8eeb7d0 awaits root rebase after accepted M20; all actual safety/cold-grid/reset/try-lock corrections remain required. Contracts worker03 and former network worker06 quiescent. Headless launch preflight demonstrated runtime launcher lacks protocol_options switch; API cannot import runtime. Minimal necessary next provider is launcher.py plus contracts/test_teleop_launch_provider.py and protocol docs, preserving defaultlegacy and explicit supported bits only. Assign existing T21d after clean M20 cleanup; disjoint from T11c.
+Current execution after M20: T11c active worker19, retained tree task/T11c startup410a26e after root rebase to2f4aaa8; all non-card WIP bytes preserved. Main card ready after explicit card-only quiescence, ROADMAP in-progress; branch author owns active status. All actual safety/cold-grid/reset/try-lock corrections remain required. No acceptance submission yet.
+
+T21d M21 active worker03, tree task/T21d startup4f37deb/base8b8cc87, contracts lease. Only runtime/launcher.py, contracts/test_teleop_launch_provider.py, docs/FLEET_PROTOCOL.md and own notes permitted. Approved --protocol legacy/prefer-v2/require-v2; default/absent preserves old constructor, explicit preset783/required0, nonlegacy demo rejected beforelisten. No replay. Worker06 read-only final runbook audit. T13b clean/quiescent591906e; its unmerged tree and mapping lease retained paused, no implementation.19 remaining cards deferred, coordination32 tests pass; validator/DAG/overlap pass. No active root gate.
+
+Next: independent review/gate M21 when ready while T11c continues; then T11c→T18a→T18b serial control lane. Final postmerge fullhost/all12 gate once on merged state, user handoff, stop. Historical paragraphs below are provenance only.
 
 ## Latest independent gate failure and M19 correction
 

@@ -1,6 +1,6 @@
 # T11c – Add local safety and disconnected autonomy policy
 
-Status: blocked | Lane: control | Branch: task/T11c
+Status: ready | Lane: control | Branch: task/T11c
 Depends on: T11b, T13a
 Original task: 11
 
