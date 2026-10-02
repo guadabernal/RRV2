@@ -148,6 +148,7 @@ extern "C" int test_select(int,fd_set*,fd_set*,fd_set*,timeval*);
         'freertos/FreeRTOS.h':'#pragma once\ninline bool xPortInIsrContext(){return false;}\n',
         'heartbeat.cpp': HARNESS,
         'liveness_support.cpp':(Path(__file__).parent/'liveness_harness.cpp').read_text().split('int main(',1)[0]}
+    files['esp_wifi.h'] = SDK.ESP_WIFI
     for name, text in files.items():
         path=build/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(text)
     target=build/'heartbeat'

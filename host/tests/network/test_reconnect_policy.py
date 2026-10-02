@@ -34,6 +34,7 @@ extern "C" int test_select(int,fd_set*,fd_set*,fd_set*,timeval*);
              'esp_timer.h':'#include "Arduino.h"\ninline int64_t esp_timer_get_time() { return int64_t(nowMs)*1000; }\n',
              'esp_system.h':'#pragma once\nenum esp_reset_reason_t { ESP_RST_UNKNOWN, ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_DEEPSLEEP, ESP_RST_BROWNOUT, ESP_RST_SDIO };\ninline esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }\n',
              'freertos/FreeRTOS.h':'#pragma once\ninline bool xPortInIsrContext() { return false; }\n'}
+    files['esp_wifi.h'] = SDK.ESP_WIFI
     for name, value in files.items():
         p=build/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(value)
     executable=build/'reconnect'

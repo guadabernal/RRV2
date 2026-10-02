@@ -89,4 +89,85 @@ evidence, not automatic capture or an independent validation of that evidence.
 Native JSON write/idle/heartbeat deadline projection is not part of this card.
 Only the accepted connect-timeout projection controls that existing configurable
 deadline; the network-owned send-progress/peer defaults remain separate (Q008).
-Actual radio projection/application is pending REQ-T10a-1 at this checkpoint.
+
+## Implemented native application boundary
+
+The accepted `FeatureHooks.read_config` projection now supplies the actual
+committed radio request to `beginRadio` at startup and each new application-owned
+association attempt. An online connection keeps its previous radio settings:
+activation of a new configuration does **not** reconfigure radio mid-session.
+Its radio settings take effect at the next association attempt or reboot. A
+TCP-only reconnect does not operate the radio. Applied radio revision can thus
+legitimately differ from the latest active control revision.
+
+For a present valid active radio request, the caller applies DHCP/static
+addressing, passes channel/BSSID hints to `WiFi.begin`, then applies and reads
+back power save, HT20 and maximum TX power. Every SDK return is checked. Failed
+addressing never silently becomes DHCP. Malformed/mismatched/inactive projection,
+unsupported TX power, failed calls or inconsistent readbacks prevent TCP admission
+for that attempt even if a GOT_IP event arrives. Partial driver changes are not
+claimed rolled back; the attempt remains unavailable until the existing deadline
+and retry path. Absent unconfigured legacy projections retain compile-time radio
+behavior, explicitly labelled unverified legacy. Losing an already configured
+projection does not silently downgrade to that legacy path.
+
+The pinned platform is espressif32 7.0.1, Arduino-ESP32 2.0.17 framework
+`3.20017.241212+sha.dcc1105b` / IDF 4.4.7. Read-only source evidence:
+
+- `libraries/WiFi/src/WiFiSTA.cpp:393–405`: `config` calls
+  `set_esp_interface_ip`; its `_useStaticIp` flag becomes true on success.
+- `libraries/WiFi/src/WiFiGeneric.cpp:86–122`: that helper stops DHCP, writes
+  the provided address information, and **restarts DHCP when address is zero**.
+  `_useStaticIp=true` then prevents `begin` from repeating interface setup; it
+  does not turn the zero-address request into a usable static address.
+- `tools/sdk/esp32s3/include/esp_wifi/include/esp_wifi.h:930–952`: TX setter
+  accepts quarter-dBm 8..84, with stepped output bands. The schema permits 0..20
+  dBm; this consumer explicitly rejects requests below 2 dBm and floors other
+  requests to a quarter-dBm upper bound. The documented output bands are
+  8..19→8, 20..27→20, 28..33→28, 34..43→34, 44..51→44, 52..55→52,
+  56..59→56, 60..65→60, 66..71→66, 72..79→72 and 80..84→80.
+  A readback from 8 through the requested bound is accepted; lower country/PHY
+  limits and quantization may reduce it. `verified` means accepted calls,
+  matching PS/HT20 and a safe power-bound readback, **not exact requested power,
+  measured radiated power, association success or physical calibration**.
+
+The existing fixed 10-second association/IP window includes the pinned SDK's
+one-time bootstrap subattempt. No event extends it. Expiry selects the existing
+equal-jitter backoff; cancellation remains `disconnect(false,false)` at expiry
+and before the next application begin, and failed cancellation cannot start a
+new attempt. A hinted attempt that reached `begin` gets explicit dynamic-scan
+fallback only at this boundary: subsequent attempts clear channel/BSSID hints
+while preserving the exact DHCP/static request. Fallback stays selected until a
+new full configuration revision or reboot. No scan task, extra retry scheduler,
+credential erase or radio-off operation is introduced.
+
+## Requested settings and diagnostics
+
+Network-owner-loop `fleetRadioSettings()` (include `network/radio_settings.h`)
+returns a bounded detached status. `revision` identifies the request captured at
+that attempt; `applied_revision` is present only after successful application
+and safe readback. It does not track a later active configuration. `attempted_us`
+is the original device observation time. Missing PS/bandwidth readback is -1;
+missing TX readback is zero with its attempted/result fields, never 0 dBm proof.
+There are no credential, IP or BSSID bytes in this status.
+
+`RRR1 radio` is a bounded, best-effort latest-status LOG after WELCOME. It includes
+original boot/attempt time, request revision/hash, outcome, `applied`, static/hint/
+fallback flags, requested and observed power/PS/width, and attempted/result
+fields. Outcome values are legacy=0, rejected=1, failed=2, verified=3. Its eight
+result positions are address, begin, PS set, HT20 set, TX set, PS get, HT20 get,
+TX get; attempted-mask bit positions match that order. Address result is the
+Arduino bool wrapper mapped to success0/failure1, begin is its `wl_status_t`,
+and remaining results are original `esp_err_t` codes. Untouched slots are not
+successful operations. LOG admission respects control reserves and creates no
+recursive drop event under pressure. A disconnect rearms the latest status with
+its original time/revision; intermediate statuses may be superseded, and LOG
+delivery is not a retained history or a guaranteed fair sensor/log stream.
+
+Bounded RRD1 retained events separately identify configuration rejection,
+address/begin/PS/width/power failure, readback mismatch, verified application and
+dynamic-scan fallback. Original SDK codes remain numeric; wrapper bool failures
+and comparisons use application-source events without invented errno. Existing
+redacted replay/loss behavior is unchanged. Failed offline attempts may therefore
+be observed later as retained failure events even though the latest RRR1 report
+describes a succeeding attempt. No new remote read endpoint is implied.

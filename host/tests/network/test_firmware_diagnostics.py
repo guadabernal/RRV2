@@ -36,6 +36,7 @@ extern "C" int test_select(int,fd_set*,fd_set*,fd_set*,timeval*);
         "esp_system.h": '#pragma once\nenum esp_reset_reason_t { ESP_RST_UNKNOWN, ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_DEEPSLEEP, ESP_RST_BROWNOUT, ESP_RST_SDIO };\ninline esp_reset_reason_t esp_reset_reason() { return ESP_RST_BROWNOUT; }\n',
         "freertos/FreeRTOS.h": '#pragma once\nextern bool isr;\ninline bool xPortInIsrContext() { return isr; }\n',
     }
+    files['esp_wifi.h'] = SDK.ESP_WIFI
     for name, text in files.items():
         path = build / name
         path.parent.mkdir(parents=True, exist_ok=True)
