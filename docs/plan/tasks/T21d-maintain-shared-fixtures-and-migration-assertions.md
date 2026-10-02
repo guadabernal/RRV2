@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1557,3 +1557,7 @@ Evidence from actual sensor→configured grid→safety test (`/tmp/T11c-cold-deb
 Required behavior: bounded exact grid traversal over the actual clipped segment, marking every cell actually traversed, with explicit directional half-open boundary/corner semantics. A corner-only contact must not invent free area in an untouched neighboring cell. Preserve conservative hit endpoint occupancy, out-of-grid clipping and no fabricated returns; no ray thickening, blanket initial-footprint clearing, or all-free replacement. Keep traversal bounded by grid dimensions/max existing512 steps and existing allocation/storage limits; preserve complete batch failure atomicity and all boot/config/generation/age/roll assertions. Add horizontal/vertical, shallow/steep, negative boundary-origin, exact corner, endpoint-hit, reversed direction and clipped off-grid regressions. The concrete C ray must mark12,11; genuinely untraversed cells stay unknown, terminal observed obstacle stays occupied. Existing geometrical ray projection remains unchanged.
 
 Dependency: required checked-in cold startup remains pending this provider; root explicitly requested a minimal necessary representation correction for teleop and permits unaffected owned tests using clearly labelled synthetic wider calibrated geometry meanwhile. After independent provider merge, T11c must prove unmodified checked-in geometry through actual estimator/driver snapshots→safe start, no cell overwrite, and retain sparse-obstacle/unknown veto. Resolution SHA pending.
+
+## M22 startup checkpoint
+
+Reattached/fast-forwarded existing fully merged branch after M21 cleanup; base `f6e15f9d5aeda77533b991b8e945222060f0a4eb`. Source unchanged. Only six exact M22 files granted; T11c source disjoint, T13b paused.
