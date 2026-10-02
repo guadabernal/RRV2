@@ -296,7 +296,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T08b | network | done | `task/T08b` | T08a |
 | T09a | network | done | `task/T09a` | T08b |
 | T09b | network | done | `task/T09b` | T09a |
-| T10a | network | in-progress | `task/T10a` | T09b |
+| T10a | network | review | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
 | T05a | control | done | `task/T05a` | T04b, T21b, T21d |
 | T05b | control | done | `task/T05b` | T05a, T07b |
