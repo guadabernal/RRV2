@@ -14,8 +14,12 @@ class Arbiter {
   protocol::Result begin_reset(bool stopped, protocol::ResetBarrier &);
   protocol::Result validate_reset(const protocol::ResetBarrier &, bool stopped) const;
   protocol::Result finish_reset(const protocol::ResetBarrier &, const protocol::Revision &, bool stopped);
+  protocol::Result start_local(const protocol::Revision &,uint64_t now,uint16_t lease_ms,bool stopped,uint64_t &token);
+  protocol::Result renew_local(uint64_t token,const protocol::Revision &,uint64_t now,uint16_t lease_ms);
+  bool local(uint64_t now) { tick(now);return local_; }
+  void retire_remote() { if(!local_)stop(); }
   const protocol::Grant *grant() const { return active_ ? &grant_ : nullptr; }
-  ControlMode mode() const { return active_ ? ControlMode::manual : ControlMode::idle; }
+  ControlMode mode() const { return local_ ? ControlMode::explore : active_ ? ControlMode::manual : ControlMode::idle; }
  private:
   struct Observation { uint64_t id, at; } observations_[8] = {};
   unsigned cursor_ = 0;
@@ -25,5 +29,7 @@ class Arbiter {
   protocol::ResetBarrier barrier_ = {};
   uint64_t epoch_ = 0, barrier_id_ = 0;
   bool active_ = false;
+  bool local_ = false;
+  uint64_t local_token_=0,local_until_=0;
 };
 } // namespace control

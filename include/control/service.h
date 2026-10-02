@@ -8,6 +8,11 @@ namespace configuration { struct Snapshot; struct LocalConfig; }
 const configuration::Snapshot *activeConfiguration();
 using FeatureEmitter = protocol::Submit (*)(const protocol::FeatureEvent &);
 void bindFeatureEmitter(FeatureEmitter emit);
+// Explicit USB operator start; bounded loop supervision and transport cleanup.
+// The app declaration remains absent until complete implementation is verified.
+protocol::Result startLocal();
+void serviceLocal();
+protocol::Result transportRetired();
 protocol::Result dispatchFeature(const protocol::FeatureRequest &, protocol::FeatureReplyBuffer &);
 // Loop-only detached projection; failure leaves output unchanged.
 protocol::Result readLocalConfig(configuration::LocalConfig &);

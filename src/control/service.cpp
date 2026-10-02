@@ -4,6 +4,7 @@
 #include "control/config_validation.h"
 #include "control/config_storage.h"
 #include "control/motors.h"
+#include "control/local_safety.h"
 #include "board_config.h"
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -12,6 +13,7 @@
 #include <type_traits>
 #include <initializer_list>
 #include <atomic>
+#include <algorithm>
 namespace control {
 namespace {
 using namespace configuration;
@@ -58,11 +60,18 @@ std::aligned_storage<sizeof(Engine),alignof(Engine)>::type engineMemory;
 bool recovered = false;
 uint64_t acquisition = 0;
 Arbiter arbiter;
+local::Permit safetyPermit;
+bool commandActive=false;
 uint64_t eventId=0;
 protocol::Metric metrics[6];
-void authorityStop(){arbiter.stop();}
-bool authorityTick(uint64_t now){return arbiter.tick(now);}
+void authorityStop(){arbiter.stop();commandActive=false;}
+bool authorityTick(uint64_t now){
+  if(commandActive && now>=safetyPermit.valid_until){authorityStop();return true;}
+  return arbiter.tick(now);
+}
 void authorityConfigure(const configuration::Snapshot *snapshot){
+  safetyPermit={};
+  commandActive=false;
   if(snapshot)arbiter.configure(snapshot->revision,snapshot->values.remote_lease_ms,snapshot->values.state_freshness_ms);
   else arbiter.configure({});
 }
@@ -80,18 +89,33 @@ protocol::Result authorityRequest(const protocol::FeatureRequest &request,protoc
   uint16_t duration=0;
   Result result= eventId==UINT64_MAX ? Result{Code::full} : request.kind==RequestKind::authority ?
     arbiter.authority(request.authority,now,stopped) : arbiter.motion(request.motion,now,duration);
+  if(result.ok() && request.kind==RequestKind::motion && request.motion.opcode==MotionOpcode::drive_speed &&
+     (request.motion.left || request.motion.right)) {
+    const auto &r=request.motion;const auto &p=safetyPermit;
+    const double left=r.left*p.left_metres_per_count,right=r.right*p.right_metres_per_count;
+    if(now>=p.valid_until || p.valid_until-now<1000 || p.revision.config_epoch!=r.config_epoch ||
+       !protocol::equal(p.revision.active_hash,r.active_hash) || !p.max_pwm || p.track_m<=0 ||
+       left<0 || right<0 || (left+right)*.5>p.max_speed_mps || fabs(right-left)/p.track_m>p.max_yaw_radps) {
+      result={Code::not_ready};arbiter.stop();decision.stop=true;
+    } else {
+      duration=uint16_t(std::min<uint64_t>(duration,(p.valid_until-now)/1000));
+      decision.max_pwm=p.max_pwm;decision.stall_ms=p.stall_ms;
+    }
+  }
   FeatureEvent events[2]={};events[0].kind=FeatureKind::command;
   events[0].command={meta,uint8_t(result.ok()?0:result.code==Code::unsupported?4:3)};
   size_t count=1;
   if(result.ok()) {
     uint8_t reason=0;
     if(request.kind==RequestKind::authority) {
+      if(request.authority.action!=AuthorityAction::renew)commandActive=false;
       reason=request.authority.action==AuthorityAction::release?10:9;
       decision.stop=request.authority.action==AuthorityAction::release;
     } else {
       decision.stop=request.motion.opcode==MotionOpcode::stop;
       decision.drive=request.motion.opcode==MotionOpcode::drive_speed;
       decision.left=int16_t(request.motion.left);decision.right=int16_t(request.motion.right);decision.ms=duration;
+      commandActive=decision.drive && (decision.left || decision.right);
       reason=decision.stop?2:0;
     }
     if(reason && (request.selected_features & 8)) {
@@ -240,5 +264,49 @@ protocol::Result finishReset(const protocol::ResetBarrier &barrier,const protoco
        !protocol::equal(active->revision.active_hash,completion.revision.active_hash))return protocol::Result{protocol::Code::stale};
     return arbiter.finish_reset(completion.barrier,completion.revision,stopped);
   },&context);
+}
+namespace local {
+protocol::Result publishPermit(const Permit &value) {
+  auto copy=value;
+  return withStoppedMotorProof([](bool,void *input){
+    safetyPermit=*static_cast<Permit*>(input);return protocol::Result{protocol::Code::ok};
+  },&copy);
+}
+protocol::Result readPolicy(configuration::SafetyConfig &out) {
+  const auto *active=activeConfiguration();
+  if(!active || !recovered)return {protocol::Code::not_ready};
+  static configuration::SafetyConfig cached;
+  static bool present=false;
+  if(!present || cached.revision.config_epoch!=active->revision.config_epoch ||
+     cached.revision.calibration_revision!=active->revision.calibration_revision ||
+     !protocol::equal(cached.revision.active_hash,active->revision.active_hash)) {
+    auto result=reinterpret_cast<DocumentValidation*>(&validationMemory)->projectSafety(*active,cached);
+    if(!result.ok()){present=false;return result;}present=true;
+  }
+  out=cached;return {protocol::Code::ok};
+}
+protocol::Result authorize(bool stopped,uint64_t now,void *value,MotorDecision &decision) {
+  auto &command=*static_cast<Command*>(value);
+  if(now>=command.valid_until || command.valid_until-now<1000)return {protocol::Code::not_ready};
+  const auto remaining=(command.valid_until-now)/1000;
+  if(command.lease_ms>remaining)command.lease_ms=uint16_t(remaining);
+  auto result=command.start ? arbiter.start_local(command.revision,now,command.lease_ms,stopped,command.token):
+    arbiter.renew_local(command.token,command.revision,now,command.lease_ms);
+  if(result.ok() && !command.start){decision.drive=true;decision.left=command.left;decision.right=command.right;decision.ms=command.lease_ms;}
+  if(result.ok())commandActive=!command.start && (command.left || command.right);
+  return result;
+}
+}
+protocol::Result transportRetired() {
+  // Loop-owned Engine cleanup does not renew or clear a genuine local grant.
+  if(engine)engine->stop();
+  struct Context {bool keep=false;} context;
+  auto result=withStoppedMotorProof([](bool,void *value){
+    auto &state=*static_cast<Context*>(value);const auto now=authorityNow();
+    state.keep=arbiter.local(now);arbiter.retire_remote();return protocol::Result{protocol::Code::ok};
+  },&context);
+  configuration::SafetyConfig policy;
+  if(!result.ok() || !context.keep || !local::readPolicy(policy).ok() || !policy.disconnected_local)stopAllMotors();
+  return result;
 }
 } // namespace control

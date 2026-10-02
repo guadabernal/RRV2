@@ -1,4 +1,5 @@
 #include "control/config_validation.h"
+#include "control/local_safety.h"
 #include <mbedtls/sha256.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -365,4 +366,21 @@ protocol::Result DocumentValidation::project(const Snapshot &snapshot,LocalConfi
   out=next;return {protocol::Code::ok};
 }
 
+protocol::Result DocumentValidation::projectSafety(const Snapshot &snapshot,SafetyConfig &out) {
+  Values checked={};const auto result=validate(snapshot.robot_id,snapshot.canonical,snapshot.size,checked);
+  if(result!=protocol::config_wire::durable_active)return {protocol::Code::invalid};
+  protocol::Hash hash={};
+  if(!snapshot.revision.config_epoch || snapshot.revision.calibration_revision!=checked.calibration_revision ||
+     !digest(snapshot.canonical,snapshot.size,hash) || !protocol::equal(hash,snapshot.revision.active_hash))return {protocol::Code::invalid};
+  const Json &j=workspace;SafetyConfig next;next.revision=snapshot.revision;
+  const auto policy=j.get(0,"policy"),motion=j.get(policy,"motion"),controller=j.get(policy,"controller");
+  next.radius_m=j.val(j.get(j.get(0,"calibration"),"footprint"),"radius_m");
+  next.max_speed_mps=j.val(motion,"max_speed_mps");next.max_yaw_radps=j.val(motion,"max_yaw_rate_radps");
+  next.acceleration_mps2=j.val(motion,"max_acceleration_mps2");next.margin_m=j.val(motion,"stop_margin_m");
+  next.cruise_mps=j.val(controller,"cruise_speed_mps");next.stall_s=j.val(controller,"stall_timeout_s");
+  next.watchdog_ms=uint16_t(j.val(motion,"local_watchdog_ms"));next.state_ms=uint16_t(j.val(motion,"state_freshness_ms"));
+  next.tof_ms=uint16_t(j.val(motion,"obstacle_freshness_ms"));next.max_pwm=uint8_t(j.val(motion,"max_pwm"));
+  next.disconnected_local=j.str(j.get(motion,"disconnected_policy"),"local_safe");
+  out=next;return {protocol::Code::ok};
+}
 } }

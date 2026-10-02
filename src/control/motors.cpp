@@ -87,6 +87,8 @@ static int32_t lastEncSpd[2] = {0, 0};
 static uint32_t opposedMs[2] = {0, 0};
 static volatile bool speedFault[2] = {false, false};
 static bool speedFaultLogged[2] = {false, false};
+static uint8_t localPwmLimit=100;
+static uint32_t localStallMs=0, stalledMs[2]={};
 
 static void speedStep() {   // called from the 10 ms timer only
   xSemaphoreTake(motorMutex, portMAX_DELAY);
@@ -101,6 +103,10 @@ static void speedStep() {   // called from the 10 ms timer only
     float target = targetCps[i];
     if (fabsf(target) < 20) { integ[i] = 0; opposedMs[i] = 0; setMotor(i == 1, 0); continue; }
     if (speedFault[i]) { setMotor(i == 1, 0); continue; }
+    if(localStallMs && fabsf(measCps[i])<.2f*fabsf(target)) {
+      stalledMs[i]+=10;
+      if(stalledMs[i]>=localStallMs){speedFault[i]=true;setMotor(i==1,0);continue;}
+    } else stalledMs[i]=0;
     float err = target - measCps[i];
     float dir = target > 0 ? 1.0f : -1.0f;
     float u = spdCfg.kff * target + spdCfg.kp * err + spdCfg.ki * integ[i];
@@ -119,7 +125,7 @@ static void speedStep() {   // called from the 10 ms timer only
     // against its target: when the loop wants to brake, the wheel coasts.
     if (pwm * dir < 0) pwm = 0;
     else if (spdCfg.minPwm && pwm * dir < spdCfg.minPwm) pwm = dir * spdCfg.minPwm;
-    if (pwm > 100) pwm = 100; else if (pwm < -100) pwm = -100;
+    if (pwm > localPwmLimit) pwm = localPwmLimit; else if (pwm < -localPwmLimit) pwm = -localPwmLimit;
     // sign fault: wheel clearly moving against the command for 300 ms
     if (measCps[i] * target < 0 && fabsf(measCps[i]) > 0.2f * fabsf(target)) {
       opposedMs[i] += 10;
@@ -158,15 +164,14 @@ void configureSpeed(const FleetSpeedConfig &c) {
 }
 
 static void stopLocked() {
+  localPwmLimit=100;localStallMs=0;stalledMs[0]=stalledMs[1]=0;
   motStopAt[0] = motStopAt[1] = 0;
   speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
   setMotor(false, 0); setMotor(true, 0);
 }
 void stopAllMotors() {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
-  motStopAt[0] = motStopAt[1] = 0;
-  speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
-  setMotor(false, 0); setMotor(true, 0);
+  stopLocked();
   if (authority.stop) authority.stop();
   xSemaphoreGive(motorMutex);
   if (configurationStop) configurationStop();
@@ -307,6 +312,7 @@ protocol::Result dispatchMotorAuthority(const protocol::FeatureRequest &request,
       uint32_t deadline=millis()+decision.ms;
       motStopAt[0]=motStopAt[1]=deadline?deadline:1;
       targetCps[1]=decision.left;targetCps[0]=decision.right;
+      localPwmLimit=decision.max_pwm;localStallMs=decision.stall_ms;
       if(!speedMode[0] || !speedMode[1]) {integ[0]=integ[1]=0;speedFault[0]=speedFault[1]=false;}
       speedMode[0]=speedMode[1]=true;
     }
@@ -318,6 +324,27 @@ protocol::Result withStoppedMotorProof(protocol::Result (*operation)(bool,void*)
   xSemaphoreTake(motorMutex,portMAX_DELAY);
   bool stopped=!motorPct[0]&&!motorPct[1]&&!targetCps[0]&&!targetCps[1]&&!speedMode[0]&&!speedMode[1];
   auto result=operation(stopped,context);xSemaphoreGive(motorMutex);return result;
+}
+protocol::Result commitLocalMotor(protocol::Result (*operation)(bool,uint64_t,void*,MotorDecision&),void *context,uint8_t maxPwm,uint32_t stallMs) {
+  if(!motorMutex || !operation || !authority.now || !maxPwm || maxPwm>70 || stallMs<200 || stallMs>5000)return {protocol::Code::not_ready};
+  if(!xSemaphoreTake(motorMutex,0))return {protocol::Code::busy};
+  const uint64_t now=authority.now();
+  if(authority.tick && authority.tick(now))stopLocked();
+  const bool stopped=!motorPct[0]&&!motorPct[1]&&!targetCps[0]&&!targetCps[1]&&!speedMode[0]&&!speedMode[1];
+  MotorDecision decision;
+  auto result=configurationSelected && !configurationBarrier ? operation(stopped,now,context,decision):protocol::Result{protocol::Code::not_ready};
+  if(decision.stop)stopLocked();
+  if(result.ok() && decision.drive) {
+    if(!decision.ms || decision.ms>350)result={protocol::Code::invalid};
+    else {
+      const uint32_t deadline=millis()+decision.ms;
+      motStopAt[0]=motStopAt[1]=deadline?deadline:1;
+      if(!speedMode[0] || !speedMode[1]){integ[0]=integ[1]=0;speedFault[0]=speedFault[1]=false;stalledMs[0]=stalledMs[1]=0;}
+      localPwmLimit=maxPwm;localStallMs=stallMs;
+      targetCps[1]=decision.left;targetCps[0]=decision.right;speedMode[0]=speedMode[1]=true;
+    }
+  }
+  xSemaphoreGive(motorMutex);return result;
 }
 void observeAuthorityState(uint64_t id,uint64_t at) {
   xSemaphoreTake(motorMutex,portMAX_DELAY);
