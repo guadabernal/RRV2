@@ -76,3 +76,11 @@ Session boundary:
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
 - Branch state: `task/T18b` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+
+## Integrator preflight before assignment
+
+Use accepted T18a's public remote Client only: Tk main thread and one asynchronous I/O owner, bounded latest-intent/status transfer, no FleetServer import or robot socket. Selection is not arming. Capture selected robot/current connection generation and Grant; start stopped, require explicit arm, never implicit takeover or reconnect rearm.
+
+The UI's own pulse must expire motion/renewal independently of the API client's automatic heartbeat, so a frozen Tk thread cannot leave the background worker driving. Keep one motion operation in flight and replace old intent rather than queue commands. T11c can clip a requested300ms motion lease to the original pose acquisition plus100ms checked horizon, or less with age/configuration. Choose a suitable bounded attempted cadence and show failures; never promise smooth motion over stalled links. Front-only reverse/pivot may be rejected.
+
+Release/focus loss/switch/close latch stopped state, clear keys and fence delayed completions. Robot switch must finish old STOP/release before enabling a new owner; cleanup uncertainty remains disarmed. Repeated presses are idempotent; handle platform release/press auto-repeat without retaining a genuinely released key. Test opposing/simultaneous arrows, delayed acquire/drive/renew, frozen UI with live API heartbeat, stale replacement, one in-flight operation/no backlog, and actual endpoint/runtime independence of other robots plus mapping/recording. Live Tk visual QA remains explicitly pending unless actually performed. No outside-path prerequisite was demonstrated by this read-only review.
