@@ -1,6 +1,6 @@
 # T18a – Expose persistent fleet client API
 
-Status: todo | Lane: control | Branch: task/T18a
+Status: ready | Lane: control | Branch: task/T18a
 Depends on: T11c
 Original task: 18
 

@@ -1,6 +1,6 @@
 # T11c – Add local safety and disconnected autonomy policy
 
-Status: review | Lane: control | Branch: task/T11c
+Status: done | Lane: control | Branch: task/T11c
 Depends on: T11b, T13a
 Original task: 11
 
@@ -256,3 +256,9 @@ REQ6 resolved by c4e907480aeba1f7f00d452322c833494bf77a7f; all prior REQ1–5 re
 - Next: Integrator rebase/review and independent full regression/all12/+2 gates, then merge and release the lane if accepted. Author must not start T18 or touch retained T13b without reassignment. Latest user scope remains T11c→T18a→T18b followed by final gate/handoff and stop.
 - Gotchas: Physical stopping-distance, cliff thresholds, execution timing and stack/heap high-water remain pending, with procedures only. Front-only reverse/pivot requests remain vetoed when their swept region is unknown. Native reserved-path tracking is unsupported/fail-closed; genuine running-reservation host-loss coverage belongs to deferred T16c/T17 and is not claimed here. No automatic boot/config/reconnect motion and no fabricated calibration/identity/readiness. No remaining software/provider blocker is known.
 - Branch state: `task/T11c` in `/Users/gbernal/dev/RRV2-T11c`; base `c09ee1db5be7d58a546cc9c5a65fc28b63d4337c`, resumed HEAD `9d2a76130e047fc610d331d95f8ae633dc9afbe6`. Final source/test commit after rebase is `6e12f7c0d8865cd99e677f1087d3340298d72761` (byte-identical implementation to prior e45d41c); the final review commit changes only this handoff and task decision inbox. All launched setup/test/build/resource/coordination sessions have exited and been collected. After final clean/ownership verification the author explicitly enters QUIESCENT with no running processes and no further commands/edits/amends until reassigned. Card is REVIEW, never author-marked done.
+
+## Integrator acceptance
+
+- Accepted source `1770f0823dd584cc4cff879c44e0000d0db01e6a`; tested main `4cce02158262871fedf423844ebf492497072017`; merge `9f3b0b63b29b2ce127dc0099852fa16137417bd7`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T11c.json`. Physical evidence remains pending where applicable.
