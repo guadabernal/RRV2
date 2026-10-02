@@ -1,6 +1,6 @@
 # T18b – Build standalone dropdown and arrow-key teleop
 
-Status: ready | Lane: control | Branch: task/T18b
+Status: in-progress | Lane: control | Branch: task/T18b
 Depends on: T18a
 Original task: 18
 
@@ -75,7 +75,7 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T18b` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T18b` from main `f07365b5cbda384bb54048c499c56e75afc9a118` at `/Users/gbernal/dev/RRV2-T18b`. Start commit contains coordination only; no implementation yet.
 
 ## Integrator preflight before assignment
 
