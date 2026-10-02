@@ -238,8 +238,16 @@ int crossingOrder(const Ray &r,GridCrossing a,GridCrossing b) {
     if(sum!=0)expansion[used++]=sum;
     count=used;
   };
-  auto product=[&](double x,double y){volatile double rounded=x*y;
-    add(fma(x,y,-rounded));add(rounded);};
+  auto product=[&](double x,double y){
+    // Dekker TwoProduct: the target libc fma is not fused. Volatile products
+    // explicitly round binary64 and prevent host contraction changing residuals.
+    volatile double rounded=x*y,splitX=134217729.*x,splitY=134217729.*y;
+    const double highX=splitX-(splitX-x),lowX=x-highX;
+    const double highY=splitY-(splitY-y),lowY=y-highY;
+    volatile double high=highX*highY,left=lowX*highY,right=highX*lowY,low=lowX*lowY;
+    const double error1=rounded-high,error2=error1-left,error3=error2-right;
+    add(low-error3);add(rounded);
+  };
   product(coordinates[0],coordinates[5]);product(-coordinates[0],coordinates[3]);
   product(-coordinates[2],coordinates[5]);product(-coordinates[1],coordinates[4]);
   product(coordinates[1],coordinates[2]);product(coordinates[3],coordinates[4]);

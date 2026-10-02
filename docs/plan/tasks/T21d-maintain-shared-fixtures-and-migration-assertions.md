@@ -1582,3 +1582,12 @@ checked-in geometry path after integration. Library/callchain/physical high-wate
 are distinct from reported helper own frames.
 Branch state: task/T21d; basef6e15f9d5aeda77533b991b8e945222060f0a4eb,
 startupbaf3a8d; exact six owned paths only, in-progress pending full gates.
+
+M22 pre-submission target correction: actual linked Plus/CAM fma wrapper
+separately multiplies/adds, invalidating its use for product residuals despite
+host tests. Replaced only that helper with bounded Dekker splitting/explicit
+binary64 rounding; no external fma or extended precision. Corrected focused
+**250 passed34.41s**, `/tmp/T21d-M22-dekker-focused.log`. Prior full run on9d9594b
+stopped at54%/exit143 (`/tmp/T21d-M22-full-pytest.log`) after target inspection;
+all12/+2/coord32 on that source are superseded evidence. No submitted gate quota
+consumed; final full/build/resource checks will rerun on corrected freeze.

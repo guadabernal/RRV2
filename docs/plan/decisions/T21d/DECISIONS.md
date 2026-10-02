@@ -352,3 +352,12 @@ must explicitly reject nonzero pre-grid motion with zero captured/physical PWM.
 All subsequent actual grid/sensor assertions remain unchanged. Synthetic selector
 ports inherit only accepted protocol types, never unfinished control definitions.
 Actual cold-grid→safe motion remains T11c; no physical validation claimed.
+
+M22 target arithmetic correction supersedes the initial product-residual detail:
+actual linked Plus/CAM fma disassembly is a32-byte wrapper calling separate
+multiply/add helpers, so it cannot supply an error-free product residual. Use
+Dekker split products with explicit rounded intermediates instead; no libc fma
+reliance. The fixed expansion, tiny common scaling and contracted/noncontracted
+oracle proof remain. Initial final-host run was intentionally stopped54%/exit143
+when target inspection exposed this portability issue; its all14 build success
+is historical, not final acceptance. Final evidence must use corrected source.
