@@ -5,6 +5,9 @@ Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
 Owns (may edit):
+- `src/estimation/local_grid.cpp`
+- `host/tests/mapping/grid_harness.cpp`
+- `host/tests/mapping/test_local_grid.py`
 - `host/tests/control/config_harness.cpp`
 - `host/tests/control/test_acquisition_configuration.py`
 - `host/tests/control/authority_harness.cpp`
@@ -1514,3 +1517,43 @@ edits or amendments until explicitly reassigned.
 - Accepted source `de9281b700e2737bfb437427fd0f52ced20a083c`; tested main `3bcd8e877a65d84323703ddc8991ef6aea4e648b`; merge `0f9165c622a9a81ca0e81ee885904f423a219418`.
 - Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
 - Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+## Maintenance M22 — necessary safety grid traversal and fixture correction
+
+This is a narrow prerequisite for the authorized T11c→teleop path, not a new mapping card, replay provider or map feature. M21 is accepted0f9165c622a9a81ca0e81ee885904f423a219418. T13a is done; T13b is clean/paused591906e with no implementation and its native mapping scope is reserved to this exact amendment while paused. T11c's active source/tests are disjoint and continue unaffected; full acceptance waits this merge. Contracts worker explicitly quiescent before grant.
+
+Effective Owns for M22 only:
+- `src/estimation/local_grid.cpp` only LocalGrid::trace and directly necessary private helper.
+- `host/tests/mapping/grid_harness.cpp` additive traversal scenarios/necessary precise expectation migration only.
+- `host/tests/mapping/test_local_grid.py` additive traversal tests and exact REQ4 SERVICE_MAIN motion branch only.
+- `host/tests/contracts/test_safety_grid_provider.py` new independent strict compatibility-provider tests.
+- This card and `docs/plan/decisions/T21d/DECISIONS.md`.
+
+Acceptance:
+- Resolve exact copied REQ4/5 below independently of unmerged T11c; never import/copy its source or fake permission. Actual-header absent/0 keeps old motion/grid-exclusion assertion;1 requires explicit rejected nonzero request, zero motor output and unchanged later actual-grid assertions. Strict malformed/partial selectors fail. Preserve positive remote evidence in its owning fixtures.
+- Replace floored-endpoint Bresenham only with bounded continuous-coordinate traversal of the actual clipped ray. Concrete ray(0,0)→(.4,-.396), grid24x24/.1m/origin-1.2, crosses12,11 for0<t<.25; old code skips it. Preserve free decrement, saturation, hit endpoint occupancy exactly once, clipping and batch failure atomicity. No ray thickening, initial-footprint clearing, projection/calibration/schema change, new storage/allocation or grid reset/lifecycle change.
+- Regression coverage: concrete and mirrored/octant rays, subcell starts, exact boundary negative starts, horizontal/vertical/zero-length, exact corner contact (no free cells touched only at a point), near-corner genuine narrow traversal, reversed direction, clipped far endpoints, occupied endpoint once, unknown untraversed cells, maximum256x256 within existing512 steps and no out-of-bounds/allocation. Use independent geometric oracle where useful, not a duplicate traversal implementation.
+- Actual T11c checked-in cold startup remains consumer acceptance after provider merge; neither provider arithmetic nor synthetic wider geometry proves physical or default cold motion.
+- Full host/all12 plus actual Plus mode1/CAM mode2 builds, coordination/ownership and clean committed handoff. Record resource consequences; preserve existing budgets and state no physical stack or calibration proof. No further card splits.
+
+Copied requester evidence from committed6b41a025d2a4d3b564af403dac495bcea6e326e8 follows; these copies grant only the effective scope above.
+
+### REQ-T11c-4 — Existing grid pre-readiness motion characterization (unresolved)
+
+Target: existing contracts owner, exact temporary fixture amendment to `host/tests/mapping/test_local_grid.py`, `SERVICE_MAIN` motion branch around lines231–243, plus independent strict selector tests in the provider's owned test. No mapping production edit, new card or T11c outside edit.
+
+Concrete evidence: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings 'host/tests/mapping/test_local_grid.py::test_actual_grid_control_sensor_service[motion]'` gives **1failed5.30s**, `/tmp/T11c-mapping-motion.log`. Generated integrated.cpp285 asserts `control::dispatchFeature(request,reply).ok()&&reply.events[0].command.result==0`; pytest line337 reports the abort. This branch activates config/grant/STATE and commands motion before constructing the grid whose motion gate it tests. Configured safety must now reject that nonzero request, so supplying positive ready-grid evidence would contradict the scenario.
+
+Proposed strict selection: actual control header literal `RRV2_CONTROL_LOCAL_API` absent/0 retains the complete previous successful-drive, blocked grid activation, stop and subsequent real grid assertions. Literal1 requires successful dispatch with explicit nonzero rejection reply and zero motor output; it must not claim moving-grid exclusion from rejected motion. Then retain subsequent real grid activation/ready/snapshot/demand/provenance assertions. Unsupported/malformed marker fails, never falls back. Preserve every other scenario/source list and unrelated assertion; independent provider tests exercise old/new selector expectations without importing unmerged T11c source. This complements, not replaces, actual T11c positive sensor→grid→safe-motion and moving-reset tests.
+
+Dependency: affected full-suite/acceptance blocked until independently accepted provider SHA; root explicitly permits unaffected owned safety/cold-grid implementation to continue. Resolution SHA pending.
+
+### REQ-T11c-5 — Exact bounded traversal of actual grid rays (unresolved)
+
+Target: integrator-routed existing maintenance owner with a temporary exact grant, not a new mapping card. Exact paths: `src/estimation/local_grid.cpp` only `LocalGrid::trace` and any directly required local traversal helper; `host/tests/mapping/grid_harness.cpp` and `host/tests/mapping/test_local_grid.py` only additive exact ray-traversal regressions/necessary explicit traversal expectations. No sensor calibration/schema, grid storage/rolling/activation, runtime or other navigation change.
+
+Evidence from actual sensor→configured grid→safety test (`/tmp/T11c-cold-debug.log`, 1failed6.00s): sensor inspection succeeds; continuous straight swept-cell geometry rejects unknown row11/column12, x≈[0,.1],y≈[-.1,0], of the 24x24 grid centered at stationary pose0. Checked-in Plus ToF origins are x=y=0; C yaw-25° plus horizontal zone-19.6875° gives actual ray yaw-44.6875°. A positive-elevation zone at2.8125° and1m yields a valid above-floor hit near(.7101,-.7024), so the ray traverses row11/column12 immediately after its origin. Existing centre-based Bresenham at local_grid.cpp195–226 starts12,12 then advances diagonally13,11, never marking that traversed cell. Radius.1 and configured forward travel plus margin enter previously unoccupied parts of the skipped cell; weakening the safety unknown veto would be wrong.
+
+Required behavior: bounded exact grid traversal over the actual clipped segment, marking every cell actually traversed, with explicit directional half-open boundary/corner semantics. A corner-only contact must not invent free area in an untouched neighboring cell. Preserve conservative hit endpoint occupancy, out-of-grid clipping and no fabricated returns; no ray thickening, blanket initial-footprint clearing, or all-free replacement. Keep traversal bounded by grid dimensions/max existing512 steps and existing allocation/storage limits; preserve complete batch failure atomicity and all boot/config/generation/age/roll assertions. Add horizontal/vertical, shallow/steep, negative boundary-origin, exact corner, endpoint-hit, reversed direction and clipped off-grid regressions. The concrete C ray must mark12,11; genuinely untraversed cells stay unknown, terminal observed obstacle stays occupied. Existing geometrical ray projection remains unchanged.
+
+Dependency: required checked-in cold startup remains pending this provider; root explicitly requested a minimal necessary representation correction for teleop and permits unaffected owned tests using clearly labelled synthetic wider calibrated geometry meanwhile. After independent provider merge, T11c must prove unmodified checked-in geometry through actual estimator/driver snapshots→safe start, no cell overwrite, and retain sparse-obstacle/unknown veto. Resolution SHA pending.
