@@ -1,6 +1,6 @@
 # T11c – Add local safety and disconnected autonomy policy
 
-Status: blocked | Lane: control | Branch: task/T11c
+Status: in-progress | Lane: control | Branch: task/T11c
 Depends on: T11b, T13a
 Original task: 11
 
@@ -161,3 +161,7 @@ Integrator mirror: author efe669ee222e9f3028af931c3058643a07a55b68 explicitly qu
 ## M23 accepted fixture resolution
 
 REQ-T11c-6 resolved by `c4e907480aeba1f7f00d452322c833494bf77a7f`. Root3300tests/16warnings465.63s/all12/ownership4 passed on stable55e5edf04b533849fd7571038716faee457c49a3/main22a9ade18c142d29745b4d6357b1d68e68c7dc01. All four submitted file blobs preserved after rebase. Host-only fixture scope, no new native opt-in claim; M22 archive remains. T11c author quiescent at efe669e before root rebase/resumption; required corrected full gate still pending.
+
+## Integrator resumption after M20
+
+Rebased to main2f4aaa8 with only card conflicts; all non-card submitted bytes preserved. REQ2/REQ3 resolved by1ea1a0346097f91473ba6c3d84f7b522e787497b. Resume owned safety corrections and complete acceptance. No mapping/navigation implementation authorized.
