@@ -171,3 +171,21 @@ and comparisons use application-source events without invented errno. Existing
 redacted replay/loss behavior is unchanged. Failed offline attempts may therefore
 be observed later as retained failure events even though the latest RRR1 report
 describes a succeeding attempt. No new remote read endpoint is implied.
+
+## Software resource evidence
+
+ESP32-S3 target object inspection on the actual CAM mode2 build gives 152 bytes
+for `radioStatus`, 40 for the captured revision and three one-byte flags (195
+bytes of new named static state; linker alignment is additional). The compiler
+inlines `reportRadio` into `fleetPoll`: the complete caller's own frame is 1,008
+bytes, including its 512-byte report buffer, 65-byte hash and other locals/call
+arguments. `beginRadio` has a 352-byte own frame; detached status copying has
+a 32-byte own frame. SDK/newlib callee frames are additional; these figures are
+not whole-task stack high water or measured hardware execution time. Existing
+native stack checks retain their 1,536-byte per-function bound.
+
+Final dummy-credential builds report default Plus RAM 195,992 / flash 1,000,913
+bytes and default CAM RAM 195,704 / flash 1,078,849 bytes. Actual opt-in Plus mode1
+uses RAM 203,080 / flash 1,001,629; CAM mode2 uses RAM 202,792 / flash 1,079,581.
+All twelve default environments and both opt-in builds pass. Builds do not
+measure antenna performance, runtime stack peaks or physical supply safety.
