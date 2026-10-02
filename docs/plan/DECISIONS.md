@@ -645,3 +645,5 @@ Source: `f682cf5a2017c647767fa2c60a3df493201208a0`, proposals T02l-D2–D4; prer
 - D361 (T21d M22 independent acceptance): Root3290/all12/Plus1/CAM2/ownership6 passed with all six submitted blobs preserved. Strict optional local-owner fixture rejects pre-grid motion; no blanket unknown clearing or mapping/replay expansion. No persistent RAM growth; measured nested helper832B excludes callers/library frames and physical high-water.
 
 - D362 (REQ-T11c-6 / M23): Route the remaining historical sensor-demand caller through the already accepted strict actual-header source selector. Preserve all demand/TTL/generation/STOP assertions; this exact fixture-only owner amendment resolves a demonstrated linker blocker without production fallbacks or a new prerequisite card.
+
+- D363 (T21d M23, merge c4e907480aeba1f7f00d452322c833494bf77a7f): Reuse the existing strict actual local-owner source selector in the remaining sensor-demand caller, preserving all request and lifecycle assertions. Independent actual assembly tests cover absent/0/1 and malformed rejection; root3300/all12/ownership4 pass. This is fixture compatibility, not new production behavior or physical evidence.

@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, active cards, DECISIONS.md and QUEST
 
 ## Accepted state and current execution
 
-45/67 primary cards done; all16 foundation/all5 camera/all9 network. T21d M1–M22 and T11b M1 accepted. Canonical decisions D001–D362. Latest provider M22 merge9ff191a1669784ac79166aa2cd075e3de622287b: root3290/16warnings473.30s/all12/Plus1/CAM2/ownership6, stable source d5e723087af597ef09e19fbac98facc192de7c08/testedmainfcc826d35772a7f60a5a943c9630f6c8ec612a4c. All root sessions collected; no root gate active. M22 proof/opt-in archived.
+45/67 primary cards done; all16 foundation/all5 camera/all9 network. T21d M1–M23 and T11b M1 accepted. Canonical decisions D001–D363. Latest provider M22 merge9ff191a1669784ac79166aa2cd075e3de622287b: root3290/16warnings473.30s/all12/Plus1/CAM2/ownership6, stable source d5e723087af597ef09e19fbac98facc192de7c08/testedmainfcc826d35772a7f60a5a943c9630f6c8ec612a4c. All root sessions collected; no root gate active. M22 proof/opt-in archived.
 
 LATEST USER STOPPING POINT: finish T11c → T18a → T18b and necessary contracts merges only. No new mapping/navigation/coordination/validation cards.19 remaining cards deferred; T13b clean request-only591906e paused with retained worktree/lease. After T18b merge run fullhost/all12 once on merged state, write HANDOFF-TO-USER.md with what changed, per-robot flash targets, Wi-Fi/camera checks and actual teleop launch, then stop. No replay provider is assigned.
 
@@ -162,3 +162,7 @@ M23 resumed task/T21d tree atf2c6935/base71f54ce; contractslease reserved, worke
 M23 frozen7bca49b45f7c721f3de8d9973a79de2b636304a6: focused99pass21.01s; all12/coord32(32.118s)/ownership4 passed. Full author session14537 /tmp/T21d-M23-full-pytest.log running. Root reviewed exact two-line source-list migration plus independent AST-executed real fixture assembly/probe tests; no blocker. Build84521 andcoord76222 completed as reported; author mustcollectall andexplicitreviewquiescence before rootrebase/gate. No newnativeoptinclaim forfixture-onlyM23.
 
 M23 REVIEW/QUIESCENT ec48bea3c4b964492cf1c92b9571dbd590e8461c, source7bca49b45f7c721f3de8d9973a79de2b636304a6/base71f54ce. Final3300/16warnings492.89s/all12/coord32/ownership4/focused99 pass; allsessionscollected, clean. Rootreview no blocker; rebasecompareall4bytes then independentfullhost/all12/ownership, refs frozen. Hostfixture-only, preserveM22optinarchive butnonewoptinclaim.
+
+## M23 accepted; resume final safety gate
+
+Merge c4e907480aeba1f7f00d452322c833494bf77a7f, rootstable55e5edf04b533849fd7571038716faee457c49a3/main22a9ade18c142d29745b4d6357b1d68e68c7dc01. Session82142exit0collected3300/16warnings465.63s/all12/ownership4. Allfourfilesbyteidentical. ArchiveM23; removedcurrentoptinpointerpreservingM22archive(host-onlyno newproof). REQ6resolved; T11cquiescentefe669e toberebased/resumedwithoutsourcechanges. No rootgateactive. Contractsremove/releasenext.

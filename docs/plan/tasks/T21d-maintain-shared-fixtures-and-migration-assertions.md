@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1742,3 +1742,13 @@ startupf2c6935, last implementation **7bca49b45f7c721f3de8d9973a79de2b636304a6**
 Only four authorized paths changed. Final handoff commit follows; intended files
 committed/clean after final verification. Status **REVIEW**. Author **QUIESCENT**
 after final report, then no further commands/edits/amendments until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `55e5edf04b533849fd7571038716faee457c49a3`; tested main `22a9ade18c142d29745b4d6357b1d68e68c7dc01`; merge `c4e907480aeba1f7f00d452322c833494bf77a7f`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+## M23 accepted fixture resolution
+
+REQ-T11c-6 resolved by `c4e907480aeba1f7f00d452322c833494bf77a7f`. Root3300tests/16warnings465.63s/all12/ownership4 passed on stable55e5edf04b533849fd7571038716faee457c49a3/main22a9ade18c142d29745b4d6357b1d68e68c7dc01. All four submitted file blobs preserved after rebase. Host-only fixture scope, no new native opt-in claim; M22 archive remains. T11c author quiescent at efe669e before root rebase/resumption; required corrected full gate still pending.
