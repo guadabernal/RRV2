@@ -221,3 +221,15 @@ lifecycle behavior. Full author gate was deliberately interrupted (exit143), not
 passed. Keep exact factory fields plus strict ClientReads type and all original
 ordering/assertions; no production rollback, broad fixture relaxation or extra
 card. Await integrator amendment before touching that historical shared path.
+
+### M19 characterization request resolved
+
+Main47c0f1205d165a38ee8e1a24441926bf5e4b1c1d grants the exact sixth-field/type
+fixture update and only T21d/contracts api/client.py + transport/diagnostics.py
+ownership exceptions. The checker requires unique completed network predecessor
+T09b and the unique accepted API descendant chain T18a→T11c→T13a→T12b→T21d.
+Sixty-eight synthetic cases preserve rejection of wrong task/lane/native-owner
+lane, arbitrary file/directory/shim/extra grants and each invalid chain edge.
+All original lifecycle/drain/motion assertions remain unchanged. Focused boundary,
+lifecycle and provider checks231 passed2.70s before final full rerun; no product
+change, native scope or relaxed timing was necessary.

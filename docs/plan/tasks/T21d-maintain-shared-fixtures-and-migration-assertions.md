@@ -1161,7 +1161,8 @@ original lifecycle/motion/subscription assertions unchanged; owned M19 old four/
 five positional ports remain reads=None; new actual runtime tests, exact fullhost,
 all12/coordination/ownership pass on final source. Dependency impact: none; same
 contracts lane/card, no additional prerequisite or consumer import. No edit to the
-requested path has been made. Resolution: pending integrator main SHA.
+requested path had been made at that checkpoint. Resolution: approved main
+47c0f1205d165a38ee8e1a24441926bf5e4b1c1d; exact migration implemented on resumed M19.
 
 ### M19 blocked handoff — fixture amendment required
 
@@ -1204,3 +1205,17 @@ Effective M19 scope is now ten exact provider/fixture paths plus own card/inbox;
 ### M19 amended resumption
 
 REQ-T21d-M19-1 and exact ownership characterization amendment approved main 47c0f1205d165a38ee8e1a24441926bf5e4b1c1d. Root inspected three card-only rebase conflicts preserving complete author history and main grant; all nine non-card source/test/inbox files remain byte-identical to df2c260. Resume exact two fixtures plus existing M19 scope; full final-source host/all12/coordination/ownership mandatory. T10a REQ3 awaits accepted provider; T11c requests remain queued.
+
+### M19 amended source freeze
+
+Done: Applied only the approved lifecycle exact field/type migration and exact
+ownership exception with68 synthetic cases. Focused boundary/lifecycle/provider
+231 passed2.70s; diff clean. Locked own environment refreshed with project install.
+REQ-T21d-M19-1 and metadata characterization resolved by main
+47c0f1205d165a38ee8e1a24441926bf5e4b1c1d. No implementation changes after e6906ee.
+Next: Exact final-source fullhost/all12/coord/ownership; then review handoff.
+Gotchas: Earlier interrupted log is historical and not final proof. Bootstrap
+readiness is not motion authorization; no native opt-in claim for host-only work.
+Branch state: task/T21d, resumed76b35411f949c3b07ec21c7f1dead38fa87fcc18;
+base47c0f1205d165a38ee8e1a24441926bf5e4b1c1d. Ten exact provider/fixture paths plus
+own notes, no outstanding outside request; final source-freeze commit follows.
