@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: in-progress | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1700,3 +1700,45 @@ Gotchas: This is fixture compatibility only; no production or new opt-in claim.
 Branch state: task/T21d, main base71f54ceb66b63dcc452a01b940545cb42a819ee2,
 startupf2c6935. Four exact paths intended, status in-progress; no outside blocker.
 REQ-T11c-6 implementation supplied here; integrator records accepted merge SHA.
+
+
+### M23 final author review handoff
+
+Done: Exact fixture-only REQ-T11c-6 acceptance implemented in source
+**7bca49b45f7c721f3de8d9973a79de2b636304a6**. The existing actual-header strict
+selector controls the caller's six legacy or ten implemented-owner sources.
+All actual caller request bodies, public collaborators and TTL/generation/
+recording/STOP assertions remain byte-for-byte unchanged. Ten additive tests
+execute the actual fixture assembly with real compiled selector probes; they
+capture only its final compiler command. No unfinished T11c source imported,
+production stub/marker/API change or physical safety claim.
+
+Done: Fresh own locked Python3.12.13 project/all-group environment installed.
+Focused99 passed21.01s (`/tmp/T21d-M23-focused.log`). Exact command
+`PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`
+passed **3300 tests,16 warnings,492.89s**, exit0,
+`/tmp/T21d-M23-full-pytest.log`. Source frozen throughout; no failed/interrupted
+M23 gate. Node v26.5.0. All twelve AGENTS dummy-credential firmware builds passed,
+logs `/tmp/T21d-M23-build-<env>.log`: rrv2,rrv2_wt901,rrv2_cam,rrv2_cam_nocam,
+their four OTA variants,bringup,conntest,tofinit,camtest. Private header absence
+verified without reading/copying; no upload or hardware. Host-fixture-only
+maintenance makes no new native mode1/mode2 claim.
+
+Done: Coordination32 passed32.118s (`/tmp/T21d-M23-coordination.log`);
+ownership4 passed (`/tmp/T21d-M23-ownership.log`), diff check clean. Task-local
+plan validation reports the known original-done versus supplemental-in-progress
+T05a dependency mismatch (`/tmp/T21d-M23-plan.log`), not claimed passing;
+integrator validates synchronized main. All author sessions collected/exited;
+process inventory found no remaining author test/build processes.
+
+Next: Integrator mirror/rebase/independent fullhost/all12 gate and merge, then
+record REQ-T11c-6 resolution SHA and resume its actual control acceptance. No
+unresolved outside edit request; original requester resolution awaits acceptance.
+Gotchas: Synthetic source-list selection proves provider compatibility only;
+actual API1 owner linkage/behavior is T11c's downstream gate. Preserve the user
+stopping point through T11c/T18a/T18b and final merged handoff; no deferred cards.
+Branch state: **task/T21d**, main base **71f54ceb66b63dcc452a01b940545cb42a819ee2**,
+startupf2c6935, last implementation **7bca49b45f7c721f3de8d9973a79de2b636304a6**.
+Only four authorized paths changed. Final handoff commit follows; intended files
+committed/clean after final verification. Status **REVIEW**. Author **QUIESCENT**
+after final report, then no further commands/edits/amendments until reassigned.
