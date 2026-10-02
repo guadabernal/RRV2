@@ -5,6 +5,7 @@ Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
 Owns (may edit):
+- `host/tests/control/test_sensor_policy.py`
 - `src/estimation/local_grid.cpp`
 - `host/tests/mapping/grid_harness.cpp`
 - `host/tests/mapping/test_local_grid.py`
@@ -1666,3 +1667,18 @@ edits or amendments until explicitly reassigned.
 ## M22 accepted resolution
 
 REQ-T11c-4/-5 resolved by `9ff191a1669784ac79166aa2cd075e3de622287b`. Root3290 tests/16warnings473.30s, all12, Plus1/CAM2 and ownership6 passed on stable d5e723087af597ef09e19fbac98facc192de7c08/mainfcc826d35772a7f60a5a943c9630f6c8ec612a4c; all six submitted paths byte-identical after rebase. Archived M22 proofs. Actual cold default startup remains T11c; physical validation pending.
+
+## Maintenance M23 — remaining local-owner caller source selection
+
+Sole effective editable scope: `host/tests/control/test_sensor_policy.py` only native_demand_caller source-list assembly; `host/tests/contracts/test_local_safety_provider.py` additive independent source-selection wiring tests; this card and its decision inbox. Historical broader Owns grants are inactive. T05b/T11b already done; T11c explicitly quiescent at efe669e; T13b remains paused. No production or new card.
+
+Acceptance: use accepted strict actual-header config_tests.local_api_version(build) and local_caller_sources(version), preserving absent/0 original six files and literal1 actual local sources/grid. Keep all existing actual request bodies, snapshot collaborators, TTL/generation/recording/STOP assertions byte-for-byte. Add independent old/new strict wiring coverage without importing unfinished T11c. Malformed/partial selector remains fail-closed; no stubs or changed marker. Independently run fullhost/all12/coord/ownership and committed review/quiescence before root gate. Host-only fixture change has no fresh native opt-in claim.
+
+### REQ-T11c-6 — Remaining actual sensor-demand caller source selection (unresolved)
+
+- Target owner: integrator-routed existing contracts maintenance with an exact historical fixture exception; no new card and no T11c outside edit.
+- Exact paths: `host/tests/control/test_sensor_policy.py`, only `native_demand_caller`'s source-list assembly at lines244–250; existing `host/tests/contracts/test_local_safety_provider.py` only additive independent coverage of this caller's strict old/new source selection. No production, command body, demand expectation, runtime, or protocol change.
+- Evidence: exact full host command on frozen e45d41c268ac14f6a207cf9d213628b4fad6b8ae ended **3345 passed,16 warnings,1 error in528.22s**. `/tmp/T11c-final-full.log` identifies `test_actual_native_app_sensors_are_independent_and_generation_scoped`, fixture line251: undefined `control::startLocal()` and `control::serviceLocal()` referenced by the actual app runtime. The copied prerequisite `actual_configuration_caller` already builds and supplies accepted public snapshot collaborators; this child fixture independently rebuilds its source using a stale six-file control list.
+- Minimal change: use existing accepted `config_tests.local_caller_sources(config_tests.local_api_version(build))` for the compiled source arguments instead of the hardcoded six names/prefix conversion. The actual compiled header selector already strictly accepts absent/literal0 versus literal1 and validates signatures. Old0 must retain the same six sources;1 adds actual local.cpp/local_safety.cpp/explorer.cpp and estimation/local_grid.cpp. Do not introduce a new marker, catch a selector error, force1/0, add production weak stubs or replace safety with a fake. Keep copied accepted public sensor/grid collaborators and actual app/network/config/control code.
+- Acceptance: preserve every current body/assertion/source adapter apart from this exact source selection: authenticated session-scoped SENSORS, local recording demand, TTL bounds/expiry, captured session generation, invalid requests, STOP independence and fleetStopSession retirement. Add strict independent synthetic old/new selection coverage in the existing provider test without importing unmerged T11c implementation. Existing marker/signature rejection must remain explicit. Provider passes on current main before consumer's final full rerun.
+- Dependency impact: sole remaining full-suite integration blocker after accepted M22. All actual checked-in cold safety tests and native builds pass; do not waive this compile error or call the full suite passed. Resolution SHA pending. No submitted independent review gate has run.

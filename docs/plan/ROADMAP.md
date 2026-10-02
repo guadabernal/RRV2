@@ -308,7 +308,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T05b | control | done | `task/T05b` | T05a, T07b |
 | T11a | control | done | `task/T11a` | T05b |
 | T11b | control | done | `task/T11b` | T11a |
-| T11c | control | in-progress | `task/T11c` | T11b, T13a |
+| T11c | control | blocked | `task/T11c` | T11b, T13a |
 | T18a | control | todo | `task/T18a` | T11c |
 | T18b | control | todo | `task/T18b` | T18a |
 | T18c | control | deferred | `task/T18c` | T18b |
@@ -533,3 +533,9 @@ M19 grants no historical native/control/mapping scope. T18a waits T11c and accep
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
 | T21d | M22 | done | REQ-T11c-4/-5 exact grid traversal/fixture correction necessary for teleop; T13a done, T13b paused, T11c source disjoint. No new mapping card or replay scope. |
+
+## Supplemental M23
+
+| Task | Amendment | Status | Effective scope / concurrency |
+|---|---|---|---|
+| T21d | M23 | ready | Exact sensor-demand source-list fixture and existing contracts provider test; T11c quiescent, T05b/T11b done, no production or new card. |
