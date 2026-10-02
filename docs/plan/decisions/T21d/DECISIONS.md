@@ -288,3 +288,10 @@ estimation service's 24x24, 0.1m representation, requiring576 bytes rather than
 1024. The independent positive setup uses that exact caller capacity; shorter
 backing fails unchanged and oversized backing retains untouched tail bytes.
 No real consumer must enlarge its bounded buffers to accommodate a test fake.
+
+
+M20 final evidence: sourcebafeca61dfd2f6162658356fe871e4fbaccdfe3d passed fullhost
+3076/16warnings/409.69s, all12 non-operational firmware builds, coordination30
+and ownership10. Both pre-submission helper corrections and interrupted prior
+runs are retained in the card. Synthetic provider tests do not claim actual
+unmerged supervisor correctness, real cold-grid feasibility or physical safety.
