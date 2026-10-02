@@ -1,6 +1,6 @@
 # T18a – Expose persistent fleet client API
 
-Status: ready | Lane: control | Branch: task/T18a
+Status: in-progress | Lane: control | Branch: task/T18a
 Depends on: T11c
 Original task: 18
 
@@ -76,7 +76,7 @@ Session boundary:
 - Done: Planning card created; no implementation started.
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
-- Branch state: `task/T18a` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+- Branch state: Created `task/T18a` from main `958891d0279ec234130eda55f426dd57f2947419` at `/Users/gbernal/dev/RRV2-T18a`. Start commit contains coordination only; no implementation yet.
 
 ## Integrator preflight for actual persistent clients
 
