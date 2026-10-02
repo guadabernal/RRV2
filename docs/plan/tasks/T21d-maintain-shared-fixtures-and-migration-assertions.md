@@ -5,6 +5,8 @@ Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
 Owns (may edit):
+- `host/rrv2/api/client.py`
+- `host/rrv2/transport/diagnostics.py`
 - `include/network/fleet_network.h`
 - `src/network/fleet_network.cpp`
 - `PROTOCOL.md`
@@ -1087,3 +1089,23 @@ Root reattached fully merged retained branch, fast-forwarded to main 6b646ca6b40
 - Accepted source `339fc23094e7e4ef07eb1d51aefb419922e3c07b`; tested main `4cda3279c08c24213e92272e120ccd07da10befc`; merge `6ae61f7e2f890b40858d9eaa9ace0bf12326376b`.
 - Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
 - Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+## Maintenance M19 — bounded persistent-client read providers
+
+Q018/Q006 require public detached discovery and retained diagnostics before T18a implements its endpoint. Existing contracts owner only, no new card. T10a actively owns native network and its explicitly named tests; T11c owns native/host control and its own tests. M19 has no intersection with either effective scope. Historical T21d grants are NOT active permission.
+
+Exact eight provider paths plus own card/inbox:
+- host/rrv2/api/client.py — backward-compatible optional immutable RuntimePorts read ports and bounded detached values, never mutable Session or transport internals.
+- host/rrv2/runtime/server.py and host/rrv2/runtime/services.py — bind actual owner-loop public discovery/diagnostic reads through existing lifecycle; preserve original constructor/start compatibility.
+- host/rrv2/transport/diagnostics.py — public bounded retained epoch inventory (maximum16 detached handles), using existing snapshot/replay/usage/loss semantics. No scheduler/writer/radio behavior.
+- contracts/interfaces/clients.md, contracts/interfaces/gate-adapters.md, contracts/interfaces/diagnostics.md — freeze actual read signatures, limits, Result/error/closure and identity/revision provenance.
+- host/tests/contracts/test_persistent_client_read_provider.py — independent actual runtime/diagnostic provider tests, no unmerged T18a import.
+
+Acceptance:
+- Preserve legacy four/five positional RuntimePorts construction and absent optional reads. Existing navigation/camera/API factories and service lifecycle remain compatible; no endpoint, GUI, auth protocol, packaging change or generic lifecycle rewrite.
+- Discovery is bounded by admitted fleet capacity (maximum16), detached immutable and built from public actual transport identity queries, including initial legacy to confirmed-v2 transition. Expose known negotiated robot/boot/session and current nonreused generation; legacy boot stays unknown. Readiness and committed Revision are explicit and derive from actual active owner evidence, not merely configured candidate/hash, first admission event, current receipt or a guessed default. Preserve full revision. If no public proof exists, return truthful unknown/unavailable or request exact additional owner port; never private-state probing.
+- Retained diagnostics use bounded public inventory, snapshot/replay/usage/loss reads, redacted numeric data and exact opaque epoch handles. Preserve retention eviction/loss and sequence/cursor validation; no Session, socket, secret or mutable _states exposure. Old epochs remain historical, never readiness/freshness proof. Closed runtime reads return CLOSED; replacement/retirement cannot leak a successor through a captured stale read. Bound requests/results independently of caller behavior.
+- Test actual runtime binding with loopback legacy/v2 peers, later negotiation, same-wire-ID replacement, disconnect/shutdown and partial startup cleanup. Test immutable/detached results, exact active vs staged/rejected revision, explicit missing/legacy identity, bounded epoch enumeration/replay, eviction/loss, invalid cursor/handle inputs, redaction and closed service; absent read ports retain prior behavior.
+- Provider passes focused tests, exact fullhost/all12, coordination/ownership/clean-ref gates independently. No native source changes; protocol opt-in firmware runs may reuse standard integrator policy. Actual authenticated persistent endpoint and Q009 canonical candidate admission remain T18a, Q015 replay/processing provider remains unassigned.
+
+Root read-only preflight chose this host-only provider now to advance teleop while radio and local safety run. Owns additions api/client.py and diagnostics.py follow already accepted T21d ancestry into T18a and later network cards; no new dependency, acceptance waiver or concurrent edits.

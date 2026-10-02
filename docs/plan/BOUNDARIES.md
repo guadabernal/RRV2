@@ -82,3 +82,7 @@ M17 exact measured-budget amendment: native_session_policy.cpp only adjusts its 
 ## M18 local safety composition reservation
 
 Exact ten app/USB/network/docs/provider-test paths in T21d M18 are reserved to contracts. T10a author is quiescent and retains network lane; no native radio source editing until M18 lands. T11c has not started and awaits actual caller/retirement provider; actual safety behavior remains control-owned. Added accepted T07a prerequisite serializes historical network ownership, with all later network tasks already descending T21d. T13b is request-only blocked and disjoint; its replay carrier/projection are not M18 scope.
+
+## M19 client read provider concurrency
+
+Existing T21d M19 has exactly api/client.py, runtime/server.py+services.py, transport/diagnostics.py, three interface documents and one new contracts test plus own notes. T10a has only native network/radio tooling and its specified network tests; T11c has control/sensor and its own tests/docs. Both effective intersections are empty. No historical T21d native/control/mapping grants apply. T18a is unstarted and waits its actual provider; host transport diagnostic inventory is serialized after accepted T09b. T13b remains request-only blocked. Root may reattach the fully merged contracts branch under the supplemental procedure.
