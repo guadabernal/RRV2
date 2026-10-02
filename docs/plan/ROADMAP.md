@@ -6,9 +6,11 @@ Read AGENTS.md, this roadmap, and your assigned card at the start of every sessi
 
 ## Current stopping point — user-directed teleop delivery
 
-Only T21d M20 → T11c → T18a → T18b and demonstrated necessary contract merges remain authorized. M20 is accepted. Do not start new mapping, navigation, coordination or validation cards, or later client migrations. The19 unfinished cards outside this path are **deferred**, not failed or complete. T13b is paused at clean committed request-only checkpoint591906e; retain its worktree/branch and lease. Earlier release waves below describe the full future plan, not current authorization.
+**Delivery completed; autonomous run stopped.** T18b and all required teleop-path merges are accepted. Final merged-state gate on `ba698f77b1951f3dcc5c58c5ec3cfbd9dda35a79` passed 3,428 host tests and all 12 builds. There are 48 done cards and 19 deferred cards; T13b stays paused at `591906e` with its retained worktree/lease. See [HANDOFF-TO-USER.md](HANDOFF-TO-USER.md). No additional assignment is authorized by the historical scheduling sections below.
 
-After T18b is merged, run the full host suite and all12 firmware environments once on the merged state, write HANDOFF-TO-USER.md covering changes, per-robot flash targets, Wi-Fi/camera checks and actual teleop commands, then stop. Physical validation remains pending. Accepted T21d M21 supplies the explicit headless v2 CLI switch; M22 corrects the demonstrated local-grid traversal omission needed by safety and teleop. Replay/mapping M21 was never assigned and is deferred.
+The authorized T21d M20 → T11c → T18a → T18b path and demonstrated necessary contract merges are complete. Do not start new mapping, navigation, coordination or validation cards, or later client migrations. The19 unfinished cards outside this path are **deferred**, not failed or complete. T13b is paused at clean committed request-only checkpoint591906e; retain its worktree/branch and lease. Earlier release waves below describe the full future plan, not current authorization.
+
+The requested final full host suite and all 12 firmware environments passed once on the merged state. HANDOFF-TO-USER.md records changes, per-robot flash targets, Wi-Fi/camera checks and actual teleop commands. The run is stopped. Physical validation remains pending. Accepted T21d M21 supplies the explicit headless v2 CLI switch; M22 corrects the demonstrated local-grid traversal omission needed by safety and teleop. Replay/mapping M21 was never assigned and is deferred.
 
 ## Phase 0: serial foundation, one designated agent
 

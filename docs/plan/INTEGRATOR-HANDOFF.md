@@ -216,3 +216,11 @@ Author REVIEW/QUIESCENTbd481e24dd7206be5f8ec9b923618ee3547d3da8, corrected sourc
 ## T18b accepted — final merged gate next
 
 Accepted merge ba3ce59049ecc3eaf8d7fc64e0fd75888917e890; root stableed50d6e7500b23e22515f4ce9fa4f148a3bc66f1/testedmain64a8615772035659a6632c10a4589d8478c38159. Gate93517exit0collected3428/16warnings501.30s/all12/ownership8, all8submittedblobsunchanged. Evidence docs/plan/integration/T18b.json; D373–376 accepted, Q003 visualQA pending. No rootgateactive. After this metadata commit, fast-forward clean quiescentT18btree to currentmain; run fullhost/all12/ownership once on that exact mergedstate, archive FINAL-TELEOP.json separately, neverfinish-cardagain. Then write finishedHANDOFF-TO-USER.md from /tmp/rrv2-user-handoff-draft.md (replace two remaining finalproof placeholders), finalmetadata/status/cleanupremove+release, stop. All48authorizedcardsdone,19deferred; T13b591906e remains paused/clean/leased. No further worker assignments.
+
+## FINAL USER STOPPING POINT REACHED
+
+All authorized implementation is done. T18b mergeba3ce59 accepted inba698f7. Final merged-state gate ran ONCE on `ba698f77b1951f3dcc5c58c5ec3cfbd9dda35a79` (taskHEAD==main), session37013exit0collected:3428tests/16warnings502.25s/all12/ownership0, stable. Proof docs/plan/integration/FINAL-TELEOP.json; premergeT18b.json remains separate. Active-gate marker removed only after collection. T18b cleanremoved/no-force and lane released, cleanup80371exit0collected. No further finish-card call or worker assignment. All48done/19deferred; T13b stillclean591906e3678c9abbdfbc1ceb4b6673a916946d3f with retainedtree/branch/mappinglease. Workers are quiescent.
+
+Completed docs/plan/HANDOFF-TO-USER.md covers changes, recorded per-robot builds, explicit v2/provisioning/canonical activation, Wi-Fi/camera tests, standalone launch and pending physical/livevisual QA. Final status/hand-off commit is documentation/evidence only after the testedSHA. Stop now; do not start deferred cards without a new user instruction. No remote push, secret access or robot operation occurred.
+
+Final coordination32 passed19.114s (session45566exit0collected); synchronized plan validator and all handoff links/counts/proof assertions passed. Final commit stages documentation/evidence only. Completed control lease is released; no test/build/worker sessions remain active.
