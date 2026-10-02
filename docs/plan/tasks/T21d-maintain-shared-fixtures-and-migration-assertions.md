@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1053,3 +1053,7 @@ Acceptance:
 - A normal Wi-Fi/TCP/peer-idle loss first invalidates current transport identity/generation, then notifies the exact bound control owner so it can revoke remote grants and decide its already-authorized local policy. No-owner fallback preserves current unconditional stop. Notification itself never grants/resumes/renews local authority. Hard failures and explicit fleetStopSession still stop independently of this callback. Preserve reconnect queues/backoff, close/callback ordering, partial writes, radio behavior and no stale current-session query.
 - Test real app setup/loop old/new declarations and exact call order, actual USB parser including absent/invalid/busy/error/STOP/overlong/extra tokens, actual network loss/idle/partial send/error/reconnect and hard STOP/OTA/protocol paths. Synthetic control callbacks prove composition only and never claim real local-safe behavior. Retire-before-callback, no replacement activation, idempotent close/no hidden repeated start, and unchanged legacy instrumentation are required.
 - All original fullhost/all12/Plusmode1/CAMmode2/coordination/ownership/clean-ref gates apply. Any additional fixture/path requirement is an exact request before edit. Submit review/quiescent with minimal public signatures and instructions for actual T11c consumer; physical stopping/cliff outcomes pending.
+
+### M18 serialized startup
+
+Root reattached fully merged retained branch, fast-forwarded to main 6b646ca6b4083923c0d1d0a025789eb880de9dd3, reserved contracts lease. Exact ten provider paths plus own card/inbox only. T10a and T13b authors quiescent; T11c not started. Native control behavior remains later T11c, no replay work or general historical permission. Full final gates and explicit handoff required.
