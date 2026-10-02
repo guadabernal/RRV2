@@ -518,4 +518,4 @@ M19 grants no historical native/control/mapping scope. T18a waits T11c and accep
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M20 | review | Exact REQ-T11c-2/-3 eight SDK/positive-evidence fixtures; T11c quiescent, corrected native T10a gate disjoint. |
+| T21d | M20 | done | Exact REQ-T11c-2/-3 eight SDK/positive-evidence fixtures; T11c quiescent, corrected native T10a gate disjoint. |

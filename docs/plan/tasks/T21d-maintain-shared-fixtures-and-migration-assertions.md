@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1421,3 +1421,9 @@ untracked intended files, no active author test/build processes after collection
 Status **REVIEW**; author **QUIESCENT** after final verification/report. No commands,
 edits or amendments after that explicit report; any later correction belongs to
 integrator coordination/resumption.
+
+## Integrator acceptance
+
+- Accepted source `54eda1107f10c9d39a2011f000ace115c482576f`; tested main `506aad695ed70a314d826ff85c930a097d5adc28`; merge `1ea1a0346097f91473ba6c3d84f7b522e787497b`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.

@@ -4,14 +4,11 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, active cards, DECISIONS.md and QUEST
 
 ## Accepted state and current execution
 
-45/67 primary cards done; all16 foundation/all5 camera/all9 network. T21d M1–M19 and T11b M1 accepted. D001–D352, Q001–Q018. Current main acceptance follows T10a merge 5a5e4fc86aad5b8f7a1deaae6a813d32676b2fcc. No root gate/build remains. All T10a failed-submission correction is resolved, first failed evidence retained.
+45/67 primary cards done; all16 foundation/all5 camera/all9 network. T21d M1–M20 and T11b M1 accepted. D001–D354. M20 merge1ea1a0346097f91473ba6c3d84f7b522e787497b: root3123/all12/ownership10, session92629 exit0 collected. No active gate remains. Archive integration/T21d-M20.json.
 
-- M20 active worker03, ../RRV2-T21d/task/T21d startupffb8643/main1400b6c; contracts lease retained. Eight exact fixtures plus own notes only. Latest author198 baseline focused+45 provider pass, adding compiled positive branch proof before freeze/fullhost/all12. No outside blocker or native grant.
-- T10a accepted source45fea4d/mainf58cacb with3075/all12/+2/ownership14; sessions87918/38197 exit0 collected. Remove clean worktree/release network after this metadata commit.
-- T11c blocked/quiescent8eeb7d0, source da9e56b; awaits accepted M20 then rebase/resume full safety. Main card mirrors complete requests and design/correctness findings. Worker19 idle. No marker or fullhost/build claim.
-- T13b blocked/quiescent591906e request-only; mapping lease retained. Worker06 read-only replay preflight captured in maincard. No implementation; providers pending. Native network now releasable, control projection remains serialized with T11c.
+LATEST USER STOPPING POINT supersedes all historical scheduling below: finish T11c → T18a → T18b and necessary contracts launch support only. No new mapping/navigation/coordination/validation work. Defer remaining cards; preserve clean T13b591906e request-only checkpoint paused. After T18b merge run fullhost/all12 once on merged state, write HANDOFF-TO-USER.md with per-robot flash targets, Wi-Fi/camera test and actual teleop launch, then stop. Never start replay M21; any next maintenance is limited to necessary headless teleop launch.
 
-Continue M20 independent acceptance, then resume T11c safety→T18a→teleop. Existing contracts replay maintenance may begin protocol/host provider scope while T11c works, but no control projection edits until native control released; exact staged grant required, no new cards. Keep strict full acceptance. Historical execution paragraphs below are provenance, not current scheduling.
+T11c quiescent8eeb7d0 awaits root rebase after accepted M20; all actual safety/cold-grid/reset/try-lock corrections remain required. Contracts worker03 and former network worker06 quiescent. Headless launch preflight demonstrated runtime launcher lacks protocol_options switch; API cannot import runtime. Minimal necessary next provider is launcher.py plus contracts/test_teleop_launch_provider.py and protocol docs, preserving defaultlegacy and explicit supported bits only. Assign existing T21d after clean M20 cleanup; disjoint from T11c.
 
 ## Latest independent gate failure and M19 correction
 
