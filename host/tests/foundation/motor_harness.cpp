@@ -26,9 +26,11 @@ static void (*speedCallback)(int16_t, int16_t, uint16_t);
 static void (*configCallback)(const FleetSpeedConfig &);
 
 SemaphoreHandle_t xSemaphoreCreateMutex() { startup.push_back("mutex"); return &locked; }
-void xSemaphoreTake(SemaphoreHandle_t mutex, uint32_t wait) {
-  assert(mutex == &locked && wait == portMAX_DELAY && !locked);
-  locked = true; ++locks;
+int xSemaphoreTake(SemaphoreHandle_t mutex, uint32_t wait) {
+  assert(mutex == &locked && (wait == 0 || wait == portMAX_DELAY));
+  if (!wait && locked) return 0;
+  assert(!locked);
+  locked = true; ++locks; return 1;
 }
 void xSemaphoreGive(SemaphoreHandle_t mutex) {
   assert(mutex == &locked && locked); locked = false; ++unlocks;

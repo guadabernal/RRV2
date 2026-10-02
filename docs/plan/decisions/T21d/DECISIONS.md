@@ -245,3 +245,53 @@ The only local validator mismatch is the documented historical done-dependency
 versus supplemental-review status; integrator validates synchronized metadata.
 No further provider scope or outside request remains. Final review handoff is
 committed before explicit author quiescence; subsequent amendments are integrator-owned.
+
+## M20 — exact SDK and public positive-observation fixtures
+
+Use integral xSemaphoreTake results in the five approved SDK files. Each actual
+fake validates its mutex and only0/portMAX_DELAY; zero-wait contention preserves
+ownership/counts and returns0, acquisition returns1. Historical blocking !locked
+and acquisition main-thread checks remain in their original definitions.
+
+One compiled actual-header selector requires absent/0 or literal1 plus exact
+three public function declarations; malformed/partial declarations fail. Both
+prerequisite app caller and authority caller retain the six legacy sources for0,
+and add real local/local_safety/explorer and accepted local_grid only for1. The
+USB fixture validates/captures a callback without invoking it. No production
+marker, fake safety Permit or unfinished consumer source is imported.
+
+A single generated public SensorSnapshot/GridSnapshot helper is unavailable by
+default. Explicit setup captures full LocalConfig/Revision, actual fixture boot,
+original acquisition timestamp/ID and applied generation. Bounded caller-backed
+copies retain that provenance; query-time age never changes acquisition time.
+It builds full decoder-valid ToF target bodies, calibrated synthetic floor
+intersections and a bounded explicitly known-free grid with ready local metadata.
+These are software fixture observations, not proof of real estimator cold-start
+coverage or physical floor/stopping safety. T11c confirmed public snapshot/query
+collaborators and zero-min-rate demand are sufficient, with no new rate fake.
+
+The real authority setup snippet calls readLocalConfig, enables those public
+observations and calls actual serviceLocal before unchanged positive drive and
+STOP/reset/lease assertions. Provider tests independently compile only the setup
+with a synthetic recording owner and accepted ToF decoder; actual supervisor
+admission/rejection, cold-grid and physical validation remain T11c acceptance.
+
+M20 clock clarification: a negative query clock or one preceding the captured
+acquisition cannot truthfully yield grid age zero. The generated grid collaborator
+returns false before any output/backing mutation in those cases; original sensor
+sample timestamps remain available unchanged. Independent future/negative-clock
+cases cover both facts. This is fixture truthfulness, not a new production clock
+or safety implementation.
+
+M20 backing correction: align the synthetic grid with the accepted native
+estimation service's 24x24, 0.1m representation, requiring576 bytes rather than
+1024. The independent positive setup uses that exact caller capacity; shorter
+backing fails unchanged and oversized backing retains untouched tail bytes.
+No real consumer must enlarge its bounded buffers to accommodate a test fake.
+
+
+M20 final evidence: sourcebafeca61dfd2f6162658356fe871e4fbaccdfe3d passed fullhost
+3076/16warnings/409.69s, all12 non-operational firmware builds, coordination30
+and ownership10. Both pre-submission helper corrections and interrupted prior
+runs are retained in the card. Synthetic provider tests do not claim actual
+unmerged supervisor correctness, real cold-grid feasibility or physical safety.

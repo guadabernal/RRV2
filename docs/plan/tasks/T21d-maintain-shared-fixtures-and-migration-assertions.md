@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1317,3 +1317,107 @@ Acceptance:
 - Run focused SDK/selector/provider/old motor-config-acquisition-authority tests, exact fullhost/all12, coordination/ownership/diff and clean handoff. No production/native/wire/schema/replay change or historical scope permitted. Physical validation remains pending.
 
 Read first: main T11c REQ2/REQ3 and queued draft findings; actual accepted snapshot/config/estimation/control contracts; relevant exact builders. Read-only preflight by both owners verified these eight files suffice. If a new outside requirement is proven, commit an exact request rather than editing it. Provider acceptance must stand alone on current main. No T11c merge or mixed-branch gate.
+
+### M20 serialized startup
+
+Fully merged retained branch fast-forwarded to main 1400b6cbdd392aaa5effe0d7a865d3206ae095b7; contracts lease reserved. Effective eight exact test/provider files plus own card/inbox only. T11c quiescent; T10a corrected gate disjoint. Implement approved M20 independently, preserve all assertions, full gates before review. No implementation in this startup.
+
+### M20 author implementation checkpoint
+
+Done: Exact five-file SDK parity; strict actual-header selector and both caller
+source lists; capture-only USB binding fake; one reusable default-unavailable
+public snapshot helper; actual authority conditional setup preserving all old
+assertions. Independent compiled tests cover all four real semaphore definitions,
+malformed/partial selectors, caller-backed snapshot bounds/metadata/floor/full ToF
+decode, unchanged failure outputs, missing/stale/mismatched observations and the
+actual absent/0/1 authority setup snippet. No unfinished T11c imports.
+
+Checks so far: baseline motor/config/acquisition/authority198 passed59.66s;
+provider45 passed8.06s. Final combined focused run is underway after stronger
+full-Revision/failure-sentinel assertions; no fullhost/build claim yet. Fresh
+locked own Python3.12.13 uv project/all-groups environment installed. Root draft
+review found no blocker. Consumer confirmed snapshot/control/clock/inline zero-rate
+demand public ports suffice, so no new outside path/request.
+
+Next: Collect final focused result, freeze source, run exact fullhost/all12/
+coordination/ownership; review only when all pass.
+Gotchas: Synthetic free grid and floor targets are intentional positive fixtures,
+not actual cold-grid or physical evidence. T11c still owns real supervisor tests.
+Old absent/0 sources and positive PWM/reset/STOP assertions stay unchanged. No
+native production change or additional opt-in claim for fixture-only work.
+Branch state: task/T21d, startupffb8643, base1400b6cbdd392aaa5effe0d7a865d3206ae095b7;
+exact eight test files plus own card/inbox. No new card or outside request.
+
+Final focused checkpoint: **243 passed61.31s**, exit0,
+`/tmp/T21d-M20-final-focused.log`; ownership10 and diff passed. All focused
+processes exited. Source-freeze commit follows; complete full gates remain next.
+
+M20 pre-submission correction: self-review/root review identified the synthetic
+grid helper's backward-clock age clamp. Corrected to false/unchanged output and
+backing for negative/future-acquisition clock, with two explicit regressions;
+sensor original timestamps remain untouched. Author full run on a0bb7ed was
+intentionally terminated at about37% (exit143), log
+`/tmp/T21d-M20-full-pytest.log`; it is not a completed pass. All12 builds on that
+source completed successfully in `/tmp/T21d-M20-build-<env>.log`, coordination30
+passed31.841s, ownership10/diff passed. Task-local plan validator reports the
+known supplemental-status `Done task has unfinished dependency: T05a`; canonical
+plan validation belongs to the synchronized integrator tree. Final corrected
+source must rerun focused/fullhost/all12/coordination/ownership before review.
+
+M20 second pre-submission correction: root review found the synthetic32x32 grid
+exceeded the accepted native service's24x24 representation. Corrected helper and
+independent setup to576 cells at0.1m; test exact576 success,575 failure unchanged,
+and untouched oversized backing tail. Full run on bea1b11 intentionally stopped
+at98% (exit143), `/tmp/T21d-M20-corrected-pytest.log`, without completed result;
+its all12/coordination30 passed21.446s/ownership10 remain historical evidence.
+Final gates will rerun on the corrected grid freeze. No production or consumer
+source changes, and no submitted independent-gate failure quota consumed.
+
+
+### M20 final author review handoff
+
+Done: Complete exact eight-file provider acceptance. Integral semaphore parity
+preserves blocking/affinity checks; strict absent/0/1 actual-header selection
+preserves old sources and adds actual future owner sources only when declared;
+USB fake captures without starting. One generated public snapshot helper provides
+explicit original-time/full-revision synthetic evidence before unchanged positive
+authority drive assertions. Grid matches accepted24x24/.1m representation, exact576
+capacity succeeds,575 fails unchanged, oversized tail remains untouched; negative
+and backward query clocks fail unchanged rather than invent age0. No production
+changes, unfinished T11c imports, deleted prior assertions or outside edits.
+
+Done: Final implementation freeze **bafeca61dfd2f6162658356fe871e4fbaccdfe3d**.
+Combined focused246 passed66.50s (`/tmp/T21d-M20-grid-focused.log`); final exact576
+setup provider48 passed7.74s (`/tmp/T21d-M20-grid-provider-final.log`). Exact full
+command `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`
+passed **3076 tests,16 warnings,409.69s**, exit0,
+`/tmp/T21d-M20-final-grid-pytest.log`. Fresh isolated locked Python3.12.13 project
+and all declared groups installed via `UV_PROJECT_ENVIRONMENT=host/.venv uv sync --locked --python 3.12 --all-groups`;
+Nodev26.5.0. Earlier two interrupted runs and their corrections remain recorded
+above, not represented as completed passes.
+
+Done: Private include/robot_local.h confirmed absent without reading/copying.
+All12 non-operational builds pass on final freeze, exit0: rrv2,rrv2_wt901,rrv2_cam,
+rrv2_cam_nocam, four corresponding OTA variants,bringup,conntest,tofinit,camtest.
+Exact per-environment logs `/tmp/T21d-M20-final-grid-build-<env>.log`; existing
+AGENTS dummy credential flags, no upload. No extra native opt-in claim for this
+fixture-only patch. Coordination30 passed21.756s
+(`/tmp/T21d-M20-final-grid-coordination.log`); ownership10 passed
+(`/tmp/T21d-M20-final-grid-ownership.log`); diff check clean. Task-local plan
+validator's supplemental-status mismatch remains explicitly reported above;
+integrator validates its synchronized canonical plan.
+
+Next: Integrator mirror/rebase/independent full gate and merge; then T11c resumes
+its actual owner acceptance. No author work remains and no outstanding request.
+Gotchas: Synthetic known-free grid and floor data prove fixture routing only,
+not real cold-grid coverage, safety algorithm correctness or physical stopping.
+T11c must retain original observation times and prove actual safety admission/
+rejection/cold-grid behavior. Source is fixture-only; main has since advanced
+through T10a and is intentionally not self-rebased here.
+Branch state: **task/T21d**, base **1400b6cbdd392aaa5effe0d7a865d3206ae095b7**,
+startupffb8643; last implementationbafeca61dfd2f6162658356fe871e4fbaccdfe3d;
+final handoff commit follows. All intended ten paths committed; no dirty or
+untracked intended files, no active author test/build processes after collection.
+Status **REVIEW**; author **QUIESCENT** after final verification/report. No commands,
+edits or amendments after that explicit report; any later correction belongs to
+integrator coordination/resumption.
