@@ -153,4 +153,3 @@ PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider
 [AGENTS.md](../../AGENTS.md) contains locked-environment setup, non-operational regression build settings and the exact build command for every variant. Reproduce regression builds in a clean checkout without private configuration; do not use their dummy-credential artifacts for deployment. [FINAL-TELEOP.json](integration/FINAL-TELEOP.json) records every command, exit code, duration and tested ref. The handoff/status commit follows this tested commit and changes documentation/evidence only.
 
 The completed API and teleop worktrees have been removed and their lanes released. Task branches are retained. Only the paused T13b worktree remains beside main; no worker or gate process remains active. No remaining authorized software card is blocked. The autonomous run is stopped at the requested boundary; deferred work requires a new user instruction.
-
