@@ -788,6 +788,49 @@ def test_actual_runtime_configuration_transaction(tmp_path, monkeypatch, case):
     asyncio.run(scenario())
 
 
+# Shared fixture selector: actual public declaration, not unfinished owner imports.
+LOCAL_API_PROBE = r'''
+#include "control/service.h"
+#include <type_traits>
+#include <cstdio>
+#define TEST_LOCAL_STRING_I(x) #x
+#define TEST_LOCAL_STRING(x) TEST_LOCAL_STRING_I(x)
+#ifdef RRV2_CONTROL_LOCAL_API
+static_assert(sizeof(TEST_LOCAL_STRING(RRV2_CONTROL_LOCAL_API))==2 &&
+ (TEST_LOCAL_STRING(RRV2_CONTROL_LOCAL_API)[0]=='0'||TEST_LOCAL_STRING(RRV2_CONTROL_LOCAL_API)[0]=='1'),
+ "local API must be literal 0 or 1");
+#endif
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1
+static_assert(std::is_same<decltype(&control::startLocal),protocol::Result(*)()>::value,"startLocal signature");
+static_assert(std::is_same<decltype(&control::serviceLocal),void(*)()>::value,"serviceLocal signature");
+static_assert(std::is_same<decltype(&control::transportRetired),protocol::Result(*)()>::value,"transportRetired signature");
+int main(){std::puts("1");}
+#else
+int main(){std::puts("0");}
+#endif
+'''
+
+
+def local_api_version(build):
+    probe = build / 'local-api-probe.cpp'
+    binary = build / 'local-api-probe'
+    probe.write_text(LOCAL_API_PROBE)
+    result = subprocess.run([shutil.which('clang++') or shutil.which('g++'), '-std=c++11',
+        '-Wall', '-Wextra', '-Werror', '-I', str(build), '-I', str(ROOT/'include'),
+        str(probe), '-o', str(binary)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return int(subprocess.run([str(binary)], check=True, capture_output=True, text=True).stdout)
+
+
+def local_caller_sources(version):
+    assert type(version) is int and version in (0, 1)
+    names = ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'service.cpp', 'arbiter.cpp']
+    if version == 1:
+        names += ['local.cpp', 'local_safety.cpp', 'explorer.cpp']
+    return [str(ROOT/'src/control'/name) for name in names] + (
+        [str(ROOT/'src/estimation/local_grid.cpp')] if version == 1 else [])
+
+
 @pytest.fixture(scope='module')
 def actual_configuration_caller(sdk_binary, tmp_path_factory):
     import importlib.util
@@ -830,12 +873,14 @@ inline bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp&){return 
         target = build/name; target.parent.mkdir(parents=True, exist_ok=True); target.write_text(content)
     source = build/'caller.cpp'; source.write_text(NATIVE_CONFIGURATION_CALLER)
     binary = build/'caller'
-    sources = ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp']
+    version = local_api_version(build)
+    (build/'local_safety_snapshots.h').write_text(LOCAL_SAFETY_SNAPSHOTS)
+    sources = local_caller_sources(version)
     result = subprocess.run([shutil.which('clang++') or shutil.which('g++'), '-std=c++11', '-O1',
         '-Wall','-Wextra','-Werror','-Wno-deprecated-declarations','-fsanitize=address,undefined',
         '-fno-omit-frame-pointer','-DRRV2_PROTOCOL_MODE=1','-DCAMERA_OV=0',
         '-I',str(build),'-I',str(ROOT/'include'),'-I',str(ROOT/'src'),str(source),
-        *(str(ROOT/'src/control'/s) for s in sources),str(ROOT/'src/network/diagnostics.cpp'),
+        *sources,str(ROOT/'src/network/diagnostics.cpp'),
         *([] if sys.platform == 'darwin' else ['-lcrypto']), '-o',str(binary)],text=True,capture_output=True)
     assert result.returncode == 0, result.stderr
     return binary
@@ -857,7 +902,11 @@ std::map<std::string,std::vector<uint8_t>> flash;
 size_t existingEntries=24;bool sdkFailCommit=false,sdkCorruptRead=false;
 int motorLock=0;
 SemaphoreHandle_t xSemaphoreCreateMutex(){return (void*)1;}
-void xSemaphoreTake(SemaphoreHandle_t,uint32_t){assert(!motorLock);++motorLock;}
+int xSemaphoreTake(SemaphoreHandle_t mutex,uint32_t wait){
+ assert(mutex==(void*)1&&(wait==0||wait==portMAX_DELAY));
+ if(!wait&&motorLock)return 0;
+ assert(!motorLock);++motorLock;return 1;
+}
 void xSemaphoreGive(SemaphoreHandle_t){assert(motorLock);--motorLock;}
 uint32_t millis(){return nowMs;}
 void pinMode(int,int){}void digitalWrite(int,int){}int digitalRead(int){return 0;}
@@ -875,7 +924,18 @@ namespace estimation {void begin(){}void service(){}}
 namespace usb {
 void initializeLed(){}void pollCommands(){}void sendFrame(const uint8_t*,size_t){}
 void logf(const char*,...){}void ack(const char*){}void printBanner(){}void captureFrameLed(uint8_t&,uint8_t&){}
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1
+static protocol::Result (*localStart)()=nullptr;
+protocol::Result bindLocalControl(protocol::Result (*callback)()) {
+ if(!callback)return {protocol::Code::invalid};
+ if(localStart)return {protocol::Code::conflict};
+ localStart=callback;return {protocol::Code::ok}; // capture only, never invoke/autostart
 }
+#endif
+}
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1
+#include "local_safety_snapshots.h"
+#endif
 static std::deque<uint8_t> incoming;static std::vector<uint8_t> output;
 extern "C" int test_socket(int,int,int){return 999;}
 extern "C" int test_connect(int,const struct sockaddr*,socklen_t){return 0;}
@@ -996,3 +1056,114 @@ def test_control_captured_handle_rejects_repeated_wire_identity_replacement():
         assert control.configurations.status(f.identity) == Error(Code.NOT_READY)
         assert await control.receive_feature(f.result()) == Error(Code.CONFLICT)
     asyncio.run(scenario())
+
+# Public observation collaborators only. Synthetic free cells are NOT proof that
+# the real estimator can cold-start a safe grid, or that physical floor is safe.
+# Copied once per explicitly enabled observation; reads never refresh acquisition.
+LOCAL_SAFETY_SNAPSHOTS = r'''
+#pragma once
+#include "sensors/snapshot.h"
+#include "estimation/local_grid.h"
+#include "estimation/service.h"
+#include <algorithm>
+#include <esp_timer.h>
+#include <cmath>
+#include <cstring>
+namespace safety_fixture {
+static bool available=false;
+static control::configuration::LocalConfig config={};
+static protocol::BootIdentity boot={};
+static uint64_t generation=0, acquisition=0, acquired=0;
+static uint8_t bodies[3][22+64*19]={};
+static size_t lengths[3]={};
+constexpr uint16_t side=32;
+constexpr double resolution=.1;
+inline bool overlap(const void *a,size_t n,const void *b,size_t m){
+ const uintptr_t x=reinterpret_cast<uintptr_t>(a),y=reinterpret_cast<uintptr_t>(b);
+ return n>UINTPTR_MAX-x||m>UINTPTR_MAX-y||(x<y+m&&y<x+n);
+}
+inline void put(uint8_t *p,uint64_t v,unsigned n){for(unsigned i=0;i<n;++i)p[i]=uint8_t(v>>(8*i));}
+inline void disable(){available=false;}
+inline bool enable(const control::configuration::LocalConfig &value,protocol::BootIdentity id,
+                   uint64_t time,uint64_t applied,uint64_t original){
+ available=false;
+ if(!protocol::valid(id)||id.robot_id!=value.robot_id||!time||!applied||!original||
+    !value.revision.config_epoch||!value.revision.calibration_revision||protocol::zero(value.revision.active_hash)||
+    !value.tof_count||value.tof_count>3||value.local_grid_bytes<estimation::LocalGrid::requiredBytes(side,side))return false;
+ unsigned slots=0;
+ for(unsigned i=0;i<value.tof_count;++i){const auto &g=value.tof[i];
+  if(g.sensor_id>=3||(slots&(1u<<g.sensor_id))||(g.rows!=4&&g.rows!=8)||g.columns!=g.rows||
+     g.exclude_bottom_rows>g.rows||std::abs(g.horizontal_sign)!=1||std::abs(g.vertical_sign)!=1||
+     !std::isfinite(g.horizontal_fov_rad)||g.horizontal_fov_rad<=0||
+     !std::isfinite(g.vertical_fov_rad)||g.vertical_fov_rad<=0||
+     !std::isfinite(g.min_range_m)||!std::isfinite(g.max_range_m)||g.min_range_m<0||g.max_range_m<=g.min_range_m||
+     !std::isfinite(g.range_scale)||g.range_scale<=0||!std::isfinite(g.range_offset_m))return false;
+  slots|=1u<<g.sensor_id;
+  for(double x:g.translation_m)if(!std::isfinite(x))return false;
+  double norm=0;for(double q:g.rotation_xyzw){if(!std::isfinite(q))return false;norm+=q*q;}
+  if(std::abs(norm-1)>1e-6)return false;
+ }
+ config=value;boot=id;generation=applied;acquisition=original;acquired=time;
+ for(unsigned i=0;i<config.tof_count;++i){const auto &g=config.tof[i];auto *p=bodies[i];
+  std::memset(p,0,sizeof(bodies[i]));const unsigned zones=g.rows*g.columns;
+  lengths[i]=22+zones*19;p[0]=p[1]=1;put(p+2,original,4);put(p+6,time/1000,4);p[11]=uint8_t(zones);p[12]=1;
+  const double x=g.rotation_xyzw[0],y=g.rotation_xyzw[1],z=g.rotation_xyzw[2],w=g.rotation_xyzw[3];
+  const double r20=2*(x*z-y*w),r21=2*(y*z+x*w),r22=1-2*(x*x+y*y);
+  for(unsigned zone=0;zone<zones;++zone){
+   const unsigned row=zone/g.rows,col=zone%g.rows;
+   const unsigned h=g.horizontal_is_row?row:col,v=g.horizontal_is_row?col:row;
+   const double az=(h-(g.rows-1)*.5)*g.horizontal_sign*g.horizontal_fov_rad/g.rows;
+   const double el=(v-(g.rows-1)*.5)*g.vertical_sign*g.vertical_fov_rad/g.rows;
+   const double dz=r20*std::cos(el)*std::cos(az)+r21*std::cos(el)*std::sin(az)+r22*std::sin(el);
+   // Calibrated ray/ground intersection for downward rows; distant forward
+   // observations elsewhere. This is explicit synthetic scene construction.
+   double range=std::min(1.,g.max_range_m);
+   if(dz<0&&g.translation_m[2]>0){const double floor=-g.translation_m[2]/dz;
+    if(floor>=g.min_range_m&&floor<=g.max_range_m)range=floor;}
+   const double raw=(range-g.range_offset_m)/g.range_scale*1000.;
+   if(!std::isfinite(raw)||raw<1||raw>32767)return false;
+   p[22+zone*9+8]=1;auto *target=p+22+zones*9+zone*10;
+   put(target+6,uint16_t(std::lround(raw)),2);target[8]=5;
+  }
+ }
+ available=true;return true;
+}
+inline uint64_t age(){const auto now=esp_timer_get_time();return now>=0&&uint64_t(now)>=acquired?uint64_t(now)-acquired:0;}
+}
+namespace sensors {
+bool snapshot(SensorSnapshot &out){
+ using namespace safety_fixture;
+ size_t bytes=0;for(unsigned i=0;i<config.tof_count&&i<3;++i)bytes+=lengths[i];
+ if(!available||!out.storage||out.capacity<bytes||overlap(out.storage,bytes,&out,sizeof(out))||
+    overlap(out.storage,bytes,bodies,sizeof(bodies)))return false;
+ SensorSnapshot next={};next.storage=out.storage;next.capacity=out.capacity;
+ next.configuration_generation=generation;next.revision={true,config.revision};
+ next.sample_count=next.health_count=config.tof_count;size_t offset=0;
+ for(unsigned i=0;i<config.tof_count;++i){const uint8_t slot=config.tof[i].sensor_id;
+  auto &sample=next.samples[i];sample.kind=SampleKind::tof;sample.sensor_id=slot;
+  sample.acquisition_id=acquisition;sample.acquired_us=acquired;
+  sample.payload={out.storage+offset,lengths[i]};
+  next.health[i].kind=SampleKind::tof;next.health[i].sensor_id=slot;next.health[i].state=SensorState::ready;
+  next.health[i].last_good_us={true,acquired};
+  std::memcpy(out.storage+offset,bodies[i],lengths[i]);offset+=lengths[i];
+ }
+ out=next;return true;
+}
+}
+namespace estimation {
+bool snapshot(GridSnapshot &out){
+ using namespace safety_fixture;
+ constexpr size_t cells=size_t(side)*side;
+ if(!available||!out.cells||out.capacity<cells||overlap(out.cells,cells,&out,sizeof(out)))return false;
+ GridSnapshot next={};next.cells=out.cells;next.capacity=out.capacity;next.boot=boot;next.revision=config.revision;
+ next.grid_revision=acquisition;next.odom_epoch=1;next.generation=generation;next.acquired_us=next.oldest_us=acquired;
+ next.origin={-side*resolution*.5,-side*resolution*.5,0};next.resolution_m=resolution;next.width=next.height=side;
+ next.status=LocalStatus::ready;next.age_us={true,age()};
+ LocalObservation observation={boot,config.revision,generation,acquisition,acquired};
+ for(unsigned i=0;i<config.tof_count;++i)next.observations[config.tof[i].sensor_id]={true,observation};
+ next.estimate.observation=observation;next.estimate.odom_epoch=1;next.estimate.age_us=next.age_us;
+ next.estimate.status=LocalStatus::ready;
+ std::memset(out.cells,0,cells);out=next;return true;
+}
+}
+'''

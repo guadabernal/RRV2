@@ -160,11 +160,12 @@ def actual_authority_caller(actual_configuration_caller,tmp_path_factory):
     source=source.rsplit('}',1)[0]+'\n#define RRV2_AUTHORITY_IN_MAIN\n#include "'+str(ROOT/'host/tests/control/authority_harness.cpp')+'"\n}\n'
     path=build/'caller.cpp';path.write_text(source)
     binary=build/'caller'
-    sources=['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp']
+    version=configuration_tests.local_api_version(build)
+    sources=configuration_tests.local_caller_sources(version)
     result=subprocess.run([shutil.which('clang++') or shutil.which('g++'),'-std=c++11','-O1',
         '-Wall','-Wextra','-Werror','-Wno-deprecated-declarations','-fsanitize=address,undefined',
         '-DRRV2_PROTOCOL_MODE=1','-DCAMERA_OV=0','-I',str(build),'-I',str(ROOT/'include'),'-I',str(ROOT/'src'),str(path),
-        *(str(ROOT/'src/control'/name) for name in sources),str(ROOT/'src/network/diagnostics.cpp'),
+        *sources,str(ROOT/'src/network/diagnostics.cpp'),
         *([] if sys.platform=='darwin' else ['-lcrypto']),'-o',str(binary)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     return binary

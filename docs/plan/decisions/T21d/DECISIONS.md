@@ -245,3 +245,33 @@ The only local validator mismatch is the documented historical done-dependency
 versus supplemental-review status; integrator validates synchronized metadata.
 No further provider scope or outside request remains. Final review handoff is
 committed before explicit author quiescence; subsequent amendments are integrator-owned.
+
+## M20 — exact SDK and public positive-observation fixtures
+
+Use integral xSemaphoreTake results in the five approved SDK files. Each actual
+fake validates its mutex and only0/portMAX_DELAY; zero-wait contention preserves
+ownership/counts and returns0, acquisition returns1. Historical blocking !locked
+and acquisition main-thread checks remain in their original definitions.
+
+One compiled actual-header selector requires absent/0 or literal1 plus exact
+three public function declarations; malformed/partial declarations fail. Both
+prerequisite app caller and authority caller retain the six legacy sources for0,
+and add real local/local_safety/explorer and accepted local_grid only for1. The
+USB fixture validates/captures a callback without invoking it. No production
+marker, fake safety Permit or unfinished consumer source is imported.
+
+A single generated public SensorSnapshot/GridSnapshot helper is unavailable by
+default. Explicit setup captures full LocalConfig/Revision, actual fixture boot,
+original acquisition timestamp/ID and applied generation. Bounded caller-backed
+copies retain that provenance; query-time age never changes acquisition time.
+It builds full decoder-valid ToF target bodies, calibrated synthetic floor
+intersections and a bounded explicitly known-free grid with ready local metadata.
+These are software fixture observations, not proof of real estimator cold-start
+coverage or physical floor/stopping safety. T11c confirmed public snapshot/query
+collaborators and zero-min-rate demand are sufficient, with no new rate fake.
+
+The real authority setup snippet calls readLocalConfig, enables those public
+observations and calls actual serviceLocal before unchanged positive drive and
+STOP/reset/lease assertions. Provider tests independently compile only the setup
+with a synthetic recording owner and accepted ToF decoder; actual supervisor
+admission/rejection, cold-grid and physical validation remain T11c acceptance.

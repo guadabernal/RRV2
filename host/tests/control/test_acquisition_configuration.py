@@ -321,7 +321,7 @@ def integrated_binary(tmp_path_factory, projection_binary):
 #define configASSERT(x) assert(x)
 using SemaphoreHandle_t=void *;
 SemaphoreHandle_t xSemaphoreCreateMutex();
-void xSemaphoreTake(SemaphoreHandle_t,uint32_t);
+int xSemaphoreTake(SemaphoreHandle_t,uint32_t);
 void xSemaphoreGive(SemaphoreHandle_t);
 int digitalPinToInterrupt(int);void attachInterrupt(int,void(*)(),int);
 void noInterrupts();void interrupts();
@@ -365,7 +365,11 @@ static protocol::Result checkedConfigure(const sensors::ConfigSnapshot &c,const 
 }
 Esp ESP;int motorLock=0;uint32_t pwm[4]={};
 SemaphoreHandle_t xSemaphoreCreateMutex(){return (void*)1;}
-void xSemaphoreTake(SemaphoreHandle_t,uint32_t){assert(!fake::current()&&!motorLock);++motorLock;}
+int xSemaphoreTake(SemaphoreHandle_t mutex,uint32_t wait){
+ assert(!fake::current()&&mutex==(void*)1&&(wait==0||wait==portMAX_DELAY));
+ if(!wait&&motorLock)return 0;
+ assert(!motorLock);++motorLock;return 1;
+}
 void xSemaphoreGive(SemaphoreHandle_t){assert(!fake::current()&&motorLock);--motorLock;}
 int digitalPinToInterrupt(int i){return i;}void attachInterrupt(int,void(*)(),int){}
 void noInterrupts(){}void interrupts(){}void ledcSetup(int,int,int){}void ledcAttachPin(int,int){}

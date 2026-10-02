@@ -39,6 +39,11 @@
     assert(protocol::feature_wire::decodeEvent(frame,grant.identity,scratch,event)==protocol::Code::ok);
     observedId=event.sample.stamp.acquisition_id;
   }
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1
+  control::configuration::LocalConfig localConfig={};assert(control::readLocalConfig(localConfig).ok());
+  assert(safety_fixture::enable(localConfig,{guard.id,bootId},uint64_t(nowMs)*1000,1,1));
+  control::serviceLocal(); // actual owner, not an internal Permit or safety stub
+#endif
   protocol::FeatureRequest drive={};drive.kind=protocol::RequestKind::motion;
   drive.motion={{grant.identity,0},protocol::MotionOpcode::drive_speed,grant.owner_id,grant.epoch,1,observedId,hash,100,100,100,false};
   makeRequest(drive);assert(motorTick);motorTick(nullptr);

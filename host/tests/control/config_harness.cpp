@@ -21,7 +21,11 @@ bool sdkFailCommit=false,sdkCorruptRead=false;
 Esp ESP;
 int motorLock=0;uint32_t pwm[4]={};
 SemaphoreHandle_t xSemaphoreCreateMutex(){return (void*)1;}
-void xSemaphoreTake(SemaphoreHandle_t,uint32_t){assert(!motorLock);++motorLock;}
+int xSemaphoreTake(SemaphoreHandle_t mutex,uint32_t wait){
+ assert(mutex==(void*)1&&(wait==0||wait==portMAX_DELAY));
+ if(!wait&&motorLock)return 0;
+ assert(!motorLock);++motorLock;return 1;
+}
 void xSemaphoreGive(SemaphoreHandle_t){assert(motorLock);--motorLock;}
 uint32_t millis(){return 100;}
 void pinMode(int,int){} void digitalWrite(int,int){} int digitalRead(int){return 0;}

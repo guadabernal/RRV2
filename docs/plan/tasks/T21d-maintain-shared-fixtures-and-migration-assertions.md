@@ -1321,3 +1321,33 @@ Read first: main T11c REQ2/REQ3 and queued draft findings; actual accepted snaps
 ### M20 serialized startup
 
 Fully merged retained branch fast-forwarded to main 1400b6cbdd392aaa5effe0d7a865d3206ae095b7; contracts lease reserved. Effective eight exact test/provider files plus own card/inbox only. T11c quiescent; T10a corrected gate disjoint. Implement approved M20 independently, preserve all assertions, full gates before review. No implementation in this startup.
+
+### M20 author implementation checkpoint
+
+Done: Exact five-file SDK parity; strict actual-header selector and both caller
+source lists; capture-only USB binding fake; one reusable default-unavailable
+public snapshot helper; actual authority conditional setup preserving all old
+assertions. Independent compiled tests cover all four real semaphore definitions,
+malformed/partial selectors, caller-backed snapshot bounds/metadata/floor/full ToF
+decode, unchanged failure outputs, missing/stale/mismatched observations and the
+actual absent/0/1 authority setup snippet. No unfinished T11c imports.
+
+Checks so far: baseline motor/config/acquisition/authority198 passed59.66s;
+provider45 passed8.06s. Final combined focused run is underway after stronger
+full-Revision/failure-sentinel assertions; no fullhost/build claim yet. Fresh
+locked own Python3.12.13 uv project/all-groups environment installed. Root draft
+review found no blocker. Consumer confirmed snapshot/control/clock/inline zero-rate
+demand public ports suffice, so no new outside path/request.
+
+Next: Collect final focused result, freeze source, run exact fullhost/all12/
+coordination/ownership; review only when all pass.
+Gotchas: Synthetic free grid and floor targets are intentional positive fixtures,
+not actual cold-grid or physical evidence. T11c still owns real supervisor tests.
+Old absent/0 sources and positive PWM/reset/STOP assertions stay unchanged. No
+native production change or additional opt-in claim for fixture-only work.
+Branch state: task/T21d, startupffb8643, base1400b6cbdd392aaa5effe0d7a865d3206ae095b7;
+exact eight test files plus own card/inbox. No new card or outside request.
+
+Final focused checkpoint: **243 passed61.31s**, exit0,
+`/tmp/T21d-M20-final-focused.log`; ownership10 and diff passed. All focused
+processes exited. Source-freeze commit follows; complete full gates remain next.

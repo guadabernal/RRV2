@@ -22,7 +22,7 @@ ARDUINO = r"""
 #define configASSERT(x) assert(x)
 using SemaphoreHandle_t = void *;
 SemaphoreHandle_t xSemaphoreCreateMutex();
-void xSemaphoreTake(SemaphoreHandle_t, uint32_t);
+int xSemaphoreTake(SemaphoreHandle_t, uint32_t);
 void xSemaphoreGive(SemaphoreHandle_t);
 uint32_t millis();
 void pinMode(int, int);
