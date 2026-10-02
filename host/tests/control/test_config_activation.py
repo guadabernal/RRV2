@@ -1076,7 +1076,7 @@ static protocol::BootIdentity boot={};
 static uint64_t generation=0, acquisition=0, acquired=0;
 static uint8_t bodies[3][22+64*19]={};
 static size_t lengths[3]={};
-constexpr uint16_t side=32;
+constexpr uint16_t side=24;
 constexpr double resolution=.1;
 inline bool overlap(const void *a,size_t n,const void *b,size_t m){
  const uintptr_t x=reinterpret_cast<uintptr_t>(a),y=reinterpret_cast<uintptr_t>(b);

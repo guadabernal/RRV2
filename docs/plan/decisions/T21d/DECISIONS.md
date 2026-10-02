@@ -282,3 +282,9 @@ returns false before any output/backing mutation in those cases; original sensor
 sample timestamps remain available unchanged. Independent future/negative-clock
 cases cover both facts. This is fixture truthfulness, not a new production clock
 or safety implementation.
+
+M20 backing correction: align the synthetic grid with the accepted native
+estimation service's 24x24, 0.1m representation, requiring576 bytes rather than
+1024. The independent positive setup uses that exact caller capacity; shorter
+backing fails unchanged and oversized backing retains untouched tail bytes.
+No real consumer must enlarge its bounded buffers to accommodate a test fake.

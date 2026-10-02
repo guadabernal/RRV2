@@ -154,8 +154,8 @@ int main(int argc,char **argv){
  uint8_t sensorBytes[sensors::kSnapshotCapacity];memset(sensorBytes,0x5a,sizeof(sensorBytes));
  sensors::SensorSnapshot sensorsOut={};sensorsOut.storage=sensorBytes;sensorsOut.capacity=sizeof(sensorBytes);
  sensorsOut.configuration_generation=345;const auto oldSensors=sensorsOut;
- int8_t gridBytes[1024];memset(gridBytes,42,sizeof(gridBytes));estimation::GridSnapshot grid={};
- grid.cells=gridBytes;grid.capacity=sizeof(gridBytes);grid.grid_revision=678;const auto oldGrid=grid;
+ int8_t gridBytes[576+17];memset(gridBytes,42,sizeof(gridBytes));estimation::GridSnapshot grid={};
+ grid.cells=gridBytes;grid.capacity=mode=="oversized"?sizeof(gridBytes):576;grid.grid_revision=678;const auto oldGrid=grid;
  if(mode=="missing"){
   assert(!sensors::snapshot(sensorsOut)&&!estimation::snapshot(grid));
   assert(!memcmp(&sensorsOut,&oldSensors,sizeof(sensorsOut))&&!memcmp(&grid,&oldGrid,sizeof(grid)));
@@ -169,7 +169,7 @@ int main(int argc,char **argv){
  }
  assert(safety_fixture::enable(c,{1,99},fakeNow,3,8));
  if(mode=="short"||mode=="null"||mode=="overlap"){
-  if(mode=="short"){sensorsOut.capacity=1;grid.capacity=1;}
+  if(mode=="short"){sensorsOut.capacity=1;grid.capacity=575;}
   if(mode=="null"){sensorsOut.storage=nullptr;grid.cells=nullptr;}
   if(mode=="overlap"){sensorsOut.storage=reinterpret_cast<uint8_t*>(&sensorsOut);grid.cells=reinterpret_cast<int8_t*>(&grid);}
   const auto a=sensorsOut;const auto b=grid;
@@ -210,10 +210,11 @@ int main(int argc,char **argv){
  for(unsigned i=0;i<3;++i)assert(grid.observations[i].present&&grid.observations[i].value.generation==3);
  assert(grid.acquired_us==1000000&&grid.oldest_us==1000000&&grid.age_us.present);
  assert(grid.age_us.value==(mode=="stale"?1000000:0));
- for(auto x:gridBytes)assert(x==0);
+ assert(grid.width==24&&grid.height==24&&grid.resolution_m==.1);
+ for(unsigned i=0;i<sizeof(gridBytes);++i)assert(gridBytes[i]==(i<576?0:42));
  if(mode=="mismatch"){
   auto other=c;other.revision.config_epoch=9;assert(safety_fixture::enable(other,{1,123},fakeNow,4,9));
-  estimation::GridSnapshot later={};int8_t laterBytes[1024];later.cells=laterBytes;later.capacity=1024;
+  estimation::GridSnapshot later={};int8_t laterBytes[576];later.cells=laterBytes;later.capacity=576;
   assert(estimation::snapshot(later));assert(later.revision.config_epoch==9&&later.boot.boot_id==123&&later.generation==4);
   assert(grid.revision.config_epoch==7&&grid.boot.boot_id==99&&grid.generation==3); // no retroactive rewriting
  }
@@ -223,7 +224,7 @@ int main(int argc,char **argv){
     return compile_cpp(build, source, ROOT/'src/estimation/local_grid.cpp')
 
 
-@pytest.mark.parametrize('case', ['missing','valid','invalid','short','null','overlap','stale','mismatch','future_clock','negative_clock'])
+@pytest.mark.parametrize('case', ['missing','valid','invalid','short','null','overlap','stale','mismatch','future_clock','negative_clock','oversized'])
 def test_public_snapshot_helper_and_actual_tof_decoder(observation_binary, case):
     result = subprocess.run([str(observation_binary), case], capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stderr
@@ -266,7 +267,7 @@ protocol::Result readLocalConfig(configuration::LocalConfig &c){
 }
 void serviceLocal(){
  ++calls;uint8_t bytes[sensors::kSnapshotCapacity];sensors::SensorSnapshot s={};s.storage=bytes;s.capacity=sizeof(bytes);
- int8_t cells[1024];estimation::GridSnapshot g={};g.cells=cells;g.capacity=sizeof(cells);
+ int8_t cells[24*24];estimation::GridSnapshot g={};g.cells=cells;g.capacity=sizeof(cells);
  assert(sensors::snapshot(s)&&estimation::snapshot(g));
  assert(s.revision.value.config_epoch==7&&g.revision.config_epoch==7&&g.boot.robot_id==1&&g.boot.boot_id==99);
  assert(s.samples[0].acquired_us==123000&&g.acquired_us==123000);

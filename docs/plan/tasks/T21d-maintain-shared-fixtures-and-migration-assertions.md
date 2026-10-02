@@ -1363,3 +1363,12 @@ passed31.841s, ownership10/diff passed. Task-local plan validator reports the
 known supplemental-status `Done task has unfinished dependency: T05a`; canonical
 plan validation belongs to the synchronized integrator tree. Final corrected
 source must rerun focused/fullhost/all12/coordination/ownership before review.
+
+M20 second pre-submission correction: root review found the synthetic32x32 grid
+exceeded the accepted native service's24x24 representation. Corrected helper and
+independent setup to576 cells at0.1m; test exact576 success,575 failure unchanged,
+and untouched oversized backing tail. Full run on bea1b11 intentionally stopped
+at98% (exit143), `/tmp/T21d-M20-corrected-pytest.log`, without completed result;
+its all12/coordination30 passed21.446s/ownership10 remain historical evidence.
+Final gates will rerun on the corrected grid freeze. No production or consumer
+source changes, and no submitted independent-gate failure quota consumed.
