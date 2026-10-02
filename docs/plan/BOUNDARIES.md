@@ -81,4 +81,4 @@ M17 exact measured-budget amendment: native_session_policy.cpp only adjusts its 
 
 ## M18 local safety composition reservation
 
-Exact eleven app/USB/network/docs/provider-test paths in T21d M18 are reserved to contracts. T10a author is quiescent and retains network lane; no native radio source editing until M18 lands. T11c has not started and awaits actual caller/retirement provider; actual safety behavior remains control-owned. Added accepted T07a prerequisite serializes historical network ownership, with all later network tasks already descending T21d. T13b is request-only blocked and disjoint; its replay carrier/projection are not M18 scope.
+Exact ten app/USB/network/docs/provider-test paths in T21d M18 are reserved to contracts. T10a author is quiescent and retains network lane; no native radio source editing until M18 lands. T11c has not started and awaits actual caller/retirement provider; actual safety behavior remains control-owned. Added accepted T07a prerequisite serializes historical network ownership, with all later network tasks already descending T21d. T13b is request-only blocked and disjoint; its replay carrier/projection are not M18 scope.
