@@ -538,4 +538,4 @@ M19 grants no historical native/control/mapping scope. T18a waits T11c and accep
 
 | Task | Amendment | Status | Effective scope / concurrency |
 |---|---|---|---|
-| T21d | M23 | in-progress | Exact sensor-demand source-list fixture and existing contracts provider test; T11c quiescent, T05b/T11b done, no production or new card. |
+| T21d | M23 | review | Exact sensor-demand source-list fixture and existing contracts provider test; T11c quiescent, T05b/T11b done, no production or new card. |
