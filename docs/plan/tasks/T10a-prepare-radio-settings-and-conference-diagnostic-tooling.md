@@ -117,3 +117,7 @@ Session boundary:
 ## Integrator routing and exact harness permission
 
 Quiescent checkpoint1f68a3f04cda61baa7155f8a2325fb432bea9cd5 is mirrored completely. REQ1 is assigned existing T21d M17 with the exact proposed provider paths and compatibility clarification; it remains unresolved until accepted provider SHA. REQ2 is approved by this amendment: the five added network fixture paths are header-emission-only after provider acceptance, all assertions/scenarios unchanged. Record this amendment SHA for REQ2 on resumption. No native caller or future ABI use before provider acceptance; independent owned offline tooling can continue only on root resumption. No other network task runs; no new card.
+
+## M17 provider resolution and serialized network hold
+
+REQ-T10a-1 resolved by accepted M17 merge c7ee78cb66596199b047a8c53ef7320f505f1504; root2867/all12/+2opt-ins/ownership14. REQ2 exact five header-emission permission remains grant242f39ec8bd99d545815b2bbcbf696f5f112177f. Do not resume yet: Q017 requires a narrow shared-owner transport-retirement adapter in the same network source before T11c disconnected autonomy; root will reserve the network file serially for M18. This is scheduling/ownership hold, not a new card or failed check. Native radio implementation resumes after that provider, preserving its retirement boundary. Worker explicitly quiescent at c82d27e.

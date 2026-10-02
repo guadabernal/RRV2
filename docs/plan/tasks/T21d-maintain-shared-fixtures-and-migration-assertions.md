@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a
 Original task: 21
 
@@ -1022,3 +1022,9 @@ REQ-T21d-M17-1 resolved main **3e7d115bc87d225817e57b0a8362118a92fbeb0d**, root 
 - Next: Integrator mirror/rebase and independent final-source fullhost/all12/Plus1/CAM2/ownership gate, accept/merge if green, then resolve T10a provider requests and let network consume active requested radio and add its five owned header emissions. No unresolved author request or known blocker. Do not begin any next maintenance until explicitly assigned.
 - Gotchas: Projection states requested settings only; real SDK application/readback/fallback/physical qualification stay T10a. Existing loop-only readPolicyConfig and M16 synchronization unchanged; Q008 timer projection outside scope. Exact fake signatures are independently tested, not real radio evidence. Historical failed/pre-refinement runs remain historical and are not substituted for final logs above.
 - Branch state: Existing `/Users/gbernal/dev/RRV2-T21d`, **task/T21d**; original M17 base242f39ec8bd99d545815b2bbcbf696f5f112177f/startup402af81, final approved base3e7d115bc87d225817e57b0a8362118a92fbeb0d/root-resume f1e49c7685ae70de41b04e26fe8fc2b4035ce325. Last implementation **f6b2a7a83ccfbdecffccb33eb09208965bca2877**. This final own-card/inbox commit contains all remaining intended changes; review SHA reported separately. No dirty/untracked intended file or active author process remains. **M17 REVIEW / QUIESCENT** after final commit; no further commands/edits/amends after explicit quiescence until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `decd520c477b923694e3d41bde3c26294b26837c`; tested main `6da9ea2971e664a64dd660f1a511533784262edd`; merge `c7ee78cb66596199b047a8c53ef7320f505f1504`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
