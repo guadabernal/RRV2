@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1682,3 +1682,7 @@ Acceptance: use accepted strict actual-header config_tests.local_api_version(bui
 - Minimal change: use existing accepted `config_tests.local_caller_sources(config_tests.local_api_version(build))` for the compiled source arguments instead of the hardcoded six names/prefix conversion. The actual compiled header selector already strictly accepts absent/literal0 versus literal1 and validates signatures. Old0 must retain the same six sources;1 adds actual local.cpp/local_safety.cpp/explorer.cpp and estimation/local_grid.cpp. Do not introduce a new marker, catch a selector error, force1/0, add production weak stubs or replace safety with a fake. Keep copied accepted public sensor/grid collaborators and actual app/network/config/control code.
 - Acceptance: preserve every current body/assertion/source adapter apart from this exact source selection: authenticated session-scoped SENSORS, local recording demand, TTL bounds/expiry, captured session generation, invalid requests, STOP independence and fleetStopSession retirement. Add strict independent synthetic old/new selection coverage in the existing provider test without importing unmerged T11c implementation. Existing marker/signature rejection must remain explicit. Provider passes on current main before consumer's final full rerun.
 - Dependency impact: sole remaining full-suite integration blocker after accepted M22. All actual checked-in cold safety tests and native builds pass; do not waive this compile error or call the full suite passed. Resolution SHA pending. No submitted independent review gate has run.
+
+## M23 startup
+
+Reattached fully merged retained branch and fast-forwarded to main 71f54ceb66b63dcc452a01b940545cb42a819ee2. Only exact two fixture files plus own card/inbox authorized; no production or active control edits. Fresh isolated environment required.
