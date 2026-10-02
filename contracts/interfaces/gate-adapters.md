@@ -381,3 +381,21 @@ control owners inline. The original typed Sample estimation/mapping and recordin
 paths are not deferred. HEALTH control processing precedes optional notification
 when this port exists; absent-port legacy ordering is unchanged. Delivery success
 means that callback ran, not durable recording, physical calibration or authority.
+
+### Active native radio projection (REQ-T10a-1)
+
+The existing real app binding of `FeatureHooks.read_config` continues to call
+loop-owned `control::readPolicyConfig`. It copies the committed active Snapshot's
+robot ID, complete Revision, active readiness, connect timeout and present
+RadioConfig together by value. Control Values receive radio data only after full
+canonical/schema/board/calibration/policy validation succeeds. Missing active
+configuration returns false with output unchanged; staging and rejected candidate
+values never replace the active projection. Recovery/fallback revalidates stored
+canonical bytes and exposes only its corresponding active revision/settings.
+Detached returned values remain unchanged by later activation.
+
+This adds no new app hook and no cross-thread parser access. The M16 bounded
+committed-revision query and its synchronization remain unchanged; readPolicyConfig
+is still loop-only. The radio value denotes requested configuration only, not an
+SDK operation, driver readback, association, physical power or calibration proof.
+No wire/schema change, timer expansion or radio application occurs in this provider.

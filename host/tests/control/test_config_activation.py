@@ -810,7 +810,7 @@ extern SerialPort Serial;
 struct Text {const char*c_str(){return "synthetic";}};struct Ip {Text toString(){return {};}};
 Text SSID(){return {};} Ip localIP(){return {};} int getTxPower(){return 44;}
 void persistent(bool)''')
-    files = {'Arduino.h': arduino, 'WiFi.h': wifi, 'ArduinoOTA.h': sdk.OTA,
+    files = {'Arduino.h': arduino, 'WiFi.h': wifi, 'ArduinoOTA.h': sdk.OTA, 'esp_wifi.h': sdk.ESP_WIFI,
         'fleet_config.h': sdk.CONFIG, 'lwip/sockets.h': sdk.SOCKETS,
         'esp_system.h': '#pragma once\nenum esp_reset_reason_t { ESP_RST_UNKNOWN, ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_DEEPSLEEP, ESP_RST_BROWNOUT, ESP_RST_SDIO };\ninline esp_reset_reason_t esp_reset_reason(){return ESP_RST_POWERON;}\n',
         'freertos/FreeRTOS.h': '#pragma once\ninline bool xPortInIsrContext(){return false;}\n',

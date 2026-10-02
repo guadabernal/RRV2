@@ -11,6 +11,7 @@ struct Values {
   int8_t motor_sign[2], encoder_sign[2];
   float kff, kp, ki;
   uint8_t min_pwm;
+  protocol::RadioConfig radio;
 };
 struct Snapshot {
   uint64_t robot_id;

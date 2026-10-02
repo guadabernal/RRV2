@@ -207,7 +207,8 @@ bool readRevision(protocol::Revision &out) {
 }
 bool readPolicyConfig(protocol::PolicyConfig &out) {
   const auto *snapshot=activeConfiguration();if(!snapshot)return false;
-  out={snapshot->robot_id,snapshot->revision,protocol::ConfigReadiness::active,snapshot->values.connect_timeout_ms};return true;
+  out={snapshot->robot_id,snapshot->revision,protocol::ConfigReadiness::active,snapshot->values.connect_timeout_ms,
+       {true,snapshot->values.radio}};return true;
 }
 bool captureState(protocol::StateSample &out) {
   if(!engine || !recovered || acquisition==UINT64_MAX)return false;
