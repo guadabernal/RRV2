@@ -85,3 +85,5 @@ M19 accepted c468a542; M20 worker03 active atffb8643/main1400b6c, eight exact fi
 ## Latest accepted T10a
 
 Merge 5a5e4fc86aad5b8f7a1deaae6a813d32676b2fcc; corrected3075/all12/Plus1/CAM2/ownership14 stable. Active-gate pointer removed after both sessions collected. M20 author runs disjoint fixtures; main metadata records worker06 replay queue caveat and worker19 owned geometry/reset direction. T11c/T13b requests remain pending; only M20 implementation currently runnable.
+
+M21 planning preflight (no assignment yet): main T13b card now captures exact new-kind pending eviction/admission tests and borrowed Replay view/copy-owner resource constraints. FeatureEvent is a union, bound256; FeatureReplyBuffer2200; helpers512/network1536 stack limits preserved. T10a worker06 remains quiescent. M20 worker found backward fake-clock age clamp, correcting within owned helper and rerunning final gates; first interrupted full is not passed. No independent M20 submission failure.
