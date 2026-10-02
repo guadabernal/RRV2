@@ -1,6 +1,6 @@
 # T18b – Build standalone dropdown and arrow-key teleop
 
-Status: review | Lane: control | Branch: task/T18b
+Status: done | Lane: control | Branch: task/T18b
 Depends on: T18a
 Original task: 18
 
@@ -113,3 +113,9 @@ Release/focus loss/switch/close latch stopped state, clear keys and fence delaye
 - Next: Integrator independently rebase/review/fullhost/all12 gate, merge if accepted and release the task. Then perform the user's requested final merged gate and user handoff; no additional cards are authorized. Author does not start deferred work, including retained T13b.
 - Gotchas: Nominal300ms API authority requests can be rejected by tighter configured limits, and native driving can expire at100ms or less. UI/response80ms veto and20ms attempted cadence are software policy, not hard real-time or uninterrupted-motion guarantees. Front-only reverse/pivot may be rejected. Manual live Tk visual QA and all physical calibration/stopping/cliff/radio qualification remain pending, with explicit procedures in `docs/control/standalone-teleop.md` and accepted safety docs. Tk9.0 import was checked without opening a window. No remaining required provider or known software blocker.
 - Branch state: `task/T18b`, `/Users/gbernal/dev/RRV2-T18b`; base `f07365b5cbda384bb54048c499c56e75afc9a118`; startup `c3c61de53cb71f81cf291146eacb5bd8adf434aa`. Implementation checkpoint `f6f9e13a5143961777596b5c28474d0e5f1c5fcb`, final corrected source/test `7fe150b2923572a21ae8af41d678ae6dfb274f44`. This final review commit changes only card/inbox notes. All setup/focused/interrupted/final test/build/coordination sessions have exited and been collected, including final pytest77867. After final clean verification author explicitly QUIESCENT: no owned running processes, no further commands/edits/amends until reassigned. Author submits REVIEW, not done.
+
+## Integrator acceptance
+
+- Accepted source `ed50d6e7500b23e22515f4ce9fa4f148a3bc66f1`; tested main `64a8615772035659a6632c10a4589d8478c38159`; merge `ba3ce59049ecc3eaf8d7fc64e0fd75888917e890`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T18b.json`. Physical evidence remains pending where applicable.
