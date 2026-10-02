@@ -1,0 +1,32 @@
+{
+  "task": "T10a",
+  "head": "45fea4db81024b1d13a7f45e09d3db42feb80b29",
+  "main": "f58cacb676dc24c93578ed2876ec1ba3f49b9e37",
+  "results": [
+    {
+      "board": "rrv2",
+      "mode": 1,
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2"
+      ],
+      "exit": 0,
+      "seconds": 7.73
+    },
+    {
+      "board": "rrv2_cam",
+      "mode": 2,
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_cam"
+      ],
+      "exit": 0,
+      "seconds": 7.66
+    }
+  ],
+  "stable": true
+}

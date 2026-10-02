@@ -133,3 +133,7 @@ Read-only peer review found two required fixes in this unfinished draft; no subm
 - Same-Revision beginReset/finishReset preserves the prior safetyPermit; a new grant/fresh STATE can reuse it before the new grid becomes ready. Invalidate on reset entry, never revive on failed/abandoned reset, and test the public reset→acquire→STATE→drive ordering.
 
 These are draft correctness findings for owned implementation, not a fixture workaround or physical proof. Worker acknowledged all; no edit during quiescence.
+
+### Read-only owned safety implementation direction
+
+Worker19 identifies continuous swept-disc/cell-square geometry as the minimal sparse-obstacle correction. Treat initial footprint separately from newly swept unknown space; do not label unknown cells free. Straight capsule admission should not require maximum-yaw coverage; turns need continuous arcs or a conservative bounded enclosure and remain unavailable where new side/rear space is unknown. Require nonnegative wheel motion absent reverse evidence. Prove real stationary configured-estimator cold start, not synthetic all-free data. Clear permit and active-command bookkeeping in the successful motor-locked beginReset transition, prevent publication during held reset and fence old grid generation/odometry epoch. Failed/abandoned reset cannot restore a permit. Publish only precomputed bounded values through an owned xSemaphoreTake0 try-once helper; no grid/parser/driver work under lock. This is design direction, not code or validation; original acceptance remains.

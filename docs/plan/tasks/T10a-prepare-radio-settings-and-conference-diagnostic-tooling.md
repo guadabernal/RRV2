@@ -1,6 +1,6 @@
 # T10a – Prepare radio settings and conference diagnostic tooling
 
-Status: review | Lane: network | Branch: task/T10a
+Status: done | Lane: network | Branch: task/T10a
 Depends on: T09b
 Original task: 10
 
@@ -179,3 +179,13 @@ Resolved by accepted M19 merge c468a542a692303afe306b204c4032a005741e3e; indepen
 ## Corrected independent gate resumption
 
 Root inspected three card-only conflicts during rebase on main1400b6c; all thirteen non-card submitted files byte-identical to b3718ca. Complete author/failed-gate history and accepted M19 REQ3 resolution retained. Provider accepted c468a542a692303afe306b204c4032a005741e3e. No radio changes. Root now repeats exact fullhost/all12/ownership plus actual Plus1/CAM2; this is the one corrected submission, not waiver of failed first gate. Author remains quiescent, task clean after this notes-only commit.
+
+## Integrator acceptance
+
+- Accepted source `45fea4db81024b1d13a7f45e09d3db42feb80b29`; tested main `f58cacb676dc24c93578ed2876ec1ba3f49b9e37`; merge `5a5e4fc86aad5b8f7a1deaae6a813d32676b2fcc`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T10a.json`. Physical evidence remains pending where applicable.
+
+### Corrected independent acceptance details
+
+Accepted merge 5a5e4fc86aad5b8f7a1deaae6a813d32676b2fcc; exact3075 tests/16warnings454.53s, all12 and ownership14 passed (session87918 exit0 collected), actual Plus1/CAM2 passed7.73s/7.66s (session38197 exit0 collected). Stable source45fea4db81024b1d13a7f45e09d3db42feb80b29 on mainf58cacb676dc24c93578ed2876ec1ba3f49b9e37. Reports T10a.json and T10a-opt-in.json; failed first gate remains T10a-failed-1.json. All requests resolved, author quiescent; physical radio outcomes pending.

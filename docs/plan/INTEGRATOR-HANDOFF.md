@@ -4,14 +4,14 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, active cards, DECISIONS.md and QUEST
 
 ## Accepted state and current execution
 
-44/67 primary cards done; all16 foundation/all5 camera. T21d M1–M19 and T11b M1 accepted. D001–D348, Q001–Q018. Plan67/original21/DAG/zero concurrent overlap passes. No root gate or build process remains. One returned correction cycle is pending for T10a (integrator metadata fixture failure, not radio source); no submitted M19/T11c gate failure.
+45/67 primary cards done; all16 foundation/all5 camera/all9 network. T21d M1–M19 and T11b M1 accepted. D001–D352, Q001–Q018. Current main acceptance follows T10a merge 5a5e4fc86aad5b8f7a1deaae6a813d32676b2fcc. No root gate/build remains. All T10a failed-submission correction is resolved, first failed evidence retained.
 
-- **M19 active**, worker `/root/task_worker_t03b`, ../RRV2-T21d/task/T21d HEAD **76b35411f949c3b07ec21c7f1dead38fa87fcc18**, base/main amendment **47c0f12**; contracts lease retained. Exact ten provider/fixture paths plus own notes in final M19 section; historical broad grants inactive. Root inspected three card-only rebase conflicts and preserved all nine non-card files byte-identically to df2c260. Worker explicitly resumed to implement two approved fixture corrections, focused checks then fullhost/all12/coord/ownership. No native/replay/control permission.
-- **T10a blocked/quiescent**, worker06 available, ../RRV2-T10a/task/T10a HEAD **b3718ca94121bd356113a0a2d269cc65afd18ace**. Main mirrors complete REQ3 and handoff. Radio implementation unchanged; wait accepted M19 boundary fixture, then root rebase, resolve REQ3 SHA and complete corrected independent fullhost/all12/Plus1/CAM2/ownership gate. Never claim failed first gate passed.
-- **T11c blocked/quiescent**, worker19 available, ../RRV2-T11c/task/T11c HEAD **8eeb7d047d008e6fa48e73ef435053aa1d331b5a**, source **da9e56b40bc1e1118bbf8232ce93a71dbe84b70d**, base691bf78. Main mirrors complete REQ2/REQ3 and unfinished handoff plus required peer findings.15 owned files,39 focused pass/11 SDK compile errors (all11 new pure sanitizer cases pass),coord30/ownership/diff pass. No fullhost/build/positive actual caller claim. No local API marker yet; do not activate incomplete draft. Exact shared fixtures queued after M19, then resume this same card.
-- **T13b blocked/quiescent**, retained ../RRV2-T13b/task/T13b HEAD **591906e3678c9abbdfbc1ceb4b6673a916946d3f**, base0ed64c5. Only request card/inbox,coord30/ownership2/diff pass; no product/fullhost/build claim. Mapping lease retained. Worker19 currently available but task waits real processing/replay providers. No new startup.
+- M20 active worker03, ../RRV2-T21d/task/T21d startupffb8643/main1400b6c; contracts lease retained. Eight exact fixtures plus own notes only. Latest author198 baseline focused+45 provider pass, adding compiled positive branch proof before freeze/fullhost/all12. No outside blocker or native grant.
+- T10a accepted source45fea4d/mainf58cacb with3075/all12/+2/ownership14; sessions87918/38197 exit0 collected. Remove clean worktree/release network after this metadata commit.
+- T11c blocked/quiescent8eeb7d0, source da9e56b; awaits accepted M20 then rebase/resume full safety. Main card mirrors complete requests and design/correctness findings. Worker19 idle. No marker or fullhost/build claim.
+- T13b blocked/quiescent591906e request-only; mapping lease retained. Worker06 read-only replay preflight captured in maincard. No implementation; providers pending. Native network now releasable, control projection remains serialized with T11c.
 
-Only M19 is currently runnable. Continue it; after acceptance, redo radio correction gate and assign exact T11c fixture provider through existing contracts card. T11c→T18a→teleop remains priority. T13b replay requires native network/control files after their owners release; don't use historical Owns to overlap. Later mapping/navigation remain dependency-blocked.
+Continue M20 independent acceptance, then resume T11c safety→T18a→teleop. Existing contracts replay maintenance may begin protocol/host provider scope while T11c works, but no control projection edits until native control released; exact staged grant required, no new cards. Keep strict full acceptance. Historical execution paragraphs below are provenance, not current scheduling.
 
 ## Latest independent gate failure and M19 correction
 
@@ -81,3 +81,7 @@ M20 exact eight-file fixture scope granted, three new exact control test Owns. W
 ## Corrected T10a integration window
 
 M19 accepted c468a542; M20 worker03 active atffb8643/main1400b6c, eight exact fixture files only. Root rebased retained T10a to271e23a, inspected three card-only conflicts, thirteen non-card files byte-identical to b3718ca. REQ3 resolved, review restored; author06 quiescent. Corrected fullhost/all12/ownership/+2 pending, freeze main during gate. Metadata boundary smoke199 passed2.19s using read-only existing task Python; main .venv-fleet lacked pytest (no pass claimed, no environment modified). T11c/T13b remain blocked.
+
+## Latest accepted T10a
+
+Merge 5a5e4fc86aad5b8f7a1deaae6a813d32676b2fcc; corrected3075/all12/Plus1/CAM2/ownership14 stable. Active-gate pointer removed after both sessions collected. M20 author runs disjoint fixtures; main metadata records worker06 replay queue caveat and worker19 owned geometry/reset direction. T11c/T13b requests remain pending; only M20 implementation currently runnable.
