@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1442,3 +1442,7 @@ Acceptance:
 - Full host suite/all12/coordination/ownership and clean committed review. No physical validation or new prerequisite cards.
 
 Handoff: ready for serialized reattachment after M20 accepted1ea1a0346097f91473ba6c3d84f7b522e787497b; source unchanged at grant. Follow only this scope.
+
+## M21 start checkpoint
+
+Base main `8b8cc874b49a95f7abe064afb7abead33b58bb5f`; existing branch reattached and fast-forwarded after accepted M20 cleanup. Only minimal launcher/provider test/protocol docs and own notes granted. No source changes yet.
