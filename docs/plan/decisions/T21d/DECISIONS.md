@@ -210,3 +210,14 @@ cover shutdown/partial start. Names are credential-redacted and capped128 UTF-8
 bytes; no candidate/profile/socket/Session/raw LOG is returned. Actual loopback
 and actual configuration-transaction tests distinguish these provider guarantees
 from future T18a endpoint/authentication implementation.
+
+### M19 compatibility request checkpoint
+
+The existing shared lifecycle factory pins all five RuntimePorts dataclass fields,
+so the required optional sixth read port needs an exact assertion migration under
+REQ-T21d-M19-1. Its held recorder drain turns the startup assertion into a wait;
+bounded direct-factory reproduction proves the field mismatch without changing
+lifecycle behavior. Full author gate was deliberately interrupted (exit143), not
+passed. Keep exact factory fields plus strict ClientReads type and all original
+ordering/assertions; no production rollback, broad fixture relaxation or extra
+card. Await integrator amendment before touching that historical shared path.
