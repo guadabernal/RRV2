@@ -75,3 +75,5 @@ Author source6c14537acb355cd4be246f394566b77d154917fe/review0a02d18e12cac8a6bbae
 ## Latest continuation — M19 accepted
 
 Accepted M19 merge c468a542a692303afe306b204c4032a005741e3e, source834e895 on tested main93825e2. Session67261 completed/collected exit0:3028 tests, all12, ownership12; stable evidence archived T21d-M19.json. Removed stale current opt-in pointer (M18 archive retained); M19 host-only has no new opt-in claim. No gate/build running. REQ-T10a-3 resolved; next assign exact M20 fixture scope, then rebase/quiescent T10a and corrected full gate/+2 before merge. M20 includes same-file actual_configuration_caller marker/source-list/USB fake and reusable public snapshot helper, not just semaphore parity. T11c/T13b remain blocked. Earlier active M19 prose is historical, superseded here.
+
+M20 exact eight-file fixture scope granted, three new exact control test Owns. Worker03 resumes contracts after serialized worktree startup. T11c remains quiescent; corrected T10a gate can run concurrently. No source overlap/new card/native replay grant.

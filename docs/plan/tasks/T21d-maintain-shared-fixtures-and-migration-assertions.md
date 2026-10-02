@@ -5,6 +5,9 @@ Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
 Owns (may edit):
+- `host/tests/control/config_harness.cpp`
+- `host/tests/control/test_acquisition_configuration.py`
+- `host/tests/control/authority_harness.cpp`
 - `host/rrv2/api/client.py`
 - `host/rrv2/transport/diagnostics.py`
 - `include/network/fleet_network.h`
@@ -1291,3 +1294,26 @@ no further commands/edits/amends until explicit integrator reassignment.
 - Accepted source `834e89593dd2b0533b217673233897cbb89b2dd0`; tested main `93825e254e53f1448acf71619b7619a4725107b6`; merge `c468a542a692303afe306b204c4032a005741e3e`.
 - Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
 - Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+## Maintenance M20 — exact local-safety SDK and positive-evidence fixtures
+
+Resolve REQ-T11c-2/-3 through this existing contracts card, independently before T11c resumes. T11c author is explicitly quiescent at8eeb7d0; T10a may run its corrected independent native radio gate in disjoint source/tests. No new card. Historical Owns grants are inactive: effective scope is only these eight exact files plus this card/inbox:
+
+- host/tests/foundation/test_motor_extraction.py
+- host/tests/foundation/motor_harness.cpp
+- host/tests/control/config_harness.cpp
+- host/tests/control/test_config_activation.py
+- host/tests/control/test_acquisition_configuration.py
+- host/tests/control/test_authority.py
+- host/tests/control/authority_harness.cpp
+- host/tests/contracts/test_local_safety_provider.py (new)
+
+Acceptance:
+- Match real SDK xSemaphoreTake declaration/definition integral BaseType-compatible success/failure. Validate correct mutex and waits only0/portMAX_DELAY. Occupied zero-wait returns0 with unchanged lock owner/count; acquired returns1. Preserve blocking !locked checks and acquisition fake !fake::current main-thread check on every attempt. No arbitrary wait acceptance, assertion removal or production fake workaround.
+- Strict actual-header RRV2_CONTROL_LOCAL_API selection: absent/0 preserves exact old sources and behavior; literal1 links real local.cpp/local_safety.cpp/explorer.cpp and accepted estimation/local_grid.cpp into both actual_configuration_caller and authority caller. Reject empty, bool, suffix, expression, unknown or partial declarations. Synthetic variants undef any actual declaration first so future marker1 cannot contaminate absent/0 coverage. Do not publish production marker or import unmerged T11c source.
+- Same-file test_config_activation.py scope includes its prerequisite actual_configuration_caller source list and NATIVE_CONFIGURATION_CALLER usb::bindLocalControl(protocol::Result (*)()) fake: validate/capture without invoking or autostart. Define one reusable generated test-only public snapshot helper here, default unavailable/false with unchanged outputs. Authority builder reuses it; do not duplicate definitions inside authority_harness's in-main include branch. sdk_binary's six-source legacy list currently needs only semaphore parity; no unnecessary local linking or fake collaborators.
+- Explicit positive configured authority fixture enables complete caller-backed public SensorSnapshot/GridSnapshot: actual LocalConfig/full committed Revision, robot/boot/applied generation, original IDs/times, ready odometry epoch/pose, required ToF health/full valid payload and bounded known-free grid. Capacity/invalid inputs fail without output mutation. Real control::serviceLocal admits this evidence before remote nonzero drive; never forge an internal Permit, stub safety or delete positive PWM assertions.
+- Preserve all prior negotiation/ACK/grant/STATE, moving reset, pregrant reset proof, expiry, revocation, STOP and masks0/3 assertions. Independent provider tests on accepted main compile closed synthetic selectors/setup using accepted public types/decodeTof; they do not claim actual unfinished supervisor correctness. Test missing/stale/mismatched setup and bounded copies. T11c owns real safety negative/positive/caller/cold-grid proofs after this provider lands.
+- Run focused SDK/selector/provider/old motor-config-acquisition-authority tests, exact fullhost/all12, coordination/ownership/diff and clean handoff. No production/native/wire/schema/replay change or historical scope permitted. Physical validation remains pending.
+
+Read first: main T11c REQ2/REQ3 and queued draft findings; actual accepted snapshot/config/estimation/control contracts; relevant exact builders. Read-only preflight by both owners verified these eight files suffice. If a new outside requirement is proven, commit an exact request rather than editing it. Provider acceptance must stand alone on current main. No T11c merge or mixed-branch gate.

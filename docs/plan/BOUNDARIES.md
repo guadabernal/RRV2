@@ -86,3 +86,7 @@ Exact ten app/USB/network/docs/provider-test paths in T21d M18 are reserved to c
 ## M19 client read provider concurrency
 
 Existing T21d M19 has exactly api/client.py, runtime/server.py+services.py, transport/diagnostics.py, three interface documents and one new contracts test plus own notes. T10a has only native network/radio tooling and its specified network tests; T11c has control/sensor and its own tests/docs. Both effective intersections are empty. No historical T21d native/control/mapping grants apply. T18a is unstarted and waits its actual provider; host transport diagnostic inventory is serialized after accepted T09b. T13b remains request-only blocked. Root may reattach the fully merged contracts branch under the supplemental procedure.
+
+## M20 exact fixture reservation
+
+Only the eight test files enumerated in T21d M20 plus its card/inbox are active. Three added exact control fixture paths serialize after T04b and before T11c through existing ancestry; T11c remains quiescent. T10a native network/tooling/network tests and T13b request-only paths have zero effective intersection. No production or historical grant applies. Same-file configuration app-caller scope includes strict source selection, USB binding fake and reusable public snapshot helper; provider never imports unmerged consumer code.
