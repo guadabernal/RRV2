@@ -97,3 +97,7 @@ Q009 caller-supplied configure fits owned control/API: bounded canonical bytes, 
 Required loopback tests: auth/malformed/oversized messages; two-client conflicts/takeover; heartbeat/disconnect; stale cleanup/current ownership; bounded slow subscriptions; endpoint persists independently of GUI using exactly the existing robot connection; actual negotiated configure and manual flow. Keep Q006 diagnostic inventory/replay bounded/redacted and original epoch/loss intact.
 
 Current `service_command(reset)` returns an Authority.begin_reset barrier; the captured runtime reset callback still rejects active config without a proof path. Do not advertise completed map/origin reset from a barrier. Keep unavailable operation explicit; user deferred mapping/navigation, so this is not permission for a reset integration expansion. No new outside-path requirement demonstrated beyond accepted M19 and pending M21.
+
+## Headless launch provider accepted
+
+T21d M21 merge `0f9165c622a9a81ca0e81ee885904f423a219418` exposes `rrv2-fleet --headless --protocol require-v2` (or prefer-v2), supported783/required0, no automatic configure/grant/motion. Root3145/all12/ownership5. Use actual accepted CLI; persistent API still owned here, after T11c.

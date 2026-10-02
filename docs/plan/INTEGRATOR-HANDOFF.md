@@ -4,15 +4,15 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, active cards, DECISIONS.md and QUEST
 
 ## Accepted state and current execution
 
-45/67 primary cards done; all16 foundation/all5 camera/all9 network. T21d M1–M20 and T11b M1 accepted. D001–D354. M20 merge1ea1a0346097f91473ba6c3d84f7b522e787497b: root3123/all12/ownership10, session92629 exit0 collected. No active gate remains. Archive integration/T21d-M20.json.
+45/67 primary cards done; all16 foundation/all5 camera/all9 network. T21d M1–M21 and T11b M1 accepted. D001–D358. M20 merge1ea1a0346097f91473ba6c3d84f7b522e787497b: root3123/all12/ownership10, session92629 exit0 collected. No active gate remains. Archive integration/T21d-M20.json.
 
 LATEST USER STOPPING POINT supersedes all historical scheduling below: finish T11c → T18a → T18b and necessary contracts launch support only. No new mapping/navigation/coordination/validation work. Defer remaining cards; preserve clean T13b591906e request-only checkpoint paused. After T18b merge run fullhost/all12 once on merged state, write HANDOFF-TO-USER.md with per-robot flash targets, Wi-Fi/camera test and actual teleop launch, then stop. Never start replay M21; any next maintenance is limited to necessary headless teleop launch.
 
 Current execution after M20: T11c active worker19, retained tree task/T11c startup410a26e after root rebase to2f4aaa8; all non-card WIP bytes preserved. Main card ready after explicit card-only quiescence, ROADMAP in-progress; branch author owns active status. All actual safety/cold-grid/reset/try-lock corrections remain required. No acceptance submission yet.
 
-T21d M21 active worker03, tree task/T21d startup4f37deb/base8b8cc87, contracts lease. Only runtime/launcher.py, contracts/test_teleop_launch_provider.py, docs/FLEET_PROTOCOL.md and own notes permitted. Approved --protocol legacy/prefer-v2/require-v2; default/absent preserves old constructor, explicit preset783/required0, nonlegacy demo rejected beforelisten. No replay. Worker06 read-only final runbook audit. T13b clean/quiescent591906e; its unmerged tree and mapping lease retained paused, no implementation.19 remaining cards deferred, coordination32 tests pass; validator/DAG/overlap pass. No active root gate.
+T21d M21 accepted merge0f9165c622a9a81ca0e81ee885904f423a219418: root3145/all12/ownership5, source de9281b7/testedmain3bcd8e8, session77816 exit0 collected, archiveT21d-M21.json. No root gate remains. Clean/remove/release contracts before M22 reattachment. T11c active6b41a025, REQ4/5 pending required exact grid fixture/traversal correction; unaffected safety work continues. T13b cleanpaused591906e and19 cards deferred. Existing contracts M22 will be the only next prerequisite, no new mapping/card/replay work.
 
-Next: independent review/gate M21 when ready while T11c continues; then T11c→T18a→T18b serial control lane. Final postmerge fullhost/all12 gate once on merged state, user handoff, stop. Historical paragraphs below are provenance only.
+Next: grant exact M22 from committed T11c requests, independently accept, then T11c→T18a→T18b. Final merged-state fullhost/all12 once, HANDOFF-TO-USER.md, stop. Historical paragraphs below are provenance only.
 
 ## Latest independent gate failure and M19 correction
 
