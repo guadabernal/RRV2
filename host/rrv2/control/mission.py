@@ -17,6 +17,7 @@ from .handles import ControlHandle
 from .state import ControlState
 from .configuration import ConfigTransactions, MAX_PEERS
 from .authority import Authority
+from .client_commands import ClientCommands, ClientOperation
 from .demand import Demands
 from rrv2.protocol.features import ConfigResult, Sample, Event, CommandResult
 
@@ -52,6 +53,7 @@ class MissionControl:
         self._config_handles = {}
         self.authority = Authority()
         self.demands = Demands(self)
+        self.client_commands = ClientCommands(self)
         self.configurations = ConfigTransactions(current=self._config_current, publish=self._publish_config)
 
     @property
@@ -63,6 +65,8 @@ class MissionControl:
         return self._closing()
 
     async def service_command(self, command=None, *args, **kwargs):
+        if type(command) is ClientOperation:
+            return await self.client_commands.execute(command)
         # Reject before interpreting any future domain payload or causing effects.
         if type(command) is not ServiceCommand:
             return Error(Code.INVALID)
@@ -283,6 +287,7 @@ class MissionControl:
             self.start_controller(s, controller)
 
     async def disconnect(self, s):
+        self.client_commands.retire(s)
         self.demands.retire(s)
         if type(s.protocol_identity) is Identity:self.authority.retire(s.protocol_identity)
         for robot, (identity, handle) in tuple(self._config_handles.items()):
