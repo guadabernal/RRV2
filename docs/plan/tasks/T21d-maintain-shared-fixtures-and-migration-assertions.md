@@ -1109,3 +1109,94 @@ Acceptance:
 - Provider passes focused tests, exact fullhost/all12, coordination/ownership/clean-ref gates independently. No native source changes; protocol opt-in firmware runs may reuse standard integrator policy. Actual authenticated persistent endpoint and Q009 canonical candidate admission remain T18a, Q015 replay/processing provider remains unassigned.
 
 Root read-only preflight chose this host-only provider now to advance teleop while radio and local safety run. Owns additions api/client.py and diagnostics.py follow already accepted T21d ancestry into T18a and later network cards; no new dependency, acceptance waiver or concurrent edits.
+
+### M19 serialized startup
+
+Root reattached fully merged retained branch and fast-forwarded to main eadbb3d70730b99c790b04cac50e8f0aafa413dc; contracts lease reserved. Exact eight provider paths plus own card/inbox only. T10a/T11c active scopes are disjoint; no historical native/control/mapping grants. Worker must read current rules/card and complete independent provider acceptance before review. No implementation in this startup.
+
+### M19 author implementation checkpoint
+
+Done: Added only optional ClientReads/RobotSummary, public bounded diagnostic epoch
+inventory, actual runtime binding and three contract updates. Eleven new actual
+provider cases pass; combined negotiation/configuration/provider focused suite
+116 passed in17.02s. Fresh own locked Python3.12 project environment installed.
+No outside requests or endpoint/native changes. Root draft review found no blocker.
+
+Next: Freeze source, exact full host/all12/coordination/ownership; submit only
+when all complete. Initial test-helper development failures (nonexistent reader
+helper, invalid zero session test input, reading a replacement before its
+prepublication negotiation) were corrected before focused passing evidence.
+
+Gotchas: Bootstrap readiness is not sensor/navigation/motion permission. Missing
+identity/revision remains explicit; public control status is the sole committed
+transaction proof. Diagnostic retained epochs never imply current readiness.
+
+Branch state: task/T21d, base eadbb3d70730b99c790b04cac50e8f0aafa413dc,
+startup3630e2b85a1132b9da8f1602ca80e983d35cb3f7. Exact eight provider paths plus
+own card/inbox; source-freeze commit follows this checkpoint. No full gate claim yet.
+
+### REQ-T21d-M19-1 — exact lifecycle fixture field characterization
+
+Target owner: contracts (integrator amendment required; historical Owns is inactive).
+Exact path: `host/tests/foundation/test_host_lifecycle_seams.py`, only
+`install_factories` line206's exact RuntimePorts dataclass-field assertion and
+adjacent explicit ClientReads type assertion/import needed for the new field.
+Proposed change: add only `reads` to the exact existing five-field set and require
+`type(port.reads) is ClientReads` for actual runtime-bound factories. Preserve all
+factory/start/reverse-close/recorder ordering, map-query type, command rejection,
+subscription/reset/redaction assertions and source lists. No broad permissive
+field check, generic kwargs, timeout change or production compatibility workaround.
+
+Reason: M19 explicitly adds optional sixth RuntimePorts.reads. The current shared
+fake rejects the field before service startup. In the recorder-order scenario,
+that assertion enters startup cleanup while the test deliberately holds recorder
+drain, so the full run waits indefinitely. A bounded direct call to the actual
+shared factory reproduced exactly line206 without that async wait:
+`/tmp/T21d-M19-fixture-reproduction.log`. Repository rg found no other RuntimePorts
+field-set pins. This is provider compatibility before submission, not an
+independent submitted-gate failure.
+
+Acceptance: existing lifecycle fixture passes with exact new field/type, all
+original lifecycle/motion/subscription assertions unchanged; owned M19 old four/
+five positional ports remain reads=None; new actual runtime tests, exact fullhost,
+all12/coordination/ownership pass on final source. Dependency impact: none; same
+contracts lane/card, no additional prerequisite or consumer import. No edit to the
+requested path has been made. Resolution: pending integrator main SHA.
+
+### M19 blocked handoff — fixture amendment required
+
+Done: Frozen implementation e6906ee2628b1be097f6b24b9ab897bb2695490c; focused116
+passed17.02s (new provider11 passed0.65s). All12 default non-operational firmware
+builds passed on that exact source, `/tmp/T21d-M19-build-<env>.log`: rrv2,
+rrv2_wt901, rrv2_cam, rrv2_cam_nocam, their four OTA variants, bringup, conntest,
+tofinit, camtest. Private include/robot_local.h absent; only documented dummyflags.
+Coordination30 passed35.019s; ownership10 passed; diff clean. Fresh locked own
+Python3.12.13 project environment; Node26.5.0. No native opt-in claim for host-only
+provider. Root source review found no product blocker.
+
+Next: Integrator approve REQ-T21d-M19-1 exact shared characterization; rebase/resume
+same card, record resolution, apply only narrow fixture migration, rerun focused
+and complete exact fullhost/all12/coord/ownership before review. No review claim.
+
+Gotchas: Fullhost `/tmp/T21d-M19-full-pytest.log` was interrupted, NOT passed. It
+completed1790 cases before the exact five-field fixture wait; SIGINT released
+that await and exposed downstream same-factory failures, then author terminated
+remaining pytest with SIGTERM (exit143) to checkpoint cleanly. Do not treat the
+partial dotted log as a full count/result. Bounded reproduction identifies the
+actual field assertion. Task-local validator reports known `Done task has
+unfinished dependency: T05a`; integrator validates synchronized main. Public reads
+remain detached bootstrap/config/diagnostic facts, never motion or endpoint proof.
+
+Branch state: task/T21d; base eadbb3d70730b99c790b04cac50e8f0aafa413dc; startup
+3630e2b85a1132b9da8f1602ca80e983d35cb3f7; last implementation e6906ee2628b1be097f6b24b9ab897bb2695490c.
+Only own card/inbox changed after source freeze for this request/handoff. All
+known author tests/builds have exited. Commit this checkpoint, verify clean state,
+then explicit QUIESCENT for integrator amendment. No requested shared-file edit.
+
+## M19 exact shared characterization amendment
+
+Author quiescent checkpointdf2c260d12420c0258ff94f78ae721476d78ec48 (source e6906ee) and request are mirrored completely. REQ-T21d-M19-1 is approved by this main amendment: add reads to the exact RuntimePorts field-set assertion in host/tests/foundation/test_host_lifecycle_seams.py::install_factories and assert the actual ClientReads type. Preserve all original start/close/drain, subscription and motion assertions, old four/five positional construction and no new production fallback. Full host interrupted at this old fixture is not passed.
+
+Additionally grant host/tests/foundation/test_phase0_boundaries.py solely for the exact T21d/M19 api/client.py and transport/diagnostics.py ownership exceptions introduced by main eadbb3d. Root's independent T10a gate on a503b3b/f217008 found2995passed/1failed at line229, with all12/ownership14 passing; this is the integrator's metadata/characterization incompatibility, not a radio defect. Preserve every other lane/path/shim constraint. Assert exact task/lane/two paths and approved owner serialization (prior network owner done; later API owner follows T21d through the accepted dependency chain); add negative cases for wrong task/lane/path, directory grants and invalid serialization in the new owned provider test or this exact characterization. Do not broaden all contracts ownership into control/network or remove assertions.
+
+Effective M19 scope is now ten exact provider/fixture paths plus own card/inbox; the other eight remain exactly as assigned. No native/control/mapping/replay implementation is granted. T10a's one returned correction routes this shared failure here and waits this accepted provider; its production source remains untouched. T11c REQ2/REQ3 stay queued for subsequent maintenance. Rebase this retained M19 branch on this amendment, record resolution SHA and rerun focused/fullhost/all12/coordination/ownership before review. No submitted M19 independent gate has failed; this is author compatibility work.
