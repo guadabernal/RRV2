@@ -1,6 +1,6 @@
 # T11c – Add local safety and disconnected autonomy policy
 
-Status: blocked | Lane: control | Branch: task/T11c
+Status: in-progress | Lane: control | Branch: task/T11c
 Depends on: T11b, T13a
 Original task: 11
 
@@ -240,3 +240,7 @@ Rebased to main d7da428 after author04110c6 explicit quiescence. Only two card c
 - Next: Route the one exact REQ6 fixture amendment through the existing owner, accept it on main, then root rebase/resume. Rerun the formerly failing native-demand caller and exact full host/all12/+2 gates on final integrated source as required; retain current safety/cold tests/source. Only then commit REVIEW. Do not start T18 or edit T13b; current user path remains safety→API→teleop.
 - Gotchas: REQ4/REQ5 are resolved by9ff191a1669784ac79166aa2cd075e3de622287b; they no longer block. The only new block is an omitted source list in an outside historical test. Never fix it with a production fallback or implicit Owns expansion. Front-only reverse/pivot/unsupported reserved-path limitations and pending physical qualification remain explicit. All launched processes have exited/been collected; no full pass or review claim.
 - Branch state: task/T11c, existing /Users/gbernal/dev/RRV2-T11c; root resumption f8e14a44504f2e36bf59b6bfda74047fe50902a6 on main d7da42894d36bf2cd6f12e6f34dbaa1a65c5cabc. Final source/test commit e45d41c268ac14f6a207cf9d213628b4fad6b8ae; following documentation-only checkpoint includes complete REQ6/resource evidence. Card blocked, not review. After final clean/ownership verification author explicitly QUIESCENT/no further commands until reassigned.
+
+## Integrator final resumption after M23
+
+REQ6 resolved by c4e907480aeba1f7f00d452322c833494bf77a7f; all prior REQ1–5 resolved. Root rebased quiescent efe669e onto mainc09ee1d with one card-only conflict preserving both histories; all15 non-card bytes unchanged. Repeat formerly failing actual-demand test and fullhost/all12/Plus1/CAM2 checks, then REVIEW/quiescence. No source change or acceptance waiver authorized by rebase.
