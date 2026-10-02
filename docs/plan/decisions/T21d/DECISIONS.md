@@ -320,3 +320,35 @@ M21 final evidence: source2d2d21872ffb214782e18aed3cd77556b559da8f passed
 fullhost3145/16warnings/481.44s, all12 dummy builds, coordination32 and ownership5.
 This launcher-only provider preserves existing mode defaults and enables explicit
 negotiation; it creates no new API endpoint, motion authorization or physical proof.
+
+## M22 — continuous safety-grid traversal and pre-readiness fixture
+
+Replace only endpoint-cell Bresenham with bounded actual-segment boundary events.
+Grid edges use explicit binary64 multiply then add, consistent with detached
+origin/resolution and invariant under host FMA contraction. Directional half-open
+entry and exact crossing ties avoid clearing point-only corner neighbours; every
+positive traversed interval is decremented except the hit cell, occupied once.
+Clipped off-grid endpoints do not invent obstacle hits; zero-length in-grid hits
+retain occupancy. No thickening, footprint clearing, storage or projection change.
+
+Crossing order uses six determinant products with fixed12-double error-free
+expansion instead of rounded near-equal ratios. Common exact power-of-two scaling
+for tiny coordinates prevents underflow into a false tie. No long double or
+geometric epsilon. Entry uses bounded binary searches and traversal retains512
+iterations, fixed stack storage/no allocation. This represents supplied numeric
+geometry, not physical sensor precision or measured real-time performance.
+
+Tests use independent rational per-cell interval intersection, not another grid
+walk. Concrete/mirrored/octant/reversed/subcell/boundary/corner/nearcorner/tiny/far
+clipped/max256 rays, endpoint/saturation/canaries and contracted/noncontracted
+host builds retain all existing reset/provenance/batch assertions. Initial draft
+ratio comparison failed cancellation/FMA cases; tiny-product cases then exposed
+underflow. Both were corrected before final freeze, with failures retained in
+logs rather than weakening the oracle.
+
+The only lifecycle fixture change uses strict literal absent/0/1 declaration:
+old branch keeps successful motion and moving-grid exclusion; implemented owner
+must explicitly reject nonzero pre-grid motion with zero captured/physical PWM.
+All subsequent actual grid/sensor assertions remain unchanged. Synthetic selector
+ports inherit only accepted protocol types, never unfinished control definitions.
+Actual cold-grid→safe motion remains T11c; no physical validation claimed.

@@ -194,34 +194,104 @@ void LocalGrid::roll(double x,double y) {
   }
   memcpy(cells_,scratch_,size_t(config_.width)*config_.height); origin_x_=ox; origin_y_=oy;
 }
+namespace {
+// Axis 0/1 is a grid boundary crossing; 2/3 is the segment's start/end.
+struct GridCrossing {double boundary;unsigned axis;};
+double gridBoundary(double origin,double scale,int cell) {
+  // Explicit binary64 multiply then add: membership must not change with host
+  // FMA contraction versus the target's separate operations.
+  volatile double offset=cell*scale;
+  return origin+offset;
+}
+int crossingOrder(const Ray &r,GridCrossing a,GridCrossing b) {
+  if(a.axis>=2 && b.axis>=2)return (a.axis>b.axis)-(a.axis<b.axis);
+  int reverse=1;
+  if(a.axis>=2){const auto swap=a;a=b;b=swap;reverse=-1;}
+  const double origin=a.axis?r.origin_y:r.origin_x, hit=a.axis?r.hit_y:r.hit_x;
+  const int direction=hit>origin?1:-1;
+  if(b.axis>=2){const double point=b.axis==2?origin:hit;
+    return reverse*direction*((a.boundary>point)-(a.boundary<point));}
+  if(a.axis==b.axis)return reverse*direction*((a.boundary>b.boundary)-(a.boundary<b.boundary));
+  if(a.axis){const auto swap=a;a=b;b=swap;reverse=-reverse;}
+  // Exact ordering of the original binary64 line's boundary intersections,
+  // without subtracting distant endpoints or dividing nearly identical times.
+  // Six products form the orientation determinant; a bounded expansion keeps
+  // cancellation residuals. No extended precision, allocation or epsilon band.
+  double coordinates[6]={a.boundary,b.boundary,r.origin_x,r.origin_y,r.hit_x,r.hit_y};
+  double largest=0;for(double value:coordinates)if(fabs(value)>largest)largest=fabs(value);
+  if(largest>0 && largest<1e-100){
+    // Exact common power-of-two scaling prevents products of tiny coordinates
+    // underflowing into a false corner tie. This is arithmetic, not sensor precision.
+    int exponent=0;frexp(largest,&exponent);
+    for(double &value:coordinates)value=ldexp(value,-exponent);
+  }
+  double expansion[12];unsigned count=0;
+  auto add=[&](double term){
+    if(term==0)return;
+    unsigned used=0;double sum=term;
+    for(unsigned i=0;i<count;++i){
+      const double next=sum+expansion[i], virtualTerm=next-sum;
+      const double error=(sum-(next-virtualTerm))+(expansion[i]-virtualTerm);
+      if(error!=0)expansion[used++]=error;
+      sum=next;
+    }
+    if(sum!=0)expansion[used++]=sum;
+    count=used;
+  };
+  auto product=[&](double x,double y){volatile double rounded=x*y;
+    add(fma(x,y,-rounded));add(rounded);};
+  product(coordinates[0],coordinates[5]);product(-coordinates[0],coordinates[3]);
+  product(-coordinates[2],coordinates[5]);product(-coordinates[1],coordinates[4]);
+  product(coordinates[1],coordinates[2]);product(coordinates[3],coordinates[4]);
+  const int sign=count?((expansion[count-1]>0)?1:-1):0;
+  return reverse*(r.hit_x>r.origin_x?1:-1)*(r.hit_y>r.origin_y?1:-1)*sign;
+}
+}
 void LocalGrid::trace(const Ray &r) {
   const double scale=config_.resolution_m;
-  double x=(r.origin_x-origin_x_)/scale, y=(r.origin_y-origin_y_)/scale;
-  double hx=(r.hit_x-origin_x_)/scale, hy=(r.hit_y-origin_y_)/scale;
-  bool hit=hx>=0 && hy>=0 && hx<config_.width && hy<config_.height;
-  // Liang-Barsky clipping bounds every traversal even with distant endpoints.
-  double dx=hx-x,dy=hy-y,lo=0,hi=1;
-  double p[4]={-dx,dx,-dy,dy}, q[4]={x,double(config_.width)-1e-9-x,y,double(config_.height)-1e-9-y};
-  for (unsigned i=0;i<4;++i) {
-    if (p[i]==0) { if(q[i]<0) return; continue; }
-    double t=q[i]/p[i];
-    if (p[i]<0) { if(t>hi) return; if(t>lo) lo=t; }
-    else { if(t<lo) return; if(t<hi) hi=t; }
+  const double right=gridBoundary(origin_x_,scale,config_.width),top=gridBoundary(origin_y_,scale,config_.height);
+  const int sx=(r.hit_x>r.origin_x)-(r.hit_x<r.origin_x),sy=(r.hit_y>r.origin_y)-(r.hit_y<r.origin_y);
+  const bool hit=r.hit_x>=origin_x_ && r.hit_y>=origin_y_ && r.hit_x<right && r.hit_y<top;
+  GridCrossing lo{0,2},hi{0,3};
+  for(unsigned axis=0;axis<2;++axis){
+    const int direction=axis?sy:sx;
+    const double start=axis?r.origin_y:r.origin_x,lower=axis?origin_y_:origin_x_,upper=axis?top:right;
+    if(!direction){if(start<lower || start>=upper)return;continue;}
+    GridCrossing enter{direction>0?lower:upper,axis},leave{direction>0?upper:lower,axis};
+    if(crossingOrder(r,enter,lo)>0)lo=enter;
+    if(crossingOrder(r,leave,hi)<0)hi=leave;
   }
-  int x0=int(floor(x+lo*dx)),y0=int(floor(y+lo*dy)),x1=int(floor(x+hi*dx)),y1=int(floor(y+hi*dy));
-  // Floating point cancellation at a clipped edge must never index outside.
-  auto clamp=[](int v,int n) {return v<0 ? 0 : (v>=n ? n-1:v);};
-  x0=clamp(x0,config_.width); x1=clamp(x1,config_.width); y0=clamp(y0,config_.height); y1=clamp(y1,config_.height);
-  int ax=abs(x1-x0), ay=-abs(y1-y0), sx=x0<x1?1:-1, sy=y0<y1?1:-1, error=ax+ay;
-  for (unsigned steps=0;steps<512;++steps) {
-    int8_t &cell=cells_[size_t(y0)*config_.width+x0];
-    bool end=x0==x1 && y0==y1;
-    int value=cell<0 ? 50:cell;
-    value+=end && hit ? r.occupied_increment:-5;
-    cell=int8_t(value<0 ? 0:(value>100 ? 100:value));
-    if(end) break;
-    int e=2*error; if(e>=ay) {error+=ay;x0+=sx;} if(e<=ax) {error+=ax;y0+=sy;}
+  auto index=[&](unsigned axis,GridCrossing at,bool endpoint){
+    const double origin=axis?origin_y_:origin_x_,point=axis?r.hit_y:r.hit_x;
+    const int direction=axis?sy:sx,n=axis?config_.height:config_.width;
+    int low=0,high=n+1;
+    while(low<high){const int mid=low+(high-low)/2;const double edge=gridBoundary(origin,scale,mid);
+      const int order=direction?crossingOrder(r,{edge,axis},at):0;
+      const bool passed=endpoint||!direction?edge<=point:(direction>0?order<=0:order>0);
+      if(passed)low=mid+1;else high=mid;
+    }
+    return low-1;
+  };
+  const int hitX=hit?index(0,{0,3},true):-1,hitY=hit?index(1,{0,3},true):-1;
+  auto update=[this](int x,int y,int increment){
+    int8_t &cell=cells_[size_t(y)*config_.width+x];const int value=(cell<0?50:cell)+increment;
+    cell=int8_t(value<0?0:(value>100?100:value));
+  };
+  if((sx || sy) && crossingOrder(r,lo,hi)<0){
+    int x=index(0,lo,false),y=index(1,lo,false);
+    // Directional half-open entry, exact corner ties advance both axes. Only
+    // positive-length cell intervals are cleared; hit occupancy is applied once.
+    for(unsigned steps=0;steps<512 && x>=0 && y>=0 && x<config_.width && y<config_.height;++steps){
+      if(!(hit && x==hitX && y==hitY))update(x,y,-5);
+      const GridCrossing tx=sx?GridCrossing{gridBoundary(origin_x_,scale,x+(sx>0)),0}:hi;
+      const GridCrossing ty=sy?GridCrossing{gridBoundary(origin_y_,scale,y+(sy>0)),1}:hi;
+      const int order=crossingOrder(r,tx,ty);
+      if(crossingOrder(r,order<=0?tx:ty,hi)>=0)break;
+      if(order<=0)x+=sx;
+      if(order>=0)y+=sy;
+    }
   }
+  if(hit)update(hitX,hitY,r.occupied_increment);
 }
 bool LocalGrid::integrate(uint8_t slot,const LocalObservation &m,const Ray *r,size_t count,protocol::Pose2 centre,uint64_t now) {
   if (!cells_ || slot>=3 || count>64 || (count && !r) || !poseValid(centre) || now<clock_us_ || grid_revision_==UINT64_MAX ||

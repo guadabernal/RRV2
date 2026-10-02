@@ -1561,3 +1561,24 @@ Dependency: required checked-in cold startup remains pending this provider; root
 ## M22 startup checkpoint
 
 Reattached/fast-forwarded existing fully merged branch after M21 cleanup; base `f6e15f9d5aeda77533b991b8e945222060f0a4eb`. Source unchanged. Only six exact M22 files granted; T11c source disjoint, T13b paused.
+
+### M22 author implementation checkpoint
+
+Done: Trace/direct-helper-only continuous traversal; no storage/projection or
+lifecycle changes. Exact pre-grid motion fixture branch and strict independent
+provider tests preserve old assertions. Final focused **250 passed25.42s**,
+`/tmp/T21d-M22-final-focused.log`, including actual service/sensor/control plus
+rational geometric oracle and FMA off/fast variants. Earlier draft cancellation/
+contraction and tiny-underflow failures are retained in traversal/small-coordinate
+logs; corrected without epsilon, extended precision or weakened expectations.
+Draft actual Plus mode1 build passed7.86s; final scaled helper resource evidence
+and all gates remain required. Fresh own locked Python3.12 uv environment setup
+`/tmp/T21d-M22-setup.log`; no external environment mutation or consumer import.
+Next: Final source freeze, exact fullhost/all12/Plus1/CAM2/coord32/ownership and
+resource evidence, then review. No outside-path request.
+Gotchas: Computational geometry is not physical sub-ulp precision, cold-start
+permission, calibration or stopping proof. Consumer T11c must rerun its actual
+checked-in geometry path after integration. Library/callchain/physical high-water
+are distinct from reported helper own frames.
+Branch state: task/T21d; basef6e15f9d5aeda77533b991b8e945222060f0a4eb,
+startupbaf3a8d; exact six owned paths only, in-progress pending full gates.

@@ -201,7 +201,35 @@ def service_binary(tmp_path_factory):
     return binary, projection
 
 
-SERVICE_MAIN = r'''
+GRID_LOCAL_SELECTION = r'''
+#include <type_traits>
+#define GRID_LOCAL_STRING_(x) #x
+#define GRID_LOCAL_STRING(x) GRID_LOCAL_STRING_(x)
+#ifdef RRV2_CONTROL_LOCAL_API
+static_assert(sizeof(GRID_LOCAL_STRING(RRV2_CONTROL_LOCAL_API))==2 &&
+ (GRID_LOCAL_STRING(RRV2_CONTROL_LOCAL_API)[0]=='0'||GRID_LOCAL_STRING(RRV2_CONTROL_LOCAL_API)[0]=='1'),
+ "RRV2_CONTROL_LOCAL_API must be literal0 or1");
+#endif
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1
+static_assert(std::is_same<decltype(&control::startLocal),protocol::Result(*)()>::value,"startLocal signature");
+static_assert(std::is_same<decltype(&control::serviceLocal),void(*)()>::value,"serviceLocal signature");
+static_assert(std::is_same<decltype(&control::transportRetired),protocol::Result(*)()>::value,"transportRetired signature");
+#endif
+'''
+
+GRID_PRE_READY_MOTION = r'''
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1
+  assert(control::dispatchFeature(request,reply).ok());
+  assert(reply.count && reply.events[0].kind==protocol::FeatureKind::command && reply.events[0].command.result!=0);
+  protocol::StateSample rejected{};assert(control::captureState(rejected));
+  assert(!rejected.pwm_left&&!rejected.pwm_right);for(auto output:pwm)assert(output==0);
+#else
+  assert(control::dispatchFeature(request,reply).ok()&&reply.events[0].command.result==0);
+  stepGrid();assert(!state.pending&&!state.configured);unavailableGrid();
+#endif
+'''
+
+SERVICE_MAIN = GRID_LOCAL_SELECTION + r'''
 #include "network/diagnostics.h"
 #include "estimation/local_grid.h"
 namespace diagnostics {
@@ -238,8 +266,7 @@ int main(int argc,char **argv){
   assert(authority);nowMs++;assert(control::captureState(first));
   request.kind=protocol::RequestKind::motion;
   request.motion={{{1,99,10},8},protocol::MotionOpcode::drive_speed,77,authority,revision.config_epoch,first.stamp.acquisition_id,revision.active_hash,100,100,100,false};
-  assert(control::dispatchFeature(request,reply).ok()&&reply.events[0].command.result==0);
-  stepGrid();assert(!state.pending&&!state.configured);unavailableGrid();
+''' + GRID_PRE_READY_MOTION + r'''
   control::stopAllMotors();nowMs+=1001;
  }
  if(mode=="apply_fail")sensorFleetFake->sensor[0].startOk=false;
@@ -358,3 +385,69 @@ def test_validated_quaternion_boundary_matches_host_geometry(kernel):
     assert int(result[0]) == len(expected)
     for row, ray in zip(result[1:], expected):
         assert list(map(float, row.split())) == pytest.approx([*ray.origin[:2], *ray.hit[:2], ray.weight*10], abs=2e-13)
+
+
+def ray_cell_oracle(origin, scale, width, height, ray, repeats):
+    """Independent per-cell rational slab intersection, no grid walking/DDA."""
+    from fractions import Fraction as F
+    x0, y0, x1, y1 = map(F, ray)
+    dx, dy = x1-x0, y1-y0
+    expected = []
+    for row in range(height):
+        for col in range(width):
+            left, right = (F(origin[0]+i*scale) for i in (col, col+1))
+            bottom, top = (F(origin[1]+i*scale) for i in (row, row+1))
+            if left <= x1 < right and bottom <= y1 < top:
+                expected.append(min(100, 50+10*repeats)); continue
+            lo, hi = F(0), F(1)
+            for position, delta, lower, upper in ((x0, dx, left, right), (y0, dy, bottom, top)):
+                if not delta:
+                    if not lower <= position < upper: hi = lo
+                else:
+                    a, b = (lower-position)/delta, (upper-position)/delta
+                    lo, hi = max(lo, min(a,b)), min(hi, max(a,b))
+            expected.append(max(0, 50-5*repeats) if lo < hi and (dx or dy) else -1)
+    return expected
+
+
+RAY_CASES = [
+    (0,0,.4,-.396), (.03,.02,.4,-.396), (0,0,.4,0), (0,0,0,-.4),
+    (-1e-200,-1e-200,2e-200,1e-200),
+    (0,0,0,0), (.125,.125,-.375,-.375), (.125,.125,-.375,-.375+1e-12),
+    (-1e6,0,1e6,0), (0,-1e6,0,1e6), (-1e6,-1e6,1e6,1e6),
+    (100,100,101,101), (1.5,-2,1.5,2), (-2,1.5,2,1.5),
+    (-2,-1,0,-1), (-2,-2,-1.5,-1.5),
+]
+RAY_CASES += [(a*x,b*y,a*hx,b*hy) for a in (-1,1) for b in (-1,1)
+              for x,y,hx,hy in [(0,0,.4,.396),(.013,.027,.7,.21),(.013,.027,.21,.7)]]
+RAY_CASES += [(c,d,a,b) for a,b,c,d in RAY_CASES[:9]]
+for _seed in range(24):
+    _rng = random.Random(_seed)
+    RAY_CASES.append(tuple(_rng.uniform(-2,2) for _ in range(4)))
+
+
+@pytest.mark.parametrize('scale', [.1, .125])
+@pytest.mark.parametrize('ray', RAY_CASES)
+def test_continuous_ray_cells_match_independent_intersections(kernel, ray, scale):
+    text = ' '.join(map(str, (24,24,scale,*ray,1)))
+    lines = run(kernel, 'trace', text).splitlines()
+    origin = tuple(map(float, lines[0].split()))
+    actual = list(map(int, lines[1].split()))
+    assert actual == ray_cell_oracle(origin, scale, 24, 24, ray, 1)
+
+
+@pytest.mark.parametrize('repeats', [1, 40])
+def test_concrete_missing_cell_and_saturation(kernel, repeats):
+    ray = (0,0,.4,-.396)
+    lines = run(kernel, 'trace', ' '.join(map(str,(24,24,.1,*ray,repeats)))).splitlines()
+    actual = list(map(int,lines[1].split()))
+    assert actual[11*24+12] == max(0,50-5*repeats)
+    assert actual == ray_cell_oracle(tuple(map(float,lines[0].split())),.1,24,24,ray,repeats)
+
+
+@pytest.mark.parametrize('ray', [(-1e6,-999999,1e6,999999),(-1e6,1e6,1e6,-1e6),(-.1279,-.1278,.1278,.1279)])
+def test_maximum_ray_grid_bounded_and_exact(kernel, ray):
+    lines = run(kernel,'trace',' '.join(map(str,(256,256,.001,*ray,1)))).splitlines()
+    actual = list(map(int,lines[1].split()))
+    assert sum(x!=-1 for x in actual) <= 511
+    assert actual == ray_cell_oracle(tuple(map(float,lines[0].split())),.001,256,256,ray,1)

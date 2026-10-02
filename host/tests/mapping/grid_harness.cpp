@@ -70,8 +70,24 @@ void decodeMode(bool projection) {
   assert(out.observation.acquisition_id==1&&out.observation.acquired_us==1000&&out.observation.boot.boot_id==8);
   memset(bytes,0,sizeof(bytes));assert(out.wire_sequence==UINT32_MAX); // detached from input
 }
+void traceMode() {
+  unsigned width,height,repeats;double scale;Ray ray{};
+  assert(scanf("%u %u %lf %lf %lf %lf %lf %u",&width,&height,&scale,
+    &ray.origin_x,&ray.origin_y,&ray.hit_x,&ray.hit_y,&repeats)==8);
+  assert(width && width<=256 && height && height<=256 && repeats && repeats<=40);
+  static int8_t cells[65538],scratch[65538],copy[65536];
+  const size_t n=size_t(width)*height;cells[0]=cells[n+1]=scratch[0]=scratch[n+1]=37;
+  LocalGrid grid;GridConfig c{scale,uint16_t(width),uint16_t(height),uint32_t(LocalGrid::requiredBytes(width,height)),100};
+  noHeap=true;assert(grid.reset(c,{7,8},revision(),1,1,cells+1,scratch+1,n));ray.occupied_increment=10;
+  for(unsigned i=1;i<=repeats;++i)assert(grid.integrate(0,meta(i,1000+i),&ray,1,{},1000+i));
+  GridSnapshot out{};out.cells=copy;out.capacity=n;assert(grid.snapshot(1000+repeats,out));
+  assert(cells[0]==37 && cells[n+1]==37 && scratch[0]==37 && scratch[n+1]==37);
+  printf("%.17g %.17g\n",out.origin.x_m,out.origin.y_m);
+  for(size_t i=0;i<n;++i)printf("%d%c",int(copy[i]),i+1==n?'\n':' ');
+}
 int main(int argc,char **argv) {
   assert(argc==2);const char *s=argv[1];
+  if(!strcmp(s,"trace")) {traceMode();return 0;}
   if(!strcmp(s,"odom")) {odomMode();return 0;}
   if(!strcmp(s,"project")) {projectMode();return 0;}
   if(!strcmp(s,"decode")||!strcmp(s,"decoded_project")) {decodeMode(!strcmp(s,"decoded_project"));return 0;}
