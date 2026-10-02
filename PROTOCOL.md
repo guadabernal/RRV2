@@ -351,3 +351,22 @@ unaffected.
 - **v1 + RRV2 extensions (2026-07-30)** — `MOT` / `ENC` commands (§6); no
   marker LED on the robot (`led_gpio=-1`, LED drive commands answer `ERR`);
   I2C on GPIO8/GPIO7. Wire format and `protocol_version` unchanged.
+
+
+## Optional local-control commands
+
+`LOCAL START` requests an explicit native local start only when an implemented
+control owner is bound at startup. The owner must check stopped/current configured
+safety; boot, reconnect and configuration changes do not start motion. Success is
+`ACK LOCAL START`; failure is `ERR LOCAL START code=N`, using the native Result
+code (unsupported=2, busy=5, not_ready=7, failed=9). Unimplemented builds are
+conservatively unsupported. No asynchronous start completion is accepted.
+
+`LOCAL STOP` unconditionally stops motors and retires fleet ownership, replying
+`ACK LOCAL STOP`, even if local control is unsupported or no host is connected.
+It does not replace the existing `MOT STOP`. Plain `START`/`STOP` retains its
+sensor-stream meaning. LOCAL accepts exactly START or STOP (case-insensitive,
+ASCII spaces permitted); extra tokens/embedded NUL/invalid syntax are rejected.
+The existing96-byte input bound and one-error overlong-line discard apply.
+These optional commands and synthetic tests are software interfaces, not physical
+local-safety, stopping-distance or cliff-response qualification.

@@ -333,3 +333,35 @@ stored/readback outputs unchanged; tests can independently supply mismatching
 readback. Three assigned shared/control builders emit the header now; the five
 network-owned builders add only header emission after provider acceptance.
 These inert test settings do not imply radio side effects or physical evidence.
+
+
+### Optional native transport retirement (T21d M18 / Q017)
+
+`protocol::Result fleetBindTransportRetirement(protocol::Result (*retire)())`
+binds one application-lifetime, bounded synchronous nonreentrant callback before
+fleetBegin. Invalid, duplicate or late binding latches conservative STOP fallback
+for the boot, including a previous binding. Existing fleetBegin overloads remain
+unchanged. App binds control::transportRetired only under implemented-owner
+`RRV2_CONTROL_LOCAL_API` literal1; this adds no wire capability or authority.
+
+Ordinary Wi-Fi loss, EOF/socket I/O failure, connect/handshake deadline, send
+no-progress deadline and peer silence retire the current generation first,
+then close and clear the socket, identity admission, policy, action/reply/RX/TX
+queues, sensor request and replay context before invoking the owner once.
+Public fleetCurrentSession is already unavailable, leaving query outputs
+unchanged. Callback gets no borrowed mutable connection and cannot publish a
+replacement or reenter fleetBegin/fleetPoll. Retry deadlines/queue policy remain
+network-owned and unchanged. A repeated close with no transport does not notify.
+
+Valid OK means the control owner successfully revoked remote authority and
+aborted session-scoped configuration staging/pending remote operations, and
+processed this retirement, not that networking grants, renews or resumes local
+motion. Only an already explicitly authorized local_safe policy with current
+safety/lease evidence may continue under the owner's decision. Error results
+fall back to unconditional stop; malformed/reentrant callbacks additionally
+latch fallback. Protocol/policy/authentication/framing failures, OTA and explicit
+fleetStopSession bypass the permissive retirement path and stop. With a bound
+local adapter, explicit fleetStopSession also stops when no socket remains.
+With no adapter, exact legacy stop-before-close ordering and repeated-close
+behavior remain unchanged. Normal loss with a healthy adapter instead closes
+fully before its callback; neither path invokes local start.

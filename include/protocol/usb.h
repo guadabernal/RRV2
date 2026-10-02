@@ -24,6 +24,12 @@ struct SensorCommandAdapter {
   bool (*takeReply)(SensorCommandReply &);
 };
 protocol::Result bindSensorCommands(const SensorCommandAdapter &);
+// Optional explicit local start owner. Bind once before first poll; no rebinding.
+// Duplicate/late/invalid binding latches unavailable for the boot.
+// Synchronous, bounded, nonreentrant; borrowed Result detail is not retained.
+// Exact valid OK means owner admitted explicit stopped/configured safe startup.
+// Failure must leave no accepted start. LOCAL STOP always bypasses this adapter.
+protocol::Result bindLocalControl(protocol::Result (*start)());
 void initializeLed();
 void pollCommands();
 void sendFrame(const uint8_t *payload, size_t length);
