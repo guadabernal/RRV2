@@ -310,7 +310,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T11b | control | done | `task/T11b` | T11a |
 | T11c | control | done | `task/T11c` | T11b, T13a |
 | T18a | control | done | `task/T18a` | T11c |
-| T18b | control | in-progress | `task/T18b` | T18a |
+| T18b | control | review | `task/T18b` | T18a |
 | T18c | control | deferred | `task/T18c` | T18b |
 | T18d | control | deferred | `task/T18d` | T18c |
 | T18e | control | deferred | `task/T18e` | T18d |
