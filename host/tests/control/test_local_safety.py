@@ -127,9 +127,8 @@ int main(int argc,char **argv){
  estimation::DecodedTof decoded;control::local::Evidence evidence;control::local::Reason why;
  const bool inspected=control::local::inspect(policy,geometry,ss,grid,uint64_t(nowMs)*1000,decoded,evidence);
  const bool swept=control::local::corridor(policy,grid,{policy.max_speed_mps,0},double(policy.watchdog_ms)/1000,why);
- fprintf(stderr,"inspect %d reason %d sweep %d reason %d now %u grid %llu gen %llu\n",inspected,int(evidence.reason),swept,int(why),nowMs,(unsigned long long)grid.odom_epoch,(unsigned long long)grid.generation);
- if(!swept){for(unsigned row=9;row<15;++row){for(unsigned col=9;col<17;++col)fprintf(stderr,"%4d",cells[row*24+col]);fprintf(stderr,"\n");}}
- if(mode=="default-unavailable"){assert(!swept&&!control::startLocal().ok());stopped();return 0;}
+ assert(inspected&&swept);
+
  if(mode=="remote-busy-veto"||mode=="remote-retire"||mode=="remote-expiry"||mode=="remote-reverse"||mode=="remote-reset"||mode=="abandon-reset"||mode=="reserved") {
   if(mode=="remote-reset"||mode=="abandon-reset") {
     protocol::ResetBarrier barrier;assert(control::beginReset(barrier).ok());
@@ -203,7 +202,7 @@ int main(int argc,char **argv){
 '''
 
 
-@pytest.mark.parametrize('scenario', ['default-unavailable','cold','policy-stop','controller','stale','cliff','stall','restart','reset','contention','remote-retire','remote-expiry','remote-reverse','remote-reset','abandon-reset','reserved','usb-start','usb-stop','slow-acceleration','pwm-limit','clock-regression','generation-change','successor','busy-successor','busy-global','busy-cliff','remote-busy-veto','stall-restart-timer','stall-restart-service'])
+@pytest.mark.parametrize('scenario', ['default-cold','cold','policy-stop','controller','stale','cliff','stall','restart','reset','contention','remote-retire','remote-expiry','remote-reverse','remote-reset','abandon-reset','reserved','usb-start','usb-stop','slow-acceleration','pwm-limit','clock-regression','generation-change','successor','busy-successor','busy-global','busy-cliff','remote-busy-veto','stall-restart-timer','stall-restart-service'])
 def test_actual_cold_grid_and_safety(cold_service, tmp_path, scenario):
     import json
     binary, projection = cold_service
@@ -211,13 +210,6 @@ def test_actual_cold_grid_and_safety(cold_service, tmp_path, scenario):
     baseline.test_actual_control_service_persistence_and_motor_barrier(sdk, tmp_path)
     path = tmp_path/'configuration.json'
     doc = json.loads(path.read_bytes())
-    if scenario != 'default-unavailable':
-        import math
-        # Explicit synthetic calibrated coverage, not a default hardware claim.
-        for sensor in doc['calibration']['sensors']:
-            if sensor['kind'] == 'tof' and sensor['id'] in ('A','C'):
-                yaw = math.pi/3 * (1 if sensor['id'] == 'A' else -1)
-                sensor['base_from_sensor']['rotation_xyzw'] = [0,0,math.sin(yaw/2),math.cos(yaw/2)]
     doc['policy']['motion']['disconnected_policy'] = 'stop' if scenario == 'policy-stop' else 'local_safe'
     if scenario == 'slow-acceleration':
         doc['policy']['motion']['max_acceleration_mps2'] = .01

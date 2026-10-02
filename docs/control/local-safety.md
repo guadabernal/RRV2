@@ -98,8 +98,11 @@ not evidence of reservation safety.
    new explicit start after each fault. Repeat qualification after relevant
    configuration, mounting, sensor, motor or firmware changes.
 
-Current development limitation: checked-in cold geometry awaits the exact
-ray-traversal correction tracked by REQ-T11c-5. Synthetic wider-calibration tests
-prove the composed software path without asserting that pending default case or
-any physical mounting is qualified. Resource measurements and final full-matrix
-results are recorded in the task handoff once complete.
+The accepted exact ray traversal is exercised with unchanged checked-in Plus
+sensor geometry: real driver bytes flow through the acquisition owner and
+estimator into the cold grid, then explicit local start produces motor commands.
+The same geometry is used by the fault/race tests. Synthetic driver measurements
+remain labelled simulation evidence; no cells are overwritten to make motion
+pass. Separate synthetic public-snapshot tests isolate command timing and
+residual slew geometry. Resource measurements and final gate evidence are in the
+task handoff; physical qualification remains pending.
