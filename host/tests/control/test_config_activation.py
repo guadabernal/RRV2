@@ -1128,7 +1128,6 @@ inline bool enable(const control::configuration::LocalConfig &value,protocol::Bo
  }
  available=true;return true;
 }
-inline uint64_t age(){const auto now=esp_timer_get_time();return now>=0&&uint64_t(now)>=acquired?uint64_t(now)-acquired:0;}
 }
 namespace sensors {
 bool snapshot(SensorSnapshot &out){
@@ -1155,10 +1154,12 @@ bool snapshot(GridSnapshot &out){
  using namespace safety_fixture;
  constexpr size_t cells=size_t(side)*side;
  if(!available||!out.cells||out.capacity<cells||overlap(out.cells,cells,&out,sizeof(out)))return false;
+ const auto observed=esp_timer_get_time();
+ if(observed<0||uint64_t(observed)<acquired)return false;
  GridSnapshot next={};next.cells=out.cells;next.capacity=out.capacity;next.boot=boot;next.revision=config.revision;
  next.grid_revision=acquisition;next.odom_epoch=1;next.generation=generation;next.acquired_us=next.oldest_us=acquired;
  next.origin={-side*resolution*.5,-side*resolution*.5,0};next.resolution_m=resolution;next.width=next.height=side;
- next.status=LocalStatus::ready;next.age_us={true,age()};
+ next.status=LocalStatus::ready;next.age_us={true,uint64_t(observed)-acquired};
  LocalObservation observation={boot,config.revision,generation,acquisition,acquired};
  for(unsigned i=0;i<config.tof_count;++i)next.observations[config.tof[i].sensor_id]={true,observation};
  next.estimate.observation=observation;next.estimate.odom_epoch=1;next.estimate.age_us=next.age_us;

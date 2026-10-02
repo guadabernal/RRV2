@@ -1351,3 +1351,15 @@ exact eight test files plus own card/inbox. No new card or outside request.
 Final focused checkpoint: **243 passed61.31s**, exit0,
 `/tmp/T21d-M20-final-focused.log`; ownership10 and diff passed. All focused
 processes exited. Source-freeze commit follows; complete full gates remain next.
+
+M20 pre-submission correction: self-review/root review identified the synthetic
+grid helper's backward-clock age clamp. Corrected to false/unchanged output and
+backing for negative/future-acquisition clock, with two explicit regressions;
+sensor original timestamps remain untouched. Author full run on a0bb7ed was
+intentionally terminated at about37% (exit143), log
+`/tmp/T21d-M20-full-pytest.log`; it is not a completed pass. All12 builds on that
+source completed successfully in `/tmp/T21d-M20-build-<env>.log`, coordination30
+passed31.841s, ownership10/diff passed. Task-local plan validator reports the
+known supplemental-status `Done task has unfinished dependency: T05a`; canonical
+plan validation belongs to the synchronized integrator tree. Final corrected
+source must rerun focused/fullhost/all12/coordination/ownership before review.

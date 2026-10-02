@@ -177,6 +177,14 @@ int main(int argc,char **argv){
   assert(!memcmp(&a,&sensorsOut,sizeof(a))&&!memcmp(&b,&grid,sizeof(b)));
   for(auto x:sensorBytes)assert(x==0x5a);for(auto x:gridBytes)assert(x==42);return 0;
  }
+ if(mode=="future_clock"||mode=="negative_clock"){
+  fakeNow=mode=="negative_clock"?-1:999999;
+  assert(!estimation::snapshot(grid));
+  assert(!memcmp(&grid,&oldGrid,sizeof(grid)));for(auto b:gridBytes)assert(b==42);
+  assert(sensors::snapshot(sensorsOut));
+  for(unsigned i=0;i<sensorsOut.sample_count;++i)assert(sensorsOut.samples[i].acquired_us==1000000);
+  return 0;
+ }
  if(mode=="stale")fakeNow+=1000000;
  assert(sensors::snapshot(sensorsOut)&&estimation::snapshot(grid));
  assert(sensorsOut.configuration_generation==3&&sensorsOut.revision.present&&sensorsOut.revision.value.config_epoch==7);
@@ -215,7 +223,7 @@ int main(int argc,char **argv){
     return compile_cpp(build, source, ROOT/'src/estimation/local_grid.cpp')
 
 
-@pytest.mark.parametrize('case', ['missing','valid','invalid','short','null','overlap','stale','mismatch'])
+@pytest.mark.parametrize('case', ['missing','valid','invalid','short','null','overlap','stale','mismatch','future_clock','negative_clock'])
 def test_public_snapshot_helper_and_actual_tof_decoder(observation_binary, case):
     result = subprocess.run([str(observation_binary), case], capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stderr

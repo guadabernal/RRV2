@@ -275,3 +275,10 @@ observations and calls actual serviceLocal before unchanged positive drive and
 STOP/reset/lease assertions. Provider tests independently compile only the setup
 with a synthetic recording owner and accepted ToF decoder; actual supervisor
 admission/rejection, cold-grid and physical validation remain T11c acceptance.
+
+M20 clock clarification: a negative query clock or one preceding the captured
+acquisition cannot truthfully yield grid age zero. The generated grid collaborator
+returns false before any output/backing mutation in those cases; original sensor
+sample timestamps remain available unchanged. Independent future/negative-clock
+cases cover both facts. This is fixture truthfulness, not a new production clock
+or safety implementation.
