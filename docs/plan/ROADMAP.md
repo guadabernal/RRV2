@@ -506,6 +506,6 @@ M17 changes only its twelve exact provider paths, including the approved context
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M18 | in-progress | Q017 exact app/USB/local tick and transport-retirement provider; T10a quiescent, control lane reserved, T13b request-only. |
+| T21d | M18 | review | Q017 exact app/USB/local tick and transport-retirement provider; T10a quiescent, control lane reserved, T13b request-only. |
 
 M18 has ten exact provider paths plus own notes. T07a→T21d serializes the temporary native network exception with historical T07a; all later network cards already descend T21d. M17 is accepted. Only M18's exact current paths are granted; no historical control/mapping scope or replay provider implementation. T11c remains blocked on this caller/retirement request until resolution, and T10a is held until network source is released. No new card.
