@@ -1,0 +1,32 @@
+{
+  "task": "T21d",
+  "head": "339fc23094e7e4ef07eb1d51aefb419922e3c07b",
+  "main": "4cda3279c08c24213e92272e120ccd07da10befc",
+  "results": [
+    {
+      "board": "rrv2",
+      "mode": 1,
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2"
+      ],
+      "exit": 0,
+      "seconds": 7.37
+    },
+    {
+      "board": "rrv2_cam",
+      "mode": 2,
+      "command": [
+        "pio",
+        "run",
+        "-e",
+        "rrv2_cam"
+      ],
+      "exit": 0,
+      "seconds": 7.49
+    }
+  ],
+  "stable": true
+}

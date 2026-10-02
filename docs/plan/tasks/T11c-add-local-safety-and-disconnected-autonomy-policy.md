@@ -1,6 +1,6 @@
 # T11c – Add local safety and disconnected autonomy policy
 
-Status: blocked | Lane: control | Branch: task/T11c
+Status: ready | Lane: control | Branch: task/T11c
 Depends on: T11b, T13a
 Original task: 11
 
@@ -83,3 +83,7 @@ Session boundary:
 ## Integrator Q017 provider request
 
 REQ-T11c-1: Actual app has no local-controller loop/start caller and network loss currently invokes unconditional stop. Existing T21d M18 supplies exact optional local lifecycle/explicit USB LOCAL START/STOP and distinct transport retirement provider (see its authoritative maintenance section). T11c owns actual bounded safety/mode/lease implementation and existing schema-derived safety projection, and must exercise actual accepted callers. No configuration activation or reconnect starts local mode. Inactive task remains blocked until accepted provider SHA; no T11c branch/worktree has been created. No acceptance waived or new card. Physical stopping/cliff outcomes pending.
+
+## M18 accepted provider resolution
+
+Accepted M18 merge **6ae61f7e2f890b40858d9eaa9ace0bf12326376b** supplies the actual optional app/USB/local-loop and distinct transport-retirement provider, with root2949/all12/+2/ownership12. REQ-T11c-1 / Q017 composition is resolved; actual safety remains T11c. The serialized T10a network hold is released; its M17 radio projection and existing exact header-emission grant remain accepted. Work only this card's Owns after explicit assignment/rebase; use contracts/interfaces/control.md and transport.md for exact APIs. No automatic local start or replay implementation is granted. Physical outcomes remain pending.

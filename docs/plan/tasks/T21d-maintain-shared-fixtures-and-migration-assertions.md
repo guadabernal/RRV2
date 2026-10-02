@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1081,3 +1081,9 @@ Root reattached fully merged retained branch, fast-forwarded to main 6b646ca6b40
 - Next: Root mirror/rebase and independent fullhost/all12/Plus1/CAM2/ownership gate, accept/merge if green, then allow T10a and T11c serialized consumer work. T11c must declare/implement the frozen signatures with real stopped/current config/safety, local authority, remote grant/config cleanup and independent watchdog evidence. No unresolved author request/outside scope need or known source blocker. Do not begin next maintenance without explicit assignment.
 - Gotchas: This provider supplies composition only, not local-mode algorithms or positive safety readiness. Ordinary retirement can preserve already authorized local mode only through actual owner policy; it never grants/renews/restarts it. Physical stopping/cliff/disconnected-radio qualification remains pending. Callback contracts forbid blocking/reentrant owner behavior; errors stop conservatively. Hard faults remain unconditional even when a permissive callback would returnOK.
 - Branch state: Existing `/Users/gbernal/dev/RRV2-T21d`, **task/T21d**, base **6b646ca6b4083923c0d1d0a025789eb880de9dd3**, startup3d70d8f; last implementation **8c5160551e6bd5921733af44a94ddadfa4d0d0c9**. This final own-card/inbox commit contains all remaining intended notes; review SHA reported separately. No intended dirty/untracked files or author processes remain. **M18 REVIEW / QUIESCENT** after final commit; no subsequent commands/edits/amends until reassigned.
+
+## Integrator acceptance
+
+- Accepted source `339fc23094e7e4ef07eb1d51aefb419922e3c07b`; tested main `4cda3279c08c24213e92272e120ccd07da10befc`; merge `6ae61f7e2f890b40858d9eaa9ace0bf12326376b`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.

@@ -138,3 +138,7 @@ Created task/T13b from main 0ed64c5ef18b861b752ea1e49f020bcd539755c3. Accepted T
 ### Integrator replay queue review
 
 Actual fleet_tx::Queue reserves kControlBytes4130 within kBytes8192, leaving4062 wire bytes for non-control admission. A replay envelope costs34 bytes, so freeze a valid maximum record that actually fits this existing cap (payload at most4028, including all metadata); maximum real ToF3190 plus bounded provenance can fit without fragmentation. Do not claim every arbitrary4096-byte record is enqueueable. Existing diagnostic replay_to also has special eviction/fairness/completion semantics: observation replay must use its distinct low-priority kind and per-owner cursor, never masquerade as diagnostic replay or evict fresh measurements. This is concrete provider acceptance clarification, no consumer permission or capacity change.
+
+### Additional native carrier scope requirement
+
+Replay REQ2 exact native provider paths must additionally include include/protocol/policy_options.h: current dependencies() array and both validation/selection loops cover bits0..9 only, and kImplementedFeatures derives KNOWN_FEATURES. Bit10 carrier dependency/pruning must be updated/tested there, not just contracts.h/device_policy. Root observed this read-only during M18 gate; no source/grant change yet.

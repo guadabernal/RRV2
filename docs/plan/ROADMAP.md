@@ -296,13 +296,13 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T08b | network | done | `task/T08b` | T08a |
 | T09a | network | done | `task/T09a` | T08b |
 | T09b | network | done | `task/T09b` | T09a |
-| T10a | network | blocked | `task/T10a` | T09b |
+| T10a | network | ready | `task/T10a` | T09b |
 | T04b | control | done | `task/T04b` | T02g, T04a, T03b |
 | T05a | control | done | `task/T05a` | T04b, T21b, T21d |
 | T05b | control | done | `task/T05b` | T05a, T07b |
 | T11a | control | done | `task/T11a` | T05b |
 | T11b | control | done | `task/T11b` | T11a |
-| T11c | control | blocked | `task/T11c` | T11b, T13a |
+| T11c | control | ready | `task/T11c` | T11b, T13a |
 | T18a | control | todo | `task/T18a` | T11c |
 | T18b | control | todo | `task/T18b` | T18a |
 | T18c | control | todo | `task/T18c` | T18b |
@@ -506,6 +506,6 @@ M17 changes only its twelve exact provider paths, including the approved context
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M18 | review | Q017 exact app/USB/local tick and transport-retirement provider; T10a quiescent, control lane reserved, T13b request-only. |
+| T21d | M18 | done | Q017 exact app/USB/local tick and transport-retirement provider; T10a quiescent, control lane reserved, T13b request-only. |
 
 M18 has ten exact provider paths plus own notes. T07a→T21d serializes the temporary native network exception with historical T07a; all later network cards already descend T21d. M17 is accepted. Only M18's exact current paths are granted; no historical control/mapping scope or replay provider implementation. T11c remains blocked on this caller/retirement request until resolution, and T10a is held until network source is released. No new card.
