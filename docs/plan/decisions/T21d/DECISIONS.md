@@ -191,3 +191,22 @@ Development tests: legacy60passed; initial new65passed2failed were test partial-
 ### M18 final author evidence
 
 Frozen8c5160551e6bd5921733af44a94ddadfa4d0d0c9 independently passes final82provider/expanded271focused, exact2949host/16warnings472.02s, all12 in84.682s, actualPlus1 7.889s/CAM2 7.995s, coordination30 and ownership12/diff. Production local marker remains absent; synthetic owner success is callback routing only. Actual consumer must verify safe stopped startup and on retirement revoke grants/abort session-scoped config/pending remote work before validOK. Duplicate/late binding latches unavailable, explicit no-transport bound STOP stops, absent stop order preserved. Final logs /tmp/T21d-M18-*; earlier development fixture failures/corrections remain recorded. Review handoff is committed before explicit no-command quiescence; independent root acceptance still required.
+
+## M19 — optional persistent-client reads
+
+Q018 is implemented as a trailing optional frozen RuntimePorts.reads adapter,
+not another service lifecycle or endpoint. Discovery uses public actual transport
+queries; unconfirmed/unavailable identity is explicit None and legacy boot stays
+unknown. Complete committed Revision requires published active ConfigSnapshot
+agreement with public control.configurations.status; its existing lazy expiry
+classification does not send/arm/renew. This avoids a second runtime activation
+cache and preserves reset/invalidation semantics. Published configuration state,
+link facts and control readiness are separate from motion permission.
+
+Diagnostics adds only bounded public retained host_epochs enumeration. The read
+adapter validates opaque handle/cursor types and limits before existing numeric
+snapshot/replay/usage reads; epochs never alias by robot key and CLOSED guards
+cover shutdown/partial start. Names are credential-redacted and capped128 UTF-8
+bytes; no candidate/profile/socket/Session/raw LOG is returned. Actual loopback
+and actual configuration-transaction tests distinguish these provider guarantees
+from future T18a endpoint/authentication implementation.
