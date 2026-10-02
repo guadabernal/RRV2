@@ -1,6 +1,6 @@
 # T11c – Add local safety and disconnected autonomy policy
 
-Status: blocked | Lane: control | Branch: task/T11c
+Status: in-progress | Lane: control | Branch: task/T11c
 Depends on: T11b, T13a
 Original task: 11
 
@@ -216,3 +216,7 @@ All Python runs use `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -
 - Measured native resources across eight main board/IMU/OTA variants: local State16,856B; detached global Permit136B; cached SafetyConfig104B; two aligned-u32 mailbox flags8B plus copied token8B. Local State has explicit18,432B ceiling, separate from the accepted estimator32KiB workspace/configuration owner budget. Linker RAM: Plus213,220B, WT901210,324B, CAM212,932B, no-camera208,308B of327,680B; no PSRAM dependency for local safety. Reports `/tmp/T11c-native-resource-audit.txt`, `/tmp/T11c-horizon-plus1-resources.txt`; final measurements must refresh on final source.
 - Compiler frames: startLocal288B/serviceLocal304B; inspect592B; corridor304B; segment784B; disc224B; local publish240B; cold readLocalConfig64B/project720B/validate336B/recursive Json parse256B. Validated active schema depth6 bounds the cold projection chain to3,984B including loop144B/USB poll32B/command544B/app wrapper64B/start288B/read64B/project720B/validate336B/seven parser frames1,792B. Conservative corridor chain is below that (about2.1KiB from loop); sensor snapshot/estimator copy chains are separate, not simultaneous. Prebuilt numeric/SHA/libm/RTOS frames are unreported; these are compiler-accounted frames, not physical stack high-water. Actual Xtensa disassembly shows aligned load/store + memw mailbox publication, no retrying byte exchange/u64 atomic. Final budget/proof and physical Q016 remain explicit.
 - Coordination `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/agent -p 'test_*.py'`: **32pass20.521s**, `/tmp/T11c-checkpoint-coordination.log`. `scripts/agent/check-ownership.sh T11c`: **PASS16 paths**, `/tmp/T11c-checkpoint-ownership.log`. Diff whitespace passes. Plan validation belongs to root's synchronized metadata; this blocked card can precede ROADMAP. Every launched test/build process has exited and is collected before final checkpoint quiescence.
+
+## Integrator resumption after M22
+
+Rebased to main d7da428 after author04110c6 explicit quiescence. Only two card conflicts resolved preserving both histories; all15 non-card files byte-identical. REQ4/REQ5 resolved by9ff191a1669784ac79166aa2cd075e3de622287b. Resume actual checked-in cold positive, then final fullhost/all12/Plus1/CAM2 and acceptance; no synthetic grid overwrite or new scope.
