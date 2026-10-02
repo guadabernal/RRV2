@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1285,3 +1285,9 @@ coordination57950); process check found no author pytest/PIO still touching this
 tree. Intended twelve changed paths are committed, no dirty/untracked task files.
 After final clean/ownership verification, author reports REVIEW and QUIESCENT;
 no further commands/edits/amends until explicit integrator reassignment.
+
+## Integrator acceptance
+
+- Accepted source `834e89593dd2b0533b217673233897cbb89b2dd0`; tested main `93825e254e53f1448acf71619b7619a4725107b6`; merge `c468a542a692303afe306b204c4032a005741e3e`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.

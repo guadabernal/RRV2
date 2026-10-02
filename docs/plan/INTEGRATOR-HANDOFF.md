@@ -4,7 +4,7 @@ Read AGENTS.md, ROADMAP.md, INTEGRATION.md, active cards, DECISIONS.md and QUEST
 
 ## Accepted state and current execution
 
-44/67 primary cards done; all16 foundation/all5 camera. T21d M1–M18 and T11b M1 accepted. D001–D345, Q001–Q018. Plan67/original21/DAG/zero concurrent overlap passes. No root gate or build process remains. One returned correction cycle is pending for T10a (integrator metadata fixture failure, not radio source); no submitted M19/T11c gate failure.
+44/67 primary cards done; all16 foundation/all5 camera. T21d M1–M19 and T11b M1 accepted. D001–D348, Q001–Q018. Plan67/original21/DAG/zero concurrent overlap passes. No root gate or build process remains. One returned correction cycle is pending for T10a (integrator metadata fixture failure, not radio source); no submitted M19/T11c gate failure.
 
 - **M19 active**, worker `/root/task_worker_t03b`, ../RRV2-T21d/task/T21d HEAD **76b35411f949c3b07ec21c7f1dead38fa87fcc18**, base/main amendment **47c0f12**; contracts lease retained. Exact ten provider/fixture paths plus own notes in final M19 section; historical broad grants inactive. Root inspected three card-only rebase conflicts and preserved all nine non-card files byte-identically to df2c260. Worker explicitly resumed to implement two approved fixture corrections, focused checks then fullhost/all12/coord/ownership. No native/replay/control permission.
 - **T10a blocked/quiescent**, worker06 available, ../RRV2-T10a/task/T10a HEAD **b3718ca94121bd356113a0a2d269cc65afd18ace**. Main mirrors complete REQ3 and handoff. Radio implementation unchanged; wait accepted M19 boundary fixture, then root rebase, resolve REQ3 SHA and complete corrected independent fullhost/all12/Plus1/CAM2/ownership gate. Never claim failed first gate passed.
@@ -71,3 +71,7 @@ Fresh environment: `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/
 ## M19 independent integration window
 
 Author source6c14537acb355cd4be246f394566b77d154917fe/review0a02d18e12cac8a6bbaeae2827a87d9238268bce now passes final3028host/16warnings442.95s,focused231,all12,coord30/21.444s,ownership12/diff/clean. All author sessions exited and worker03 explicitly quiescent. Root reviewed both narrow fixture changes and prior product source; no known blocker. Rebase all12 submitted files byte-identically then run independent full gate with stable main. No submitted M19 failure quota used. T10a/T11c/T13b remain blocked/quiescent.
+
+## Latest continuation — M19 accepted
+
+Accepted M19 merge c468a542a692303afe306b204c4032a005741e3e, source834e895 on tested main93825e2. Session67261 completed/collected exit0:3028 tests, all12, ownership12; stable evidence archived T21d-M19.json. Removed stale current opt-in pointer (M18 archive retained); M19 host-only has no new opt-in claim. No gate/build running. REQ-T10a-3 resolved; next assign exact M20 fixture scope, then rebase/quiescent T10a and corrected full gate/+2 before merge. M20 includes same-file actual_configuration_caller marker/source-list/USB fake and reusable public snapshot helper, not just semaphore parity. T11c/T13b remain blocked. Earlier active M19 prose is historical, superseded here.

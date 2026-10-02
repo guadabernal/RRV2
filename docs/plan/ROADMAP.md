@@ -512,6 +512,6 @@ M18 has ten exact provider paths plus own notes. T07a→T21d serializes the temp
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M19 | review | Q018 bounded persistent-client discovery/diagnostic reads; exact ten host/docs/test/fixture provider paths after two narrow characterization amendments, disjoint from active T10a native network and T11c control. |
+| T21d | M19 | done | Q018 bounded persistent-client discovery/diagnostic reads; exact ten host/docs/test/fixture provider paths after two narrow characterization amendments, disjoint from active T10a native network and T11c control. |
 
 M19 grants no historical native/control/mapping scope. T18a waits T11c and accepted M19 provider; T13b replay waits native source release. No new card or concurrent path intersection.
