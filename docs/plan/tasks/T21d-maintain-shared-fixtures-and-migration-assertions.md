@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: in-progress | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1465,3 +1465,46 @@ Gotchas: required0 is intentional, no negotiated feature implies motion or activ
 configuration. Real physical safety and teleop endpoint/client remain their owners.
 Branch state: task/T21d, base8b8cc874b49a95f7abe064afb7abead33b58bb5f,
 startup4f37deb; exact five owned paths only. In progress, not yet review.
+
+
+### M21 final author review handoff
+
+Done: Minimum complete headless launch provider, exact five paths. The explicit
+legacy/prefer-v2/require-v2 option preserves omitted/default legacy constructors,
+validates before profile loading/listening, uses supported783/required0, and
+rejects unsupported v2 demo. Real loopback source/installed CLI and actual runtime
+prove negotiation/optional feature intersection, current identity, disarmed
+unconfigured control and no unsolicited config/grant/motion. Old demo/default
+and SimpleNamespace callers remain compatible. No native/API/mapping/replay edits.
+
+Done: Source freeze **2d2d21872ffb214782e18aed3cd77556b559da8f**. Focused38
+passed5.28s (`/tmp/T21d-M21-focused3.log`). Exact full command
+`PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`
+passed **3145 tests,16 warnings,481.44s**, exit0,
+`/tmp/T21d-M21-full-pytest.log`. Fresh own locked Python3.12 project/all-groups
+installed via uv (`/tmp/T21d-M21-setup.log`), no other environment mutated.
+All12 prescribed firmware environments passed with only AGENTS non-operational
+flags, no upload, private header confirmed absent without reading/copying:
+`/tmp/T21d-M21-build-<env>.log` for rrv2,rrv2_wt901,rrv2_cam,rrv2_cam_nocam,
+four OTA variants,bringup,conntest,tofinit,camtest. Host-only change makes no new
+native opt-in or physical validation claim. Coordination **32 passed33.272s**
+(`/tmp/T21d-M21-coordination.log`), ownership5 and diff clean
+(`/tmp/T21d-M21-ownership.log`). Local plan validator reports known supplemental
+status mismatch `Done task has unfinished dependency: T05a`; synchronized
+canonical plan validation belongs to integrator, not claimed passed here.
+
+Next: Integrator mirror/rebase/independent gate and merge; continue only the
+user-authorized T11c→T18a→T18b delivery and necessary contract maintenance. No
+M21 implementation work or unresolved outside request remains.
+Gotchas: require-v2 requires the exchange, not every offered feature, configured
+Revision, readiness or motion authority. Legacy demo cannot negotiate v2. Tokens
+remain environment-based. First focused runs corrected only new-test assumptions
+about startup address format and queued STOP delivery on immediate rejection;
+logs retained and no production workaround. Downstream T11c fixture request is
+separate maintenance, not part of this frozen source.
+Branch state: task/T21d; base **8b8cc874b49a95f7abe064afb7abead33b58bb5f**;
+startup4f37deb; last implementation **2d2d21872ffb214782e18aed3cd77556b559da8f**.
+All intended five paths committed and clean; all author gate sessions exited and
+no test/build processes remain. Final handoff commit follows. Status **REVIEW**;
+author **QUIESCENT** after final verification/report, with no further commands,
+edits or amendments until explicitly reassigned.

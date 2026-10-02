@@ -314,3 +314,9 @@ authority or motion. An incompatible peer may close before its queued STOP is
 flushed; tests require bounded rejection and validate STOP if bytes arrive, not
 invent delivery. Existing demo/default assertions remain unchanged. No replay or
 mapping scope, and physical validation remains pending.
+
+
+M21 final evidence: source2d2d21872ffb214782e18aed3cd77556b559da8f passed
+fullhost3145/16warnings/481.44s, all12 dummy builds, coordination32 and ownership5.
+This launcher-only provider preserves existing mode defaults and enables explicit
+negotiation; it creates no new API endpoint, motion authorization or physical proof.
