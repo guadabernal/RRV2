@@ -439,3 +439,24 @@ def test_cli_invalid_options_fail_without_opening_ui(monkeypatch):
     for args,message in [(('--port','0'),'port must'),((),'RRV2_CLIENT_TOKEN')]:
         result=subprocess.run([sys.executable,'-m','rrv2.clients.teleop',*args],capture_output=True,text=True)
         assert result.returncode==2 and message in result.stderr
+
+
+def test_root_focus_loss_latches_before_immediate_focus_return():
+    from types import SimpleNamespace
+    from rrv2.clients.teleop.window import Window
+    class Root:
+        def __init__(self):self.pending=[]
+        def after_idle(self,callback):self.pending.append(callback)
+        def focus_displayof(self):return self  # focus has already returned
+    window=Window.__new__(Window);window.root=Root();window.bridge=Bridge();window.inputs=armed()
+    window.inputs.press('Up')
+    window.keys=Keys(window.inputs,lambda *_:None,lambda _:None,window.pulse)
+    window.focus_out(SimpleNamespace(widget=window.root))
+    assert not window.inputs.armed and not window.inputs.keys
+    for callback in window.root.pending:callback()
+    assert window.inputs.focused and not window.inputs.armed
+    # Arm's child-to-root transfer must not cancel the newly armed interval.
+    window.inputs.arm();window.inputs.press('Up');window.root.pending.clear()
+    window.focus_out(SimpleNamespace(widget=object()))
+    for callback in window.root.pending:callback()
+    assert window.inputs.armed and window.inputs.keys=={'Up'}

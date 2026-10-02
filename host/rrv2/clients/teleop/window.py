@@ -76,7 +76,7 @@ class Window:
         self.keys = Keys(self.inputs, root.after, root.after_cancel, self.pulse)
         root.bind('<KeyPress>', self.press)
         root.bind('<KeyRelease>', self.release)
-        root.bind('<FocusOut>', lambda _: root.after_idle(self.focus))
+        root.bind('<FocusOut>', self.focus_out)
         root.bind('<FocusIn>', lambda _: self.focus())
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.refresh()
@@ -90,6 +90,15 @@ class Window:
             self.keys.clear()
         self.inputs.focus(focused)
         self.pulse()
+
+    def focus_out(self, event):
+        # Armed arrows focus the root. Latch its loss immediately, even if a
+        # FocusIn arrives before idle; a child's Arm-to-root transfer is benign.
+        if event.widget is self.root:
+            self.keys.clear()
+            self.inputs.focus(False)
+            self.pulse()
+        self.root.after_idle(self.focus)
 
     def select(self, _=None):
         index = self.dropdown.current()
