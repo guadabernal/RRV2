@@ -1427,3 +1427,18 @@ integrator coordination/resumption.
 - Accepted source `54eda1107f10c9d39a2011f000ace115c482576f`; tested main `506aad695ed70a314d826ff85c930a097d5adc28`; merge `1ea1a0346097f91473ba6c3d84f7b522e787497b`.
 - Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
 - Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+## Maintenance M21 — headless teleop protocol selection (assigned scope)
+
+This necessary teleop prerequisite supersedes any unassigned replay-M21 idea; no replay/mapping implementation is authorized. Current runtime/launcher.py constructs FleetServer without protocol_options, so rrv2-fleet/host shim cannot enable implemented v2 authority. API-owned code must not import runtime or open robot sockets.
+
+Effective Owns for M21 only: `host/rrv2/runtime/launcher.py`, `host/tests/contracts/test_teleop_launch_provider.py`, `docs/FLEET_PROTOCOL.md`, this task card and its own decision inbox. Historical broad paths are not granted. All are disjoint from active T11c; no schema/native/config/provider rewrite.
+
+Acceptance:
+- Add explicit CLI protocol selection legacy/prefer-v2/require-v2 through existing validated PolicyOptions; preserve omitted/legacy behavior and old SimpleNamespace run callers/constructor compatibility. Invalid selection fails before listening. Explicitly document required-mask semantics: require-v2 requires negotiation, not an invented guarantee of configuration/readiness/authority.
+- Supported preset includes only implemented measurements/config/manual/HEALTH/demand/heartbeat bits0–3,8,9; confirm actual definitions and dependency closure. Reserved mapping/path/replay features remain absent. No automatic grant, config activation or motion, and no hidden runtime/API import workaround.
+- Test real loopback selected negotiation with configuration/manual-capable context and no unsolicited motion, default constructor behavior, old callers, invalid selection and actual CLI delivery. Existing legacy demo remains unchanged; document explicit v2 demo incompatibility if its simulator cannot negotiate rather than fake support.
+- Document supported headless command, firmware mode requirement, staged config versus actual committed STATE/Revision, and environment-based secrets without reading them. API endpoint/teleop implementation stays T18a/T18b.
+- Full host suite/all12/coordination/ownership and clean committed review. No physical validation or new prerequisite cards.
+
+Handoff: ready for serialized reattachment after M20 accepted1ea1a0346097f91473ba6c3d84f7b522e787497b; source unchanged at grant. Follow only this scope.

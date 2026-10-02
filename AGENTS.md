@@ -8,6 +8,8 @@ This setup commit creates planning and coordination files only. A card existing 
 
 ## Current autonomous-run priorities
 
+Latest user stopping point overrides all broader scheduling below: finish only T11c → T18a → T18b plus necessary contracts merges. No new mapping/navigation/coordination/validation cards. T13b remains at a clean committed paused checkpoint. After T18b merge, run full host/all12 gate once, write docs/plan/HANDOFF-TO-USER.md and stop. Deferred cards cannot launch without a later explicit integrator assignment authorized by the user.
+
 The user's latest instruction supersedes older per-card sizing/split paragraphs: do not create more scaffolding splits or prerequisite cards. Implement the smallest coherent change that meets every assigned acceptance criterion. Record optional follow-ups in your card for the integrator to collect in docs/plan/QUESTIONS.md. Required acceptance is never waived; use a committed handoff to continue the same card across sessions if necessary, and request exact owner/contract amendments for required outside-path work.
 
 After T02g, prioritize network resilience (T06–T09), camera recovery (T19–T20), and standalone teleop (T18, with its control prerequisites). Advance mapping/navigation only as required to unblock those goals before scheduling their remaining work. Dependencies and exclusive ownership still apply. The integration helpers are committed under scripts/agent; the integrator uses the commands documented in scripts/agent/README.md and INTEGRATOR-HANDOFF.md.

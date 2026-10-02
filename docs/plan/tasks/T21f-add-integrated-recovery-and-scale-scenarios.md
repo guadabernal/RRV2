@@ -1,6 +1,6 @@
 # T21f – Add integrated recovery and scale scenarios
 
-Status: todo | Lane: validation | Branch: task/T21f
+Status: deferred | Lane: validation | Branch: task/T21f
 Depends on: T21e, T10a, T18e, T15c, T17c, T20c, T21d
 Original task: 21
 
@@ -77,3 +77,7 @@ Session boundary:
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
 - Branch state: `task/T21f` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+
+## User-directed deferral — teleop stopping point
+
+Deferred by the user until a later run. Do not start or resume this card during the T11c → T18a → T18b delivery. Dependencies, acceptance and requests remain unchanged; this is not a completion or technical failure.

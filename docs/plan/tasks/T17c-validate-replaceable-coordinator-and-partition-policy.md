@@ -1,6 +1,6 @@
 # T17c – Validate replaceable coordinator and partition policy
 
-Status: todo | Lane: navigation | Branch: task/T17c
+Status: deferred | Lane: navigation | Branch: task/T17c
 Depends on: T17b
 Original task: 17
 
@@ -75,3 +75,7 @@ Session boundary:
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Preserve the phase and lane boundary; request shared-contract changes before coding around them.
 - Branch state: `task/T17c` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+
+## User-directed deferral — teleop stopping point
+
+Deferred by the user until a later run. Do not start or resume this card during the T11c → T18a → T18b delivery. Dependencies, acceptance and requests remain unchanged; this is not a completion or technical failure.

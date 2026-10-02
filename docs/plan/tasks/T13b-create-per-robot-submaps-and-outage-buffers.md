@@ -1,6 +1,6 @@
 # T13b – Create per-robot submaps and outage buffers
 
-Status: blocked | Lane: mapping | Branch: task/T13b
+Status: deferred | Lane: mapping | Branch: task/T13b
 Depends on: T13a
 Original task: 13
 
@@ -160,3 +160,7 @@ Provider tests must include4028 accepted/4029 rejected atomically, full pending 
 Worker06 read-only audit identifies exact future compatibility edits: host/tests/contracts/test_wire_contracts.py:77 uses kind13 as an invalid-kind sentinel (move only that sentinel to still-unknown14; new provider tests cover13). Existing requested host/tests/foundation/test_firmware_adapters.py HARNESS requires guarded bindReplayEmitter and false/unchanged fleetCurrentSession collaborators. Additionally host/tests/control/test_config_activation.py NATIVE_CONFIGURATION_CALLER compiles actual app/runtime and needs only guarded bindReplayEmitter fake with exact pointer assertions; its real network.cpp already supplies fleetCurrentSession, so never duplicate it. host/tests/contracts/test_transport_heartbeat.py:128 uses bit10 as unknown-required: preserve that intent with still-unknown11 if amended. Bit10-alone invalidmask1024 remains invalid through missing dependencies and needs no rewrite. Old explicit LocalConfig output fields remain valid; new budget equality/projection proof belongs new provider tests.
 
 No inherent link failure was found in foundation/test_firmware_lifecycle_seams.py, which exercises actual estimator rather than app; it need not be granted merely for feature keywords. Do not stub actual estimator bind implementation. Retain all existing USB/power/order assertions and size limits: LocalConfig<=768, FeatureEvent<=256, FeatureReplyBuffer<=2200, NegotiatedState<=12288, headerhelpers<=512/network<=1536 stack. Current transport captured cleanup hook already joins before replacement; runtime owns bounded failed mapping inventory and shutdown retry, with no demonstrated transport/server.py grant. These are preflight findings for an exact subsequent amendment, not current implementation permission.
+
+## User-directed deferral — teleop stopping point
+
+Deferred by the user until a later run. Do not start or resume this card during the T11c → T18a → T18b delivery. Dependencies, acceptance and requests remain unchanged; this is not a completion or technical failure.

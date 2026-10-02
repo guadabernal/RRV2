@@ -1,5 +1,9 @@
 # Integrator procedure
 
+## Current user stopping point
+
+Complete only T21d M20 → T11c → T18a → T18b and required contracts merges. Defer remaining mapping/navigation/coordination/validation and later client cards; preserve T13b clean committed checkpoint paused. After T18b merge, run full host/all12 gate once on merged main, write HANDOFF-TO-USER.md, and stop. This supersedes the older continue-until-nothing-runnable instruction below.
+
 ## Roles and bootstrap
 
 Exactly one integrator manages main, scheduling, shared planning files, and merges. Coding agents never merge main. The integrator may be an explicitly assigned agent or a human; task assignment is not integrator authorization.
@@ -79,6 +83,7 @@ The former temporary tools now live in [scripts/agent/README.md](../../scripts/a
 | in-progress | Assigned worktree exists; lane occupied. |
 | review | Committed submission passes author checks; integrator has not merged. |
 | blocked | Named request/environmental prerequisite prevents progress; lane still occupied. |
+| deferred | User postponed this scope; cannot launch, never satisfies a dependency. A retained unmerged checkpoint still holds its lane. |
 | done | Integrator merged and recorded the task's acceptance evidence on main. |
 
 The launcher accepts todo as well as ready if actual dependency statuses are done, but the integrator should keep ready statuses current. Never mark a parent task complete to bypass an unmet dependency. Cross-lane changes requested after initial implementation use the existing owner card under the amendment procedure above.

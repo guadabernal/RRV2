@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 TASK_ID = re.compile(r"T\d{2}[a-z]\Z")
-STATUSES = {"todo", "ready", "in-progress", "review", "done", "blocked"}
+STATUSES = {"todo", "ready", "in-progress", "review", "done", "blocked", "deferred"}
 GATE = "T02g"
 
 

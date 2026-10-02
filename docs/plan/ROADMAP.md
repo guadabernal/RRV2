@@ -4,6 +4,12 @@ This is the implementation plan for the 21-task restructuring analysis, preserve
 
 Read AGENTS.md, this roadmap, and your assigned card at the start of every session. The integrator owns scheduling and this file; task branches own their card and task-local decision inbox only. Use [BOUNDARIES.md](BOUNDARIES.md) for the Phase 0 interface checklist. See [INTEGRATION.md](INTEGRATION.md) for startup, requests, and merge checks and [DECISIONS.md](DECISIONS.md) for accepted architecture decisions.
 
+## Current stopping point — user-directed teleop delivery
+
+Only T21d M20 → T11c → T18a → T18b and demonstrated necessary contract merges remain authorized. M20 is accepted. Do not start new mapping, navigation, coordination or validation cards, or later client migrations. The19 unfinished cards outside this path are **deferred**, not failed or complete. T13b is paused at clean committed request-only checkpoint591906e; retain its worktree/branch and lease. Earlier release waves below describe the full future plan, not current authorization.
+
+After T18b is merged, run the full host suite and all12 firmware environments once on the merged state, write HANDOFF-TO-USER.md covering changes, per-robot flash targets, Wi-Fi/camera checks and actual teleop commands, then stop. Physical validation remains pending. The headless launcher currently has no v2 CLI switch; existing contracts card T21d M21 may supply that minimal teleop prerequisite only. Replay/mapping M21 was never assigned and is deferred.
+
 ## Phase 0: serial foundation, one designated agent
 
 Original tasks 1–3 (baseline, splitting main.cpp and fleet_server.py, configuration schema) are assigned to the same foundation agent, one card and worktree at a time. That agent also completes the protocol contract and boundary gate; the integrator merges each submission before the agent starts its successor. No network, camera, control, mapping, navigation, contracts, or validation lane runs until the complete chain below lands on main. All16 foundation cards are done; the status table below is authoritative for post-gate assignments. Extraction cards preserve all behavior, including known bugs and current timeouts. Behavior fixes are subsequent cards.
@@ -305,35 +311,35 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T11c | control | blocked | `task/T11c` | T11b, T13a |
 | T18a | control | todo | `task/T18a` | T11c |
 | T18b | control | todo | `task/T18b` | T18a |
-| T18c | control | todo | `task/T18c` | T18b |
-| T18d | control | todo | `task/T18d` | T18c |
-| T18e | control | todo | `task/T18e` | T18d |
+| T18c | control | deferred | `task/T18c` | T18b |
+| T18d | control | deferred | `task/T18d` | T18c |
+| T18e | control | deferred | `task/T18e` | T18d |
 | T12a | mapping | done | `task/T12a` | T02g, T03b |
 | T12b | mapping | done | `task/T12b` | T12a, T21b, T21d, T05a |
 | T13a | mapping | done | `task/T13a` | T12b, T11b |
-| T13b | mapping | blocked | `task/T13b` | T13a |
-| T14a | mapping | todo | `task/T14a` | T15b |
-| T14b | mapping | todo | `task/T14b` | T14a |
-| T14c | mapping | todo | `task/T14c` | T14b |
-| T14d | mapping | todo | `task/T14d` | T14c |
-| T14e | mapping | todo | `task/T14e` | T14d |
-| T15a | mapping | todo | `task/T15a` | T13b |
-| T15b | mapping | todo | `task/T15b` | T15a |
-| T15c | mapping | todo | `task/T15c` | T14e |
+| T13b | mapping | deferred | `task/T13b` | T13a |
+| T14a | mapping | deferred | `task/T14a` | T15b |
+| T14b | mapping | deferred | `task/T14b` | T14a |
+| T14c | mapping | deferred | `task/T14c` | T14b |
+| T14d | mapping | deferred | `task/T14d` | T14c |
+| T14e | mapping | deferred | `task/T14e` | T14d |
+| T15a | mapping | deferred | `task/T15a` | T13b |
+| T15b | mapping | deferred | `task/T15b` | T15a |
+| T15c | mapping | deferred | `task/T15c` | T14e |
 | T16a | navigation | done | `task/T16a` | T02g, T03b |
-| T16b | navigation | todo | `task/T16b` | T16a, T15c |
-| T16c | navigation | todo | `task/T16c` | T16b, T11c |
-| T17a | navigation | todo | `task/T17a` | T16c, T21b |
-| T17b | navigation | todo | `task/T17b` | T17a |
-| T17c | navigation | todo | `task/T17c` | T17b |
+| T16b | navigation | deferred | `task/T16b` | T16a, T15c |
+| T16c | navigation | deferred | `task/T16c` | T16b, T11c |
+| T17a | navigation | deferred | `task/T17a` | T16c, T21b |
+| T17b | navigation | deferred | `task/T17b` | T17a |
+| T17c | navigation | deferred | `task/T17c` | T17b |
 | T19a | camera | done | `task/T19a` | T02g |
 | T19b | camera | done | `task/T19b` | T19a |
 | T20a | camera | done | `task/T20a` | T19b |
 | T20b | camera | done | `task/T20b` | T20a |
 | T20c | camera | done | `task/T20c` | T20b |
 | T21e | validation | done | `task/T21e` | T02g, T21b |
-| T21f | validation | todo | `task/T21f` | T21e, T10a, T18e, T15c, T17c, T20c, T21d |
-| T21g | validation | todo | `task/T21g` | T21f |
+| T21f | validation | deferred | `task/T21f` | T21e, T10a, T18e, T15c, T17c, T20c, T21d |
+| T21g | validation | deferred | `task/T21g` | T21f |
 
 ## Original 21-task coverage and card index
 
@@ -519,3 +525,7 @@ M19 grants no historical native/control/mapping scope. T18a waits T11c and accep
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
 | T21d | M20 | done | Exact REQ-T11c-2/-3 eight SDK/positive-evidence fixtures; T11c quiescent, corrected native T10a gate disjoint. |
+
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
+| T21d | M21 | ready | Minimal headless v2 teleop launcher/provider tests/docs only; disjoint from T11c. No replay/mapping scope. |

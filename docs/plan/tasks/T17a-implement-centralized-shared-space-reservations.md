@@ -1,6 +1,6 @@
 # T17a – Implement centralized shared-space reservations
 
-Status: todo | Lane: navigation | Branch: task/T17a
+Status: deferred | Lane: navigation | Branch: task/T17a
 Depends on: T16c, T21b
 Original task: 17
 
@@ -79,3 +79,7 @@ Session boundary:
 ## Integrator follow-up Q012
 
 Read docs/navigation/goal-readiness.md and QUESTIONS Q012. T16a readiness requires actual bounded acquisition-age evidence and named transform availability before production activation. Existing runtime has no timing provider; fake test conversion is not production proof. Consume an approved boot/generation-fenced public provider or request its exact binding through contracts when needed. Preserve original Stamp fields and unknowns; this does not add a new card or authorize outside edits.
+
+## User-directed deferral — teleop stopping point
+
+Deferred by the user until a later run. Do not start or resume this card during the T11c → T18a → T18b delivery. Dependencies, acceptance and requests remain unchanged; this is not a completion or technical failure.

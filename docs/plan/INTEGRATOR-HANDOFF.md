@@ -1,6 +1,6 @@
 # Autonomous integrator continuation
 
-Read AGENTS.md, ROADMAP.md, INTEGRATION.md, active cards, DECISIONS.md and QUESTIONS.md after compaction. Root is sole integrator; continue until nothing runnable. No push/force-push/main reset/secrets/hardware/new cards. Required acceptance remains; physical evidence stays pending. Runtime has three workers plus root. Workers never delegate or merge.
+Read AGENTS.md, ROADMAP.md, INTEGRATION.md, active cards, DECISIONS.md and QUESTIONS.md after compaction. Root is sole integrator; continue only to the current teleop stopping point. No push/force-push/main reset/secrets/hardware/new cards. Required acceptance remains; physical evidence stays pending. Runtime has three workers plus root. Workers never delegate or merge.
 
 ## Accepted state and current execution
 

@@ -1,6 +1,6 @@
 # T21g – Prepare staged physical fleet qualification
 
-Status: todo | Lane: validation | Branch: task/T21g
+Status: deferred | Lane: validation | Branch: task/T21g
 Depends on: T21f
 Original task: 21
 
@@ -82,3 +82,7 @@ Session boundary:
 ## Qualification context from Q016
 
 Include explicit pending physical loop/each acquisition-worker stack high-water and free/minimum heap measurements for board/IMU/camera/opt-in variants under simultaneous load and delayed-driver/configuration stress. Record exact source/config hashes, workload, peaks/margins and unknowns. Draft T13a6144B reserve and compiler frame totals exclude some prebuilt-library usage; never treat compilation as measured stack safety. Tooling/procedures/fake evidence only in this agent card; humans supply actual outcomes.
+
+## User-directed deferral — teleop stopping point
+
+Deferred by the user until a later run. Do not start or resume this card during the T11c → T18a → T18b delivery. Dependencies, acceptance and requests remain unchanged; this is not a completion or technical failure.

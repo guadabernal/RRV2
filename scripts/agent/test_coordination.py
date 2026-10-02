@@ -119,6 +119,16 @@ class GitWorkflow(unittest.TestCase):
         self.add_card("T19a", "camera", ["T02g"], ["src/camera/**"], "ready")
         return self.commit()
 
+    def test_deferred_task_cannot_start_even_with_done_dependencies(self):
+        self.setup_lanes()
+        self.add_card("T06a", "network", ["T02g"], ["src/network/**"], "deferred")
+        self.commit()
+        with self.assertRaisesRegex(c.PlanError, "status on main is deferred"):
+            c.start_task(self.repo, "T06a")
+        self.assertFalse((self.parent / "RRV2-T06a").exists())
+        self.assertFalse((c.common_dir(self.repo) / "rrv2-agent-lanes/network.json").exists())
+        self.assertFalse((c.common_dir(self.repo) / "rrv2-agent-start.lock").exists())
+
     def test_bootstrap_missing_on_main(self):
         self.commit()
         with self.assertRaisesRegex(c.PlanError, "No task cards"):
@@ -291,6 +301,15 @@ class CompletePlan(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as result:
             c.validate(self.root)
         self.assertIn("originals 1–21", result.getvalue())
+
+    def test_deferred_status_validates_without_completing_dependencies(self):
+        path = next((self.root / "docs/plan/tasks").glob("T13b-*.md"))
+        path.write_text(path.read_text().replace("Status: todo", "Status: deferred", 1))
+        roadmap = self.root / "docs/plan/ROADMAP.md"
+        roadmap.write_text(roadmap.read_text().replace("| T13b | mapping | todo |", "| T13b | mapping | deferred |"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            c.validate(self.root)
+        self.assertEqual(c.cards(self.root)["T13b"]["status"], "deferred")
 
     def test_concurrent_overlap_is_rejected(self):
         path = next((self.root / "docs/plan/tasks").glob("T19a-*.md"))

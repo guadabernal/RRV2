@@ -68,3 +68,7 @@ The integrator collects questions here without interrupting runnable work. No ha
 - Q018 provider resolution: Accepted M19 merge c468a542a692303afe306b204c4032a005741e3e supplies actual immutable robot discovery/full committed revision and bounded public retained diagnostics. Root3028/all12/ownership12 pass. Persistent endpoint/authentication and canonical candidate admission remain T18a; Q006 remote delivery is still pending. Exact lifecycle/ownership compatibility corrections are accepted, resolving REQ-T10a-3 without radio source changes.
 
 - T10a software accepted at 5a5e4fc86aad5b8f7a1deaae6a813d32676b2fcc: root3075/all12/+2/ownership14. Radio conference, antenna, supply and range experiments remain human evidence pending in docs/network/conference-radio-procedure.md; no physical result inferred. Q008 broader native timeout projection remains follow-up.
+
+## User-directed delivery boundary
+
+Remaining mapping/storage/replay, waypoint/navigation/coordination, validation and later client migrations are deferred. Q015 heavy mapping CPU/disk isolation is not delivered by this run; bounded queue tests do not prove full process isolation. T13b request-only591906e is clean and paused, with no product implementation or physical claim. Required standalone teleop prerequisites remain authorized; no replay provider is assigned. Hardware/calibration/radio/thermal/stopping-distance evidence remains pending.
