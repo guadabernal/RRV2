@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: blocked | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1200,3 +1200,7 @@ Author quiescent checkpointdf2c260d12420c0258ff94f78ae721476d78ec48 (source e690
 Additionally grant host/tests/foundation/test_phase0_boundaries.py solely for the exact T21d/M19 api/client.py and transport/diagnostics.py ownership exceptions introduced by main eadbb3d. Root's independent T10a gate on a503b3b/f217008 found2995passed/1failed at line229, with all12/ownership14 passing; this is the integrator's metadata/characterization incompatibility, not a radio defect. Preserve every other lane/path/shim constraint. Assert exact task/lane/two paths and approved owner serialization (prior network owner done; later API owner follows T21d through the accepted dependency chain); add negative cases for wrong task/lane/path, directory grants and invalid serialization in the new owned provider test or this exact characterization. Do not broaden all contracts ownership into control/network or remove assertions.
 
 Effective M19 scope is now ten exact provider/fixture paths plus own card/inbox; the other eight remain exactly as assigned. No native/control/mapping/replay implementation is granted. T10a's one returned correction routes this shared failure here and waits this accepted provider; its production source remains untouched. T11c REQ2/REQ3 stay queued for subsequent maintenance. Rebase this retained M19 branch on this amendment, record resolution SHA and rerun focused/fullhost/all12/coordination/ownership before review. No submitted M19 independent gate has failed; this is author compatibility work.
+
+### M19 amended resumption
+
+REQ-T21d-M19-1 and exact ownership characterization amendment approved main 47c0f1205d165a38ee8e1a24441926bf5e4b1c1d. Root inspected three card-only rebase conflicts preserving complete author history and main grant; all nine non-card source/test/inbox files remain byte-identical to df2c260. Resume exact two fixtures plus existing M19 scope; full final-source host/all12/coordination/ownership mandatory. T10a REQ3 awaits accepted provider; T11c requests remain queued.
