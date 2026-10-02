@@ -499,6 +499,6 @@ M16 changes only its six original assigned paths plus the exact sensor TryGuard/
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M17 | in-progress | Exact REQ-T10a-1 active radio projection/shared SDK fixture; T10a native requester quiescent, T13a estimation disjoint, native control lane reserved. |
+| T21d | M17 | review | Exact REQ-T10a-1 active radio projection/shared SDK fixture; T10a native requester quiescent, T13a estimation disjoint, native control lane reserved. |
 
 M17 changes only its twelve exact provider paths, including the approved context size assertion160→168. T10a separately owns five network fixture header-emission additions under REQ2, after provider acceptance. No reverse dependency or new card; original T21d done baseline remains accepted.
