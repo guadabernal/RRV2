@@ -1,6 +1,6 @@
 # T10a – Prepare radio settings and conference diagnostic tooling
 
-Status: blocked | Lane: network | Branch: task/T10a
+Status: review | Lane: network | Branch: task/T10a
 Depends on: T09b
 Original task: 10
 
