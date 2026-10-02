@@ -279,3 +279,53 @@ int main(){struct {uint64_t id;}guard={1};uint64_t bootId=99;uint32_t nowMs=123;
     source = source.replace('EXPECTED', '1' if marker == '1' else '0')
     binary = compile_cpp(tmp_path, source, ROOT/'src/estimation/local_grid.cpp')
     subprocess.run([str(binary)], check=True, capture_output=True)
+
+
+@pytest.mark.parametrize('marker', [None, '0', '1', '', 'true', '2', '1u', '1+0', '(1)', '01'])
+def test_sensor_demand_caller_uses_actual_strict_source_selection(tmp_path, marker):
+    """Execute the actual fixture assembly; only its final compiler is captured.
+
+    The existing public-header probe still compiles/runs. No unfinished local
+    implementation is imported, linked or replaced with a production stub.
+    """
+    from types import SimpleNamespace
+    prerequisite = tmp_path/'prerequisite'
+    (prerequisite/'control').mkdir(parents=True)
+    header = '#include "protocol/features.h"\n'
+    if marker is not None:
+        header += '#define RRV2_CONTROL_LOCAL_API '+marker+'\n'
+    header += 'namespace control {protocol::Result startLocal();void serviceLocal();protocol::Result transportRetired();}\n'
+    (prerequisite/'control/service.h').write_text(header)
+    (prerequisite/'esp_timer.h').write_text('inline long timer(){return 123456;}\n')
+    build = tmp_path/'build'
+    def mktemp(name):
+        assert name == 'demand-native-caller'
+        build.mkdir()
+        return build
+    calls = []
+    def capture(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0, stderr='')
+    tree = ast.parse((ROOT/'host/tests/control/test_sensor_policy.py').read_text())
+    fixture = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'native_demand_caller')
+    fixture.decorator_list = []
+    namespace = dict(config_tests=config, ROOT=ROOT, shutil=shutil, sys=sys,
+                     subprocess=SimpleNamespace(run=capture))
+    exec(compile(ast.Module(body=[fixture], type_ignores=[]), '<actual demand fixture>', 'exec'), namespace)
+    invoke = lambda: namespace['native_demand_caller'](prerequisite/'caller', SimpleNamespace(mktemp=mktemp))
+    if marker not in (None, '0', '1'):
+        with pytest.raises(AssertionError):
+            invoke()
+        assert calls == []  # Never compile the caller after a rejected declaration.
+        return
+    assert invoke() == build/'caller'
+    assert len(calls) == 1
+    old = ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp']
+    expected = [str(ROOT/'src/control'/name) for name in old]
+    if marker == '1':
+        expected += [str(ROOT/'src/control'/name) for name in ('local.cpp','local_safety.cpp','explorer.cpp')]
+        expected += [str(ROOT/'src/estimation/local_grid.cpp')]
+    assert [arg for arg in calls[0] if arg.endswith('.cpp')] == [
+        str(build/'caller.cpp'), *expected, str(ROOT/'src/network/diagnostics.cpp')]
+    assert '-DRRV2_PROTOCOL_MODE=1' in calls[0]
+    assert '-fsanitize=address,undefined' in calls[0]

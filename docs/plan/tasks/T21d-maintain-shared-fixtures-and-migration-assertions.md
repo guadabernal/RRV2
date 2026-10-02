@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1682,3 +1682,63 @@ Acceptance: use accepted strict actual-header config_tests.local_api_version(bui
 - Minimal change: use existing accepted `config_tests.local_caller_sources(config_tests.local_api_version(build))` for the compiled source arguments instead of the hardcoded six names/prefix conversion. The actual compiled header selector already strictly accepts absent/literal0 versus literal1 and validates signatures. Old0 must retain the same six sources;1 adds actual local.cpp/local_safety.cpp/explorer.cpp and estimation/local_grid.cpp. Do not introduce a new marker, catch a selector error, force1/0, add production weak stubs or replace safety with a fake. Keep copied accepted public sensor/grid collaborators and actual app/network/config/control code.
 - Acceptance: preserve every current body/assertion/source adapter apart from this exact source selection: authenticated session-scoped SENSORS, local recording demand, TTL bounds/expiry, captured session generation, invalid requests, STOP independence and fleetStopSession retirement. Add strict independent synthetic old/new selection coverage in the existing provider test without importing unmerged T11c implementation. Existing marker/signature rejection must remain explicit. Provider passes on current main before consumer's final full rerun.
 - Dependency impact: sole remaining full-suite integration blocker after accepted M22. All actual checked-in cold safety tests and native builds pass; do not waive this compile error or call the full suite passed. Resolution SHA pending. No submitted independent review gate has run.
+
+## M23 startup
+
+Reattached fully merged retained branch and fast-forwarded to main 71f54ceb66b63dcc452a01b940545cb42a819ee2. Only exact two fixture files plus own card/inbox authorized; no production or active control edits. Fresh isolated environment required.
+
+### M23 implementation checkpoint
+
+Done: Replaced only native_demand_caller source selection and expansion with the
+accepted actual-header helpers. Additive actual-assembly tests cover absent/0/1
+and malformed declarations without importing unfinished T11c. Every existing
+caller body/assertion is unchanged. Fresh locked Python3.12.13 own environment
+installed with `UV_PROJECT_ENVIRONMENT=host/.venv uv sync --locked --python 3.12 --all-groups`.
+Focused provider+sensor-policy suite99 passed21.01s, `/tmp/T21d-M23-focused.log`.
+Next: Freeze source, exact fullhost/all12/coordination/ownership and final handoff.
+Gotchas: This is fixture compatibility only; no production or new opt-in claim.
+Branch state: task/T21d, main base71f54ceb66b63dcc452a01b940545cb42a819ee2,
+startupf2c6935. Four exact paths intended, status in-progress; no outside blocker.
+REQ-T11c-6 implementation supplied here; integrator records accepted merge SHA.
+
+
+### M23 final author review handoff
+
+Done: Exact fixture-only REQ-T11c-6 acceptance implemented in source
+**7bca49b45f7c721f3de8d9973a79de2b636304a6**. The existing actual-header strict
+selector controls the caller's six legacy or ten implemented-owner sources.
+All actual caller request bodies, public collaborators and TTL/generation/
+recording/STOP assertions remain byte-for-byte unchanged. Ten additive tests
+execute the actual fixture assembly with real compiled selector probes; they
+capture only its final compiler command. No unfinished T11c source imported,
+production stub/marker/API change or physical safety claim.
+
+Done: Fresh own locked Python3.12.13 project/all-group environment installed.
+Focused99 passed21.01s (`/tmp/T21d-M23-focused.log`). Exact command
+`PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`
+passed **3300 tests,16 warnings,492.89s**, exit0,
+`/tmp/T21d-M23-full-pytest.log`. Source frozen throughout; no failed/interrupted
+M23 gate. Node v26.5.0. All twelve AGENTS dummy-credential firmware builds passed,
+logs `/tmp/T21d-M23-build-<env>.log`: rrv2,rrv2_wt901,rrv2_cam,rrv2_cam_nocam,
+their four OTA variants,bringup,conntest,tofinit,camtest. Private header absence
+verified without reading/copying; no upload or hardware. Host-fixture-only
+maintenance makes no new native mode1/mode2 claim.
+
+Done: Coordination32 passed32.118s (`/tmp/T21d-M23-coordination.log`);
+ownership4 passed (`/tmp/T21d-M23-ownership.log`), diff check clean. Task-local
+plan validation reports the known original-done versus supplemental-in-progress
+T05a dependency mismatch (`/tmp/T21d-M23-plan.log`), not claimed passing;
+integrator validates synchronized main. All author sessions collected/exited;
+process inventory found no remaining author test/build processes.
+
+Next: Integrator mirror/rebase/independent fullhost/all12 gate and merge, then
+record REQ-T11c-6 resolution SHA and resume its actual control acceptance. No
+unresolved outside edit request; original requester resolution awaits acceptance.
+Gotchas: Synthetic source-list selection proves provider compatibility only;
+actual API1 owner linkage/behavior is T11c's downstream gate. Preserve the user
+stopping point through T11c/T18a/T18b and final merged handoff; no deferred cards.
+Branch state: **task/T21d**, main base **71f54ceb66b63dcc452a01b940545cb42a819ee2**,
+startupf2c6935, last implementation **7bca49b45f7c721f3de8d9973a79de2b636304a6**.
+Only four authorized paths changed. Final handoff commit follows; intended files
+committed/clean after final verification. Status **REVIEW**. Author **QUIESCENT**
+after final report, then no further commands/edits/amendments until reassigned.

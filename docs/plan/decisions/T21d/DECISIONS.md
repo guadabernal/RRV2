@@ -370,3 +370,21 @@ trace272/crossing240/index128/product128/sum64-byte own frames and unchanged RAM
 are recorded separately from unmeasured callchain/physical high-water/timing.
 Default flash growth2180B on each target is explicit. No physical evidence or
 consumer cold-start permission follows from this numerical/fixture correction.
+
+## M23 — remaining sensor-demand caller source wiring
+
+Use the accepted actual-header local_api_version probe and local_caller_sources
+in native_demand_caller rather than its stale six-file list. Absent/literal0 keeps
+exactly those original sources; literal1 includes actual local safety/explorer
+and local grid source. No request body, observation collaborator or demand/TTL/
+generation/STOP assertion changes. Independent tests execute the actual assembly
+with real strict probe compilation and capture only the final compiler command;
+no unfinished T11c implementation is imported. Malformed declarations fail before
+caller compilation. This proves fixture routing, not future safety behavior or
+physical evidence.
+
+M23 final evidence on7bca49b45f7c721f3de8d9973a79de2b636304a6: focused99,
+exact fullhost3300/16warnings/492.89s, all12 non-operational builds,
+coordination32 and ownership4 passed. Full/build processes exited before final
+review handoff. No new native opt-in or physical evidence claim; exact old/new
+source selection is independently established before actual T11c consumer merge.
