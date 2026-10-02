@@ -528,4 +528,4 @@ M19 grants no historical native/control/mapping scope. T18a waits T11c and accep
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M21 | ready | Minimal headless v2 teleop launcher/provider tests/docs only; disjoint from T11c. No replay/mapping scope. |
+| T21d | M21 | in-progress | Minimal headless v2 teleop launcher/provider tests/docs only; disjoint from T11c. No replay/mapping scope. |
