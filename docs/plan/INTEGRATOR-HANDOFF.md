@@ -190,3 +190,7 @@ T18a corrected source aedb7e603749912a0ebd7fcc4a805d36dac26c73 is frozen. Client
 ## T18a independent integration window
 
 Author REVIEW/QUIESCENT245879c78c0058c3ad798a3b66f1af79840a208c, corrected sourceaedb7e603749912a0ebd7fcc4a805d36dac26c73/base958891d. Final3386host/16warnings502.22s/all12/coord32/ownership10; all sessions collected, clean. Root acceptance/source review complete, both final grant/STOP findings corrected and independently reviewed. Rebase/compare all10 submitted paths then exact independentfullhost/all12/ownership, freezing refs until collected. Host-only no fresh nativeoptin claim; no failed independent submission quota. T18b waits merge/cleanup; nineteen cards remain deferred and T13b clean591906e.
+
+## T18a accepted; standalone teleop next
+
+Accepted merge 5ea5be09b4db26b5a454ddca93fe278df3a980a3; root source5d41353e4811620122b57d15ffecbe271063b33a/testedmain45e2135bd9287c083544f4ddd5a5f3fd33f05cd8. Gate4937exit0collected3386/16warnings499.01s/all12/ownership10, stable refs and all ten submitted blobs preserved. Evidence docs/plan/integration/T18a.json, decisionsD368–371. No rootgate remains. Remove/release cleanT18a then helper-start T18b, assign worker19 serial control lane; worker06 available only for bounded read-only API review. User handoff draft exists at /tmp/rrv2-user-handoff-draft.md; fill accepted teleop commands and final merged-state evidence after T18b. Do not commit placeholders. Nineteen deferred/T13b591906e cleanpaused remain unchanged.

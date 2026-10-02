@@ -1,6 +1,6 @@
 # T18b – Build standalone dropdown and arrow-key teleop
 
-Status: todo | Lane: control | Branch: task/T18b
+Status: ready | Lane: control | Branch: task/T18b
 Depends on: T18a
 Original task: 18
 

@@ -1,6 +1,6 @@
 # T18a – Expose persistent fleet client API
 
-Status: review | Lane: control | Branch: task/T18a
+Status: done | Lane: control | Branch: task/T18a
 Depends on: T11c
 Original task: 18
 
@@ -125,3 +125,9 @@ T21d M21 merge `0f9165c622a9a81ca0e81ee885904f423a219418` exposes `rrv2-fleet --
 - Checks: Exact `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests` passed3386tests/16warnings502.22s, exit0, /tmp/T18a-corrected-final-host.log (session34747 collected). Corrected source focused30passed3.31s, /tmp/T18a-grant-correction.log. All12 AGENTS dummy-credential PIO environments passed exit0, logs /tmp/T18a-corrected-pio-<environment>.log: rrv2, rrv2_wt901, rrv2_cam, rrv2_cam_nocam, allfour corresponding_ota variants, bringup, conntest, tofinit, camtest (session11275 collected). Private include/robot_local.h absence checked without opening/copying it. Host-only change: no extra native opt-in build claim. Coordination32passed21.562s (/tmp/T18a-corrected-coordination.log, session53763 collected); ownership10paths passed; diff check clean. Task-local validate-plan reports only expected T18a ROADMAP/card status mismatch; root synchronizes authoritative metadata. All production/test files remained unchanged throughout final gates.
 - Historical check provenance: Earlier ab1472f all12 passed, but its superseded fullhost was deliberately interrupted at2647passes330.77s (exit2; /tmp/T18a-full-host.log) for the two pre-submission review corrections. It is not final acceptance evidence. Earlier development failures/interruptions remain documented above. No independent submitted gate failure has occurred.
 - Branch state: task/T18a in /Users/gbernal/dev/RRV2-T18a; base958891d0279ec234130eda55f426dd57f2947419; startup754c425f6c809a8a4f0cbb1f0dad3ef48eca3093; initial implementation ab1472fb3e76b240fe43977382dc772663d4e6d9; final production/test source aedb7e603749912a0ebd7fcc4a805d36dac26c73. This final notes-only commit records REVIEW. No dirty/untracked intended changes or unresolved requests after commit. All started test/build/coordination sessions exited and were collected; no author processes remain. Explicit QUIESCENT on submission; no further commands/amends until integrator assignment.
+
+## Integrator acceptance
+
+- Accepted source `5d41353e4811620122b57d15ffecbe271063b33a`; tested main `45e2135bd9287c083544f4ddd5a5f3fd33f05cd8`; merge `5ea5be09b4db26b5a454ddca93fe278df3a980a3`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T18a.json`. Physical evidence remains pending where applicable.
