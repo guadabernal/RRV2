@@ -61,13 +61,19 @@ asyncio.run(inspect())
 ```
 
 The client maintains only its API heartbeat; it **does not renew motor authority**.
-`acquire(robot_id, mode='manual', lease_ms=300, takeover=False)` returns `Ok(Grant)`
+`acquire(robot_id, mode='manual', lease_ms=300, takeover=False)` returns `Ok(ClientGrant)`
 or `Error(Code)`. Pass that grant to `drive(robot_id, grant, Velocity(v_mps,
 w_radps), lease_ms=300)`, `renew(robot_id, grant, lease_ms=300)` and
 `release(robot_id, grant)`. Use the new grant returned by renewal. `stop(robot_id)`
 is available to authenticated operators without a grant. Takeover explicitly
 requests the existing stopped-proof transition before acquiring a new epoch.
-Other clients cannot reuse a grant by copying its epoch or owner ID.
+`ClientGrant` is an immutable endpoint handle plus the complete shared `Grant`
+(`.grant`); `.identity`, `.epoch`, `.owner_id`, `.expires_us`, and `.revision`
+are read-only convenience properties. Drive/renew/release round-trip the handle
+and complete evidence. Handles are never reused within the endpoint lifetime;
+replacement/reacquisition cannot revive an old handle, even when every wire ID
+and authority epoch repeats. Other clients cannot reuse a grant by copying its
+epoch or owner ID. Renewal preserves the handle but replaces grant evidence.
 
 Drive converts SI velocity using the actual active canonical wheel geometry;
 no raw PWM or legacy profile fallback exists. Firmware remains the final safety

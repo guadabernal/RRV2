@@ -16,6 +16,7 @@ from rrv2.api.client import RuntimePorts, SERVICE_TOPICS
 from rrv2.control.client_commands import ClientOperation, validated_candidate
 from rrv2.protocol.types import Code, Error, Ok, uint
 from .framing import encode, read, write
+from .grants import ClientGrant, decode as decode_grant
 
 PUBLIC_TOPICS = frozenset(('registry', 'health', 'config'))
 
@@ -353,28 +354,32 @@ class Peer:
         if op in ('acquire','stop'):
             if op=='stop' and set(a)!={'robot_id'}:return Error(Code.INVALID)
             if op=='acquire' and (set(a)!={'robot_id','lease_ms','takeover'} or type(a['takeover']) is not bool):return Error(Code.INVALID)
-            if len(self.grants)>=16 and robot not in self.grants:return Error(Code.FULL)
+            if op=='acquire' and len(self.grants)>=16 and robot not in self.grants:return Error(Code.FULL)
             captured=await self.capture(robot)
             if isinstance(captured,Error):return captured
             binding=captured.value
+            handle=self.service.next_id() if op=='acquire' else None
             payload=dict(action='begin') if op=='stop' else dict(owner_id=self.owner,mode='manual',lease_ms=a['lease_ms'],takeover=a['takeover'])
             result=await self.command(binding,op,payload)
             if op=='stop':self.grants.pop(robot,None)
             elif isinstance(result,Ok):
-                self.grants[robot]=(binding,result.value)
+                self.grants[robot]=(binding,ClientGrant(handle,result.value))
                 if self.closed or version!=self.motion_version:
                     await self.command(binding,'release',dict(owner_id=self.owner,epoch=result.value.epoch))
                     self.grants.pop(robot,None);return Error(Code.CLOSED if self.closed else Code.STALE)
+                return Ok(self.grants[robot][1])
             return result
         saved=self.grants.get(robot)
         if saved is None:return Error(Code.UNAUTHORIZED)
         binding,grant=saved
-        required={'robot_id','epoch'} | ({'lease_ms'} if op=='renew' else {'v_mps','w_radps','lease_ms'} if op=='drive' else set())
+        required={'robot_id','authority'} | ({'lease_ms'} if op=='renew' else {'v_mps','w_radps','lease_ms'} if op=='drive' else set())
         if op not in ('renew','drive','release') or set(a)!=required:return Error(Code.INVALID)
-        if type(a['epoch']) is not int or a['epoch']!=grant.epoch:return Error(Code.STALE)
-        p={k:v for k,v in a.items() if k!='robot_id'};p['owner_id']=self.owner
+        if decode_grant(a['authority'])!=grant:return Error(Code.STALE)
+        p={k:v for k,v in a.items() if k not in ('robot_id','authority')};p['owner_id']=self.owner;p['epoch']=grant.epoch
         result=await self.command(binding,'velocity' if op=='drive' else op,p)
-        if op=='renew' and isinstance(result,Ok):self.grants[robot]=(binding,result.value)
+        if op=='renew' and isinstance(result,Ok):
+            self.grants[robot]=(binding,ClientGrant(grant.handle,result.value))
+            return Ok(self.grants[robot][1])
         if op=='release':self.grants.pop(robot,None)
         return result
 

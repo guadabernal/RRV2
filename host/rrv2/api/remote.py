@@ -6,18 +6,15 @@ return Ok/Error; a Grant is evidence, not an automatic renewal instruction.
 import asyncio
 from collections import OrderedDict
 
-from rrv2.protocol.types import Code, Error, Grant, Identity, Ok, Revision, Velocity
+from rrv2.protocol.types import Code, Error, Ok, Velocity
 from .framing import MAX_REQUEST, MAX_RESPONSE, encode, read, write
 from .service import Endpoint
+from .grants import ClientGrant, decode as grant
 
 REPLY_TIMEOUT = 2.
 CONFIG_TIMEOUT = 15.
 
 
-def grant(value):
-    return Grant(Identity(**value['identity']), value['owner_id'], value['epoch'], value['expires_us'],
-                 Revision(value['revision']['config_epoch'], value['revision']['calibration_revision'],
-                          bytes.fromhex(value['revision']['active_hash'])))
 
 
 class Client:
@@ -106,16 +103,16 @@ class Client:
         result=await self.request('acquire',robot_id=robot_id,lease_ms=lease_ms,takeover=takeover)
         return Ok(grant(result.value)) if isinstance(result,Ok) else result
     async def renew(self,robot_id,authority,lease_ms=300):
-        if type(authority) is not Grant or authority.identity.robot_id!=robot_id:return Error(Code.INVALID)
-        result=await self.request('renew',robot_id=robot_id,epoch=authority.epoch,lease_ms=lease_ms)
+        if type(authority) is not ClientGrant or authority.identity.robot_id!=robot_id:return Error(Code.INVALID)
+        result=await self.request('renew',robot_id=robot_id,authority=authority,lease_ms=lease_ms)
         return Ok(grant(result.value)) if isinstance(result,Ok) else result
     async def drive(self,robot_id,authority,velocity,lease_ms=300):
-        if type(authority) is not Grant or authority.identity.robot_id!=robot_id or type(velocity) is not Velocity:return Error(Code.INVALID)
-        return await self.request('drive',robot_id=robot_id,epoch=authority.epoch,v_mps=velocity.v_mps,w_radps=velocity.w_radps,lease_ms=lease_ms)
+        if type(authority) is not ClientGrant or authority.identity.robot_id!=robot_id or type(velocity) is not Velocity:return Error(Code.INVALID)
+        return await self.request('drive',robot_id=robot_id,authority=authority,v_mps=velocity.v_mps,w_radps=velocity.w_radps,lease_ms=lease_ms)
     async def stop(self,robot_id):return await self.request('stop',robot_id=robot_id)
     async def release(self,robot_id,authority):
-        if type(authority) is not Grant or authority.identity.robot_id!=robot_id:return Error(Code.INVALID)
-        return await self.request('release',robot_id=robot_id,epoch=authority.epoch)
+        if type(authority) is not ClientGrant or authority.identity.robot_id!=robot_id:return Error(Code.INVALID)
+        return await self.request('release',robot_id=robot_id,authority=authority)
     async def demand(self,robot_id,ttl_ms=1000):return await self.request('demand',robot_id=robot_id,ttl_ms=ttl_ms)
     async def configure(self,robot_id,canonical,hash,*,transaction=1):
         if type(canonical) is not bytes or type(hash) is not bytes or len(hash)!=32:return Error(Code.INVALID)

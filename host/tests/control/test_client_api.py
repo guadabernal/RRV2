@@ -35,6 +35,7 @@ TOKEN='client-test-credential-not-operational'
 
 class Rig:
     def __init__(self,path):
+        self.peer=V
         self.candidate=candidate_for(1)
         self.server=FleetServer(DEMO_TOKEN,capture_dir=path,protocol_options=PolicyOptions('prefer_v2',271))
         self.seq=7;self.acquisition=0;self.event=0;self.epoch=0;self.owner=0
@@ -50,11 +51,11 @@ class Rig:
         self.session=await finish_upgrade(self.server,self.r,self.w,features=271)
         self.index=len(self.w.frames)
         self.tasks=[asyncio.create_task(self.pump()),asyncio.create_task(self.states())]
-        await until(lambda:self.server.control.configurations.raw_state(V.identity) is not None)
+        await until(lambda:self.server.control.configurations.raw_state(self.peer.identity) is not None)
         return self
 
     def feed(self,kind,payload):
-        self.seq+=1;self.r.feed_data(V.frame(kind,self.seq,payload).encode())
+        self.seq+=1;self.r.feed_data(self.peer.frame(kind,self.seq,payload).encode())
 
     def state(self):
         self.acquisition+=1
@@ -63,11 +64,11 @@ class Rig:
     def device_us(self):return 100000+self.acquisition*20000
 
     def ack(self,seq,status=0):
-        kind,payload=feature_wire.encode_event(CommandResult(RequestMeta(V.identity,seq),status));self.feed(kind,payload)
+        kind,payload=feature_wire.encode_event(CommandResult(RequestMeta(self.peer.identity,seq),status));self.feed(kind,payload)
 
     def health(self,seq,reason,owner,epoch,lease=300):
         self.event+=1;t=self.device_us()
-        event=Event(V.identity,self.event,t,None,None,5,reason,0,None,0,
+        event=Event(self.peer.identity,self.event,t,None,None,5,reason,0,None,0,
                     tuple(Metric(i,v) for i,v in ((11,owner),(12,epoch),(13,t+lease*1000 if owner else 0),(14,seq),(15,self.revision.config_epoch),(16,0))))
         kind,payload=feature_wire.encode_event(event);self.feed(kind,payload)
 
@@ -77,15 +78,15 @@ class Rig:
                 frame=self.w.frames[self.index];self.index+=1
                 if frame.version!=2:continue
                 if frame.kind==9:
-                    request=config_transaction.decode_request(frame,V.identity,lambda _:True)
+                    request=config_transaction.decode_request(frame,self.peer.identity,lambda _:True)
                     self.transactions.append(request)
                     if request.action=='commit' and not self.hold_result:
                         revision=self.active if not self.commit_code else Revision(0,0,bytes(32))
-                        result=ConfigResult(RequestMeta(V.identity,frame.seq),request.transaction_id,self.commit_code,revision,request.hash)
+                        result=ConfigResult(RequestMeta(self.peer.identity,frame.seq),request.transaction_id,self.commit_code,revision,request.hash)
                         self.feed(9,config_transaction.encode_result(result))
                         if not self.commit_code and not self.hold_state:self.revision=revision;self.state()
                 elif frame.kind in (5,10):
-                    request=feature_wire.decode_request(frame,V.identity,lambda _:True);self.commands.append(request)
+                    request=feature_wire.decode_request(frame,self.peer.identity,lambda _:True);self.commands.append(request)
                     self.ack(frame.seq)
                     if frame.kind==10:
                         if request.action=='acquire':self.epoch+=1;self.owner=request.owner_id
@@ -177,7 +178,7 @@ def test_actual_client_lifecycle_reads_and_bounds(tmp_path,configured_env,mode):
                 old=await a.acquire(1);new=await b.acquire(1,takeover=True)
                 assert isinstance(new,Ok) and new.value.epoch>old.value.epoch
                 await a.close();await until(lambda:len(rig.api.clients)==1)
-                assert rig.server.control.authority.snapshot(V.identity).value[1]==new.value
+                assert rig.server.control.authority.snapshot(V.identity).value[1]==new.value.grant
             elif mode=='invalid':
                 assert await a.request('drive',robot_id=1,epoch=1,left=100)==Error(Code.UNAUTHORIZED)
                 assert await a.configure(1,b'{}',bytes(32))==Error(Code.INVALID)
@@ -494,5 +495,70 @@ def test_client_heartbeat_continues_during_slow_configuration(tmp_path,configure
             await until(lambda:rig.server.control.configurations.raw_state(V.identity).acquisition_id>before)
             assert rig.session.mapping is mapping and rig.session.estimation is estimation
             assert rig.session.config_snapshot.readiness=='active' and not rig.w.closed
+        finally:await rig.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('boot', [V.boot_id, V.boot_id+1])
+def test_complete_grant_handle_rejects_old_equal_epoch_after_reacquire(tmp_path,configured_env,boot):
+    from test_session_replacement import connect as replacement_connect,prove
+    from peers import Peer
+    async def run():
+        rig=await Rig(tmp_path).start()
+        try:
+            client=await rig.client();await rig.configure(client)
+            old_grant=(await client.acquire(1)).value
+            old=rig.session
+            peer=Peer(boot_id=boot)
+            link=await replacement_connect(rig.server,peer);rig.links.append(link)
+            await prove(link,peer,features=271)
+            await until(lambda:rig.server.sessions[old.key] is not old)
+            for task in rig.tasks:task.cancel()
+            await asyncio.gather(*rig.tasks,return_exceptions=True)
+            rig.peer=replace(peer,version=2)
+            rig.r,rig.w,rig.connection=link
+            rig.session=rig.server.sessions[old.key]
+            rig.seq=7;rig.index=len(rig.w.frames);rig.epoch=rig.owner=rig.event=rig.acquisition=0
+            rig.revision=Revision(0,0,bytes(32))
+            rig.tasks=[asyncio.create_task(rig.pump()),asyncio.create_task(rig.states())]
+            await until(lambda:rig.server.control.configurations.raw_state(rig.peer.identity) is not None)
+            await rig.configure(client,transaction=2)
+            new_grant=(await client.acquire(1)).value
+            assert old_grant.epoch==new_grant.epoch==1
+            assert old_grant.handle!=new_grant.handle
+            assert new_grant.identity==rig.peer.identity
+            before=len(rig.commands)
+            for stale in (old_grant,replace(new_grant,handle=old_grant.handle)):
+                assert await client.drive(1,stale,Velocity(.03,0))==Error(Code.STALE)
+                assert await client.renew(1,stale)==Error(Code.STALE)
+                assert await client.release(1,stale)==Error(Code.STALE)
+            # Complete evidence is checked even if a caller copies the current handle.
+            altered=replace(new_grant,grant=replace(new_grant.grant,expires_us=new_grant.expires_us+1))
+            assert await client.release(1,altered)==Error(Code.STALE)
+            assert len(rig.commands)==before and not rig.w.closed
+            assert rig.server.control.authority.snapshot(rig.peer.identity).value[1]==new_grant.grant
+            renewed=await client.renew(1,new_grant);assert isinstance(renewed,Ok)
+            assert renewed.value.handle==new_grant.handle
+            await asyncio.sleep(.025)
+            assert await client.drive(1,renewed.value,Velocity(.03,0))==Ok(None)
+            assert await client.release(1,renewed.value)==Ok(None)
+        finally:await rig.close()
+    asyncio.run(run())
+
+
+def test_authenticated_stop_bypasses_full_grant_inventory(tmp_path,configured_env):
+    async def run():
+        rig=await Rig(tmp_path).start()
+        try:
+            client=await rig.client();await rig.configure(client)
+            assert isinstance(await client.acquire(1),Ok)
+            endpoint=next(iter(rig.api.clients));saved=endpoint.grants.pop(1)
+            # Bound-state injection: 16 retained entries, current target absent.
+            endpoint.grants.update((robot,saved) for robot in range(2,18))
+            assert await client.acquire(1)==Error(Code.FULL)
+            before=len(rig.commands)
+            assert await client.stop(1)==Ok(None)
+            assert len(rig.commands)>before and rig.commands[-1].opcode=='stop'
+            assert rig.server.control.authority.snapshot(V.identity)==Ok(('idle',None))
         finally:await rig.close()
     asyncio.run(run())
