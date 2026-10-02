@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1317,3 +1317,7 @@ Acceptance:
 - Run focused SDK/selector/provider/old motor-config-acquisition-authority tests, exact fullhost/all12, coordination/ownership/diff and clean handoff. No production/native/wire/schema/replay change or historical scope permitted. Physical validation remains pending.
 
 Read first: main T11c REQ2/REQ3 and queued draft findings; actual accepted snapshot/config/estimation/control contracts; relevant exact builders. Read-only preflight by both owners verified these eight files suffice. If a new outside requirement is proven, commit an exact request rather than editing it. Provider acceptance must stand alone on current main. No T11c merge or mixed-branch gate.
+
+### M20 serialized startup
+
+Fully merged retained branch fast-forwarded to main 1400b6cbdd392aaa5effe0d7a865d3206ae095b7; contracts lease reserved. Effective eight exact test/provider files plus own card/inbox only. T11c quiescent; T10a corrected gate disjoint. Implement approved M20 independently, preserve all assertions, full gates before review. No implementation in this startup.
