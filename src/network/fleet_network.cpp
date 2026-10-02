@@ -3,6 +3,7 @@
 #include "network/reconnect.h"
 #include "network/tx_queue.h"
 #include "network/diagnostic_log.h"
+#include "network/radio_settings.h"
 #include "fleet_config.h"
 #include "fleet_wire.h"
 #include "protocol/session.h"
@@ -10,6 +11,7 @@
 #include <Arduino.h>
 #include <ArduinoOTA.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <lwip/sockets.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -32,6 +34,9 @@ enum class RadioPhase { attempt, waiting, online };
 RadioPhase radioPhase = RadioPhase::attempt;
 uint32_t radioAt = 0, radioRetryAt = 0;
 bool tcpProven = false;
+fleet_radio::Status radioStatus;
+protocol::Revision radioRevision{};
+bool radioAdmitted=true, radioFallback=false, radioReportPending=false;
 void scheduleTcp() { retryAt = millis() + tcpBackoff.next(esp_random()); }
 bool flushNow = false;   // an ACK is waiting; do not hold it for the flush cadence
 bool sensorsWanted = false;   // host asked for the sensors (SENSORS command); cleared with the session
@@ -95,6 +100,75 @@ bool connectBudget() {
   connectBudgetMs = config.connect_timeout_ms;
   return true;
 }
+bool sameRadioRevision(const protocol::Revision &a,const protocol::Revision &b) {
+  return a.config_epoch==b.config_epoch && a.calibration_revision==b.calibration_revision && protocol::equal(a.active_hash,b.active_hash);
+}
+wifi_power_t txPowerFor(int dbm);
+IPAddress radioAddress(const protocol::IPv4 &v) { return {v.octets[0],v.octets[1],v.octets[2],v.octets[3]}; }
+bool radioStep(fleet_radio::Step step,int32_t code,diagnostics::Detail detail) {
+  radioStatus.attempted|=uint32_t(1)<<step;radioStatus.codes[step]=code;
+  if(code==ESP_OK)return true;
+  diagnostics::record(detail,1,8,code);return false;
+}
+// Called only at startup or after the existing false/false cancellation fence.
+// Snapshot once: later active configuration cannot relabel an in-flight attempt.
+void beginRadio() {
+  using namespace fleet_radio;
+  protocol::PolicyConfig config{};
+  const bool present=features.read_config(config);
+  radioStatus={};radioAdmitted=false;
+  const auto observedAt=esp_timer_get_time();radioStatus.attempted_us=observedAt>0?uint64_t(observedAt):0;
+  if((!present&&!radioRevision.config_epoch) || (protocol::valid(config)&&config.robot_id==guard.id&&!config.radio.present&&!radioRevision.config_epoch)) {
+    radioAdmitted=true;radioFallback=false;radioRevision={};
+    WiFi.setSleep(RRV2_WIFI_MODEM_SLEEP ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+    WiFi.begin(RRV2_WIFI_SSID,RRV2_WIFI_PASSWORD);
+    WiFi.setTxPower(txPowerFor(RRV2_WIFI_TX_DBM));
+    return;
+  }
+  radioReportPending=true;radioStatus.outcome=Outcome::rejected;
+  if(present&&(!protocol::valid(config)||config.robot_id!=guard.id))
+    diagnostics::record(diagnostics::Detail::policy_rejected,0,4);
+  if(!present||!protocol::valid(config)||config.robot_id!=guard.id||config.readiness!=protocol::ConfigReadiness::active||!config.radio.present) {
+    diagnostics::record(diagnostics::Detail::radio_configuration_rejected,0,4);return;
+  }
+  const auto &r=config.radio.value;
+  if(!sameRadioRevision(config.revision,radioRevision)){radioRevision=config.revision;radioFallback=false;}
+  radioStatus.revision=config.revision;radioStatus.requested_dbm=r.tx_power_dbm;
+  radioStatus.requested_ps=int8_t(r.power_save);radioStatus.requested_quarters=int16_t(floor(r.tx_power_dbm*4));
+  radioStatus.static_address=r.address_mode==protocol::RadioAddressMode::static_ipv4;
+  radioStatus.hints=!radioFallback&&(r.channel||r.bssid.present);radioStatus.fallback=radioFallback;
+  if(r.tx_power_dbm<2){diagnostics::record(diagnostics::Detail::radio_configuration_rejected,0,4);return;}
+  radioStatus.outcome=Outcome::failed;
+  // Arduino's bool wrapper has no original esp_err_t to recover: report 0/1
+  // in the local report and use an application-source event without fake errno.
+  const bool addressed=WiFi.config(radioAddress(r.address),radioAddress(r.gateway),radioAddress(r.netmask));
+  radioStatus.attempted|=1u<<address;radioStatus.codes[address]=addressed?0:1;
+  if(!addressed){diagnostics::record(diagnostics::Detail::radio_address_failed,0,8);return;}
+  const auto association=WiFi.begin(RRV2_WIFI_SSID,RRV2_WIFI_PASSWORD,radioFallback?0:r.channel,
+                                  !radioFallback&&r.bssid.present?r.bssid.value.bytes:nullptr,true);
+  radioStatus.attempted|=1u<<begin;radioStatus.codes[begin]=int32_t(association);
+  if(association!=WL_CONNECTED&&association!=WL_DISCONNECTED&&association!=WL_IDLE_STATUS) {
+    diagnostics::record(diagnostics::Detail::radio_begin_failed,1,8,int32_t(association));return;
+  }
+  const wifi_ps_type_t ps=r.power_save==protocol::RadioPowerSave::none?WIFI_PS_NONE:
+    r.power_save==protocol::RadioPowerSave::min_modem?WIFI_PS_MIN_MODEM:WIFI_PS_MAX_MODEM;
+  bool good=radioStep(ps_set,esp_wifi_set_ps(ps),diagnostics::Detail::radio_ps_failed);
+  good=radioStep(bandwidth_set,esp_wifi_set_bandwidth(WIFI_IF_STA,WIFI_BW_HT20),diagnostics::Detail::radio_bandwidth_failed)&&good;
+  good=radioStep(tx_set,esp_wifi_set_max_tx_power(int8_t(radioStatus.requested_quarters)),diagnostics::Detail::radio_power_failed)&&good;
+  wifi_ps_type_t actualPs=WIFI_PS_NONE;wifi_bandwidth_t bw=WIFI_BW_HT20;int8_t power=0;
+  bool gotPs=radioStep(ps_read,esp_wifi_get_ps(&actualPs),diagnostics::Detail::radio_ps_failed);
+  bool gotBw=radioStep(bandwidth_read,esp_wifi_get_bandwidth(WIFI_IF_STA,&bw),diagnostics::Detail::radio_bandwidth_failed);
+  bool gotTx=radioStep(tx_read,esp_wifi_get_max_tx_power(&power),diagnostics::Detail::radio_power_failed);
+  if(gotPs)radioStatus.observed_ps=int8_t(actualPs);
+  if(gotBw)radioStatus.observed_bandwidth=bw==WIFI_BW_HT20?20:bw==WIFI_BW_HT40?40:-1;
+  if(gotTx)radioStatus.observed_quarters=power;
+  good=good&&gotPs&&gotBw&&gotTx;
+  if(good&&(actualPs!=ps||bw!=WIFI_BW_HT20||power<8||power>radioStatus.requested_quarters)) {
+    diagnostics::record(diagnostics::Detail::radio_readback_failed,0,4);good=false;
+  }
+  radioAdmitted=good;
+  if(good){radioStatus.outcome=Outcome::verified;radioStatus.applied_revision={true,config.revision};diagnostics::record(diagnostics::Detail::radio_verified,0,0);}
+}
 void socketOption(int level, int option, int value) {
   if (setsockopt(sock, level, option, &value, sizeof(value)) < 0)
     diagnostics::record(diagnostics::Detail::socket_error, 3, 8, errno);
@@ -150,6 +224,7 @@ void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
   sock = -1; connecting = false; guard.welcomed = false; sensorsWanted = false;
   observedRx = false;
   outgoing.clear(); diagnosticCursor = 0; diagnosticAt = 0;
+  radioReportPending=radioStatus.outcome!=fleet_radio::Outcome::legacy;
   txSize = txSent = rxSize = 0; rxWant = 0;
   diagnostics::session(0); diagnostics::queue(0, diagnosticDroppedFrames);
   policy.close(); authenticated = false; deferred = false; sessionMode = protocol::Mode::legacy;
@@ -211,6 +286,24 @@ bool queue(fleet::Type type, const uint8_t *data, size_t size, uint64_t replay =
   frame.boot_id = frame.version == 1 ? 0 : bootId; frame.session_id = guard.session;
   frame.seq = 0; frame.uptime_ms = millis(); frame.payload = data; frame.size = size;
   return queueFrame(frame, replay);
+}
+void reportRadio() {
+  if(!radioReportPending||!guard.welcomed||actionsPending||deferred)return;
+  char hash[65],text[512];
+  for(unsigned i=0;i<32;++i)snprintf(hash+2*i,3,"%02x",radioStatus.revision.active_hash.bytes[i]);
+  const auto &s=radioStatus;
+  const int n=snprintf(text,sizeof(text),"RRR1 radio robot=%llu boot=%llu us=%llu config=%lu calibration=%lu hash=%s outcome=%u applied=%u static=%u hints=%u fallback=%u ps_req=%d ps=%d bw=%d tx_req=%.17g tx_q=%d tx_read_q=%d attempted=%lu codes=%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld",
+    (unsigned long long)guard.id,(unsigned long long)bootId,(unsigned long long)s.attempted_us,(unsigned long)s.revision.config_epoch,
+    (unsigned long)s.revision.calibration_revision,hash,unsigned(s.outcome),s.applied_revision.present,s.static_address,s.hints,s.fallback,
+    s.requested_ps,s.observed_ps,s.observed_bandwidth,s.requested_dbm,s.requested_quarters,s.observed_quarters,
+    (unsigned long)s.attempted,(long)s.codes[0],(long)s.codes[1],(long)s.codes[2],(long)s.codes[3],
+    (long)s.codes[4],(long)s.codes[5],(long)s.codes[6],(long)s.codes[7]);
+  // One latest bounded observation, not retained-event replay. Retry only when
+  // queue admission succeeds; repeated pressure does not create diagnostic events.
+  if(n>0&&size_t(n)<sizeof(text)&&outgoing.records()<fleet_tx::kRecords-fleet_tx::kControlRecords&&
+     outgoing.bytes()+size_t(n)+34<=fleet_tx::kBytes-fleet_tx::kControlBytes) {
+    if(queue(fleet::LOG,reinterpret_cast<const uint8_t*>(text),size_t(n)))radioReportPending=false;
+  }
 }
 void replayDiagnostics() {
   if (!guard.welcomed || actionsPending || deferred || outgoing.diagnostic() ||
@@ -479,15 +572,13 @@ void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(hostname);
-  WiFi.setSleep(RRV2_WIFI_MODEM_SLEEP ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
   // Pinned Arduino 2.0.17 has one unconditional first_connect subattempt.
   // It shares this total window; no callback extends it. Recurring retries
   // belong only to the loop below, with the SDK recurring owner disabled.
   WiFi.setAutoReconnect(false);
   radioBackoff.reset(); tcpBackoff.reset();
   radioPhase = RadioPhase::attempt; radioAt = millis(); retryAt = radioAt;
-  WiFi.begin(RRV2_WIFI_SSID, RRV2_WIFI_PASSWORD);
-  WiFi.setTxPower(txPowerFor(RRV2_WIFI_TX_DBM));   // after begin(): the driver must be running
+  beginRadio();
   // Empty passwords disable OTA. No unauthenticated updater is opened.
   if (strlen(RRV2_OTA_PASSWORD) >= 12) {
     ArduinoOTA.setHostname(hostname);
@@ -500,7 +591,7 @@ void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
 
 namespace {
 bool radioReady(uint32_t now) {
-  if (WiFi.status() == WL_CONNECTED && (radioPhase == RadioPhase::online ||
+  if (radioAdmitted && WiFi.status() == WL_CONNECTED && (radioPhase == RadioPhase::online ||
       (radioPhase == RadioPhase::attempt && uint32_t(now - radioAt) < fleet_retry::radio_attempt_ms))) {
     // Pinned SDK sets WL_CONNECTED only on GOT_IP. A late completion cannot
     // revive an expired/cancelled attempt or erase its failure exponent.
@@ -524,6 +615,10 @@ bool radioReady(uint32_t now) {
     if (!WiFi.disconnect(false, false))
       diagnostics::record(diagnostics::Detail::radio_cancel_failed, 1, 8);
     diagnostics::record(diagnostics::Detail::radio_timeout, 1, 3);
+    if(radioStatus.hints&&(radioStatus.attempted&(1u<<fleet_radio::begin))) {
+      radioFallback=true;
+      diagnostics::record(diagnostics::Detail::radio_scan_fallback,0,0);
+    }
     radioPhase = RadioPhase::waiting;
     radioRetryAt = now + radioBackoff.next(esp_random());
   } else if (fleet_retry::due(now, radioRetryAt)) {
@@ -531,8 +626,7 @@ bool radioReady(uint32_t now) {
     // overlap the next app attempt. Failure leaves us waiting, never begin.
     if (WiFi.disconnect(false, false)) {
       radioPhase = RadioPhase::attempt; radioAt = now;
-      WiFi.begin(RRV2_WIFI_SSID, RRV2_WIFI_PASSWORD);
-      WiFi.setTxPower(txPowerFor(RRV2_WIFI_TX_DBM));
+      beginRadio();
     } else {
       diagnostics::record(diagnostics::Detail::radio_cancel_failed, 1, 8);
       radioRetryAt = now + radioBackoff.next(esp_random());
@@ -603,6 +697,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
   if (!actionsPending) receive();
   if (!sessionDeadlines()) return;
   proveTcp();
+  reportRadio();
   now = millis();
   if (!actionsPending && !deferred && guard.welcomed && now - lastStateAt >= 50) {
     lastStateAt = now;
@@ -675,6 +770,7 @@ void fleetSendTof(uint8_t sensor, const uint8_t *p, size_t n) {
   measurement(fleet::TOF, buf, n + 1, found ? &stamp : nullptr);
 }
 void fleetSendLog(const char *s) { if (guard.welcomed && !actionsPending && !deferred) queue(fleet::LOG, reinterpret_cast<const uint8_t *>(s), strlen(s)); }
+fleet_radio::Status fleetRadioSettings() { return radioStatus; }
 void fleetSendImu(uint32_t seq, const float q[4], const float gyro[3], const float accel[3], uint8_t accuracy) {
   if (!guard.welcomed || actionsPending || deferred || !(extraCaps & fleet::IMU_SENSOR)) return;
   uint8_t p[45];

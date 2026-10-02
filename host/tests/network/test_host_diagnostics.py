@@ -408,6 +408,7 @@ def native_seam(tmp_path_factory):
              'esp_system.h': '#pragma once\nenum esp_reset_reason_t { ESP_RST_UNKNOWN, ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_DEEPSLEEP, ESP_RST_BROWNOUT, ESP_RST_SDIO };\ninline esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }\n',
              'freertos/FreeRTOS.h': '#pragma once\ninline bool xPortInIsrContext() { return false; }\n',
              'protocol/session.h': (HOST / 'tests/foundation/native_network_policy.h').read_text().replace('REAL_SESSION_HEADER', str(ROOT / 'include/protocol/session.h'))}
+    files['esp_wifi.h'] = sdk.ESP_WIFI
     for name, contents in files.items():
         path = build / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text(contents)
     harness = build / 'seam.cpp'

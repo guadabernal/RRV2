@@ -82,7 +82,7 @@ bool emit(const Event &input) {
   if (!boot || xPortInIsrContext() || nextId == UINT64_MAX) return false;
   protocol::Event check = {input.identity, 1, input.occurred_us, input.received_ns, input.utc_ns,
     input.category, input.reason, input.source, input.reset_reason, input.sdk_code, input.metrics, input.metric_count};
-  if (!protocol::valid(check) || input.detail > Detail::radio_cancel_failed ||
+  if (!protocol::valid(check) || input.detail > Detail::radio_scan_fallback ||
       (input.identity.kind == protocol::IdentityKind::boot ? input.identity.boot.boot_id : input.identity.connected.boot_id) != boot) return false;
   ++nextId;
   if (!limit) { increment(health.event_evictions); return false; }

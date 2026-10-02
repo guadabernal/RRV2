@@ -175,3 +175,7 @@ Rebased on main ef58c9f after accepted M17/M18. Inspected card-only conflict pre
 ## REQ-T10a-3 accepted provider resolution
 
 Resolved by accepted M19 merge c468a542a692303afe306b204c4032a005741e3e; independent3028/all12/ownership12 pass. The exact shared ownership fixture now recognizes only approved serialized api/client.py and diagnostics.py exceptions. Radio implementation is unchanged. Root will rebase this quiescent retained branch and run the complete corrected gate plus actual Plus1/CAM2; first failed report remains T10a-failed-1.json. No acceptance claim until that correction passes.
+
+## Corrected independent gate resumption
+
+Root inspected three card-only conflicts during rebase on main1400b6c; all thirteen non-card submitted files byte-identical to b3718ca. Complete author/failed-gate history and accepted M19 REQ3 resolution retained. Provider accepted c468a542a692303afe306b204c4032a005741e3e. No radio changes. Root now repeats exact fullhost/all12/ownership plus actual Plus1/CAM2; this is the one corrected submission, not waiver of failed first gate. Author remains quiescent, task clean after this notes-only commit.

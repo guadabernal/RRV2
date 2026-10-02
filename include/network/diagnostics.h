@@ -9,7 +9,10 @@ enum class Detail : uint8_t {
   ip_acquired, ip_lost, tcp_connected, socket_error, connect_error,
   receive_error, send_error, peer_closed, disconnected, connect_timeout, welcome_timeout, send_stall,
   connect_attempt, authentication_rejected, framing_rejected, policy_rejected, queue_drop,
-  ingress_overflow, peer_timeout, radio_timeout, radio_cancel_failed
+  ingress_overflow, peer_timeout, radio_timeout, radio_cancel_failed,
+  radio_configuration_rejected, radio_address_failed, radio_begin_failed,
+  radio_ps_failed, radio_bandwidth_failed, radio_power_failed,
+  radio_readback_failed, radio_verified, radio_scan_fallback
 };
 struct Event {
   protocol::IdentityValue identity;
