@@ -8,7 +8,7 @@ Read AGENTS.md, this roadmap, and your assigned card at the start of every sessi
 
 Only T21d M20 → T11c → T18a → T18b and demonstrated necessary contract merges remain authorized. M20 is accepted. Do not start new mapping, navigation, coordination or validation cards, or later client migrations. The19 unfinished cards outside this path are **deferred**, not failed or complete. T13b is paused at clean committed request-only checkpoint591906e; retain its worktree/branch and lease. Earlier release waves below describe the full future plan, not current authorization.
 
-After T18b is merged, run the full host suite and all12 firmware environments once on the merged state, write HANDOFF-TO-USER.md covering changes, per-robot flash targets, Wi-Fi/camera checks and actual teleop commands, then stop. Physical validation remains pending. The headless launcher currently has no v2 CLI switch; existing contracts card T21d M21 may supply that minimal teleop prerequisite only. Replay/mapping M21 was never assigned and is deferred.
+After T18b is merged, run the full host suite and all12 firmware environments once on the merged state, write HANDOFF-TO-USER.md covering changes, per-robot flash targets, Wi-Fi/camera checks and actual teleop commands, then stop. Physical validation remains pending. Accepted T21d M21 supplies the explicit headless v2 CLI switch; M22 corrects the demonstrated local-grid traversal omission needed by safety and teleop. Replay/mapping M21 was never assigned and is deferred.
 
 ## Phase 0: serial foundation, one designated agent
 
