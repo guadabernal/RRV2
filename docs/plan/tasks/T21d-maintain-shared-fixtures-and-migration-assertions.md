@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: in-progress | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1219,3 +1219,69 @@ readiness is not motion authorization; no native opt-in claim for host-only work
 Branch state: task/T21d, resumed76b35411f949c3b07ec21c7f1dead38fa87fcc18;
 base47c0f1205d165a38ee8e1a24441926bf5e4b1c1d. Ten exact provider/fixture paths plus
 own notes, no outstanding outside request; final source-freeze commit follows.
+
+### M19 final review handoff
+
+Done: Complete bounded optional ClientReads/RobotSummary provider, public retained
+host epoch inventory, actual runtime/service binding and exact contracts. Discovery
+uses public current/negotiated identity and nonreused connection generation;
+committed full Revision requires matching active publication and public control
+transaction proof. Candidate/staged/rejected/reset-invalidated states remain
+unknown. Bootstrap readiness is separate from sensor/navigation/motion authority.
+All values are bounded/detached/immutable; retained diagnostic handles preserve
+historical provenance/loss and never alias successors. Runtime closure and partial
+startup cleanup close captured reads. Old four/five positional RuntimePorts remain
+compatible. No endpoint/native/control behavior or new lifecycle was implemented.
+
+Approved exact lifecycle sixth-field/type and ownership characterization migrations
+are complete. REQ-T21d-M19-1 and metadata exception resolved on main
+47c0f1205d165a38ee8e1a24441926bf5e4b1c1d. Sixty-eight synthetic boundary cases
+preserve wrong-lane/task/path/directory/shim and serialization rejection. Original
+lifecycle/start/reverse-close/drain/motion/subscription assertions remain intact.
+No outstanding requests or acceptance blocker.
+
+Final evidence on frozen source6c14537acb355cd4be246f394566b77d154917fe:
+- `UV_PROJECT_ENVIRONMENT=host/.venv /Users/gbernal/.local/bin/uv sync --locked --python 3.12 --all-groups`:
+  own Python3.12.13 environment with declared locked groups and project installed;
+  Node26.5.0. No other worktree environment reused.
+- `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`:
+  **3028 passed,16 warnings,442.95s**, exit0; `/tmp/T21d-M19-final-pytest.log`.
+- Focused boundary/lifecycle/new provider: **231 passed,2.70s**;
+  `/tmp/T21d-M19-final-focused.log`. New actual provider11 cases include loopback
+  legacy→confirmed-v2, same-wire-ID reconnect/generation, capacities4/8/16,
+  commit/reject/preflight/reset proof, detached values, retained epochs/eviction/
+  replay/loss/invalid inputs, partial startup and shutdown.
+- All12 `host/.venv/bin/pio run -e <env>` passed on final source: rrv2,
+  rrv2_wt901, rrv2_cam, rrv2_cam_nocam, rrv2_ota, rrv2_wt901_ota, rrv2_cam_ota,
+  rrv2_cam_nocam_ota, bringup, conntest, tofinit, camtest. Per-environment logs
+  `/tmp/T21d-M19-final-build-<env>.log`; cached builds0.684–1.480s. Confirmed private
+  include/robot_local.h absent, used documented non-operational dummy flags only.
+  No new native opt-in claim for this host-only provider.
+- Coordination unittest discovery: **30 passed,21.444s**;
+  `/tmp/T21d-M19-final-coordination.log`. Ownership **12 paths passed** against
+  authoritative main; `/tmp/T21d-M19-final-ownership.log`. `git diff --check` clean.
+- Task-local plan validation still reports `Done task has unfinished dependency:
+  T05a`, because the supplemental T21d card is active/review while historical
+  downstream cards are done. It is not claimed passed; integrator validates its
+  synchronized main. `/tmp/T21d-M19-final-plan.log`.
+
+Next: Integrator mirror/rebase preserving submitted source, independently run full
+host/all12/ownership and review, then accept/merge and release contracts lease.
+T18a endpoint/authentication and queued T11c/replay providers remain separate
+existing tasks; M19 has no further author implementation planned.
+
+Gotchas: The earlier `/tmp/T21d-M19-full-pytest.log` remains interrupted historical
+proof (exit143), not a passed run. Its exact pinned-field failure was reproduced
+and corrected only after the main scope grant; no assertion or gate was waived.
+Numeric diagnostic history never supplies boot/acquisition/readiness proof. No
+hardware was operated, no credential/private header copied, and no physical
+outcome or external endpoint success is claimed.
+
+Branch state: task/T21d, base47c0f1205d165a38ee8e1a24441926bf5e4b1c1d,
+resumption76b35411f949c3b07ec21c7f1dead38fa87fcc18, last implementation/source-freeze
+6c14537acb355cd4be246f394566b77d154917fe. This final handoff/inbox commit changes
+notes only after all gates. All author sessions exited (full75557, builds23179,
+coordination57950); process check found no author pytest/PIO still touching this
+tree. Intended twelve changed paths are committed, no dirty/untracked task files.
+After final clean/ownership verification, author reports REVIEW and QUIESCENT;
+no further commands/edits/amends until explicit integrator reassignment.
