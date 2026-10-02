@@ -361,3 +361,12 @@ reliance. The fixed expansion, tiny common scaling and contracted/noncontracted
 oracle proof remain. Initial final-host run was intentionally stopped54%/exit143
 when target inspection exposed this portability issue; its all14 build success
 is historical, not final acceptance. Final evidence must use corrected source.
+
+
+M22 final evidence: corrected source76a729194d06acaf9a2c367ad4db109bb1b84188
+passed fullhost3290/16warnings/512.66s, all12+actualPlus1/CAM2, coordination32,
+ownership6. Actual target object symbols/relocations remove fma/allocator reliance;
+trace272/crossing240/index128/product128/sum64-byte own frames and unchanged RAM
+are recorded separately from unmeasured callchain/physical high-water/timing.
+Default flash growth2180B on each target is explicit. No physical evidence or
+consumer cold-start permission follows from this numerical/fixture correction.

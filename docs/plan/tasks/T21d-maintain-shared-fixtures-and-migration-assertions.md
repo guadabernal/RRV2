@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: in-progress | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1591,3 +1591,68 @@ binary64 rounding; no external fma or extended precision. Corrected focused
 stopped at54%/exit143 (`/tmp/T21d-M22-full-pytest.log`) after target inspection;
 all12/+2/coord32 on that source are superseded evidence. No submitted gate quota
 consumed; final full/build/resource checks will rerun on corrected freeze.
+
+
+### M22 final author review handoff
+
+Done: Exact six-path acceptance completed. Continuous boundary traversal preserves
+positive intervals, directional half-open starts/corners, endpoint occupancy once,
+clipping, saturation,512-step limit and existing batch/provenance/reset behavior.
+No thickening, footprint clearing, storage/allocation, projection or owner lifecycle
+change. Actual-header absent/0 preserves historical pre-grid successful motion;
+literal1 independently requires rejected nonzero request and zero PWM, then all
+original real grid assertions. Malformed/partial selector tests fail closed. No
+unfinished T11c source imported and no outstanding outside request.
+
+Done: Corrected final source **76a729194d06acaf9a2c367ad4db109bb1b84188**.
+Focused250 passed34.41s (`/tmp/T21d-M22-dekker-focused.log`), including independent
+rational per-cell geometry, near/exact corners, tiny/reversed/far-clipped/max256
+rays and host FMA contraction off/fast. Exact full command
+`PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings host/tests`
+passed **3290 tests,16 warnings,512.66s**, exit0,
+`/tmp/T21d-M22-corrected-pytest.log`. Fresh own locked Python3.12 project/all-groups
+uv environment installed; no external environment mutation. Prior draft failures
+and intentionally interrupted target-audit run remain documented above, never
+replaced with a completed-pass claim.
+
+Done: All12 prescribed non-operational builds pass on final source, logs
+`/tmp/T21d-M22-corrected-build-<env>.log` (rrv2,rrv2_wt901,rrv2_cam,rrv2_cam_nocam,
+four OTA variants,bringup,conntest,tofinit,camtest). Private header absent confirmed
+without reading/copying; only AGENTS dummy flags plus -fstack-usage, no upload.
+Actual **Plus mode1 passed7.719s**, `/tmp/T21d-M22-corrected-plus-mode1.log`;
+**CAM mode2 passed7.944s**, `/tmp/T21d-M22-corrected-cam-mode2.log`.
+Coordination **32 passed34.499s**, `/tmp/T21d-M22-corrected-coordination.log`;
+ownership6, `/tmp/T21d-M22-corrected-ownership.log`; diff clean. Local plan validator
+reports the known supplemental-status T05a dependency mismatch (original
+`/tmp/T21d-M22-plan.log`); integrator validates synchronized canonical metadata.
+
+Done: Actual Plus/CAM target proof is retained in
+`/tmp/T21d-M22-corrected-{plus,cam}-{stack,symbols,object,disassembly}.log`.
+Both local_grid objects have **no fma or allocator dependency**. Explicit Dekker
+split products preserve binary64 residuals without the target's nonfused libc
+wrapper. Identical own frames on both targets: trace272B, crossing240B,
+entry-index128B, split-product128B, expansion-sum64B; nested source path832B
+excludes callers/library routines and is not a stack high-water claim. Expansion
+12 doubles96B plus6-coordinate48B scratch are automatic, not added persistent
+state. Entry searches <=9 comparisons each, traversals <=512 iterations, expansions
+<=12 terms; no geometric epsilon or extended precision. Numeric supplied-ray
+membership does not imply physical sub-ulp precision or measured execution time.
+Default images retain RAM195992B Plus/195704B CAM, unchanged from M21; flash
+1003077B/1081013B, +2180B each versus retained M21 default build logs. Final opt-in
+images use RAM203080B/202792B and flash1003821B/1081737B. Existing storage/resource
+bounds remain unchanged; physical timing/stack/calibration remain pending.
+
+Next: Integrator mirror/rebase/independent full/all12/+2 gate and merge, resolving
+REQ-T11c-4/-5 with accepted SHA. Then T11c proves actual checked-in cold geometry
+through real sensor/grid/safety admission; continue only authorized teleop path.
+Gotchas: Synthetic compatibility branches and arithmetic tests never authorize
+motion. Target fma portability correction is necessary and its superseded source
+build evidence is not final proof. Root reviewed corrected source without a
+remaining blocker; native sensor/control algorithms and paused mapping/replay
+work remain untouched.
+Branch state: **task/T21d**, base **f6e15f9d5aeda77533b991b8e945222060f0a4eb**,
+startupbaf3a8d, last implementation **76a729194d06acaf9a2c367ad4db109bb1b84188**.
+Final handoff commit follows. Intended six paths committed/clean, all author gate
+sessions collected/exited and no test/build processes remain. Status **REVIEW**;
+author **QUIESCENT** after final verification/report, then no further commands,
+edits or amendments until explicitly reassigned.
