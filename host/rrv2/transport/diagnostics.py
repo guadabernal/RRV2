@@ -217,6 +217,12 @@ class Diagnostics:
         self._charge(size)
         return True
 
+    def host_epochs(self):
+        """Bounded retained handles in generation order; no live-state references."""
+        if self._closed:
+            return Error(Code.CLOSED)
+        return Ok(tuple(sorted(self._states, key=lambda epoch: epoch.generation)))
+
     def usage(self):
         return Usage(self._items, self._bytes, self._evicted, self._correlation_lost, self._write_lost)
 

@@ -203,7 +203,9 @@ def install_factories(monkeypatch, trace, fail=None, close_fail=None):
     for name, module in [('nav', navigation), ('cam', camera), ('api', api)]:
         def factory(port, name=name):
             assert isinstance(port, RuntimePorts)
-            assert set(port.__dataclass_fields__) == {'client', 'config', 'command', 'subscribe', 'map_query'}
+            assert set(port.__dataclass_fields__) == {'client', 'config', 'command', 'subscribe', 'map_query', 'reads'}
+            from rrv2.api.client import ClientReads
+            assert type(port.reads) is ClientReads
             from rrv2.protocol.map_query import MapQueryPort
             assert type(port.map_query) is MapQueryPort
             ports.append(port)

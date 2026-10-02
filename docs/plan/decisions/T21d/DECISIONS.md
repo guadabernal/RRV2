@@ -191,3 +191,57 @@ Development tests: legacy60passed; initial new65passed2failed were test partial-
 ### M18 final author evidence
 
 Frozen8c5160551e6bd5921733af44a94ddadfa4d0d0c9 independently passes final82provider/expanded271focused, exact2949host/16warnings472.02s, all12 in84.682s, actualPlus1 7.889s/CAM2 7.995s, coordination30 and ownership12/diff. Production local marker remains absent; synthetic owner success is callback routing only. Actual consumer must verify safe stopped startup and on retirement revoke grants/abort session-scoped config/pending remote work before validOK. Duplicate/late binding latches unavailable, explicit no-transport bound STOP stops, absent stop order preserved. Final logs /tmp/T21d-M18-*; earlier development fixture failures/corrections remain recorded. Review handoff is committed before explicit no-command quiescence; independent root acceptance still required.
+
+## M19 — optional persistent-client reads
+
+Q018 is implemented as a trailing optional frozen RuntimePorts.reads adapter,
+not another service lifecycle or endpoint. Discovery uses public actual transport
+queries; unconfirmed/unavailable identity is explicit None and legacy boot stays
+unknown. Complete committed Revision requires published active ConfigSnapshot
+agreement with public control.configurations.status; its existing lazy expiry
+classification does not send/arm/renew. This avoids a second runtime activation
+cache and preserves reset/invalidation semantics. Published configuration state,
+link facts and control readiness are separate from motion permission.
+
+Diagnostics adds only bounded public retained host_epochs enumeration. The read
+adapter validates opaque handle/cursor types and limits before existing numeric
+snapshot/replay/usage reads; epochs never alias by robot key and CLOSED guards
+cover shutdown/partial start. Names are credential-redacted and capped128 UTF-8
+bytes; no candidate/profile/socket/Session/raw LOG is returned. Actual loopback
+and actual configuration-transaction tests distinguish these provider guarantees
+from future T18a endpoint/authentication implementation.
+
+### M19 compatibility request checkpoint
+
+The existing shared lifecycle factory pins all five RuntimePorts dataclass fields,
+so the required optional sixth read port needs an exact assertion migration under
+REQ-T21d-M19-1. Its held recorder drain turns the startup assertion into a wait;
+bounded direct-factory reproduction proves the field mismatch without changing
+lifecycle behavior. Full author gate was deliberately interrupted (exit143), not
+passed. Keep exact factory fields plus strict ClientReads type and all original
+ordering/assertions; no production rollback, broad fixture relaxation or extra
+card. Await integrator amendment before touching that historical shared path.
+
+### M19 characterization request resolved
+
+Main47c0f1205d165a38ee8e1a24441926bf5e4b1c1d grants the exact sixth-field/type
+fixture update and only T21d/contracts api/client.py + transport/diagnostics.py
+ownership exceptions. The checker requires unique completed network predecessor
+T09b and the unique accepted API descendant chain T18a→T11c→T13a→T12b→T21d.
+Sixty-eight synthetic cases preserve rejection of wrong task/lane/native-owner
+lane, arbitrary file/directory/shim/extra grants and each invalid chain edge.
+All original lifecycle/drain/motion assertions remain unchanged. Focused boundary,
+lifecycle and provider checks231 passed2.70s before final full rerun; no product
+change, native scope or relaxed timing was necessary.
+
+### M19 final author acceptance evidence
+
+Frozen source6c14537acb355cd4be246f394566b77d154917fe independently passes author
+3028host tests/16warnings442.95s, all12 default non-operational firmware builds,
+231focused/30coordination and ownership12. The initial interrupted fixture run is
+retained as historical evidence, superseded only by the complete final run after
+main47c0f12's exact compatibility grant. No native opt-in/endpoint/physical claim.
+The only local validator mismatch is the documented historical done-dependency
+versus supplemental-review status; integrator validates synchronized metadata.
+No further provider scope or outside request remains. Final review handoff is
+committed before explicit author quiescence; subsequent amendments are integrator-owned.

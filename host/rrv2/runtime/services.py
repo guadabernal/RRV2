@@ -160,14 +160,14 @@ class Services:
         except (ValueError, TypeError, RecursionError, OverflowError):
             return Error(Code.INVALID)
 
-    async def start(self, client, config, command, map_query=None):
+    async def start(self, client, config, command, map_query=None, reads=None):
         from rrv2.navigation import service as navigation
         from rrv2.camera import service as camera
         from rrv2.api import service as api
         for owner in (navigation, camera, api):
             ports = RuntimePorts(client, config, command,
                                  lambda topics, callback, owner=owner: self.subscribe(owner, topics, callback),
-                                 map_query)
+                                 map_query, reads)
             service = owner.create_runtime_service(ports)
             if owner is navigation:
                 self._navigation = service

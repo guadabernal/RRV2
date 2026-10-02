@@ -48,7 +48,7 @@ class ClientAPI:
 # Optional owner services use these immutable in-process ports, never a Session.
 from typing import Awaitable, Protocol
 from rrv2.config.snapshot import ConfigSnapshot
-from rrv2.protocol.types import ReadOnlyJSON, Result, freeze_json, uint
+from rrv2.protocol.types import Identity, LegacyIdentity, Revision, ReadOnlyJSON, Result, freeze_json, uint
 from rrv2.protocol.map_query import MapQueryPort
 
 SERVICE_TOPICS = frozenset(('registry', 'state', 'imu', 'tof', 'health', 'map_revision', 'config', 'reset'))
@@ -73,13 +73,42 @@ class ServiceEvent:
         object.__setattr__(self, 'data', envelope['data'])
 
 
+@dataclass(frozen=True, slots=True)
+class RobotSummary:
+    """Detached owner-loop facts, never motion permission or a live session handle."""
+    robot_id: int
+    name: str
+    identity: Identity | LegacyIdentity | None
+    generation: int | None
+    connected: bool
+    ready: bool
+    revision: Revision | None
+    capabilities: int
+    configuration: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClientReads:
+    """Optional synchronous owner-loop reads; every call returns a Result.
+
+    Inventory <=16; replay <=128 numeric events. Epochs are opaque historical
+    handles, never robot-key aliases. Calls remain CLOSED after service shutdown.
+    """
+    list_robots: Callable
+    diagnostic_epochs: Callable
+    diagnostic_snapshot: Callable
+    diagnostic_replay: Callable
+    diagnostic_usage: Callable
+
+
 @dataclass(frozen=True)
 class RuntimePorts:
     client: ClientAPI
     config: Callable[[str], ConfigSnapshot | None]
     command: Callable[..., Awaitable[Result]]
     subscribe: Callable[[tuple[str, ...], Callable[[ServiceEvent], None]], Callable[[], None]]
-    map_query: MapQueryPort | None = None  # four-argument legacy construction remains valid
+    map_query: MapQueryPort | None = None  # four/five-argument construction remains valid
+    reads: ClientReads | None = None
 
 
 class RuntimeService(Protocol):

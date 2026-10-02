@@ -35,6 +35,8 @@ from rrv2.navigation import Waypoint, guide, wheel_speeds
 from rrv2.storage.recorder import Recorder
 from rrv2.runtime.session import Session
 from rrv2.runtime.services import Services, redact, consumer_bytes
+from rrv2.api.client import ClientReads, RobotSummary
+from rrv2.transport.diagnostics import HostEpoch
 from rrv2.runtime.map_queries import bind_queries
 from rrv2.mapping.query import MapInput
 from rrv2.mapping.state import MappingWork
@@ -152,7 +154,8 @@ class FleetServer:
             # Legacy embedded GUI commands are not authority ports for new services.
             client = replace(client, **{name: self.control.service_command for name in
                 ('explore', 'stop', 'reset_map', 'reset_maps', 'forward', 'waypoint', 'sensors')})
-            await self._services.start(client, self._config_for, self.control.service_command, self._map_queries)
+            await self._services.start(client, self._config_for, self.control.service_command, self._map_queries,
+                                       self._client_read_ports())
         except BaseException:
             try:
                 await self.close()
@@ -164,6 +167,62 @@ class FleetServer:
                 except BaseException:
                     self.events.append('service cleanup failed')
             raise
+
+    def _client_read_ports(self):
+        # Bound to this runtime, not a key that can resolve to another runtime.
+        return ClientReads(self._robot_summaries,
+            lambda: self._diagnostic_read('epochs'),
+            lambda epoch: self._diagnostic_read('snapshot', epoch),
+            lambda epoch, after_id, limit: self._diagnostic_read('replay', epoch, after_id, limit),
+            lambda: self._diagnostic_read('usage'))
+
+    def _diagnostic_read(self, operation, epoch=None, after_id=None, limit=None):
+        if self.closing or self._services._closed:
+            return Error(Code.CLOSED)
+        owner = self.transport.diagnostics
+        if operation == 'epochs':
+            return owner.host_epochs()
+        if operation == 'usage':
+            return Ok(owner.usage())
+        if type(epoch) is not HostEpoch:
+            return Error(Code.INVALID)
+        if operation == 'snapshot':
+            return owner.host_snapshot(epoch)
+        if (type(after_id) is not int or not 0 <= after_id < 2**64
+                or type(limit) is not int or not 0 <= limit <= 128):
+            return Error(Code.INVALID)
+        return owner.host_replay(epoch, after_id, limit)
+
+    def _robot_summaries(self):
+        if self.closing or self._services._closed:
+            return Error(Code.CLOSED)
+        if len(self.sessions) > 16:
+            return Error(Code.FULL)
+        values = []
+        for key, session in sorted(self.sessions.items()):
+            generation = self.transport.connection_generation(session)
+            generation = generation.value if type(generation) is Ok else None
+            identity = self.transport.negotiated_identity(session)
+            connected = (session.connected and generation is not None
+                         and not session.writer.is_closing())
+            if identity is None and connected:
+                legacy = LegacyIdentity(session.robot_id, session.session_id)
+                # A negotiating v2 binding is not confirmed identity evidence.
+                if self.transport.current(session, legacy):
+                    identity = legacy
+            snapshot = session.config_snapshot
+            configuration = snapshot.readiness if snapshot is not None else 'unconfigured'
+            revision = None
+            if type(identity) is Identity and snapshot is not None and configuration == 'active':
+                proof = self.control.configurations.status(identity)
+                if type(proof) is Ok and proof.value == snapshot:
+                    revision = snapshot.revision
+            name = redact(session.profile.name, self.token.decode('ascii'))
+            name = name.encode('utf-8', errors='replace')[:128].decode('utf-8', errors='ignore')
+            values.append(RobotSummary(session.robot_id, name, identity, generation,
+                bool(connected), bool(connected and self._control_handle(session).ready),
+                revision, session.capabilities, configuration))
+        return Ok(tuple(values))
 
     def _map_query_inventory(self):
         if self.closing or self._services._closed:

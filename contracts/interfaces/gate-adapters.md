@@ -399,3 +399,24 @@ committed-revision query and its synchronization remain unchanged; readPolicyCon
 is still loop-only. The radio value denotes requested configuration only, not an
 SDK operation, driver readback, association, physical power or calibration proof.
 No wire/schema change, timer expansion or radio application occurs in this provider.
+
+### Persistent-client read binding
+
+`RuntimePorts(..., map_query=None, reads:ClientReads|None=None)` and
+`Services.start(client, config, command, map_query=None, reads=None)` preserve
+existing positional construction/start calls. Runtime supplies the optional
+frozen read port to navigation/camera/API factories through their existing
+start/reverse-close lifecycle; no new factory, process or subscription is
+created. The exact synchronous methods/results are in `clients.md`. Factories
+may ignore an absent read port. Captured ports return CLOSED from shutdown
+start, including during reverse-close or partial-start cleanup.
+
+The runtime adapter uses public `connection_generation`, `negotiated_identity`,
+`current`, control configuration `status`, and diagnostic read methods. It does
+not inspect policy bindings/diagnostic `_states` or derive boot/active revision
+from admission events or candidates. Reading status retains that owner's lazy
+transaction timeout behavior, with no authority renewal or command emission.
+Historical diagnostic handles never resolve by current robot key. Discovery
+returns detached values, so later replacement/reset cannot mutate a prior
+result. Reads are bounded synchronous owner-loop work, not slow-consumer work
+queues or external authenticated endpoints.

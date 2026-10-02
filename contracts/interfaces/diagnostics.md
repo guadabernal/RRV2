@@ -209,3 +209,28 @@ T06b tests this with deterministic clocks, reset/reconnect fencing, bounded
 retention loss and a stalled fake writer while retaining the complete policy
 suite. Host-interface investigation procedures remain read-only; this contract
 does not authorize router/interface reconfiguration or active traffic experiments.
+
+### Retained host epoch inventory for persistent clients
+
+`Diagnostics.host_epochs() -> Result[tuple[HostEpoch,...]]` exposes at most16
+retained immutable epoch handles ordered by diagnostics generation. It allocates
+only that bounded tuple, starts no probe, and returns CLOSED after owner close.
+Connected epochs cannot be silently replaced to make inventory room; existing
+admission FULL and oldest-disconnected eviction rules remain unchanged. Inventory
+does not imply any epoch is connected/current, and is independent of runtime
+connection-generation identity. Repeated wire IDs still have distinct retained
+HostEpoch generations. Eviction remains observable through Usage and old-handle
+STALE, not an empty replay or cursor reassignment.
+
+The optional `ClientReads` adapter exposes this inventory plus existing
+`host_snapshot`, `host_replay`, and `usage` under runtime CLOSED guards. Snapshot
+and replay require an exact HostEpoch type; invalid types are INVALID. Replay
+accepts exact U64 cursor and integer limit0–128 only (booleans excluded), returning
+at most128 events, each with at most16 numeric metric pairs. Existing conservative
+4096-byte event accounting, fixed health/usage fields, retention item/byte limits
+and explicit Loss remain authoritative; no raw LOG/text/credentials enter these
+values. No client-selected arbitrary field/object filter or mutable owner view
+is provided. Event IDs, original HostMonoNs receipt observations and measurement
+epochs retain their meanings; these reads cannot establish device boot/acquisition
+time, localization continuity or live readiness. Old exact handles keep their
+historical data until eviction/close; they never alias a successor's cursor.

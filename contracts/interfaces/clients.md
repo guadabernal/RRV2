@@ -55,3 +55,66 @@ Numeric map queries serve planning; cached images serve display. T18a must freez
 its external API serialization/authentication in owned docs/tests before replacing
 embedded clients; the signatures here are the in-process service boundary, not a
 new fleet wire protocol or promise of current network endpoints.
+
+## Optional persistent-client reads (Q018 provider)
+
+`RuntimePorts.reads: ClientReads | None = None` is an additive sixth field;
+existing four/five positional constructors and absent optional owners remain
+valid. Runtime binds one frozen read adapter through the existing service
+lifecycle. It is an in-process owner-event-loop interface, not an endpoint or
+credential/admission mechanism. All five methods are synchronous and return
+`Ok(value) | Error(code)`:
+
+- `list_robots() -> Result[tuple[RobotSummary,...]]`, at most the admitted fleet
+  capacity (1–16), ordered by robot key. A result is a detached immutable value,
+  not an identity-specific future lookup or mutable registry view.
+- `diagnostic_epochs() -> Result[tuple[HostEpoch,...]]`, at most16, oldest generation
+  first. These generations are diagnostics-owned, distinct from connection generations.
+- `diagnostic_snapshot(epoch:HostEpoch) -> Result[HostHealth]`.
+- `diagnostic_replay(epoch:HostEpoch, after_id:U64, limit:int) ->
+  Result[tuple[tuple[HostEvent,...], Loss|None]]`; limit is exactly an integer0–128,
+  boolean/negative/oversized arguments are INVALID, and zero returns no events.
+- `diagnostic_usage() -> Result[Usage]` reports current bounded owner accounting,
+  including eviction/correlation/write-observation loss.
+
+The actual frozen `rrv2.api.client.RobotSummary` contains `robot_id:U64`,
+`name:str` (redacted, at most128 UTF-8 bytes), `identity:Identity|LegacyIdentity|None`,
+`generation:U64|None`, `connected:bool`, `ready:bool`, `revision:Revision|None`,
+`capabilities:U64`, and `configuration:str` (the published snapshot readiness,
+otherwise `unconfigured`). These extend the endpoint summary above with explicit
+unknown identity and connection/configuration facts. No profile, URL, socket,
+Session, candidate document, raw LOG, credential or map object is exposed.
+
+`Identity` requires public transport confirmation on the current connection;
+initial legacy admission uses public `current(..., LegacyIdentity)` evidence.
+During unconfirmed upgrade, identity can be None; legacy never invents a boot.
+Generation comes from the public current-object connection query, never a
+session ID; it does not prove authentication/liveness/authority. Disconnected or
+unbound sessions expose unknown identity/revision; generation may remain known
+only while transport retains current-object proof. Retained diagnostic epochs
+are the independent historical record, not a fallback live identity source.
+`connected` also requires an open current writer; `ready` reflects the actual
+control handle's existing bootstrap readiness and deferred-readiness gate. It is
+not sensor freshness, navigation readiness, a safety grant or motion authorization.
+Neither link nor bootstrap readiness is permission to move.
+
+`configuration='active'` alone does not prove a committed Revision. Revision is
+returned only with confirmed current identity and exact agreement between the
+published active snapshot and the control owner's public transaction status.
+That status requires durable RESULT, matching raw STATE and successful
+publication. Staged/validated/rejected/failed/ambiguous/reset-invalidated proofs
+remain None; the complete hash/config epoch/calibration revision is preserved
+when known. Status reads can perform the existing lazy timeout classification;
+they never send commands, arm, renew or publish configuration. A later pending
+transaction may make the revision unknown rather than guessing the prior device
+state. Discovery does not depend on diagnostics capacity or availability.
+
+All reads return CLOSED once runtime shutdown starts or service cleanup closes,
+including ports retained after partial startup failure. Epoch arguments are
+exact immutable opaque values, not robot-key aliases: an old handle cannot read
+its successor even with repeated robot/boot/session wire IDs. Invalid handle
+types return INVALID; evicted/unknown handles retain diagnostics STALE/NOT_READY
+semantics. Replay preserves original epoch/time/event IDs and explicit loss.
+Consumers must invoke these on the runtime loop; there is no thread-safety or
+CPU/disk isolation claim. T18a still owns authenticated serialization, endpoint
+bounds and its independent lifecycle/client admission tests.
