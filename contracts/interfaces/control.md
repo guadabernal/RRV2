@@ -146,3 +146,50 @@ not a guarantee that configuration remains active after return, a motion grant,
 or physical calibration evidence. Callers still require their own coherent
 observation, reset, boot, age and capacity checks. Contention is unavailable proof,
 not permission to return stale ready state.
+
+
+### Optional native local composition (T21d M18 / Q017)
+
+Only an implemented control owner may declare literal integer
+`RRV2_CONTROL_LOCAL_API 1` in `control/service.h`; absent or literal0 keeps
+existing app behavior and references no new control symbols. All other tokens,
+including expressions, bools, suffixes and empty declarations, fail compilation.
+The declaration supplies exactly these loop-owned public functions:
+`protocol::Result control::startLocal()`, `void control::serviceLocal()`,
+`protocol::Result control::transportRetired()`. M18 does not declare the marker
+or implement control behavior. T11c owns those implementations and real safety.
+
+App binds USB and retirement ports once at startup. Only after both bindings
+return valid OK may its USB wrapper invoke startLocal or its loop call
+serviceLocal, once after estimation::service and before navigation::service.
+No setup, periodic call, reconnect or configuration activation invokes start.
+Both callbacks are synchronous, bounded, nonreentrant, allocation-free and
+must not wait for a driver, network, storage or another task. The periodic app
+call is not the independent motor watchdog and cannot replace it.
+
+`usb::bindLocalControl(protocol::Result (*)())->protocol::Result` takes an
+application-lifetime function before the first poll. Invalid, duplicate or late
+binding latches unavailable for the boot, including a previously bound function;
+there is no rebinding, retained asynchronous completion, or direct motor fallback.
+Explicit `LOCAL START` returns the actual owner's Result code (redacted detail
+is not sent or retained). Valid OK means the owner verified stopped/current
+configuration, fresh safety and explicit local authority and accepted that
+operator start. A synthetic test returning OK proves only callback routing.
+Errors must leave no accepted start; adapter errors also stop conservatively.
+Malformed Results or reentrant polling latch unavailable and stop. App partial
+binding failure cannot leave another previously bound start callable active.
+
+`LOCAL STOP` always calls the existing control stop and fleet session-stop,
+even with no owner, invalid configuration, no host or OTA active. It has no
+optional-owner veto. Existing MOT STOP, watchdog, OTA, authenticated STOP and
+protocol/authentication/framing hard stops remain independent. Ordinary sensor
+`START`/`STOP` retains its existing sensor-stream meaning. No physical stopping,
+cliff response, drive safety or disconnected continuation is established by this
+composition provider; T11c and physical qualification own that evidence.
+
+A successful transportRetired must also preserve the session cleanup formerly
+performed by unconditional stopAllMotors/configurationStop: abort session-scoped
+configuration staging and pending remote operations as well as revoking remote
+grants, without stopping an independently authorized safe local mode. Returning
+OK without that cleanup violates the owner contract. T11c must prove these actual
+consumer effects; provider synthetic callbacks prove routing and retirement only.

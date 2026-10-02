@@ -176,6 +176,11 @@ void begin() { events.push_back("navigation-begin"); }
 void service() { events.push_back("navigation-service"); }
 }
 namespace control {
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1 && !defined(RRV2_LOCAL_CUSTOM_OWNER)
+protocol::Result startLocal() { return {protocol::Code::unsupported}; }
+void serviceLocal() { events.push_back("local-service"); }
+protocol::Result transportRetired() { return {protocol::Code::unsupported}; }
+#endif
 void bindFeatureEmitter(FeatureEmitter emit) { assert(emit == fleetEmitFeature); }
 protocol::Result dispatchFeature(const protocol::FeatureRequest &, protocol::FeatureReplyBuffer &) { return {protocol::Code::unsupported}; }
 bool readRevision(protocol::Revision &out) { out.config_epoch = 42; return true; }
@@ -218,6 +223,11 @@ void fleetBegin(void (*drive)(int,int,uint16_t), void (*stop)(),
  protocol::SampleStamp stamp = {}; assert(hooks.sample_stamp(7, 0, 987, stamp) && stamp.acquisition_id == 876);
  fleetBegin(drive, stop, driveSpeed, configure);
 }
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1 && !defined(RRV2_LOCAL_CUSTOM_OWNER)
+protocol::Result fleetBindTransportRetirement(protocol::Result (*callback)()) {
+ assert(callback==control::transportRetired);return {protocol::Code::ok};
+}
+#endif
 protocol::Submit fleetEmitFeature(const protocol::FeatureEvent &) { return {false, 0, 0, {}}; }
 void fleetPoll(int32_t l, int32_t r, int8_t pl, int8_t pr, bool online, bool stream, uint32_t seq) {
  assert(l == 123 && r == -45 && pl == 12 && pr == -34);

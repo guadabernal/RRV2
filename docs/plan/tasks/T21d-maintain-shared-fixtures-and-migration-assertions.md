@@ -1057,3 +1057,13 @@ Acceptance:
 ### M18 serialized startup
 
 Root reattached fully merged retained branch, fast-forwarded to main 6b646ca6b4083923c0d1d0a025789eb880de9dd3, reserved contracts lease. Exact ten provider paths plus own card/inbox only. T10a and T13b authors quiescent; T11c not started. Native control behavior remains later T11c, no replay work or general historical permission. Full final gates and explicit handoff required.
+
+
+### M18 implementation checkpoint
+
+- Done: Exactly ten assigned provider paths implemented. Optional owner signatures are protocol::Result control::startLocal(), void control::serviceLocal(), protocol::Result control::transportRetired(), declared only by a future implemented control header with strict literal RRV2_CONTROL_LOCAL_API1. USB/network binding is once/startup-only; rejected rebinding latches unavailable. App starts only through a wrapper gated on both bindings, ticks after estimation/before navigation, and never auto-starts. LOCAL STOP remains unconditional. All absent/0 legacy paths retained.
+- Done: Ordinary transport retirement clears generation/current identity, socket/policy/queues before callback; error/malformed/reentrant handling stops. Hard auth/framing/policy/OTA/explicit STOP bypasses optional continuation. Callback success contract explicitly includes remote-grant revocation and abort of session-scoped config/pending remote operations, owned by T11c. No control/driver/radio/retry algorithm implemented here.
+- Done: Fresh isolated locked Python3.12 project environment installed (`/tmp/T21d-M18-setup.log`). Legacy60passed7.61s; expanded271passed27.42s (`/tmp/T21d-M18-expanded-focused.log`) including all phase0 ownership boundaries; final82provider cases18.27s (`/tmp/T21d-M18-final-focused.log`). Initial new-test timing/reentrant-helper and absent-prebind expectation corrections recorded in inbox; no existing assertion weakened or skipped.
+- Next: Freeze current source and run exact fullhost/all12/actualPlus1/CAM2/coordination/ownership/diff; append complete final review handoff when green. No outside-path requirement or unresolved request.
+- Gotchas: Provider callbacks synthetic, no implemented production marker/local safety or physical stopping/cliff claim. Real T11c must verify stopped/current safety on start and revoke/abort remote work on retirement before returningOK; periodic app tick is not an independent motor watchdog.
+- Branch state: Existing task/T21d base6b646ca6b4083923c0d1d0a025789eb880de9dd3/startup3d70d8f. In-progress; this checkpoint commits all intended source/docs/tests before final gates, no other historical Owns used.

@@ -39,6 +39,13 @@ void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
                 void (*driveSpeed)(int16_t, int16_t, uint16_t),
                 void (*configure)(const FleetSpeedConfig &), const protocol::FeatureHooks &,
                 bool (*configurePolicy)(protocol::SessionPolicy &));
+// One boot-lifetime optional binding, before fleetBegin. Bounded synchronous
+// nonreentrant owner; called only for ordinary transport loss after retirement.
+// Duplicate/late/invalid binding latches fallback STOP for the boot.
+// Valid OK means remote authority was revoked, never grants/resumes local mode.
+// Error/malformed/reentrant processing conservatively stops. Hard faults and
+// explicit STOP bypass this callback. No-owner keeps legacy stop-before-close.
+protocol::Result fleetBindTransportRetirement(protocol::Result (*retire)());
 protocol::Submit fleetEmitFeature(const protocol::FeatureEvent &);
 void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
                bool sensorOnline, bool streaming, uint32_t tofSeq);

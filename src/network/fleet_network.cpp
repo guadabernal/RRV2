@@ -20,6 +20,8 @@
 
 namespace {
 int sock = -1;
+protocol::Result (*transportRetired)() = nullptr;
+bool retirementBound=false, retirementFault=false, retirementCallback=false, networkBegun=false;
 bool connecting = false, enabled = false, otaStarted = false, updating = false;
 uint32_t retryAt = 0, connectionAt = 0, txSeq = 0, lastStateAt = 0, sendProgressAt = 0, lastFlushAt = 0, extraCaps = 0;
 uint32_t handshakeAt = 0, lastPeerAt = 0, observedRxSeq = 0;
@@ -137,12 +139,13 @@ protocol::Result dispatchControl(const protocol::FeatureRequest &request, protoc
   return result;
 }
 void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
-                uint8_t source = 0, uint8_t reason = 5, int32_t code = 0) {
+                uint8_t source = 0, uint8_t reason = 5, int32_t code = 0, bool ordinary = false) {
   const bool hadTransport = sock >= 0 || guard.welcomed;
   connectionGeneration = 0; // retire before callbacks can query a captured peer
   if (sock >= 0 || guard.welcomed) diagnostics::record(detail, source, reason, code);
   flushNow = false;
-  if (stopMotors && (sock >= 0 || guard.welcomed)) applyStop();
+  const bool notify = ordinary && hadTransport && retirementBound && !retirementFault && !retirementCallback;
+  if (stopMotors && hadTransport && !notify) applyStop();
   if (sock >= 0) close(sock);
   sock = -1; connecting = false; guard.welcomed = false; sensorsWanted = false;
   observedRx = false;
@@ -156,6 +159,13 @@ void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
   protocol::detail::erase(legacyCommand, sizeof(legacyCommand));
   protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
   if (hadTransport) scheduleTcp();
+  if(notify) {
+    retirementCallback=true;const auto result=transportRetired();retirementCallback=false;
+    if(!protocol::valid(result) || !result.ok() || retirementFault) {
+      if(!protocol::valid(result))retirementFault=true;
+      applyStop();
+    }
+  }
 }
 
 bool sessionDeadlines() {
@@ -163,11 +173,11 @@ bool sessionDeadlines() {
   const uint32_t now = millis();
   if (sessionMode == protocol::Mode::legacy && !guard.welcomed &&
       uint32_t(now - handshakeAt) > handshakeBudgetMs) {
-    disconnect(diagnostics::Detail::welcome_timeout, 0, 3); return false;
+    disconnect(diagnostics::Detail::welcome_timeout, 0, 3, 0, true); return false;
   }
   if ((guard.welcomed || sessionMode == protocol::Mode::active) &&
       uint32_t(now - lastPeerAt) > fleet_deadlines::peer_silence_ms) {
-    disconnect(diagnostics::Detail::peer_timeout, 0, 3); return false;
+    disconnect(diagnostics::Detail::peer_timeout, 0, 3, 0, true); return false;
   }
   return true;
 }
@@ -387,8 +397,8 @@ void receive() {
     const size_t want = rxSize < fleet::HEADER_SIZE ? fleet::HEADER_SIZE : rxWant;
     if (want > capacity || want < rxSize) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return; }
     int n = recv(sock, rx + rxSize, want - rxSize, MSG_DONTWAIT);
-    if (n == 0) { disconnect(diagnostics::Detail::peer_closed); return; }
-    if (n < 0) { if (errno != EAGAIN && errno != EWOULDBLOCK) disconnect(diagnostics::Detail::receive_error, 3, 8, errno); return; }
+    if (n == 0) { disconnect(diagnostics::Detail::peer_closed, 0, 5, 0, true); return; }
+    if (n < 0) { if (errno != EAGAIN && errno != EWOULDBLOCK) disconnect(diagnostics::Detail::receive_error, 3, 8, errno, true); return; }
     rxSize += n;
     if (rxSize < fleet::HEADER_SIZE) return;
     uint16_t header = 0;
@@ -430,6 +440,13 @@ void receive() {
 
 }  // namespace
 
+protocol::Result fleetBindTransportRetirement(protocol::Result (*retire)()) {
+  if(retirementBound || networkBegun){retirementFault=true;return {protocol::Code::conflict};}
+  retirementBound=true;
+  if(!retire){retirementFault=true;return {protocol::Code::invalid};}
+  transportRetired=retire;return {protocol::Code::ok};
+}
+
 void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
                 void (*driveSpeed)(int16_t, int16_t, uint16_t), void (*configure)(const FleetSpeedConfig &)) {
   fleetBegin(drive, stop, driveSpeed, configure, protocol::FeatureHooks{});
@@ -442,6 +459,8 @@ void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
 void fleetBegin(void (*drive)(int, int, uint16_t), void (*stop)(),
                 void (*driveSpeed)(int16_t, int16_t, uint16_t), void (*configure)(const FleetSpeedConfig &),
                 const protocol::FeatureHooks &hooks, bool (*configurePolicy)(protocol::SessionPolicy &)) {
+  if(retirementCallback){retirementFault=true;applyStop();return;}
+  networkBegun=true;
   driveMotors = drive; stopMotors = stop; driveSpeedCb = driveSpeed; configureCb = configure;
   features = hooks;
   if (!protocol::valid(features)) { enabled = false; return; }
@@ -493,7 +512,7 @@ bool radioReady(uint32_t now) {
     }
     return true;
   }
-  if (sock >= 0) disconnect(); // retire/STOP/close before any radio operation
+  if (sock >= 0) disconnect(diagnostics::Detail::disconnected, 0, 5, 0, true); // retire before radio operation
   if (otaStarted) { ArduinoOTA.end(); otaStarted = false; }
   if (radioPhase == RadioPhase::online) {
     radioPhase = RadioPhase::attempt; radioAt = now;
@@ -532,6 +551,7 @@ void proveTcp() {
 
 void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
                bool sensorOnline, bool streaming, uint32_t tofSeq) {
+  if(retirementCallback){retirementFault=true;applyStop();return;}
   diagnostics::poll();
   if (!enabled) return;
   stopped = !pwmLeft && !pwmRight;
@@ -560,10 +580,10 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     int status = connect(sock, reinterpret_cast<sockaddr *>(&address), sizeof(address));
     if (status == 0) connected();
     else if (errno == EINPROGRESS) connecting = true;
-    else { disconnect(diagnostics::Detail::connect_error, 3, 8, errno); return; }
+    else { disconnect(diagnostics::Detail::connect_error, 3, 8, errno, true); return; }
   }
   if (connecting) {
-    if (uint32_t(millis() - connectionAt) > connectBudgetMs) { disconnect(diagnostics::Detail::connect_timeout, 0, 3); return; }
+    if (uint32_t(millis() - connectionAt) > connectBudgetMs) { disconnect(diagnostics::Detail::connect_timeout, 0, 3, 0, true); return; }
     fd_set writable; FD_ZERO(&writable); FD_SET(sock, &writable);
     timeval timeout = {};
     const int ready = select(sock + 1, nullptr, &writable, nullptr, &timeout);
@@ -571,7 +591,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     if (ready > 0) {
       int error = 0; socklen_t size = sizeof(error);
       const int result = getsockopt(sock, SOL_SOCKET, SO_ERROR, &error, &size);
-      if (result < 0 || error) { disconnect(diagnostics::Detail::connect_error, 3, 8, result < 0 ? errno : error); return; }
+      if (result < 0 || error) { disconnect(diagnostics::Detail::connect_error, 3, 8, result < 0 ? errno : error, true); return; }
       connected();
     } else return;
   }
@@ -610,7 +630,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     now = millis();
     // Check even when coalescing suppresses a send; appending frames, ACKs or
     // socket writability never renew this timer. Only positive send progress does.
-    if (uint32_t(now - sendProgressAt) > fleet_deadlines::send_progress_ms) { disconnect(diagnostics::Detail::send_stall, 0, 3); return; }
+    if (uint32_t(now - sendProgressAt) > fleet_deadlines::send_progress_ms) { disconnect(diagnostics::Detail::send_stall, 0, 3, 0, true); return; }
     // Batch work on the flush cadence; TCP/radio segmentation is owned by the stack.
     if (!flushNow && now - lastFlushAt < RRV2_FLEET_FLUSH_MS && txSize - txSent < 1400) return;
     lastFlushAt = now; flushNow = false;
@@ -632,7 +652,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
         if (outgoing.active_size) break;
       } else {
         if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
-          disconnect(diagnostics::Detail::send_error, 3, 8, errno); return;
+          disconnect(diagnostics::Detail::send_error, 3, 8, errno, true); return;
         }
         syncQueue(); break;
       }
@@ -680,7 +700,11 @@ bool fleetCurrentSession(protocol::Identity &identity, uint64_t &generation) {
   return true;
 }
 bool fleetUpdating() { return updating; }
-void fleetStopSession() { disconnect(); }
+void fleetStopSession() {
+  if(retirementCallback)retirementFault=true;
+  if(retirementBound && sock<0 && !guard.welcomed)applyStop();
+  disconnect();
+}
 const char *fleetRobotId() { return idText; }
 
 protocol::Submit fleetEmitFeature(const protocol::FeatureEvent &event) {

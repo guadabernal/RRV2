@@ -82,6 +82,15 @@ static char     cmdLine[CMD_LINE_MAX + 1];
 static size_t   cmdLen = 0;
 static bool     cmdOverflow = false;   // discarding the rest of an overlong line
 
+static protocol::Result (*localStart)() = nullptr;
+static bool localBound=false, localFault=false, localCallback=false, localPolled=false;
+protocol::Result bindLocalControl(protocol::Result (*start)()) {
+  if(localBound || localPolled){localFault=true;return {protocol::Code::conflict};}
+  localBound=true;
+  if(!start){localFault=true;return {protocol::Code::invalid};}
+  localStart=start;return {protocol::Code::ok};
+}
+
 // LED drive state (what the pin is doing right now, vs cfg = what was commanded)
 static bool     ledDriveOn = false;
 static uint8_t  ledAppliedDuty = 0;
@@ -699,7 +708,25 @@ static void serviceLed() {
   }
 }
 
-static void handleCommand(char *line) {
+static void cmdLocal(char *args) {
+  if(args)upstr(args);
+  if(args && !strcmp(args,"STOP")) {
+    control::stopAllMotors();fleetStopSession();ackOk("ACK LOCAL STOP");return;
+  }
+  if(!args || strcmp(args,"START")){ack("ERR LOCAL takes START|STOP");return;}
+  protocol::Result result{protocol::Code::unsupported};
+  if(localBound && !localFault && !localCallback && !fleetUpdating()) {
+    localCallback=true;result=localStart();localCallback=false;
+    if(!protocol::valid(result) || localFault){localFault=true;result={protocol::Code::invalid};}
+  } else if(localFault)result={protocol::Code::failed};
+  else if(fleetUpdating())result={protocol::Code::busy};
+  if(result.ok()){ackOk("ACK LOCAL START");return;}
+  control::stopAllMotors();fleetStopSession();
+  char msg[48];snprintf(msg,sizeof(msg),"ERR LOCAL START code=%u",unsigned(result.code));ack(msg);
+}
+
+static void handleCommand(char *line, size_t rawLength) {
+  const bool intact = strlen(line)==rawLength;
   // trim trailing spaces
   size_t len = strlen(line);
   while (len > 0 && line[len - 1] == ' ') line[--len] = '\0';
@@ -715,7 +742,8 @@ static void handleCommand(char *line) {
   upstr(line);
   if (commandsBound && sensorVerb(line)) { submitSensorCommand(line, args); return; }
 
-  if (strcmp(line, "PING") == 0)        { ackOk("ACK PONG"); }
+  if (strcmp(line, "LOCAL") == 0) { if(!intact)ack("ERR LOCAL takes START|STOP");else cmdLocal(args); }
+  else if (strcmp(line, "PING") == 0)        { ackOk("ACK PONG"); }
   else if (strcmp(line, "BANNER") == 0) { printBanner(); ackOk("ACK BANNER"); }
   else if (strcmp(line, "SPD") == 0) {                 // SPD <leftCps> <rightCps> <ms>: wheel-speed drive with the current signs/gains
     long l = 0, r = 0, ms = 0; char *a1 = args, *a2 = a1 ? strchr(a1, ' ') : nullptr, *a3 = nullptr;
@@ -762,6 +790,8 @@ static void handleCommand(char *line) {
 }
 
 void pollCommands() {
+  localPolled=true;
+  if(localCallback){localFault=true;control::stopAllMotors();fleetStopSession();return;}
   if (commandCallback) { commandsFault = true; return; }
   while (Serial.available() > 0) {
     char c = (char)Serial.read();
@@ -771,7 +801,7 @@ void pollCommands() {
         cmdLen = 0;
       } else if (cmdLen > 0) {
         cmdLine[cmdLen] = '\0';
-        handleCommand(cmdLine);
+        handleCommand(cmdLine, cmdLen);
         cmdLen = 0;
       }
     } else if (cmdOverflow) {

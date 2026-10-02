@@ -30,7 +30,23 @@ static_assert(std::is_same<decltype(RRV2_SENSOR_COMMAND_QUEUE_API), int>::value,
               "RRV2_SENSOR_COMMAND_QUEUE_API must be an integer declaration");
 #endif
 
+// The control owner alone declares implementation; no production default claim.
+#ifdef RRV2_CONTROL_LOCAL_API
+#define RRV2_LOCAL_STRING_INNER(x) #x
+#define RRV2_LOCAL_STRING(x) RRV2_LOCAL_STRING_INNER(x)
+static_assert(sizeof(RRV2_LOCAL_STRING(RRV2_CONTROL_LOCAL_API))==2 &&
+              (RRV2_LOCAL_STRING(RRV2_CONTROL_LOCAL_API)[0]=='0' ||
+               RRV2_LOCAL_STRING(RRV2_CONTROL_LOCAL_API)[0]=='1'),
+              "RRV2_CONTROL_LOCAL_API must be literal0 or1");
+#undef RRV2_LOCAL_STRING
+#undef RRV2_LOCAL_STRING_INNER
+#endif
+
 namespace app {
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API == 1
+static bool localReady=false;
+static protocol::Result startLocal() { return localReady ? control::startLocal() : protocol::Result{protocol::Code::not_ready}; }
+#endif
 #if RRV2_PROTOCOL_MODE
 static protocol::NegotiatedState protocolState;
 static bool configureProtocol(protocol::SessionPolicy &policy) {
@@ -71,6 +87,12 @@ void setup() {
   Serial.setTxTimeoutMs(10);
   control::bindFeatureEmitter(fleetEmitFeature);
   navigation::bindFeatureEmitter(fleetEmitFeature);
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API == 1
+  const auto local = usb::bindLocalControl(startLocal);
+  const auto retire = fleetBindTransportRetirement(control::transportRetired);
+  localReady=protocol::valid(local) && local.ok() && protocol::valid(retire) && retire.ok();
+  if(!localReady)control::stopAllMotors();
+#endif
 #if RRV2_PROTOCOL_MODE
   fleetBegin(control::driveBoth, control::stopAllMotors, control::driveSpeed, control::configureSpeed, featureHooks(), configureProtocol);
 #else
@@ -149,6 +171,9 @@ void loop() {
 
   sensors::acquire(profTofUs);
   estimation::service();
+#if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API == 1
+  if(localReady)control::serviceLocal();
+#endif
   navigation::service();
 }
 
