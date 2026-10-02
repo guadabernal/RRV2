@@ -82,6 +82,7 @@ static void setMotor(bool left, int pct) {
 static FleetSpeedConfig spdCfg = {{1, 1}, {1, 1}, 0.02f, 0.01f, 0.05f, 0};
 static volatile bool speedMode[2] = {false, false};      // [0]=R, [1]=L
 static volatile int16_t targetCps[2] = {0, 0};
+static float targetStep[2]={},limitedCps[2]={};
 static float measCps[2] = {0, 0}, integ[2] = {0, 0};
 static int32_t lastEncSpd[2] = {0, 0};
 static uint32_t opposedMs[2] = {0, 0};
@@ -92,6 +93,17 @@ static uint32_t localStallMs=0, stalledMs[2]={};
 
 static void speedStep() {   // called from the 10 ms timer only
   xSemaphoreTake(motorMutex, portMAX_DELAY);
+  // One interpolation fraction for both configured wheels keeps every interim
+  // velocity/yaw inside the convex segment between admitted target pairs.
+  // A whole-drive zero remains an immediate STOP; an asymmetric zero does not.
+  if(targetStep[0]>0 && targetStep[1]>0 && (targetCps[0] || targetCps[1])) {
+    float fraction=1;
+    for(unsigned i=0;i<2;++i) {
+      const float delta=fabsf(float(targetCps[i])-limitedCps[i]);
+      if(delta>targetStep[i])fraction=fminf(fraction,targetStep[i]/delta);
+    }
+    for(unsigned i=0;i<2;++i)limitedCps[i]+=fraction*(float(targetCps[i])-limitedCps[i]);
+  } else for(unsigned i=0;i<2;++i)limitedCps[i]=targetCps[i];
   for (int i = 0; i < 2; ++i) {
     int32_t enc = readEnc(i == 1 ? encL : encR);
     int32_t d = enc - lastEncSpd[i]; lastEncSpd[i] = enc;
@@ -100,7 +112,7 @@ static void speedStep() {   // called from the 10 ms timer only
     float cps = spdCfg.encSign[cfgIdx] * d * 100.0f;
     measCps[i] = 0.7f * measCps[i] + 0.3f * cps;
     if (!speedMode[i]) { integ[i] = 0; opposedMs[i] = 0; continue; }
-    float target = targetCps[i];
+    const float target=limitedCps[i];
     if (fabsf(target) < 20) { integ[i] = 0; opposedMs[i] = 0; setMotor(i == 1, 0); continue; }
     if (speedFault[i]) { setMotor(i == 1, 0); continue; }
     if(localStallMs && fabsf(measCps[i])<.2f*fabsf(target)) {
@@ -112,7 +124,7 @@ static void speedStep() {   // called from the 10 ms timer only
     float u = spdCfg.kff * target + spdCfg.kp * err + spdCfg.ki * integ[i];
     // Conditional integration: no wind-up while the output is pinned at the
     // floor or the ceiling and the error would only push it further past.
-    bool ceiling = u * dir > 100.0f && err * dir > 0;
+    bool ceiling = u * dir > localPwmLimit && err * dir > 0;
     bool floorHeld = spdCfg.minPwm && u * dir < spdCfg.minPwm && err * dir < 0;
     if (!ceiling && !floorHeld) {
       integ[i] += err * 0.01f;
@@ -164,10 +176,16 @@ void configureSpeed(const FleetSpeedConfig &c) {
 }
 
 static void stopLocked() {
-  localPwmLimit=100;localStallMs=0;stalledMs[0]=stalledMs[1]=0;
+  localPwmLimit=100;localStallMs=0;targetStep[0]=targetStep[1]=limitedCps[0]=limitedCps[1]=0;stalledMs[0]=stalledMs[1]=0;
   motStopAt[0] = motStopAt[1] = 0;
   speedMode[0] = speedMode[1] = false; targetCps[0] = targetCps[1] = 0;
   setMotor(false, 0); setMotor(true, 0);
+}
+protocol::Result tryStopMotors() {
+  if(!motorMutex)return {protocol::Code::not_ready};
+  if(!xSemaphoreTake(motorMutex,0))return {protocol::Code::busy};
+  stopLocked();if(authority.stop)authority.stop();xSemaphoreGive(motorMutex);
+  if(configurationStop)configurationStop();return {protocol::Code::ok};
 }
 void stopAllMotors() {
   xSemaphoreTake(motorMutex, portMAX_DELAY);
@@ -313,7 +331,8 @@ protocol::Result dispatchMotorAuthority(const protocol::FeatureRequest &request,
       motStopAt[0]=motStopAt[1]=deadline?deadline:1;
       targetCps[1]=decision.left;targetCps[0]=decision.right;
       localPwmLimit=decision.max_pwm;localStallMs=decision.stall_ms;
-      if(!speedMode[0] || !speedMode[1]) {integ[0]=integ[1]=0;speedFault[0]=speedFault[1]=false;}
+      targetStep[1]=decision.step_left;targetStep[0]=decision.step_right;
+      if(!speedMode[0] || !speedMode[1]) {limitedCps[0]=limitedCps[1]=0;integ[0]=integ[1]=0;speedFault[0]=speedFault[1]=false;}
       speedMode[0]=speedMode[1]=true;
     }
   }
@@ -328,6 +347,7 @@ protocol::Result withStoppedMotorProof(protocol::Result (*operation)(bool,void*)
 protocol::Result tryMotorProof(protocol::Result (*operation)(bool,void*),void *context) {
   if(!motorMutex || !operation)return {protocol::Code::not_ready};
   if(!xSemaphoreTake(motorMutex,0))return {protocol::Code::busy};
+  if(authority.tick && authority.tick(authority.now()))stopLocked();
   const bool stopped=!motorPct[0]&&!motorPct[1]&&!targetCps[0]&&!targetCps[1]&&!speedMode[0]&&!speedMode[1];
   auto result=operation(stopped,context);xSemaphoreGive(motorMutex);return result;
 }
@@ -345,8 +365,8 @@ protocol::Result commitLocalMotor(protocol::Result (*operation)(bool,uint64_t,vo
     else {
       const uint32_t deadline=millis()+decision.ms;
       motStopAt[0]=motStopAt[1]=deadline?deadline:1;
-      if(!speedMode[0] || !speedMode[1]){integ[0]=integ[1]=0;speedFault[0]=speedFault[1]=false;stalledMs[0]=stalledMs[1]=0;}
-      localPwmLimit=maxPwm;localStallMs=stallMs;
+      if(!speedMode[0] || !speedMode[1]){limitedCps[0]=limitedCps[1]=0;integ[0]=integ[1]=0;speedFault[0]=speedFault[1]=false;stalledMs[0]=stalledMs[1]=0;}
+      localPwmLimit=maxPwm;localStallMs=stallMs;targetStep[1]=decision.step_left;targetStep[0]=decision.step_right;
       targetCps[1]=decision.left;targetCps[0]=decision.right;speedMode[0]=speedMode[1]=true;
     }
   }

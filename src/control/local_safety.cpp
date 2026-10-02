@@ -26,18 +26,25 @@ bool inspect(const configuration::SafetyConfig &policy,const configuration::Loca
      !same(grid.revision,cfg.revision) || grid.boot.robot_id!=cfg.robot_id || !grid.boot.boot_id ||
      !s.configuration_generation || grid.generation!=s.configuration_generation ||
      grid.status!=estimation::LocalStatus::ready || grid.estimate.status!=estimation::LocalStatus::ready ||
-     grid.estimate.odom_epoch!=grid.odom_epoch || grid.estimate.observation.generation!=grid.generation ||
+     !grid.odom_epoch || grid.estimate.odom_epoch!=grid.odom_epoch ||
+     grid.estimate.observation.boot.robot_id!=grid.boot.robot_id || grid.estimate.observation.boot.boot_id!=grid.boot.boot_id ||
+     !same(grid.estimate.observation.revision,cfg.revision) || !grid.estimate.observation.acquisition_id || grid.estimate.observation.generation!=grid.generation ||
      !fresh(grid.estimate.observation.acquired_us,now,policy.state_ms,next.valid_until) ||
      !protocol::valid(grid.estimate.pose) || !cfg.tof_count || cfg.tof_count>3 || s.sample_count>4 || s.health_count>4)return false;
   next.input.pose=grid.estimate.pose;
   for(unsigned i=0;i<cfg.tof_count;++i) {
-    const auto &geometry=cfg.tof[i];const sensors::SensorSample *sample=nullptr;bool healthy=false;
+    const auto &geometry=cfg.tof[i];const sensors::SensorSample *sample=nullptr;bool healthy=false;unsigned healthCount=0;
+    if(geometry.sensor_id>=3)return false;
+    const auto &mapped=grid.observations[geometry.sensor_id];
+    if(!mapped.present || mapped.value.boot.robot_id!=grid.boot.robot_id || mapped.value.boot.boot_id!=grid.boot.boot_id ||
+       !same(mapped.value.revision,cfg.revision) || mapped.value.generation!=grid.generation || !mapped.value.acquisition_id ||
+       !fresh(mapped.value.acquired_us,now,policy.tof_ms,next.valid_until))return false;
     for(unsigned j=0;j<s.sample_count;++j)if(s.samples[j].kind==sensors::SampleKind::tof && s.samples[j].sensor_id==geometry.sensor_id) {
       if(sample)return false;sample=&s.samples[j];
     }
     for(unsigned j=0;j<s.health_count;++j)if(s.health[j].kind==sensors::SampleKind::tof && s.health[j].sensor_id==geometry.sensor_id)
-      healthy=s.health[j].state==sensors::SensorState::ready;
-    if(!sample || !healthy || !sample->acquisition_id || !fresh(sample->acquired_us,now,policy.tof_ms,next.valid_until))return false;
+      {++healthCount;healthy=s.health[j].state==sensors::SensorState::ready;}
+    if(!sample || !healthy || healthCount!=1 || !sample->acquisition_id || mapped.value.acquisition_id>sample->acquisition_id || mapped.value.acquired_us>sample->acquired_us || !fresh(sample->acquired_us,now,policy.tof_ms,next.valid_until))return false;
     const estimation::LocalObservation meta={grid.boot,cfg.revision,grid.generation,sample->acquisition_id,sample->acquired_us};
     if(!estimation::decodeTof(geometry.sensor_id,sample->payload,meta,scratch) ||
        scratch.resolution!=geometry.rows*geometry.columns || geometry.rows!=geometry.columns ||

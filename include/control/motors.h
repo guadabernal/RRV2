@@ -12,7 +12,7 @@ void leaveConfiguration();
 void inhibitConfigurationMotion();
 bool captureMotorState(protocol::StateSample &);
 
-struct MotorDecision { bool stop=false, drive=false; int16_t left=0,right=0; uint16_t ms=0; uint8_t max_pwm=100;uint32_t stall_ms=0; };
+struct MotorDecision { bool stop=false, drive=false; int16_t left=0,right=0; uint16_t ms=0; uint8_t max_pwm=100;uint32_t stall_ms=0; float step_left=0,step_right=0; };
 // Optional owner binding is inert until installed; absent binding rejects typed motion.
 struct AuthorityHooks {
   protocol::Result (*request)(const protocol::FeatureRequest &,protocol::FeatureReplyBuffer &,bool,uint64_t,MotorDecision &);
@@ -38,6 +38,9 @@ void driveBoth(int left, int right, uint16_t ms);
 void driveSpeed(int16_t leftCps, int16_t rightCps, uint16_t ms);
 void configureSpeed(const FleetSpeedConfig &config);
 void stopAllMotors();
+// Local callbacks never wait for another task. BUSY retains only the existing
+// short watchdog lease; no output or lease is renewed on failure.
+protocol::Result tryStopMotors();
 void driveSingle(bool left, int pct, uint32_t ms);
 // The loop and independent 10 ms timer both enforce leases.
 void motorService();

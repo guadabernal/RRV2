@@ -45,7 +45,7 @@ struct Permit {
   bool turn_allowed=false;
   uint64_t valid_until=0;
   double left_metres_per_count=0,right_metres_per_count=0,track_m=0;
-  double max_speed_mps=0,max_yaw_radps=0;
+  double max_speed_mps=0,max_yaw_radps=0,acceleration_mps2=0;
   uint8_t max_pwm=0;
   uint32_t stall_ms=0;
 };
@@ -53,6 +53,9 @@ struct Permit {
 // cache. Tests that fake sensors must exercise that supervisor, not forge it.
 protocol::Result publishPermit(const Permit &);
 protocol::Result safetyEpoch(uint64_t &);
+// Loop-only single producer; motor-locked timer/admission consumes the bounded
+// mailbox. A token-specific cleanup cannot erase a broader sensing veto.
+void requestVeto(uint64_t local_token);
 protocol::Result active(uint64_t token);
 protocol::Result authorize(bool stopped,uint64_t now,void *,MotorDecision &);
 protocol::Result readPolicy(configuration::SafetyConfig &);

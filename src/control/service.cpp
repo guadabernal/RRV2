@@ -63,10 +63,31 @@ Arbiter arbiter;
 local::Permit safetyPermit;
 uint64_t safetyResetEpoch=1,lastSafetyGeneration=0,lastSafetyOdom=0,rejectedGeneration=0,rejectedOdom=0;
 bool commandActive=false;
+// One producer: app/USB/network callbacks run synchronously on the loop. Timer
+// and admissions are serialized consumers under the existing motor mutex.
+// Token bytes are written only while empty, read before release-acknowledgment;
+// no uint64 atomic or torn concurrent token access is required.
+std::atomic<uint32_t> localVetoPending{0},globalVetoPending{0};
+uint64_t localVetoToken=0;
 uint64_t eventId=0;
 protocol::Metric metrics[6];
 void authorityStop(){arbiter.stop();commandActive=false;}
 bool authorityTick(uint64_t now){
+  bool veto=false;
+  if(globalVetoPending.load(std::memory_order_acquire)) {
+    globalVetoPending.store(0,std::memory_order_release);veto=true;
+  }
+  if(localVetoPending.load(std::memory_order_acquire)) {
+    const auto token=localVetoToken;
+    localVetoPending.store(0,std::memory_order_release);
+    veto=veto||arbiter.localToken(token);
+  }
+  if(veto){
+    safetyPermit={};
+    // Missing initial sensing is expected while a stopped reset constructs the
+    // grid. Revoke motion authority, not that unrelated held reset proof.
+    if(commandActive || arbiter.mode()!=ControlMode::idle){authorityStop();return true;}
+  }
   if(commandActive && now>=safetyPermit.valid_until){authorityStop();return true;}
   return arbiter.tick(now);
 }
@@ -101,6 +122,8 @@ protocol::Result authorityRequest(const protocol::FeatureRequest &request,protoc
     } else {
       duration=uint16_t(std::min<uint64_t>(duration,(p.valid_until-now)/1000));
       decision.max_pwm=p.max_pwm;decision.stall_ms=p.stall_ms;
+      decision.step_left=float(p.acceleration_mps2*.01/p.left_metres_per_count);
+      decision.step_right=float(p.acceleration_mps2*.01/p.right_metres_per_count);
     }
   }
   FeatureEvent events[2]={};events[0].kind=FeatureKind::command;
@@ -271,6 +294,15 @@ protocol::Result finishReset(const protocol::ResetBarrier &barrier,const protoco
   },&context);
 }
 namespace local {
+void requestVeto(uint64_t token) {
+  if(!token)globalVetoPending.store(1,std::memory_order_release);
+  else if(!localVetoPending.load(std::memory_order_acquire)) {
+    localVetoToken=token;localVetoPending.store(1,std::memory_order_release);
+  }
+  // Best effort immediate drain; BUSY leaves the mailbox for the next actual
+  // timer, motion admission, or proof entry. No lease can bypass that drain.
+  tryMotorProof([](bool,void*){return protocol::Result{protocol::Code::ok};},nullptr);
+}
 protocol::Result publishPermit(const Permit &value) {
   auto copy=value;
   return tryMotorProof([](bool,void *input){
@@ -312,6 +344,8 @@ protocol::Result authorize(bool stopped,uint64_t now,void *value,MotorDecision &
   auto result=command.start ? arbiter.start_local(command.revision,now,command.lease_ms,stopped,command.token):
     arbiter.renew_local(command.token,command.revision,now,command.lease_ms);
   if(result.ok() && !command.start){decision.drive=true;decision.left=command.left;decision.right=command.right;decision.ms=command.lease_ms;}
+  if(result.ok()){decision.step_left=float(safetyPermit.acceleration_mps2*.01/safetyPermit.left_metres_per_count);
+    decision.step_right=float(safetyPermit.acceleration_mps2*.01/safetyPermit.right_metres_per_count);}
   if(result.ok())commandActive=!command.start && (command.left || command.right);
   return result;
 }
@@ -325,7 +359,8 @@ protocol::Result transportRetired() {
     state.keep=arbiter.local(now);arbiter.retire_remote();return protocol::Result{protocol::Code::ok};
   },&context);
   configuration::SafetyConfig policy;
-  if(!result.ok() || !context.keep || !local::readPolicy(policy).ok() || !policy.disconnected_local)stopAllMotors();
+  if(!result.ok())return result; // Network's conservative fallback remains unconditional STOP.
+  if(!context.keep || !local::readPolicy(policy).ok() || !policy.disconnected_local)return tryStopMotors();
   return result;
 }
 } // namespace control

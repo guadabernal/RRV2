@@ -27,8 +27,10 @@ struct State {
 static_assert(sizeof(State)<=18432,"bounded local safety workspace");
 bool now(uint64_t &out) {const int64_t value=esp_timer_get_time();if(value<=0)return false;out=uint64_t(value);return true;}
 void stop(local::Reason reason) {
+  const auto token=state.token;
   state.active=false;state.token=0;state.reason=reason;state.explorer.stop();
-  state.previous={};sensors::releaseDemand(demandId);stopAllMotors();
+  state.previous={};sensors::releaseDemand(demandId);
+  if(token)local::requestVeto(token);
 }
 bool collect(uint64_t at) {
   state.sensors.storage=state.bytes;state.sensors.capacity=sizeof(state.bytes);
@@ -54,7 +56,7 @@ bool publish() {
   permit.left_metres_per_count=3.14159265358979323846*state.geometry.wheels[0].diameter_m/state.geometry.wheels[0].counts_per_rev;
   permit.right_metres_per_count=3.14159265358979323846*state.geometry.wheels[1].diameter_m/state.geometry.wheels[1].counts_per_rev;
   permit.track_m=state.geometry.track_width_m;permit.max_speed_mps=state.policy.max_speed_mps;
-  permit.max_yaw_radps=state.policy.max_yaw_radps;
+  permit.max_yaw_radps=state.policy.max_yaw_radps;permit.acceleration_mps2=state.policy.acceleration_mps2;
   permit.max_pwm=state.policy.max_pwm;permit.stall_ms=stallMs();
   return local::publishPermit(permit).ok();
 }
@@ -79,19 +81,25 @@ protocol::Result startLocal() {
   if(!state.explorer.restart(cfg,state.geometry.track_width_m,1,at))return {protocol::Code::unsupported};
   local::Command command;command.start=true;command.revision=state.policy.revision;
   command.lease_ms=state.policy.watchdog_ms;command.valid_until=state.evidence.valid_until;
+  if(!demand(at).ok()){state.explorer.stop();return {protocol::Code::not_ready};}
   const auto result=commitLocalMotor(local::authorize,&command,state.policy.max_pwm,stallMs());
-  if(!result.ok()){state.explorer.stop();return result;}
-  if(!demand(at).ok()){stop(local::Reason::sensing);return {protocol::Code::not_ready};}
+  if(!result.ok()){sensors::releaseDemand(demandId);state.explorer.stop();return result;}
   state.token=command.token;state.active=true;state.last_us=at;state.previous={};
   state.generation=state.grid.generation;state.epoch=state.grid.odom_epoch;state.reason=local::Reason::ready;
   return {protocol::Code::ok};
 }
 void serviceLocal() {
   uint64_t at=0;
-  if(!now(at)){local::publishPermit({});if(state.active)stop(local::Reason::lease);return;}
+  if(!now(at)){if(state.active)stop(local::Reason::lease);else if(readLocalConfig(state.geometry).ok())local::requestVeto(0);return;}
   if(!state.active) {
-    if(!readLocalConfig(state.geometry).ok() || !local::readPolicy(state.policy).ok() || !collect(at) || !publish())local::publishPermit({});
+    if(!readLocalConfig(state.geometry).ok() || !local::readPolicy(state.policy).ok()) {local::publishPermit({});return;}
+    if(!collect(at) || !publish())local::requestVeto(0);
     return;
+  }
+  // Explicit STOP can be followed by a new remote owner before this loop turn.
+  // Cleanup is bound to the captured local token and cannot stop that successor.
+  if(local::active(state.token).code==protocol::Code::stale) {
+    state.active=false;state.token=0;state.explorer.stop();state.previous={};sensors::releaseDemand(demandId);return;
   }
   if(at<state.last_us || at-state.last_us>=uint64_t(state.policy.watchdog_ms)*1000){local::publishPermit({});stop(local::Reason::lease);return;}
   if(!collect(at) || state.grid.generation!=state.generation || state.grid.odom_epoch!=state.epoch || !publish()) {

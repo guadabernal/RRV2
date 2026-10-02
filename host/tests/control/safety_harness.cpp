@@ -40,12 +40,18 @@ int main(int argc,char **argv) {
   grid.width=grid.height=24;grid.resolution_m=.1;grid.origin={-1.2,-1.2,0};grid.boot={1,2};grid.revision=revision;
   grid.generation=3;grid.odom_epoch=1;grid.status=grid.estimate.status=estimation::LocalStatus::ready;
   grid.estimate.odom_epoch=1;grid.estimate.observation={grid.boot,revision,3,100,now-1000};
+  grid.observations[0]={true,{grid.boot,revision,3,10,now-1000}};
   estimation::DecodedTof decoded;local::Evidence evidence;
   if(mode=="stale")samples.samples[0].acquired_us=now-100000;
   if(mode=="future")samples.samples[0].acquired_us=now+1;
   if(mode=="generation")samples.configuration_generation++;
   if(mode=="revision")samples.revision.value.config_epoch++;
   if(mode=="gap")grid.estimate.status=estimation::LocalStatus::gap;
+  if(mode=="boot")grid.estimate.observation.boot.boot_id++;
+  if(mode=="odomrevision")grid.estimate.observation.revision.config_epoch++;
+  if(mode=="duplicatehealth"){samples.health_count=2;samples.health[1]=samples.health[0];}
+  if(mode=="gridstale")grid.observations[0].value.acquired_us=now-100000;
+  if(mode=="gridfuture")grid.observations[0].value.acquired_us=now+1;
   if(mode=="cliff")body[22+64*9+8]=0;
   const bool valid=local::inspect(p,cfg,samples,grid,now,decoded,evidence);
   if(mode=="sparse" || mode=="cold-shape") {
