@@ -325,6 +325,12 @@ protocol::Result withStoppedMotorProof(protocol::Result (*operation)(bool,void*)
   bool stopped=!motorPct[0]&&!motorPct[1]&&!targetCps[0]&&!targetCps[1]&&!speedMode[0]&&!speedMode[1];
   auto result=operation(stopped,context);xSemaphoreGive(motorMutex);return result;
 }
+protocol::Result tryMotorProof(protocol::Result (*operation)(bool,void*),void *context) {
+  if(!motorMutex || !operation)return {protocol::Code::not_ready};
+  if(!xSemaphoreTake(motorMutex,0))return {protocol::Code::busy};
+  const bool stopped=!motorPct[0]&&!motorPct[1]&&!targetCps[0]&&!targetCps[1]&&!speedMode[0]&&!speedMode[1];
+  auto result=operation(stopped,context);xSemaphoreGive(motorMutex);return result;
+}
 protocol::Result commitLocalMotor(protocol::Result (*operation)(bool,uint64_t,void*,MotorDecision&),void *context,uint8_t maxPwm,uint32_t stallMs) {
   if(!motorMutex || !operation || !authority.now || !maxPwm || maxPwm>70 || stallMs<200 || stallMs>5000)return {protocol::Code::not_ready};
   if(!xSemaphoreTake(motorMutex,0))return {protocol::Code::busy};

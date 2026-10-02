@@ -61,6 +61,7 @@ bool recovered = false;
 uint64_t acquisition = 0;
 Arbiter arbiter;
 local::Permit safetyPermit;
+uint64_t safetyResetEpoch=1,lastSafetyGeneration=0,lastSafetyOdom=0,rejectedGeneration=0,rejectedOdom=0;
 bool commandActive=false;
 uint64_t eventId=0;
 protocol::Metric metrics[6];
@@ -95,7 +96,7 @@ protocol::Result authorityRequest(const protocol::FeatureRequest &request,protoc
     const double left=r.left*p.left_metres_per_count,right=r.right*p.right_metres_per_count;
     if(now>=p.valid_until || p.valid_until-now<1000 || p.revision.config_epoch!=r.config_epoch ||
        !protocol::equal(p.revision.active_hash,r.active_hash) || !p.max_pwm || p.track_m<=0 ||
-       left<0 || right<0 || (left+right)*.5>p.max_speed_mps || fabs(right-left)/p.track_m>p.max_yaw_radps) {
+       left<0 || right<0 || (left+right)*.5>p.max_speed_mps || fabs(right-left)/p.track_m>p.max_yaw_radps || (!p.turn_allowed && fabs(right-left)>1e-9)) {
       result={Code::not_ready};arbiter.stop();decision.stop=true;
     } else {
       duration=uint16_t(std::min<uint64_t>(duration,(p.valid_until-now)/1000));
@@ -245,7 +246,11 @@ bool captureState(protocol::StateSample &out) {
 }
 protocol::Result beginReset(protocol::ResetBarrier &barrier) {
   return withStoppedMotorProof([](bool stopped,void *value){
-    return arbiter.begin_reset(stopped,*static_cast<protocol::ResetBarrier*>(value));
+    if(safetyResetEpoch==UINT64_MAX)return protocol::Result{protocol::Code::full};
+    auto result=arbiter.begin_reset(stopped,*static_cast<protocol::ResetBarrier*>(value));
+    if(result.ok()) {++safetyResetEpoch;safetyPermit={};commandActive=false;
+      rejectedGeneration=lastSafetyGeneration;rejectedOdom=lastSafetyOdom;}
+    return result;
   },&barrier);
 }
 protocol::Result validateReset(const protocol::ResetBarrier &barrier) {
@@ -268,9 +273,23 @@ protocol::Result finishReset(const protocol::ResetBarrier &barrier,const protoco
 namespace local {
 protocol::Result publishPermit(const Permit &value) {
   auto copy=value;
-  return withStoppedMotorProof([](bool,void *input){
-    safetyPermit=*static_cast<Permit*>(input);return protocol::Result{protocol::Code::ok};
+  return tryMotorProof([](bool,void *input){
+    const auto &value=*static_cast<Permit*>(input);
+    if(value.valid_until) {
+      if(arbiter.resetting() || value.reset_epoch!=safetyResetEpoch || !value.generation || !value.odom_epoch ||
+         (value.generation==rejectedGeneration && value.odom_epoch<=rejectedOdom))return protocol::Result{protocol::Code::stale};
+      lastSafetyGeneration=value.generation;lastSafetyOdom=value.odom_epoch;
+    }
+    safetyPermit=value;return protocol::Result{protocol::Code::ok};
   },&copy);
+}
+protocol::Result safetyEpoch(uint64_t &out) {
+  return tryMotorProof([](bool,void *p){if(arbiter.resetting())return protocol::Result{protocol::Code::busy};
+    *static_cast<uint64_t*>(p)=safetyResetEpoch;return protocol::Result{protocol::Code::ok};},&out);
+}
+protocol::Result active(uint64_t token) {
+  return tryMotorProof([](bool,void *p){return protocol::Result{arbiter.localToken(*static_cast<uint64_t*>(p))?
+    protocol::Code::ok:protocol::Code::stale};},&token);
 }
 protocol::Result readPolicy(configuration::SafetyConfig &out) {
   const auto *active=activeConfiguration();
@@ -287,7 +306,7 @@ protocol::Result readPolicy(configuration::SafetyConfig &out) {
 }
 protocol::Result authorize(bool stopped,uint64_t now,void *value,MotorDecision &decision) {
   auto &command=*static_cast<Command*>(value);
-  if(now>=command.valid_until || command.valid_until-now<1000)return {protocol::Code::not_ready};
+  if(now>=safetyPermit.valid_until || safetyPermit.reset_epoch!=safetyResetEpoch || now>=command.valid_until || command.valid_until-now<1000)return {protocol::Code::not_ready};
   const auto remaining=(command.valid_until-now)/1000;
   if(command.lease_ms>remaining)command.lease_ms=uint16_t(remaining);
   auto result=command.start ? arbiter.start_local(command.revision,now,command.lease_ms,stopped,command.token):
@@ -301,7 +320,7 @@ protocol::Result transportRetired() {
   // Loop-owned Engine cleanup does not renew or clear a genuine local grant.
   if(engine)engine->stop();
   struct Context {bool keep=false;} context;
-  auto result=withStoppedMotorProof([](bool,void *value){
+  auto result=tryMotorProof([](bool,void *value){
     auto &state=*static_cast<Context*>(value);const auto now=authorityNow();
     state.keep=arbiter.local(now);arbiter.retire_remote();return protocol::Result{protocol::Code::ok};
   },&context);

@@ -18,6 +18,8 @@ class Arbiter {
   protocol::Result renew_local(uint64_t token,const protocol::Revision &,uint64_t now,uint16_t lease_ms);
   bool local(uint64_t now) { tick(now);return local_; }
   void retire_remote() { if(!local_)stop(); }
+  bool resetting() const { return barrier_.id!=0; }
+  bool localToken(uint64_t token) const { return local_ && local_token_==token; }
   const protocol::Grant *grant() const { return active_ ? &grant_ : nullptr; }
   ControlMode mode() const { return local_ ? ControlMode::explore : active_ ? ControlMode::manual : ControlMode::idle; }
  private:

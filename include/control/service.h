@@ -1,5 +1,6 @@
 #pragma once
 #include "protocol/features.h"
+#define RRV2_CONTROL_LOCAL_API 1
 // Actual stopped configuration, raw STATE, authority and correlated HEALTH (bits 0|1|2|3|8).
 #define RRV2_CONTROL_CONFIG_FEATURES 0x0000010fu
 namespace control {
@@ -9,7 +10,7 @@ const configuration::Snapshot *activeConfiguration();
 using FeatureEmitter = protocol::Submit (*)(const protocol::FeatureEvent &);
 void bindFeatureEmitter(FeatureEmitter emit);
 // Explicit USB operator start; bounded loop supervision and transport cleanup.
-// The app declaration remains absent until complete implementation is verified.
+// Explicit start and continuous supervision do not imply physical validation.
 protocol::Result startLocal();
 void serviceLocal();
 protocol::Result transportRetired();

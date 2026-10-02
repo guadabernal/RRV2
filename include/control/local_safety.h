@@ -29,7 +29,7 @@ bool inspect(const configuration::SafetyConfig &,const configuration::LocalConfi
              const sensors::SensorSnapshot &,const estimation::GridSnapshot &,uint64_t,
              estimation::DecodedTof &,Evidence &);
 bool corridor(const configuration::SafetyConfig &,const estimation::GridSnapshot &,
-              protocol::Velocity,double horizon_s,Reason &);
+              protocol::Velocity,double horizon_s,Reason &,bool turn_envelope=false);
 // Motor-mutex-owned arbiter bridge; internal control API, no network grant.
 struct Command {
   bool start=false;
@@ -41,6 +41,8 @@ struct Command {
 };
 struct Permit {
   protocol::Revision revision{};
+  uint64_t generation=0,odom_epoch=0,reset_epoch=0;
+  bool turn_allowed=false;
   uint64_t valid_until=0;
   double left_metres_per_count=0,right_metres_per_count=0,track_m=0;
   double max_speed_mps=0,max_yaw_radps=0;
@@ -50,6 +52,8 @@ struct Permit {
 // Only the local sensor/grid supervisor publishes this detached control-owned
 // cache. Tests that fake sensors must exercise that supervisor, not forge it.
 protocol::Result publishPermit(const Permit &);
+protocol::Result safetyEpoch(uint64_t &);
+protocol::Result active(uint64_t token);
 protocol::Result authorize(bool stopped,uint64_t now,void *,MotorDecision &);
 protocol::Result readPolicy(configuration::SafetyConfig &);
 }

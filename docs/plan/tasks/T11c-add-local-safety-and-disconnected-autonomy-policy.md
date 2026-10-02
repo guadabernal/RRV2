@@ -165,3 +165,20 @@ REQ-T11c-6 resolved by `c4e907480aeba1f7f00d452322c833494bf77a7f`. Root3300tests
 ## Integrator resumption after M20
 
 Rebased to main2f4aaa8 with only card conflicts; all non-card submitted bytes preserved. REQ2/REQ3 resolved by1ea1a0346097f91473ba6c3d84f7b522e787497b. Resume owned safety corrections and complete acceptance. No mapping/navigation implementation authorized.
+
+### REQ-T11c-4 — Existing grid pre-readiness motion characterization (unresolved)
+
+Target: existing contracts owner, exact temporary fixture amendment to `host/tests/mapping/test_local_grid.py`, `SERVICE_MAIN` motion branch around lines231–243, plus independent strict selector tests in the provider's owned test. No mapping production edit, new card or T11c outside edit.
+
+Concrete evidence: `PYTHONDONTWRITEBYTECODE=1 host/.venv/bin/python -m pytest -q -p no:cacheprovider --disable-warnings 'host/tests/mapping/test_local_grid.py::test_actual_grid_control_sensor_service[motion]'` gives **1failed5.30s**, `/tmp/T11c-mapping-motion.log`. Generated integrated.cpp285 asserts `control::dispatchFeature(request,reply).ok()&&reply.events[0].command.result==0`; pytest line337 reports the abort. This branch activates config/grant/STATE and commands motion before constructing the grid whose motion gate it tests. Configured safety must now reject that nonzero request, so supplying positive ready-grid evidence would contradict the scenario.
+
+Proposed strict selection: actual control header literal `RRV2_CONTROL_LOCAL_API` absent/0 retains the complete previous successful-drive, blocked grid activation, stop and subsequent real grid assertions. Literal1 requires successful dispatch with explicit nonzero rejection reply and zero motor output; it must not claim moving-grid exclusion from rejected motion. Then retain subsequent real grid activation/ready/snapshot/demand/provenance assertions. Unsupported/malformed marker fails, never falls back. Preserve every other scenario/source list and unrelated assertion; independent provider tests exercise old/new selector expectations without importing unmerged T11c source. This complements, not replaces, actual T11c positive sensor→grid→safe-motion and moving-reset tests.
+
+Dependency: affected full-suite/acceptance blocked until independently accepted provider SHA; root explicitly permits unaffected owned safety/cold-grid implementation to continue. Resolution SHA pending.
+
+### Resumed development checkpoint after M20
+
+- Done: Read accepted M20; fresh locked own environment sync passed. Draft now covers continuous cell-square sweeps, separate straight/turn envelope admission, motor try-once permit publication, successful-reset permit invalidation and old odometry-generation fence. Actual accepted authority fixture plus pure sanitizer cases: **52passed45.81s**, `/tmp/T11c-resume-focused.log`. API1 now compiles real owner/start/service/retirement through accepted app fixture; final acceptance remains pending.
+- Next: Complete actual cold real sensor/estimator start and all fault/timer/reset/caller tests; initial eight new cold tests fail at start admission (13purepass/8failed8.36s, `/tmp/T11c-cold-focused.log`), under active owned investigation. Do not hide this behind a synthetic all-free grid. Fix and audit evidence and geometry, then full gates after REQ4 acceptance.
+- Gotchas: No full-gate claim; no physical proof. Acquisition bootstrap uses actual configured estimator mapping demand before local start; tests must demonstrate it. Three original review defects remain subject to actual positive/negative tests. No shared fixture touched.
+- Branch state: task/T11c resumed startup410a26e from main2f4aaa8; this checkpoint commits all current owned source/tests plus exact REQ4. Author remains active only on unaffected owned work by explicit root instruction, not quiescent/review.

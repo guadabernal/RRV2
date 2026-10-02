@@ -22,6 +22,7 @@ struct AuthorityHooks {
 void bindAuthority(AuthorityHooks);
 protocol::Result dispatchMotorAuthority(const protocol::FeatureRequest &,protocol::FeatureReplyBuffer &);
 void observeAuthorityState(uint64_t id,uint64_t at);
+protocol::Result tryMotorProof(protocol::Result (*operation)(bool,void*),void *context);
 protocol::Result withStoppedMotorProof(protocol::Result (*operation)(bool,void*),void *context);
 // Local safety prepares detached evidence outside the lock. This try-once
 // commit revalidates its arbiter token and installs only a bounded speed lease.

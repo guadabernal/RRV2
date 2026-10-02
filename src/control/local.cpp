@@ -19,7 +19,7 @@ struct State {
   configuration::SafetyConfig policy;
   exploration::Explorer explorer;
   local::Evidence evidence;
-  uint64_t token=0,last_us=0,generation=0,epoch=0;
+  uint64_t token=0,last_us=0,generation=0,epoch=0,reset_epoch=0;
   protocol::Velocity previous{};
   local::Reason reason=local::Reason::stopped;
   bool active=false;
@@ -33,7 +33,7 @@ void stop(local::Reason reason) {
 bool collect(uint64_t at) {
   state.sensors.storage=state.bytes;state.sensors.capacity=sizeof(state.bytes);
   state.grid.cells=state.cells;state.grid.capacity=sizeof(state.cells);
-  return configurationMatches(state.policy.revision) && sensors::snapshot(state.sensors) &&
+  return local::safetyEpoch(state.reset_epoch).ok() && configurationMatches(state.policy.revision) && sensors::snapshot(state.sensors) &&
     estimation::snapshot(state.grid) && local::inspect(state.policy,state.geometry,state.sensors,state.grid,at,state.decoded,state.evidence);
 }
 protocol::Result demand(uint64_t at) {
@@ -45,9 +45,12 @@ bool publish() {
   local::Reason reason;
   // Remote requests use one conservative precomputed forward envelope, bounded
   // at configured maximum speed/yaw; no grid decoding under the motor lock.
-  if(!local::corridor(state.policy,state.grid,{state.policy.max_speed_mps,state.policy.max_yaw_radps},
+  if(!local::corridor(state.policy,state.grid,{state.policy.max_speed_mps,0},
                      double(state.policy.watchdog_ms)/1000,reason))return false;
-  local::Permit permit;permit.revision=state.policy.revision;permit.valid_until=state.evidence.valid_until;
+  local::Permit permit;permit.revision=state.policy.revision;
+  permit.generation=state.grid.generation;permit.odom_epoch=state.grid.odom_epoch;permit.reset_epoch=state.reset_epoch;
+  permit.turn_allowed=local::corridor(state.policy,state.grid,{state.policy.max_speed_mps,state.policy.max_yaw_radps},
+    double(state.policy.watchdog_ms)/1000,reason,true);permit.valid_until=state.evidence.valid_until;
   permit.left_metres_per_count=3.14159265358979323846*state.geometry.wheels[0].diameter_m/state.geometry.wheels[0].counts_per_rev;
   permit.right_metres_per_count=3.14159265358979323846*state.geometry.wheels[1].diameter_m/state.geometry.wheels[1].counts_per_rev;
   permit.track_m=state.geometry.track_width_m;permit.max_speed_mps=state.policy.max_speed_mps;
@@ -60,7 +63,11 @@ protocol::Result startLocal() {
   uint64_t at=0;
   if(!now(at))return {protocol::Code::not_ready};
   // An operator retry is explicit, but never implicitly stops a moving owner.
-  if(state.active)return {protocol::Code::busy};
+  if(state.active) {
+    const auto active=local::active(state.token);
+    if(active.code!=protocol::Code::stale)return {protocol::Code::busy};
+    state.active=false;state.token=0;state.explorer.stop();sensors::releaseDemand(demandId);
+  }
   if(!readLocalConfig(state.geometry).ok() || !local::readPolicy(state.policy).ok() ||
      state.policy.max_speed_mps<.02 || state.policy.cruise_mps<.02 || !state.policy.max_pwm ||
      state.policy.watchdog_ms<10 || state.policy.watchdog_ms>350 || !collect(at) || !publish())return {protocol::Code::not_ready};

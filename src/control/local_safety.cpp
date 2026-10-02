@@ -79,31 +79,105 @@ bool inspect(const configuration::SafetyConfig &policy,const configuration::Loca
   next.input.cliff.present=next.input.cliff.active=next.input.cliff.floor_ok=true;
   next.reason=Reason::ready;out=next;return true;
 }
+namespace {
+struct Point { double x,y; };
+double square(double x){return x*x;}
+// Clip one convex cell to the straight swept rectangle. The maximum squared
+// distance from the initial centre occurs at a vertex, so no interior hole can
+// evade the initial-footprint subtraction.
+unsigned clip(const Point *in,unsigned n,Point *out,unsigned axis,double edge,bool lower) {
+  unsigned count=0;
+  for(unsigned i=0;i<n;++i) {
+    const Point a=in[i],b=in[(i+1)%n];const double av=axis?a.y:a.x,bv=axis?b.y:b.x;
+    const bool ai=lower?av>=edge:av<=edge,bi=lower?bv>=edge:bv<=edge;
+    if(ai)out[count++]=a;
+    if(ai!=bi){const double t=(edge-av)/(bv-av);out[count++]={a.x+t*(b.x-a.x),a.y+t*(b.y-a.y)};}
+  }
+  return count;
+}
+bool inside(const Point *p,Point q) {
+  for(unsigned i=0;i<4;++i){const auto a=p[i],b=p[(i+1)%4];
+    if((b.x-a.x)*(q.y-a.y)-(b.y-a.y)*(q.x-a.x)<=1e-14)return false;}
+  return true;
+}
+bool outside(Point p,Point initial,double radius) {
+  return square(p.x-initial.x)+square(p.y-initial.y)>square(radius)+1e-14;
+}
+bool disc(const Point *cell,Point c,double r,Point initial,double initialRadius,bool occupied) {
+  auto admitted=[&](Point p){return occupied || outside(p,initial,initialRadius);};
+  for(unsigned i=0;i<4;++i) {
+    Point a=cell[i],b=cell[(i+1)%4];
+    if(square(a.x-c.x)+square(a.y-c.y)<square(r)-1e-14 && admitted(a))return true;
+    const double dx=b.x-a.x,dy=b.y-a.y,ox=a.x-c.x,oy=a.y-c.y;
+    const double aa=dx*dx+dy*dy,bb=2*(ox*dx+oy*dy),cc=ox*ox+oy*oy-r*r;
+    const double d=bb*bb-4*aa*cc;
+    if(d>1e-16)for(int sign=-1;sign<=1;sign+=2){const double t=(-bb+sign*sqrt(d))/(2*aa);
+      if(t>=0 && t<=1 && admitted({a.x+t*dx,a.y+t*dy}))return true;}
+  }
+  // Remaining maximum on a clipped circle arc is its farthest point from the
+  // initial centre (or any interior point when the two centres coincide).
+  double dx=c.x-initial.x,dy=c.y-initial.y,d=hypot(dx,dy);
+  Point far=d>0?Point{c.x+r*dx/d,c.y+r*dy/d}:Point{c.x+r,c.y};
+  return (inside(cell,far)&&admitted(far)) || (inside(cell,c)&&admitted(c));
+}
+bool segment(const configuration::SafetyConfig &p,const estimation::GridSnapshot &g,
+             Point a,Point b,double radius,Reason &reason) {
+  const Point initial{g.estimate.pose.x_m,g.estimate.pose.y_m};
+  const double length=hypot(b.x-a.x,b.y-a.y),ux=length?(b.x-a.x)/length:1,uy=length?(b.y-a.y)/length:0;
+  auto local=[&](Point q){return Point{(q.x-a.x)*ux+(q.y-a.y)*uy,-(q.x-a.x)*uy+(q.y-a.y)*ux};};
+  Point start=local(initial);
+  // Grid boundary uses the real sweep radius, never cell-centre inflation.
+  if(std::min(a.x,b.x)-radius<g.origin.x_m || std::min(a.y,b.y)-radius<g.origin.y_m ||
+     std::max(a.x,b.x)+radius>g.origin.x_m+g.width*g.resolution_m ||
+     std::max(a.y,b.y)+radius>g.origin.y_m+g.height*g.resolution_m)return false;
+  for(unsigned row=0;row<g.height;++row)for(unsigned col=0;col<g.width;++col) {
+    const int value=g.cells[row*g.width+col];if(value>=0 && value<50)continue;
+    const double x=g.origin.x_m+col*g.resolution_m,y=g.origin.y_m+row*g.resolution_m,z=g.resolution_m;
+    Point cell[4]={local({x,y}),local({x+z,y}),local({x+z,y+z}),local({x,y+z})};
+    Point one[12],two[12];for(unsigned i=0;i<4;++i)one[i]=cell[i];
+    unsigned n=clip(one,4,two,0,0,true);n=clip(two,n,one,0,length,false);
+    n=clip(one,n,two,1,-radius,true);n=clip(two,n,one,1,radius,false);
+    double area=0;for(unsigned i=0;i<n;++i)area+=one[i].x*one[(i+1)%n].y-one[i].y*one[(i+1)%n].x;
+    bool affected=false;
+    if(area>1e-14)for(unsigned i=0;i<n;++i)if(value>=50 || outside(one[i],start,p.radius_m)){affected=true;break;}
+    affected=affected || disc(cell,{0,0},radius,start,p.radius_m,value>=50) ||
+      disc(cell,{length,0},radius,start,p.radius_m,value>=50);
+    if(affected){reason=value<0?Reason::unknown:Reason::obstacle;return false;}
+  }
+  return true;
+}
+}
 bool corridor(const configuration::SafetyConfig &p,const estimation::GridSnapshot &g,
-              protocol::Velocity velocity,double horizon,Reason &reason) {
+              protocol::Velocity velocity,double horizon,Reason &reason,bool envelope) {
   reason=Reason::unknown;
   if(!g.cells || !g.width || !g.height || g.width>24 || g.height>24 ||
      g.capacity<size_t(g.width)*g.height || !isfinite(g.resolution_m) || g.resolution_m<=0 ||
+     !protocol::valid(g.estimate.pose) || !protocol::valid(g.origin) ||
+     !isfinite(p.radius_m) || p.radius_m<=0 || p.radius_m>1 || !isfinite(p.margin_m) || p.margin_m<0 || p.margin_m>1 ||
      !protocol::valid(velocity) || velocity.v_mps<0 || fabs(velocity.v_mps)>p.max_speed_mps ||
      fabs(velocity.w_radps)>p.max_yaw_radps || !isfinite(horizon) || horizon<0 || horizon>1)return false;
-  // No rear sensing: never admit reverse. Circular footprint keeps in-place
-  // rotation inside its current footprint; translation needs known free cells.
-  if(velocity.v_mps==0)return true;
-  const double length=velocity.v_mps*horizon+p.margin_m;
-  const double radius=p.radius_m+g.resolution_m*.7071067811865476+
-    .5*velocity.v_mps*fabs(velocity.w_radps)*horizon*horizon;
-  if(!isfinite(radius) || radius<=0 || !isfinite(length) || length>1)return false;
-  const auto pose=g.estimate.pose;const double dx=cos(pose.yaw_rad)*length,dy=sin(pose.yaw_rad)*length;
-  for(unsigned step=1;step<=4;++step) {
-    const double x=pose.x_m+dx*step/4,y=pose.y_m+dy*step/4;
-    if(x-radius<g.origin.x_m || y-radius<g.origin.y_m || x+radius>g.origin.x_m+g.width*g.resolution_m || y+radius>g.origin.y_m+g.height*g.resolution_m)return false;
-    for(unsigned row=0;row<g.height;++row)for(unsigned col=0;col<g.width;++col) {
-      const double cx=g.origin.x_m+(col+.5)*g.resolution_m,cy=g.origin.y_m+(row+.5)*g.resolution_m;
-      if(hypot(cx-x,cy-y)>radius || hypot(cx-pose.x_m,cy-pose.y_m)<p.radius_m)continue;
-      const int cell=g.cells[row*g.width+col];
-      if(cell<0){reason=Reason::unknown;return false;}
-      if(cell>=50){reason=Reason::obstacle;return false;}
-    }
+  const auto pose=g.estimate.pose;Point initial{pose.x_m,pose.y_m};
+  const double v=velocity.v_mps,w=velocity.w_radps,angle=w*horizon;
+  if(fabs(angle)>6)return false;
+  auto world=[&](Point a){return Point{initial.x+a.x*cos(pose.yaw_rad)-a.y*sin(pose.yaw_rad),
+                                    initial.y+a.x*sin(pose.yaw_rad)+a.y*cos(pose.yaw_rad)};};
+  if(envelope) {
+    // Covers every |yaw| <= supplied bound, including the straight case and a
+    // stopping-margin continuation in the terminal heading. This optional
+    // remote-turn permission may fail while straight permission remains valid.
+    const double deviation=.5*v*fabs(w)*horizon*horizon+p.margin_m*std::min(1.,fabs(angle));
+    if(!segment(p,g,initial,world({v*horizon+p.margin_m,0}),p.radius_m+deviation,reason))return false;
+  } else if(w==0 || v==0) {
+    if(!segment(p,g,initial,world({v*horizon+(v?p.margin_m:0),0}),p.radius_m,reason))return false;
+  } else {
+    // Sixteen complete chord capsules cover the circular centre path with the
+    // exact sagitta bound. No sampling-only gaps; uncertain extra area vetoes.
+    Point prior=initial;const double r=v/w;
+    const double error=fabs(r)*(1-cos(angle/32));
+    for(unsigned i=1;i<=16;++i){const double t=angle*i/16;Point next=world({r*sin(t),r*(1-cos(t))});
+      if(!segment(p,g,prior,next,p.radius_m+error,reason))return false;prior=next;}
+    Point end=world({r*sin(angle)+p.margin_m*cos(angle),r*(1-cos(angle))+p.margin_m*sin(angle)});
+    if(!segment(p,g,prior,end,p.radius_m,reason))return false;
   }
   reason=Reason::ready;return true;
 }

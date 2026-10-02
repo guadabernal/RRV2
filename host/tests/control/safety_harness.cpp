@@ -48,6 +48,20 @@ int main(int argc,char **argv) {
   if(mode=="gap")grid.estimate.status=estimation::LocalStatus::gap;
   if(mode=="cliff")body[22+64*9+8]=0;
   const bool valid=local::inspect(p,cfg,samples,grid,now,decoded,evidence);
+  if(mode=="sparse" || mode=="cold-shape") {
+    local::Reason reason;
+    if(mode=="sparse") {
+      p.radius_m=.005;p.margin_m=.7;p.max_speed_mps=.3;grid.estimate.pose={.04,.05,0};
+      cells[12*24+13]=100;
+      assert(!local::corridor(p,grid,{.3,0},.35,reason)&&reason==local::Reason::obstacle);
+    } else {
+      p.radius_m=.1;p.margin_m=.1;p.max_speed_mps=.2;
+      for(unsigned row=0;row<24;++row)for(unsigned col=0;col<12;++col)cells[row*24+col]=-1;
+      assert(local::corridor(p,grid,{.2,0},.1,reason));
+      cells[12*24+13]=-1;assert(!local::corridor(p,grid,{.2,0},.1,reason));
+    }
+    return 0;
+  }
   if(mode=="positive" || mode=="unknown" || mode=="obstacle" || mode=="reverse") {
     assert(valid && evidence.valid_until==now+99000);
     if(mode=="unknown")for(auto &c:cells)c=-1;
