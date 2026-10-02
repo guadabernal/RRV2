@@ -20,7 +20,10 @@ The canonical configuration supplies footprint radius, speed/yaw limits,
 acceleration, PWM ceiling, stall interval, freshness bounds, controller watchdog
 and disconnected policy. Applied sensor revision/generation, actual boot and
 acquisition metadata, current committed revision and odometry epoch must agree.
-A reset invalidates the previous permit immediately; a fresh STATE alone cannot
+Each permit ends no later than the checked swept horizon measured from the
+actual encoder-pose acquisition time; pose age consumes that horizon. A remote
+request with a longer lease is clipped to it. Fresh sensing alone cannot extend
+a corridor checked from an older pose. A reset invalidates the previous permit immediately; a fresh STATE alone cannot
 make the pre-reset grid usable. Loop-side evidence decoding and geometry happen
 outside the motor lock. Permit publication and local commits try that lock once;
 contention grants no new output or lease. A bounded release/acquire mailbox retains
@@ -36,7 +39,9 @@ footprint veto motion. Unknown cells are vetoes where translation would enter
 new space; unknown space already inside the stationary physical footprint is
 not asserted free. A straight request need not prove a maximum-yaw turn. Curved
 requests use bounded conservative coverage, and may be rejected while forward
-travel remains available. Both wheel targets must be nonnegative. **Reverse and
+travel remains available. A newly narrowed envelope also checks current slewed
+wheel rates and requested endpoints; switching the target to straight cannot
+hide residual turning. Both wheel targets must be nonnegative. **Reverse and
 pivot arrows can therefore be rejected with front-only sensing.** This is not a
 promise that every teleop arrow moves the robot.
 

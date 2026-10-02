@@ -236,6 +236,12 @@ def caller_binary(tmp_path_factory):
         target.write_text(header.read_text())
     timer = build/'esp_timer.h'
     timer.write_text('#include "Arduino.h"\n'+timer.read_text().replace('return 123456;', 'return int64_t(millis())*1000;'))
+    snapshot_header=build/'local_safety_snapshots.h'
+    snapshot_source=snapshot_header.read_text()
+    snapshot_source = snapshot_source.replace('static bool available=false;', 'static bool available=false;static bool shrinkEnvelope=false,horizonScene=false;static uint64_t poseAgeUs=0;')
+    snapshot_source = snapshot_source.replace('std::memset(out.cells,0,cells);out=next;',
+        'std::memset(out.cells,0,cells);if(shrinkEnvelope)out.cells[12*24+10]=-1;if(horizonScene){out.cells[12*24+14]=100;next.estimate.pose.x_m=.079;next.estimate.observation.acquired_us-=poseAgeUs;next.estimate.age_us={true,poseAgeUs};}out=next;')
+    snapshot_header.write_text(snapshot_source)
     source = provider.NATIVE_CONFIGURATION_CALLER
     source = source.replace('uint32_t nowMs=100;', 'bool inputEof=false;uint32_t nowMs=100;')
     source = source.replace('if(incoming.empty()){errno=EAGAIN;return -1;}', 'if(inputEof)return 0;if(incoming.empty()){errno=EAGAIN;return -1;}')
@@ -260,16 +266,29 @@ CALLER_MAIN = r'''
  assert(usb::localStart);assert(!control::motorPercent(true)&&!control::motorPercent(false));
  control::configuration::LocalConfig geometry;assert(control::readLocalConfig(geometry).ok());
  auto observation=[&](){assert(safety_fixture::enable(geometry,{1,bootId},uint64_t(nowMs)*1000,3,uint64_t(nowMs)));};
+ const bool horizonTest=scenario=="horizon-fresh"||scenario=="horizon-aged"||scenario=="horizon-expired";
+ safety_fixture::horizonScene=horizonTest;
+ safety_fixture::poseAgeUs=scenario=="horizon-aged"?60000:scenario=="horizon-expired"?110000:0;
+ const uint32_t observedAt=nowMs;
  observation();app::loop();assert(!control::motorPercent(true)&&!control::motorPercent(false));
- if(scenario=="slew") {
+ if(scenario=="slew"||scenario=="envelope-shrink"||horizonTest) {
    using namespace protocol;
    FeatureRequest r{};r.kind=RequestKind::authority;r.selected_features=15;
    r.authority={{{1,bootId,guard.session},50},AuthorityAction::acquire,77,0,geometry.revision.config_epoch,100,geometry.revision.active_hash};
+   if(horizonTest)r.authority.lease_ms=250;
    FeatureReplyBuffer response;assert(control::dispatchFeature(r,response).ok()&&!response.events[0].command.result);
    uint64_t epoch=0;for(size_t i=0;i<response.events[1].diagnostic.metric_count;++i)if(response.events[1].diagnostic.metrics[i].id==12)epoch=response.events[1].diagnostic.metrics[i].bits;
    const double metres=3.141592653589793*geometry.wheels[0].diameter_m/geometry.wheels[0].counts_per_rev;
    StateSample observed;++nowMs;assert(control::captureState(observed));r.kind=RequestKind::motion;
    r.motion={{{1,bootId,guard.session},51},MotionOpcode::drive_speed,77,epoch,geometry.revision.config_epoch,observed.stamp.acquisition_id,geometry.revision.active_hash,int16_t(.18/metres),int16_t(.18/metres),100,false};
+   if(horizonTest){
+     r.motion.lease_ms=250;assert(control::dispatchFeature(r,response).ok());
+     if(scenario=="horizon-expired"){assert(response.events[0].command.result);return 0;}
+     assert(!response.events[0].command.result);realTimer(nullptr);assert(control::motorPercent(true)>0);
+     const auto deadline=observedAt+100-uint32_t(safety_fixture::poseAgeUs/1000);
+     assert(control::motStopAt[0]==deadline&&control::motStopAt[1]==deadline);
+     nowMs=deadline;realTimer(nullptr);assert(!control::motorPercent(true)&&!control::motorPercent(false));return 0;
+   }
    assert(control::dispatchFeature(r,response).ok()&&!response.events[0].command.result);
    for(unsigned i=0;i<6;++i){nowMs+=10;realTimer(nullptr);}
    assert(control::limitedCps[0]*metres>.17&&control::limitedCps[1]*metres>.17);
@@ -279,6 +298,15 @@ CALLER_MAIN = r'''
    for(unsigned i=0;i<3;++i){nowMs+=5;realTimer(nullptr);
      const double l=control::limitedCps[1]*metres,right=control::limitedCps[0]*metres;
      assert(l>0&&fabs(right-l)<=.020001&&fabs(right-l)/geometry.track_width_m<=1.000001);
+   }
+   if(scenario=="envelope-shrink") {
+     // New straight target does not erase residual curved slew. Losing the turn
+     // envelope must veto that residual motion, even though straight is clear.
+     ++nowMs;assert(control::captureState(observed));r.motion.observed_state_id=observed.stamp.acquisition_id;r.motion.meta.command_seq++;
+     r.motion.left=r.motion.right=int16_t(.08/metres);
+     assert(control::dispatchFeature(r,response).ok()&&!response.events[0].command.result);
+     safety_fixture::shrinkEnvelope=true;observation();control::serviceLocal();
+     assert(!control::motorPercent(true)&&!control::motorPercent(false));
    }
    control::stopAllMotors();assert(!control::limitedCps[0]&&!control::limitedCps[1]);return 0;
  }
@@ -306,16 +334,18 @@ CALLER_MAIN = r'''
 '''
 
 
-@pytest.mark.parametrize('scenario',['loss','stop-policy','explicit-stop','crash','slew'])
+@pytest.mark.parametrize('scenario',['loss','stop-policy','explicit-stop','crash','slew','envelope-shrink','horizon-fresh','horizon-aged','horizon-expired'])
 def test_real_app_start_and_network_retirement(caller_binary,tmp_path,scenario):
     import json
     binary,sdk,provider=caller_binary
     provider.test_actual_control_service_persistence_and_motor_barrier(sdk,tmp_path)
     path=tmp_path/'configuration.json';doc=json.loads(path.read_bytes())
     doc['policy']['motion']['disconnected_policy']='stop' if scenario=='stop-policy' else 'local_safe'
-    if scenario=='slew':
+    if scenario in ('slew','envelope-shrink','horizon-fresh','horizon-aged','horizon-expired'):
         doc['policy']['motion']['max_speed_mps']=.2
         doc['policy']['motion']['max_acceleration_mps2']=3
+    if scenario.startswith('horizon-'):
+        doc['policy']['motion']['stop_margin_m']=0
     path.write_bytes(provider.canonical_bytes(doc))
     result=subprocess.run([str(binary),str(path),scenario],capture_output=True,text=True,timeout=30)
     assert result.returncode==0,result.stderr

@@ -310,6 +310,8 @@ protocol::Result publishPermit(const Permit &value) {
     if(value.valid_until) {
       if(arbiter.resetting() || value.reset_epoch!=safetyResetEpoch || !value.generation || !value.odom_epoch ||
          (value.generation==rejectedGeneration && value.odom_epoch<=rejectedOdom))return protocol::Result{protocol::Code::stale};
+      if(!motorEnvelope(value.left_metres_per_count,value.right_metres_per_count,value.track_m,
+                        value.max_speed_mps,value.max_yaw_radps,value.turn_allowed))return protocol::Result{protocol::Code::not_ready};
       lastSafetyGeneration=value.generation;lastSafetyOdom=value.odom_epoch;
     }
     safetyPermit=value;return protocol::Result{protocol::Code::ok};
@@ -339,6 +341,8 @@ protocol::Result readPolicy(configuration::SafetyConfig &out) {
 protocol::Result authorize(bool stopped,uint64_t now,void *value,MotorDecision &decision) {
   auto &command=*static_cast<Command*>(value);
   if(now>=safetyPermit.valid_until || safetyPermit.reset_epoch!=safetyResetEpoch || now>=command.valid_until || command.valid_until-now<1000)return {protocol::Code::not_ready};
+  command.valid_until=std::min(command.valid_until,safetyPermit.valid_until);
+  if(command.valid_until-now<1000)return {protocol::Code::not_ready};
   const auto remaining=(command.valid_until-now)/1000;
   if(command.lease_ms>remaining)command.lease_ms=uint16_t(remaining);
   auto result=command.start ? arbiter.start_local(command.revision,now,command.lease_ms,stopped,command.token):

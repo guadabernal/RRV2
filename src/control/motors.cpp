@@ -344,6 +344,16 @@ protocol::Result withStoppedMotorProof(protocol::Result (*operation)(bool,void*)
   bool stopped=!motorPct[0]&&!motorPct[1]&&!targetCps[0]&&!targetCps[1]&&!speedMode[0]&&!speedMode[1];
   auto result=operation(stopped,context);xSemaphoreGive(motorMutex);return result;
 }
+bool motorEnvelope(double leftScale,double rightScale,double track,double maxV,double maxW,bool turns) {
+  if(!speedMode[0]&&!speedMode[1])return !motorPct[0]&&!motorPct[1];
+  for(unsigned endpoint=0;endpoint<2;++endpoint) {
+    const double left=(endpoint?targetCps[1]:limitedCps[1])*leftScale;
+    const double right=(endpoint?targetCps[0]:limitedCps[0])*rightScale;
+    if(!isfinite(left)||!isfinite(right)||left<0||right<0||(left+right)*.5>maxV||
+       track<=0||fabs(right-left)/track>maxW||(!turns&&fabs(right-left)>1e-9))return false;
+  }
+  return true;
+}
 protocol::Result tryMotorProof(protocol::Result (*operation)(bool,void*),void *context) {
   if(!motorMutex || !operation)return {protocol::Code::not_ready};
   if(!xSemaphoreTake(motorMutex,0))return {protocol::Code::busy};

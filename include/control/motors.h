@@ -22,6 +22,9 @@ struct AuthorityHooks {
 void bindAuthority(AuthorityHooks);
 protocol::Result dispatchMotorAuthority(const protocol::FeatureRequest &,protocol::FeatureReplyBuffer &);
 void observeAuthorityState(uint64_t id,uint64_t at);
+// Internal control query: caller already holds the motor proof mutex. Checks
+// both current slew and requested endpoints against a newly published envelope.
+bool motorEnvelope(double left_m_per_count,double right_m_per_count,double track_m,double max_v,double max_w,bool turns);
 protocol::Result tryMotorProof(protocol::Result (*operation)(bool,void*),void *context);
 protocol::Result withStoppedMotorProof(protocol::Result (*operation)(bool,void*),void *context);
 // Local safety prepares detached evidence outside the lock. This try-once

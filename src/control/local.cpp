@@ -52,7 +52,12 @@ bool publish() {
   local::Permit permit;permit.revision=state.policy.revision;
   permit.generation=state.grid.generation;permit.odom_epoch=state.grid.odom_epoch;permit.reset_epoch=state.reset_epoch;
   permit.turn_allowed=local::corridor(state.policy,state.grid,{state.policy.max_speed_mps,state.policy.max_yaw_radps},
-    double(state.policy.watchdog_ms)/1000,reason,true);permit.valid_until=state.evidence.valid_until;
+    double(state.policy.watchdog_ms)/1000,reason,true);
+  const uint64_t anchor=state.grid.estimate.observation.acquired_us;
+  const uint64_t horizon=uint64_t(state.policy.watchdog_ms)*1000;
+  if(anchor>UINT64_MAX-horizon)return false;
+  permit.valid_until=std::min(state.evidence.valid_until,anchor+horizon);
+  if(permit.valid_until<=state.evidence.input.now_us)return false;
   permit.left_metres_per_count=3.14159265358979323846*state.geometry.wheels[0].diameter_m/state.geometry.wheels[0].counts_per_rev;
   permit.right_metres_per_count=3.14159265358979323846*state.geometry.wheels[1].diameter_m/state.geometry.wheels[1].counts_per_rev;
   permit.track_m=state.geometry.track_width_m;permit.max_speed_mps=state.policy.max_speed_mps;
