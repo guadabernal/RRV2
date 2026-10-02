@@ -170,7 +170,8 @@ there is no heuristic downgrade/resynchronization. Default codecs still select v
 [Service contracts](../contracts/interfaces/types.md) and the
 [serial gate adapters](../contracts/interfaces/gate-adapters.md) distinguish
 in-process future interfaces from wire payloads and existing extraction adapters.
-Live negotiation, transaction activation and policy changes remain later cards.
+Implemented negotiation and transaction activation are explicit opt-ins; their
+receipts do not grant motion permission.
 
 ## Explicit opt-in v2 implementation
 
@@ -178,8 +179,10 @@ Default host and firmware behavior remains v1. Programmatic host applications
 may pass `protocol_options=PolicyOptions("prefer_v2")` (or `"require_v2"`) to
 `FleetServer`, importing PolicyOptions from `rrv2.protocol.negotiation`. Firmware
 builds use `-DRRV2_PROTOCOL_MODE=1` for prefer_v2 or `=2` for require_v2; omitted/0
-retains legacy mode. Shipped opt-in firmware advertises negotiation but zero owner
-feature bits until configuration/authority/measurement implementations are chosen.
+retains legacy mode. Opt-in firmware advertises only its implemented owners;
+current control supplies measurement/configuration/manual authority/HEALTH/sensor
+demand, and the protocol owner supplies heartbeat. Host selection cannot add
+features absent from a robot build.
 
 Upgrade uses authenticated WELCOME, STOP and fresh stopped evidence before the
 version offer, with bounded time and ordered drain barriers. Prefer mode supports
@@ -188,6 +191,48 @@ back. Success leaves host control disarmed, drops held legacy startup effects,
 and requires separate owner configuration/authority validation. See
 [implementation and memory/API rules](../contracts/protocol/implementation.md)
 and the [frozen wire specification](../contracts/protocol/fleet-v2.md).
+
+
+### Headless teleop prerequisite
+
+The installed launcher and compatibility script accept the same explicit mode:
+
+```sh
+# Set RRV2_FLEET_TOKEN in the environment to the robot's matching 32 hex digits.
+rrv2-fleet --headless --protocol require-v2 --config /path/to/fleet.json
+# Equivalent source invocation:
+python host/fleet_server.py --headless --protocol require-v2 --config /path/to/fleet.json
+```
+
+Omitted `--protocol` and `--protocol legacy` retain the existing v1 behavior.
+`prefer-v2` attempts the stopped upgrade and permits a legacy peer; `require-v2`
+rejects a peer that cannot negotiate v2. The v2 preset offers only bits0–3,8,9:
+measurements, configuration transactions, manual authority, HEALTH, sensor demand
+and heartbeat, with their dependencies satisfied. Its required feature mask is
+**zero**: even require-v2 negotiates the supported intersection, not a guarantee
+that every preset feature is selected. In particular, v2 alone proves neither
+manual capability nor configuration, readiness, a grant or safe motion. Camera,
+replay, paths and reservations are not advertised by this preset.
+
+Use firmware built with `RRV2_PROTOCOL_MODE=1` or `=2` and the implemented owners
+needed by the client. Keep the token in the environment rather than command-line
+history; do not copy private robot configuration into captures or examples.
+The default listen address is all interfaces on TCP7447; use `--bind` for the
+intended trusted-LAN interface. Authentication here is the existing fleet token,
+not a new encrypted or public-facing endpoint.
+
+Loading `--config` supplies a candidate. It does not activate it on a robot.
+Actual configuration completion and matching committed STATE/Revision, fresh
+safety observations and explicit authority/lease admission are separate steps.
+The launch option sends no unsolicited configuration transaction, grant or motion;
+the stopped negotiation itself still sends WELCOME/STOP/upgrade. The persistent
+API and standalone teleop client own those explicit client actions; this option
+only makes the existing host protocol path reachable.
+
+The existing `--demo` simulator is v1. Keep `rrv2-fleet --demo --headless` for the
+legacy demo; combining `--demo` with either v2 mode fails before listening instead
+of implying simulator support. Protocol/compiler tests do not validate physical
+calibration, stopping distances, Wi-Fi or multi-robot safety.
 
 ### Shared fixture migration rules (T21d)
 

@@ -18,12 +18,31 @@ import time
 from rrv2.config import load_profiles
 from rrv2.runtime.paths import ROOT, DEMO_TOKEN
 from rrv2.runtime.server import FleetServer
+from rrv2.protocol.negotiation import PolicyOptions
+
+
+# Only implemented measurement/config/manual/health/demand/heartbeat features.
+_TELEOP_FEATURES = sum(1 << bit for bit in (0, 1, 2, 3, 8, 9))
+
+
+def _protocol_options(args):
+    mode = getattr(args, "protocol", "legacy")
+    if type(mode) is not str or mode not in ("legacy", "prefer-v2", "require-v2"):
+        raise ValueError("protocol must be legacy, prefer-v2 or require-v2")
+    if mode == "legacy":
+        return None
+    if args.demo:
+        raise ValueError("--demo supports only --protocol legacy")
+    # Requiring v2 requires the exchange, not every optional feature or readiness.
+    return PolicyOptions(mode.replace("-", "_"), supported=_TELEOP_FEATURES, required=0)
 
 
 async def run(args, publish=None, ready=None, shutdown=None):
+    options = _protocol_options(args)
     from rrv2.simulation.robot import SimRobot, demo_profiles
     profiles = demo_profiles(args.robots) if args.demo else load_profiles(args.config)
-    server = FleetServer(DEMO_TOKEN if args.demo else args.token, profiles, args.capture_dir, args.max_robots)
+    extra = {} if options is None else {"protocol_options": options}
+    server = FleetServer(DEMO_TOKEN if args.demo else args.token, profiles, args.capture_dir, args.max_robots, **extra)
     tasks = []
     result = 0
     web = None
@@ -79,6 +98,8 @@ def main():
     parser.add_argument("--robots", type=int, choices=range(1, 17), default=2, help="demo robot count")
     parser.add_argument("--max-robots", type=int, choices=range(1, 17), default=4)
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--protocol", choices=("legacy", "prefer-v2", "require-v2"), default="legacy",
+                        help="explicit protocol mode; v2 features are optional and never grant motion")
     parser.add_argument("--test-forward", action="store_true", help="automated 0.5 m test; requires --demo --headless")
     parser.add_argument("--bind")
     parser.add_argument("--port", type=int, default=7447)
@@ -88,6 +109,10 @@ def main():
     parser.add_argument("--web", type=int, help="serve the live map page (map, camera, Explore/Stop) on this HTTP port")
     parser.add_argument("--sensors", action="store_true", help="keep every robot's sensors running while connected (default: idle until Start/forward)")
     args = parser.parse_args()
+    try:
+        _protocol_options(args)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.test_forward and not (args.demo and args.headless):
         parser.error("--test-forward requires --demo --headless")
     if args.demo and args.robots > args.max_robots:
