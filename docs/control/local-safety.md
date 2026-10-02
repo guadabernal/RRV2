@@ -56,6 +56,11 @@ changed configuration/generation and a stalled controller prevent renewal.
 The software floor check uses calibrated zone directions and a 30 mm plane
 residual tolerance. That tolerance is not a validated physical cliff threshold.
 
+A successful explicit stopped `LOCAL START` is also the deliberate wheel-fault
+recovery point: it clears the old fault latch under the authority lock before
+returning. Failed starts do not clear it, and timer/controller ordering cannot
+change a successful restart into an implicit failed grant.
+
 Only an already explicitly started local mode with `local_safe` policy may
 continue after ordinary transport retirement. Retirement still revokes remote
 grants and aborts session configuration staging. `stop` policy stops local mode;

@@ -182,7 +182,14 @@ int main(int argc,char **argv){
  if(mode=="controller"){nowMs+=101;safetyTimer(nullptr);stopped();stepSafety();stopped();}
  if(mode=="stale"){nowMs+=201;control::serviceLocal();safetyTimer(nullptr);stopped();}
  if(mode=="cliff"){cliffScene=true;for(unsigned i=0;i<8;++i){stepSafety();safetyTimer(nullptr);}stopped();}
- if(mode=="stall"){for(unsigned i=0;i<170;++i){stepSafety(10);safetyTimer(nullptr);}stopped();}
+ if(mode=="stall"||mode=="stall-restart-timer"||mode=="stall-restart-service"){
+   for(unsigned i=0;i<170;++i){stepSafety(10);safetyTimer(nullptr);}stopped();
+   if(mode!="stall"){
+     assert(control::startLocal().ok());
+     if(mode=="stall-restart-timer"){safetyTimer(nullptr);stopped();}
+     stepSafety();safetyTimer(nullptr);assert(control::motorPercent(true)>0&&control::motorPercent(false)>0);
+   }
+ }
  if(mode=="restart"){control::stopAllMotors();stopped();stepSafety();assert(control::startLocal().ok());}
  if(mode=="reset") {
   control::stopAllMotors();protocol::ResetBarrier barrier;assert(control::beginReset(barrier).ok());
@@ -196,7 +203,7 @@ int main(int argc,char **argv){
 '''
 
 
-@pytest.mark.parametrize('scenario', ['default-unavailable','cold','policy-stop','controller','stale','cliff','stall','restart','reset','contention','remote-retire','remote-expiry','remote-reverse','remote-reset','abandon-reset','reserved','usb-start','usb-stop','slow-acceleration','pwm-limit','clock-regression','generation-change','successor','busy-successor','busy-global','busy-cliff','remote-busy-veto'])
+@pytest.mark.parametrize('scenario', ['default-unavailable','cold','policy-stop','controller','stale','cliff','stall','restart','reset','contention','remote-retire','remote-expiry','remote-reverse','remote-reset','abandon-reset','reserved','usb-start','usb-stop','slow-acceleration','pwm-limit','clock-regression','generation-change','successor','busy-successor','busy-global','busy-cliff','remote-busy-veto','stall-restart-timer','stall-restart-service'])
 def test_actual_cold_grid_and_safety(cold_service, tmp_path, scenario):
     import json
     binary, projection = cold_service

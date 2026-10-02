@@ -341,6 +341,13 @@ protocol::Result readPolicy(configuration::SafetyConfig &out) {
 protocol::Result authorize(bool stopped,uint64_t now,void *value,MotorDecision &decision) {
   auto &command=*static_cast<Command*>(value);
   if(now>=safetyPermit.valid_until || safetyPermit.reset_epoch!=safetyResetEpoch || now>=command.valid_until || command.valid_until-now<1000)return {protocol::Code::not_ready};
+  if(!command.start) {
+    const double left=command.left*safetyPermit.left_metres_per_count;
+    const double right=command.right*safetyPermit.right_metres_per_count;
+    if(left<0 || right<0 || (left+right)*.5>safetyPermit.max_speed_mps ||
+       safetyPermit.track_m<=0 || fabs(right-left)/safetyPermit.track_m>safetyPermit.max_yaw_radps ||
+       (!safetyPermit.turn_allowed&&fabs(right-left)>1e-9))return {protocol::Code::not_ready};
+  }
   command.valid_until=std::min(command.valid_until,safetyPermit.valid_until);
   if(command.valid_until-now<1000)return {protocol::Code::not_ready};
   const auto remaining=(command.valid_until-now)/1000;

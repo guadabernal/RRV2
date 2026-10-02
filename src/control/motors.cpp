@@ -370,6 +370,13 @@ protocol::Result commitLocalMotor(protocol::Result (*operation)(bool,uint64_t,vo
   MotorDecision decision;
   auto result=configurationSelected && !configurationBarrier ? operation(stopped,now,context,decision):protocol::Result{protocol::Code::not_ready};
   if(decision.stop)stopLocked();
+  // A successful explicit stopped local start is the deliberate recovery point.
+  // Clear the old latch under the same authority mutex before returning OK, so
+  // timer-before-first-renew and service-before-timer have identical semantics.
+  if(result.ok() && !decision.drive && stopped) {
+    speedFault[0]=speedFault[1]=speedFaultLogged[0]=speedFaultLogged[1]=false;
+    stalledMs[0]=stalledMs[1]=opposedMs[0]=opposedMs[1]=0;
+  }
   if(result.ok() && decision.drive) {
     if(!decision.ms || decision.ms>350)result={protocol::Code::invalid};
     else {
