@@ -295,3 +295,22 @@ M20 final evidence: sourcebafeca61dfd2f6162658356fe871e4fbaccdfe3d passed fullho
 and ownership10. Both pre-submission helper corrections and interrupted prior
 runs are retained in the card. Synthetic provider tests do not claim actual
 unmerged supervisor correctness, real cold-grid feasibility or physical safety.
+
+## M21 — explicit headless teleop launch
+
+The existing runtime launcher accepts legacy/prefer-v2/require-v2 without adding
+an API→runtime import or another service lifecycle. Absent/legacy mode preserves
+the old four-positional FleetServer call, including SimpleNamespace callers.
+Nonlegacy modes supply validated PolicyOptions with implemented bits0–3,8,9
+(mask783), dependency closure and required0. Requiring v2 requires negotiation,
+not every optional feature, active configuration, sensor safety or motion grant.
+Legacy demo rejects explicit v2 before loading profiles/listening rather than
+claim unsupported simulator behavior. Tokens remain environment sourced.
+
+Real loopback tests use full and reduced offers; control remains disarmed and
+unconfigured while actual negotiated identity is visible. Installed CLI and shim
+exercise this path through real sockets, without unsolicited configuration,
+authority or motion. An incompatible peer may close before its queued STOP is
+flushed; tests require bounded rejection and validate STOP if bytes arrive, not
+invent delivery. Existing demo/default assertions remain unchanged. No replay or
+mapping scope, and physical validation remains pending.

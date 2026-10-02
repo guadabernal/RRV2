@@ -1446,3 +1446,22 @@ Handoff: ready for serialized reattachment after M20 accepted1ea1a0346097f91473b
 ## M21 start checkpoint
 
 Base main `8b8cc874b49a95f7abe064afb7abead33b58bb5f`; existing branch reattached and fast-forwarded after accepted M20 cleanup. Only minimal launcher/provider test/protocol docs and own notes granted. No source changes yet.
+
+### M21 implementation checkpoint
+
+Done: Exact launcher option/validated preset, absent/legacy constructor parity,
+old Namespace compatibility, explicit unsupported-v2-demo rejection and public
+headless documentation. New real-loopback provider tests cover both modes/full
+and reduced offers, disarmed/unconfigured actual context, no unsolicited motion/
+config/grant, old-peer fallback/rejection, CLI invalid prelisten rejection and
+installed CLI/source shim delivery. Existing legacy demo/service tests retained.
+Focused **38 passed5.28s**, `/tmp/T21d-M21-focused3.log`; fresh own locked Python3.12
+uv project/all-groups setup `/tmp/T21d-M21-setup.log`. First focused attempts
+exposed only two new test assumptions (existing startup address string and
+incompatible close before queued STOP flush); corrected without production
+workaround. Earlier logs retained. No outside request or new card.
+Next: Freeze source and run exact fullhost/all12/coordination/ownership.
+Gotchas: required0 is intentional, no negotiated feature implies motion or active
+configuration. Real physical safety and teleop endpoint/client remain their owners.
+Branch state: task/T21d, base8b8cc874b49a95f7abe064afb7abead33b58bb5f,
+startup4f37deb; exact five owned paths only. In progress, not yet review.
