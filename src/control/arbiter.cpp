@@ -10,13 +10,13 @@ bool same(const Identity &a, const Identity &b) {
 }
 }
 void Arbiter::stop() {
-  active_=false;barrier_={};cursor_=0;for(auto &observation:observations_)observation={};
+  active_=local_=false;local_until_=0;barrier_={};cursor_=0;for(auto &observation:observations_)observation={};
 }
 void Arbiter::configure(const Revision &revision,uint16_t lease_ms,uint16_t freshness_ms) {
   stop();revision_=revision;lease_ms_=lease_ms<350?lease_ms:350;freshness_ms_=freshness_ms<350?freshness_ms:350;
 }
 bool Arbiter::tick(uint64_t now) {
-  if(active_ && now>=grant_.expires_us){stop();return true;}return false;
+  if((active_ && now>=grant_.expires_us)||(local_ && now>=local_until_)){stop();return true;}return false;
 }
 void Arbiter::observe(uint64_t id,uint64_t now) { observations_[cursor_++%8]={id,now}; }
 Result Arbiter::authority(const AuthorityRequest &r,uint64_t now,bool stopped) {
@@ -26,7 +26,7 @@ Result Arbiter::authority(const AuthorityRequest &r,uint64_t now,bool stopped) {
   if(r.config_epoch!=revision_.config_epoch || !equal(r.active_hash,revision_.active_hash))return {Code::stale};
   if(r.action!=AuthorityAction::release && (!r.lease_ms || r.lease_ms>lease_ms_ || now>UINT64_MAX-uint64_t(r.lease_ms)*1000))return {Code::invalid};
   if(r.action==AuthorityAction::acquire) {
-    if(active_ || !stopped || barrier_.id)return {Code::busy};
+    if(active_ || local_ || !stopped || barrier_.id)return {Code::busy};
     if(epoch_==UINT64_MAX)return {Code::full};
     stop(); // observations from before this authority/session cannot authorize motion
     grant_={r.meta.identity,r.owner_id,++epoch_,now+uint64_t(r.lease_ms)*1000,revision_};active_=true;
@@ -53,7 +53,7 @@ Result Arbiter::motion(const MotionRequest &r,uint64_t now,uint16_t &duration) {
   duration=uint16_t(remaining<r.lease_ms?remaining:r.lease_ms);return {Code::ok};
 }
 Result Arbiter::begin_reset(bool stopped,ResetBarrier &out) {
-  if(!stopped)return {Code::not_ready};
+  if(!stopped || local_)return {Code::not_ready};
   if(barrier_.id)return {Code::busy};
   if(barrier_id_==UINT64_MAX)return {Code::full};
   stop();barrier_={++barrier_id_,revision_};out=barrier_;return {Code::ok};
@@ -67,5 +67,20 @@ Result Arbiter::validate_reset(const ResetBarrier &barrier,bool stopped) const {
 Result Arbiter::finish_reset(const ResetBarrier &barrier,const Revision &revision,bool stopped) {
   auto result=validate_reset(barrier,stopped);if(!result.ok())return result;
   configure(revision,lease_ms_,freshness_ms_);return {Code::ok};
+}
+Result Arbiter::start_local(const Revision &revision,uint64_t now,uint16_t lease,bool stopped,uint64_t &token) {
+  tick(now);
+  if(!revision_.config_epoch || !same(revision,revision_))return {Code::not_ready};
+  if(active_ || local_ || barrier_.id || !stopped)return {Code::busy};
+  if(!lease || lease>lease_ms_ || now>UINT64_MAX-uint64_t(lease)*1000)return {Code::invalid};
+  if(epoch_==UINT64_MAX)return {Code::full};
+  stop();local_=true;local_token_=++epoch_;local_until_=now+uint64_t(lease)*1000;token=local_token_;
+  return {Code::ok};
+}
+Result Arbiter::renew_local(uint64_t token,const Revision &revision,uint64_t now,uint16_t lease) {
+  tick(now);
+  if(!local_ || !token || token!=local_token_ || !same(revision,revision_))return {Code::stale};
+  if(!lease || lease>lease_ms_ || now>UINT64_MAX-uint64_t(lease)*1000)return {Code::invalid};
+  local_until_=now+uint64_t(lease)*1000;return {Code::ok};
 }
 } // namespace control

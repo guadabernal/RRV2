@@ -4,6 +4,7 @@
 #include "control/config_validation.h"
 #include "control/config_storage.h"
 #include "control/motors.h"
+#include "control/local_safety.h"
 #include "board_config.h"
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -12,6 +13,7 @@
 #include <type_traits>
 #include <initializer_list>
 #include <atomic>
+#include <algorithm>
 namespace control {
 namespace {
 using namespace configuration;
@@ -58,11 +60,40 @@ std::aligned_storage<sizeof(Engine),alignof(Engine)>::type engineMemory;
 bool recovered = false;
 uint64_t acquisition = 0;
 Arbiter arbiter;
+local::Permit safetyPermit;
+uint64_t safetyResetEpoch=1,lastSafetyGeneration=0,lastSafetyOdom=0,rejectedGeneration=0,rejectedOdom=0;
+bool commandActive=false;
+// One producer: app/USB/network callbacks run synchronously on the loop. Timer
+// and admissions are serialized consumers under the existing motor mutex.
+// Token bytes are written only while empty, read before release-acknowledgment;
+// no uint64 atomic or torn concurrent token access is required.
+std::atomic<uint32_t> localVetoPending{0},globalVetoPending{0};
+uint64_t localVetoToken=0;
 uint64_t eventId=0;
 protocol::Metric metrics[6];
-void authorityStop(){arbiter.stop();}
-bool authorityTick(uint64_t now){return arbiter.tick(now);}
+void authorityStop(){arbiter.stop();commandActive=false;}
+bool authorityTick(uint64_t now){
+  bool veto=false;
+  if(globalVetoPending.load(std::memory_order_acquire)) {
+    globalVetoPending.store(0,std::memory_order_release);veto=true;
+  }
+  if(localVetoPending.load(std::memory_order_acquire)) {
+    const auto token=localVetoToken;
+    localVetoPending.store(0,std::memory_order_release);
+    veto=veto||arbiter.localToken(token);
+  }
+  if(veto){
+    safetyPermit={};
+    // Missing initial sensing is expected while a stopped reset constructs the
+    // grid. Revoke motion authority, not that unrelated held reset proof.
+    if(commandActive || arbiter.mode()!=ControlMode::idle){authorityStop();return true;}
+  }
+  if(commandActive && now>=safetyPermit.valid_until){authorityStop();return true;}
+  return arbiter.tick(now);
+}
 void authorityConfigure(const configuration::Snapshot *snapshot){
+  safetyPermit={};
+  commandActive=false;
   if(snapshot)arbiter.configure(snapshot->revision,snapshot->values.remote_lease_ms,snapshot->values.state_freshness_ms);
   else arbiter.configure({});
 }
@@ -80,18 +111,35 @@ protocol::Result authorityRequest(const protocol::FeatureRequest &request,protoc
   uint16_t duration=0;
   Result result= eventId==UINT64_MAX ? Result{Code::full} : request.kind==RequestKind::authority ?
     arbiter.authority(request.authority,now,stopped) : arbiter.motion(request.motion,now,duration);
+  if(result.ok() && request.kind==RequestKind::motion && request.motion.opcode==MotionOpcode::drive_speed &&
+     (request.motion.left || request.motion.right)) {
+    const auto &r=request.motion;const auto &p=safetyPermit;
+    const double left=r.left*p.left_metres_per_count,right=r.right*p.right_metres_per_count;
+    if(now>=p.valid_until || p.valid_until-now<1000 || p.revision.config_epoch!=r.config_epoch ||
+       !protocol::equal(p.revision.active_hash,r.active_hash) || !p.max_pwm || p.track_m<=0 ||
+       left<0 || right<0 || (left+right)*.5>p.max_speed_mps || fabs(right-left)/p.track_m>p.max_yaw_radps || (!p.turn_allowed && fabs(right-left)>1e-9)) {
+      result={Code::not_ready};arbiter.stop();decision.stop=true;
+    } else {
+      duration=uint16_t(std::min<uint64_t>(duration,(p.valid_until-now)/1000));
+      decision.max_pwm=p.max_pwm;decision.stall_ms=p.stall_ms;
+      decision.step_left=float(p.acceleration_mps2*.01/p.left_metres_per_count);
+      decision.step_right=float(p.acceleration_mps2*.01/p.right_metres_per_count);
+    }
+  }
   FeatureEvent events[2]={};events[0].kind=FeatureKind::command;
   events[0].command={meta,uint8_t(result.ok()?0:result.code==Code::unsupported?4:3)};
   size_t count=1;
   if(result.ok()) {
     uint8_t reason=0;
     if(request.kind==RequestKind::authority) {
+      if(request.authority.action!=AuthorityAction::renew)commandActive=false;
       reason=request.authority.action==AuthorityAction::release?10:9;
       decision.stop=request.authority.action==AuthorityAction::release;
     } else {
       decision.stop=request.motion.opcode==MotionOpcode::stop;
       decision.drive=request.motion.opcode==MotionOpcode::drive_speed;
       decision.left=int16_t(request.motion.left);decision.right=int16_t(request.motion.right);decision.ms=duration;
+      commandActive=decision.drive && (decision.left || decision.right);
       reason=decision.stop?2:0;
     }
     if(reason && (request.selected_features & 8)) {
@@ -221,7 +269,11 @@ bool captureState(protocol::StateSample &out) {
 }
 protocol::Result beginReset(protocol::ResetBarrier &barrier) {
   return withStoppedMotorProof([](bool stopped,void *value){
-    return arbiter.begin_reset(stopped,*static_cast<protocol::ResetBarrier*>(value));
+    if(safetyResetEpoch==UINT64_MAX)return protocol::Result{protocol::Code::full};
+    auto result=arbiter.begin_reset(stopped,*static_cast<protocol::ResetBarrier*>(value));
+    if(result.ok()) {++safetyResetEpoch;safetyPermit={};commandActive=false;
+      rejectedGeneration=lastSafetyGeneration;rejectedOdom=lastSafetyOdom;}
+    return result;
   },&barrier);
 }
 protocol::Result validateReset(const protocol::ResetBarrier &barrier) {
@@ -240,5 +292,86 @@ protocol::Result finishReset(const protocol::ResetBarrier &barrier,const protoco
        !protocol::equal(active->revision.active_hash,completion.revision.active_hash))return protocol::Result{protocol::Code::stale};
     return arbiter.finish_reset(completion.barrier,completion.revision,stopped);
   },&context);
+}
+namespace local {
+void requestVeto(uint64_t token) {
+  if(!token)globalVetoPending.store(1,std::memory_order_release);
+  else if(!localVetoPending.load(std::memory_order_acquire)) {
+    localVetoToken=token;localVetoPending.store(1,std::memory_order_release);
+  }
+  // Best effort immediate drain; BUSY leaves the mailbox for the next actual
+  // timer, motion admission, or proof entry. No lease can bypass that drain.
+  tryMotorProof([](bool,void*){return protocol::Result{protocol::Code::ok};},nullptr);
+}
+protocol::Result publishPermit(const Permit &value) {
+  auto copy=value;
+  return tryMotorProof([](bool,void *input){
+    const auto &value=*static_cast<Permit*>(input);
+    if(value.valid_until) {
+      if(arbiter.resetting() || value.reset_epoch!=safetyResetEpoch || !value.generation || !value.odom_epoch ||
+         (value.generation==rejectedGeneration && value.odom_epoch<=rejectedOdom))return protocol::Result{protocol::Code::stale};
+      if(!motorEnvelope(value.left_metres_per_count,value.right_metres_per_count,value.track_m,
+                        value.max_speed_mps,value.max_yaw_radps,value.turn_allowed))return protocol::Result{protocol::Code::not_ready};
+      lastSafetyGeneration=value.generation;lastSafetyOdom=value.odom_epoch;
+    }
+    safetyPermit=value;return protocol::Result{protocol::Code::ok};
+  },&copy);
+}
+protocol::Result safetyEpoch(uint64_t &out) {
+  return tryMotorProof([](bool,void *p){if(arbiter.resetting())return protocol::Result{protocol::Code::busy};
+    *static_cast<uint64_t*>(p)=safetyResetEpoch;return protocol::Result{protocol::Code::ok};},&out);
+}
+protocol::Result active(uint64_t token) {
+  return tryMotorProof([](bool,void *p){return protocol::Result{arbiter.localToken(*static_cast<uint64_t*>(p))?
+    protocol::Code::ok:protocol::Code::stale};},&token);
+}
+protocol::Result readPolicy(configuration::SafetyConfig &out) {
+  const auto *active=activeConfiguration();
+  if(!active || !recovered)return {protocol::Code::not_ready};
+  static configuration::SafetyConfig cached;
+  static bool present=false;
+  if(!present || cached.revision.config_epoch!=active->revision.config_epoch ||
+     cached.revision.calibration_revision!=active->revision.calibration_revision ||
+     !protocol::equal(cached.revision.active_hash,active->revision.active_hash)) {
+    auto result=reinterpret_cast<DocumentValidation*>(&validationMemory)->projectSafety(*active,cached);
+    if(!result.ok()){present=false;return result;}present=true;
+  }
+  out=cached;return {protocol::Code::ok};
+}
+protocol::Result authorize(bool stopped,uint64_t now,void *value,MotorDecision &decision) {
+  auto &command=*static_cast<Command*>(value);
+  if(now>=safetyPermit.valid_until || safetyPermit.reset_epoch!=safetyResetEpoch || now>=command.valid_until || command.valid_until-now<1000)return {protocol::Code::not_ready};
+  if(!command.start) {
+    const double left=command.left*safetyPermit.left_metres_per_count;
+    const double right=command.right*safetyPermit.right_metres_per_count;
+    if(left<0 || right<0 || (left+right)*.5>safetyPermit.max_speed_mps ||
+       safetyPermit.track_m<=0 || fabs(right-left)/safetyPermit.track_m>safetyPermit.max_yaw_radps ||
+       (!safetyPermit.turn_allowed&&fabs(right-left)>1e-9))return {protocol::Code::not_ready};
+  }
+  command.valid_until=std::min(command.valid_until,safetyPermit.valid_until);
+  if(command.valid_until-now<1000)return {protocol::Code::not_ready};
+  const auto remaining=(command.valid_until-now)/1000;
+  if(command.lease_ms>remaining)command.lease_ms=uint16_t(remaining);
+  auto result=command.start ? arbiter.start_local(command.revision,now,command.lease_ms,stopped,command.token):
+    arbiter.renew_local(command.token,command.revision,now,command.lease_ms);
+  if(result.ok() && !command.start){decision.drive=true;decision.left=command.left;decision.right=command.right;decision.ms=command.lease_ms;}
+  if(result.ok()){decision.step_left=float(safetyPermit.acceleration_mps2*.01/safetyPermit.left_metres_per_count);
+    decision.step_right=float(safetyPermit.acceleration_mps2*.01/safetyPermit.right_metres_per_count);}
+  if(result.ok())commandActive=!command.start && (command.left || command.right);
+  return result;
+}
+}
+protocol::Result transportRetired() {
+  // Loop-owned Engine cleanup does not renew or clear a genuine local grant.
+  if(engine)engine->stop();
+  struct Context {bool keep=false;} context;
+  auto result=tryMotorProof([](bool,void *value){
+    auto &state=*static_cast<Context*>(value);const auto now=authorityNow();
+    state.keep=arbiter.local(now);arbiter.retire_remote();return protocol::Result{protocol::Code::ok};
+  },&context);
+  configuration::SafetyConfig policy;
+  if(!result.ok())return result; // Network's conservative fallback remains unconditional STOP.
+  if(!context.keep || !local::readPolicy(policy).ok() || !policy.disconnected_local)return tryStopMotors();
+  return result;
 }
 } // namespace control
