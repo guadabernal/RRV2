@@ -1,6 +1,6 @@
 # T11c – Add local safety and disconnected autonomy policy
 
-Status: ready | Lane: control | Branch: task/T11c
+Status: blocked | Lane: control | Branch: task/T11c
 Depends on: T11b, T13a
 Original task: 11
 
@@ -79,3 +79,7 @@ Session boundary:
 - Next: Verify dependencies on main, then implement only this card's goal and tests.
 - Gotchas: Physical outcomes remain unvalidated; tooling and procedures only.
 - Branch state: `task/T11c` not created at setup. On start record base main SHA; on handoff record last implementation commit, clean/dirty status, tests/builds, and pending requests. The handoff commit itself cannot contain its own SHA; use `git rev-parse HEAD` after committing when reporting it.
+
+## Integrator Q017 provider request
+
+REQ-T11c-1: Actual app has no local-controller loop/start caller and network loss currently invokes unconditional stop. Existing T21d M18 supplies exact optional local lifecycle/explicit USB LOCAL START/STOP and distinct transport retirement provider (see its authoritative maintenance section). T11c owns actual bounded safety/mode/lease implementation and existing schema-derived safety projection, and must exercise actual accepted callers. No configuration activation or reconnect starts local mode. Inactive task remains blocked until accepted provider SHA; no T11c branch/worktree has been created. No acceptance waived or new card. Physical stopping/cliff outcomes pending.

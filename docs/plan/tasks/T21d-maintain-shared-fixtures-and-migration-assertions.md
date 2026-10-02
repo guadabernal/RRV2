@@ -1,10 +1,13 @@
 # T21d – Maintain shared fixtures and migration assertions
 
 Status: done | Lane: contracts | Branch: task/T21d
-Depends on: T21c, T04b, T12a
+Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
 Owns (may edit):
+- `include/network/fleet_network.h`
+- `src/network/fleet_network.cpp`
+- `PROTOCOL.md`
 - `include/control/configuration.h`
 - `src/control/config_validation.cpp`
 - `src/sensors/service.cpp`
@@ -1028,3 +1031,25 @@ REQ-T21d-M17-1 resolved main **3e7d115bc87d225817e57b0a8362118a92fbeb0d**, root 
 - Accepted source `decd520c477b923694e3d41bde3c26294b26837c`; tested main `6da9ea2971e664a64dd660f1a511533784262edd`; merge `c7ee78cb66596199b047a8c53ef7320f505f1504`.
 - Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
 - Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
+
+## Maintenance M18 — local autonomy composition and transport retirement
+
+Existing contracts owner receives Q017 from the root/worker06 read-only audit. This is the smallest shared provider for original T11c acceptance, not a new card. T10a network requester remains quiescent until this exact network exception lands; control lane is reserved. T13b remains request-only blocked and disjoint. Historical grants do not apply.
+
+Exact provider paths plus this card/inbox:
+- src/app/runtime.cpp — bind only an implemented local control owner at startup, call its bounded service after estimation::service and before navigation::service; never auto-start motion.
+- include/protocol/usb.h, src/protocol/usb.cpp — optional startup-only explicit local start/stop adapter with bounded strict command parsing, fail-closed absent/malformed/reentrant behavior.
+- include/network/fleet_network.h, src/network/fleet_network.cpp — one optional startup-bound transport-retirement notification distinct from unconditional STOP; preserve existing overloads/absent-owner behavior.
+- contracts/interfaces/control.md, contracts/interfaces/transport.md — freeze exact callback signatures, lifecycle/version declaration, ownership and stop semantics for the T11c consumer.
+- PROTOCOL.md — document actual optional LOCAL START/STOP operator commands and conservative unsupported state, no physical qualification.
+- host/tests/contracts/test_local_autonomy_provider.py — new actual app/USB/network provider tests independent of unmerged T11c.
+- host/tests/foundation/test_firmware_adapters.py — only additive optional-owner collaborators and explicit implemented/absent branch expectations required by the new caller, preserving every existing legacy assertion and call order.
+
+No control/sensor/estimation implementation, radio application, schema, wire mode/authority payload, new network scheduler or lifecycle reset. No ordinary LOG/replay work. Native local mode and safety are T11c behavior, not this provider.
+
+Acceptance:
+- Freeze a minimal public implemented-owner declaration (literal integer0/1; absent/0 old behavior; malformed/unsupported fails) and bounded local service/start/transport-retirement calls declared/implemented by the later control owner. App does not reference absent symbols or advertise implemented safety before actual owner support. Start is an explicit operator action; configuration activation, boot, reconnect and periodic service never start local motion. Periodic calls never substitute for an independent motor safety watchdog.
+- Explicit USB LOCAL START requires the owner to verify stopped/current configured safety and returns its actual Result; no inferred success, fallback direct motors, stale completion or async lifetime. LOCAL STOP is unconditional even if owner absent, configuration invalid or no current host. Existing MOT STOP, OTA, authenticated STOP, USB stop and protocol/authentication/framing failures remain unconditional. Strict bounded syntax, one boot-lifetime binding, no reentrant callbacks, failure leaves no accepted start.
+- A normal Wi-Fi/TCP/peer-idle loss first invalidates current transport identity/generation, then notifies the exact bound control owner so it can revoke remote grants and decide its already-authorized local policy. No-owner fallback preserves current unconditional stop. Notification itself never grants/resumes/renews local authority. Hard failures and explicit fleetStopSession still stop independently of this callback. Preserve reconnect queues/backoff, close/callback ordering, partial writes, radio behavior and no stale current-session query.
+- Test real app setup/loop old/new declarations and exact call order, actual USB parser including absent/invalid/busy/error/STOP/overlong/extra tokens, actual network loss/idle/partial send/error/reconnect and hard STOP/OTA/protocol paths. Synthetic control callbacks prove composition only and never claim real local-safe behavior. Retire-before-callback, no replacement activation, idempotent close/no hidden repeated start, and unchanged legacy instrumentation are required.
+- All original fullhost/all12/Plusmode1/CAMmode2/coordination/ownership/clean-ref gates apply. Any additional fixture/path requirement is an exact request before edit. Submit review/quiescent with minimal public signatures and instructions for actual T11c consumer; physical stopping/cliff outcomes pending.

@@ -186,6 +186,7 @@ flowchart TD
   T04b --> T21d
   T21c --> T21d
   T12a --> T21d
+  T07a --> T21d
   T02g --> T06a
   T06a --> T06b
   T06b --> T07a
@@ -286,7 +287,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T04a | contracts | done | `task/T04a` | T03b |
 | T21b | contracts | done | `task/T21b` | T04a, T06b |
 | T21c | contracts | done | `task/T21c` | T21b |
-| T21d | contracts | done | `task/T21d` | T21c, T04b, T12a |
+| T21d | contracts | done | `task/T21d` | T21c, T04b, T12a, T07a |
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
@@ -301,7 +302,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T05b | control | done | `task/T05b` | T05a, T07b |
 | T11a | control | done | `task/T11a` | T05b |
 | T11b | control | done | `task/T11b` | T11a |
-| T11c | control | ready | `task/T11c` | T11b, T13a |
+| T11c | control | blocked | `task/T11c` | T11b, T13a |
 | T18a | control | todo | `task/T18a` | T11c |
 | T18b | control | todo | `task/T18b` | T18a |
 | T18c | control | todo | `task/T18c` | T18b |
@@ -375,14 +376,14 @@ Generated from all Owns patterns (including future paths) using `python3 scripts
 | contracts / control | 2 | 0 |
 | contracts / mapping | 3 | 0 |
 | contracts / navigation | 4 | 0 |
-| contracts / network | 6 | 0 |
+| contracts / network | 5 | 0 |
 | contracts / validation | 2 | 0 |
 | control / mapping | 55 | 0 |
 | control / navigation | 37 | 0 |
-| control / network | 49 | 0 |
+| control / network | 48 | 0 |
 | control / validation | 11 | 0 |
 | mapping / navigation | 12 | 0 |
-| mapping / network | 54 | 0 |
+| mapping / network | 53 | 0 |
 | mapping / validation | 12 | 0 |
 | navigation / network | 34 | 0 |
 | navigation / validation | 6 | 0 |
@@ -502,3 +503,9 @@ M16 changes only its six original assigned paths plus the exact sensor TryGuard/
 | T21d | M17 | done | Exact REQ-T10a-1 active radio projection/shared SDK fixture; T10a native requester quiescent, T13a estimation disjoint, native control lane reserved. |
 
 M17 changes only its twelve exact provider paths, including the approved context size assertion160→168. T10a separately owns five network fixture header-emission additions under REQ2, after provider acceptance. No reverse dependency or new card; original T21d done baseline remains accepted.
+
+| Existing card | Maintenance | Status | Scope / serialization |
+|---|---|---|---|
+| T21d | M18 | in-progress | Q017 exact app/USB/local tick and transport-retirement provider; T10a quiescent, control lane reserved, T13b request-only. |
+
+M18 has eleven exact provider paths plus own notes. T07a→T21d serializes the temporary native network exception with historical T07a; all later network cards already descend T21d. M17 is accepted. Only M18's exact current paths are granted; no historical control/mapping scope or replay provider implementation. T11c remains blocked on this caller/retirement request until resolution, and T10a is held until network source is released. No new card.
