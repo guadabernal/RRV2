@@ -6,7 +6,16 @@ int main(int argc,char **argv){
  using namespace sensors;
  uint8_t backing[kSnapshotCapacity]={};SensorSnapshot out;out.storage=backing;out.capacity=sizeof(backing);
  assert(snapshot(out)&&out.sample_count==3&&out.health_count==4&&out.configuration_generation);
- if(scenario=="snapshot"){
+ if(scenario=="health_only"){
+  static_assert(kSampleCapacity==4096,"public capacity retained");
+  static_assert(sizeof(slots[0].bytes)==kFrameRawMax,"producer-sized slot");
+  memset(backing,0xA5,sizeof(backing));out.capacity=1;
+  assert(snapshotHealth(out)&&out.sample_count==0&&out.health_count==4&&out.configuration_generation);
+  for(auto byte:backing)assert(byte==0xA5);
+  nowMs+=501;assert(snapshotHealth(out)&&out.health[0].state==SensorState::stale);
+  auto saved=out;publicationLock.test_and_set();assert(!snapshotHealth(out)&&memcmp(&saved,&out,sizeof(out))==0);publicationLock.clear();
+  out.storage=nullptr;out.capacity=0;assert(snapshotHealth(out)&&out.sample_count==0);
+ }else if(scenario=="snapshot"){
   assert(!out.revision.present);for(size_t i=0;i<out.sample_count;++i){auto &s=out.samples[i];assert(s.acquisition_id==1&&s.acquired_us==100000&&!s.stamp.present);assert(s.payload.data>=backing&&s.payload.data+s.payload.size<=backing+sizeof(backing));}
   uint8_t second[kSnapshotCapacity];SensorSnapshot other;other.storage=second;other.capacity=sizeof(second);assert(snapshot(other));
   auto saved=backing[0];second[0]^=255;assert(backing[0]==saved);nowMs+=2;::acquire(elapsed);assert(out.samples[0].acquisition_id==1);

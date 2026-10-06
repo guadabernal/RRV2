@@ -38,6 +38,9 @@ struct SensorSnapshot {
 // fields and backing bytes unchanged. Backing must not overlap this structure.
 // Local IDs/generation are boot-owner scoped, never fleet/calibration proof.
 bool snapshot(SensorSnapshot &out);
+// Same nonblocking atomic health/revision/generation view, with no payload copy.
+// Success clears sample_count; backing bytes and storage/capacity are untouched.
+bool snapshotHealth(SensorSnapshot &out);
 // Loop-only copied projection. configure reserves one request/result, returning
 // BUSY while worker apply/readback is pending. Identical polls are idempotent.
 // Ok means applied calibration published under the STILL-HELD caller barrier;

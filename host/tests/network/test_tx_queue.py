@@ -17,7 +17,7 @@ def binary(tmp_path_factory):
     return SDK.binary.__wrapped__(tmp_path_factory)
 
 
-@pytest.mark.parametrize('scenario', ['partial', 'pressure', 'state', 'typed-gaps',
+@pytest.mark.parametrize('scenario', ['imu-batch', 'imu-pressure', 'metadata', 'partial', 'pressure', 'state', 'typed-gaps',
     'reconnect', 'replay', 'overflow', 'slow-replay', 'reserved-sequence', 'sustained', 'rejected-replacement', 'control-full', 'valid-reserved', 'diagnostic-bounds'])
 def test_actual_queue(binary, scenario):
     result = subprocess.run([str(binary), scenario], capture_output=True, text=True, timeout=15)

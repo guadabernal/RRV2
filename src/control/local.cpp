@@ -19,6 +19,7 @@ struct State {
   configuration::SafetyConfig policy;
   exploration::Explorer explorer;
   local::Evidence evidence;
+  local::GeometryCache geometryCache;
   uint64_t token=0,last_us=0,generation=0,epoch=0,reset_epoch=0;
   protocol::Velocity previous{};
   local::Reason reason=local::Reason::stopped;
@@ -36,7 +37,7 @@ bool collect(uint64_t at) {
   state.sensors.storage=state.bytes;state.sensors.capacity=sizeof(state.bytes);
   state.grid.cells=state.cells;state.grid.capacity=sizeof(state.cells);
   return local::safetyEpoch(state.reset_epoch).ok() && configurationMatches(state.policy.revision) && sensors::snapshot(state.sensors) &&
-    estimation::snapshot(state.grid) && local::inspect(state.policy,state.geometry,state.sensors,state.grid,at,state.decoded,state.evidence);
+    estimation::snapshot(state.grid) && local::inspect(state.policy,state.geometry,state.sensors,state.grid,at,state.decoded,state.evidence,&state.geometryCache);
 }
 protocol::Result demand(uint64_t at) {
   if(at>UINT64_MAX-500000)return {protocol::Code::invalid};

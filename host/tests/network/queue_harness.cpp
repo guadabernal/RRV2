@@ -45,8 +45,27 @@ int main(int argc,char**argv) {
   static_assert(sizeof(outgoing)+sizeof(tx)<=20000,"fixed queue storage including metadata");
   static_assert(sizeof(diagnostics::Log)<=1040,"bounded replay formatter");
   assert(argc==2);const std::string mode=argv[1];
-  if(mode=="typed-gaps") typedReady(); else ready();
-  if(mode=="sustained") {
+  if(mode=="typed-gaps" || mode=="metadata") typedReady(); else ready();
+  if(mode=="imu-batch") {
+    const auto before=fleetDeliveryStats();
+    for(int i=0;i<3;++i)telemetry(fleet::IMU,i);
+    assert(outgoing.records()==3 && fleetDeliveryStats().coalesced==before.coalesced);
+    drain();auto frames=decoded();unsigned imu=0;
+    for(auto &frame:frames)if(frame.kind==fleet::IMU)assert(fleet::get(frame.payload+1,4)==imu++);
+    assert(imu==3);
+  } else if(mode=="imu-pressure") {
+    for(int i=0;i<100;++i){telemetry(fleet::IMU,i);assert(outgoing.bytes()<=fleet_tx::kBytes-fleet_tx::kControlBytes);}
+    assert(fleetDeliveryStats().coalesced>0 && fleetDeliveryStats().capacity==0);
+    feed(command(fleet::STOP,2));poll();drain();auto frames=decoded();assert(frames.front().kind==fleet::ACK);
+    bool latest=false;for(auto &frame:frames)if(frame.kind==fleet::IMU&&fleet::get(frame.payload+1,4)==99)latest=true;assert(latest);
+  } else if(mode=="metadata") {
+    const auto before=fleetDeliveryStats();const auto events=diagnostics::snapshot().retained_events;
+    fleetSetCapability(FLEET_CAP_IMU,true);
+    float q[4]={},v[3]={};fleetSendImu(42,q,v,v,0);
+    const auto after=fleetDeliveryStats();assert(after.invalid_metadata==before.invalid_metadata+1);
+    assert(after.capacity==before.capacity && after.coalesced==before.coalesced && outgoing.records()==0);
+    assert(diagnostics::snapshot().retained_events==events);
+  } else if(mode=="sustained") {
     diagnostics::record(diagnostics::Detail::receive_error,3,8,ECONNRESET);
     fake::sendLimit=80;
     for(int i=0;i<160;++i) {
@@ -155,7 +174,7 @@ int main(int argc,char**argv) {
       const auto before=diagnostics::snapshot();const auto drops=fleetDroppedFrames();
       for(int i=0;i<10;++i){advance(100);poll();}
       const auto after=diagnostics::snapshot();
-      // STATE coalescing can produce one event per replacement; replay itself
+      // STATE coalescing increments the aggregate without queue-full events; replay itself
       // never generates queue-drop events or allocates another replay record.
       assert(after.dropped-before.dropped==fleetDroppedFrames()-drops);
       assert(outgoing.records()<=3);feed(command(fleet::STOP,2));poll();drain();

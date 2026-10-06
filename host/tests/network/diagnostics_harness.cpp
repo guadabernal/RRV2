@@ -143,11 +143,11 @@ int main(int argc, char **argv) {
     assert(!strcmp(diagnostics::sdkSymbol(assoc), "WIFI_REASON_NO_AP_FOUND"));
     assert(!strcmp(diagnostics::sdkSymbol(ip), "ARDUINO_EVENT_WIFI_STA_LOST_IP"));
     assert(sock < 0 && uint32_t(retryAt - nowMs) >= 500 && uint32_t(retryAt - nowMs) <= 1000 && stops == 1);
-    auto h = diagnostics::snapshot(); assert(h.last_good_rssi_dbm.value == -40 && h.last_good_rssi_us.value == 150000);
+    auto h = diagnostics::snapshot(); assert(h.last_good_rssi_dbm.value == -40 && h.last_good_rssi_us.value == 100000);
     assert(h.identity.kind == protocol::IdentityKind::boot);
-    pollAt(10000); h = diagnostics::snapshot(); assert(h.last_good_rssi_us.value == 150000);
+    pollAt(10000); h = diagnostics::snapshot(); assert(h.last_good_rssi_us.value == 100000);
     diagnostics::record(Detail::snapshot, 0, 0);
-    assert(metric(find(Detail::snapshot), 2) == 9850000);
+    assert(metric(find(Detail::snapshot), 2) == 9900000);
     WiFi.state = WL_CONNECTED; pollAt(10001);
     h = diagnostics::snapshot(); assert(bootId == firstBoot && guard.session != firstSession && h.reconnects == 1);
     assert(find(Detail::association_lost).identity.connected.session_id == firstSession);
@@ -165,12 +165,23 @@ int main(int argc, char **argv) {
     assert(diagnostics::snapshot().ingress_dropped == 4 && replay() == 16);
     return 0;
   }
+  if (mode == "sampling") {
+    const int reads=WiFi.reads, heaps=heapReads;
+    for(nowMs=101;nowMs<1100;++nowMs) {
+      if(nowMs==500)event(ARDUINO_EVENT_WIFI_STA_LOST_IP);
+      diagnostics::poll();
+    }
+    assert(WiFi.reads==reads && heapReads==heaps);
+    assert(find(Detail::ip_lost).occurred_us==500000);
+    diagnostics::poll();assert(WiFi.reads==reads+1 && heapReads>heaps);
+    nowMs=1;diagnostics::poll();assert(WiFi.reads==reads+2);return 0;
+  }
   if (mode == "rssi") {
     auto h = diagnostics::snapshot(); assert(h.last_good_rssi_dbm.value == -40);
     for (int value : {0, 1, -128, 999}) {
-      WiFi.rssi = value; diagnostics::poll(); assert(diagnostics::snapshot().last_good_rssi_dbm.value == -40);
+      nowMs+=1000; WiFi.rssi = value; diagnostics::poll(); assert(diagnostics::snapshot().last_good_rssi_dbm.value == -40);
     }
-    WiFi.rssi = -127; diagnostics::poll(); assert(diagnostics::snapshot().last_good_rssi_dbm.value == -127); return 0;
+    nowMs+=1000; WiFi.rssi = -127; diagnostics::poll(); assert(diagnostics::snapshot().last_good_rssi_dbm.value == -127); return 0;
   }
   if (mode == "callback-isr") {
     const auto before = diagnostics::snapshot();
@@ -180,7 +191,10 @@ int main(int argc, char **argv) {
   if (mode == "counter") {
     droppedFrames = UINT32_MAX; diagnosticDroppedFrames = uint64_t(INT64_MAX) - 1;
     noteDrop(); assert(droppedFrames == 0 && diagnostics::snapshot().dropped == uint64_t(INT64_MAX));
-    noteDrop(); assert(droppedFrames == 1 && diagnostics::snapshot().dropped == uint64_t(INT64_MAX)); return 0;
+    noteDrop(); assert(droppedFrames == 1 && diagnostics::snapshot().dropped == uint64_t(INT64_MAX));
+    deliveryStats.capacity=deliveryStats.coalesced=deliveryStats.invalid_metadata=UINT64_MAX;
+    noteDrop(false);noteDrop(false,DropReason::coalesced);noteDrop(false,DropReason::invalid_metadata);
+    assert(deliveryStats.capacity==UINT64_MAX && deliveryStats.coalesced==UINT64_MAX && deliveryStats.invalid_metadata==UINT64_MAX);return 0;
   }
   if (mode == "queue") {
 #ifndef RRV2_NETWORK_TX_QUEUE_VERSION
@@ -205,8 +219,13 @@ int main(int argc, char **argv) {
     const uint32_t expectedDrops = messageQueue ? 4 : 1;
     assert(h.queue_bytes == expectedBytes && h.queue_high_water >= h.queue_bytes &&
            h.dropped == expectedDrops && droppedFrames == expectedDrops);
+    assert(fleetDeliveryStats().coalesced==4 && fleetDeliveryStats().capacity==0);
+    for(size_t i=0,n=replay();i<n;++i)assert(events[i].detail!=Detail::queue_drop);
+    uint8_t oversized[fleet::MAX_PAYLOAD]={};
+    assert(!queue(fleet::TOF,oversized,sizeof(oversized)));
+    assert(fleetDeliveryStats().capacity==1);
     const Event dropped = find(Detail::queue_drop);
-    assert(metric(dropped, 7) == 1 && metric(dropped, 5) == expectedBytes);
+    assert(metric(dropped, 7) == 5 && metric(dropped, 5) == expectedBytes);
     fleetStopSession();
     assert(!diagnostics::snapshot().queue_bytes && diagnostics::snapshot().queue_high_water == h.queue_high_water);
     return 0;

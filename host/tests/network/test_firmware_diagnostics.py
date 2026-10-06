@@ -54,6 +54,6 @@ extern "C" int test_select(int,fd_set*,fd_set*,fd_set*,timeval*);
     return executable
 
 
-@pytest.mark.parametrize("scenario", ["events", "offline", "ingress", "ring", "zero", "budget", "isr", "identity", "redaction", "symbols", "queue", "recv", "send", "connect", "socket", "getsockopt", "select", "peer", "deadlines", "connect-timeout", "send-stall", "auth", "framing", "policy", "rssi", "callback-isr", "counter"])
+@pytest.mark.parametrize("scenario", ["sampling", "events", "offline", "ingress", "ring", "zero", "budget", "isr", "identity", "redaction", "symbols", "queue", "recv", "send", "connect", "socket", "getsockopt", "select", "peer", "deadlines", "connect-timeout", "send-stall", "auth", "framing", "policy", "rssi", "callback-isr", "counter"])
 def test_actual_firmware_diagnostics(binary, scenario):
     subprocess.run([str(binary), scenario], check=True, capture_output=True, text=True)

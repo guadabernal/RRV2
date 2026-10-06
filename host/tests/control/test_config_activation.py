@@ -1148,6 +1148,14 @@ bool snapshot(SensorSnapshot &out){
  }
  out=next;return true;
 }
+bool snapshotHealth(SensorSnapshot &out){
+ using namespace safety_fixture;if(!available)return false;
+ SensorSnapshot next={};next.storage=out.storage;next.capacity=out.capacity;
+ next.configuration_generation=generation;next.revision={true,config.revision};next.health_count=config.tof_count;
+ for(unsigned i=0;i<config.tof_count;++i){next.health[i].kind=SampleKind::tof;next.health[i].sensor_id=config.tof[i].sensor_id;
+  next.health[i].state=SensorState::ready;next.health[i].last_good_us={true,acquired};}
+ out=next;return true;
+}
 }
 namespace estimation {
 bool snapshot(GridSnapshot &out){

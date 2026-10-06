@@ -46,6 +46,7 @@ const char *sdkSymbol(const Event &); // fixed allowlist only; unknown codes rem
 
 // Network-owned binding. Wi-Fi callback only copies scalar fields to SPSC ingress.
 void start(uint64_t boot_id, uint64_t robot_id);
+// Drain event ingress every pass; heap/RSSI enrichment sampled once per second.
 void poll();
 void session(uint32_t session_id);
 void queue(uint32_t bytes, uint64_t dropped_frames, bool report_drop = true);

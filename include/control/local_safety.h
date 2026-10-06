@@ -24,10 +24,24 @@ struct Evidence {
   uint64_t valid_until=0;
   Reason reason=Reason::sensing;
 };
+// Only trigonometric mounting terms are cached. Measurements, health, ranges,
+// freshness and authority evidence are always recomputed from current inputs.
+struct GeometryCache {
+  struct Sensor {
+    double quaternion[4]{}, horizontal_fov=0, vertical_fov=0;
+    double rotation[9]{}, cos_az[8]{}, sin_az[8]{}, cos_el[8]{}, sin_el[8]{};
+    uint32_t revision=0;
+    uint8_t rows=0;
+    int8_t horizontal_sign=0,vertical_sign=0;
+    bool ready=false;
+  } sensors[3];
+  protocol::Revision revision{};
+  bool ready=false;
+};
 // Loop-only scratch supplied by caller; no driver access or authority mutation.
 bool inspect(const configuration::SafetyConfig &,const configuration::LocalConfig &,
              const sensors::SensorSnapshot &,const estimation::GridSnapshot &,uint64_t,
-             estimation::DecodedTof &,Evidence &);
+             estimation::DecodedTof &,Evidence &,GeometryCache *cache=nullptr);
 bool corridor(const configuration::SafetyConfig &,const estimation::GridSnapshot &,
               protocol::Velocity,double horizon_s,Reason &,bool turn_envelope=false);
 // Motor-mutex-owned arbiter bridge; internal control API, no network grant.

@@ -21,7 +21,7 @@ def safety_binary(tmp_path_factory):
     return binary
 
 
-@pytest.mark.parametrize('scenario', ['local-authority', 'positive', 'stale', 'future',
+@pytest.mark.parametrize('scenario', ['geometry-cache', 'local-authority', 'positive', 'stale', 'future',
     'generation', 'revision', 'gap', 'cliff', 'unknown', 'obstacle', 'reverse', 'sparse', 'cold-shape', 'boot', 'odomrevision', 'duplicatehealth', 'gridstale', 'gridfuture'])
 def test_actual_safety_and_authority(safety_binary, scenario):
     result = subprocess.run([str(safety_binary), scenario], capture_output=True, text=True)

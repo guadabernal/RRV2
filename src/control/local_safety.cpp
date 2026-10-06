@@ -19,7 +19,7 @@ void rotation(const double *q,double *r) {
 }
 bool inspect(const configuration::SafetyConfig &policy,const configuration::LocalConfig &cfg,
              const sensors::SensorSnapshot &s,const estimation::GridSnapshot &grid,uint64_t now,
-             estimation::DecodedTof &scratch,Evidence &out) {
+             estimation::DecodedTof &scratch,Evidence &out,GeometryCache *cache) {
   Evidence next;next.valid_until=UINT64_MAX;next.input.now_us=now;
   out.reason=Reason::sensing;
   if(!same(policy.revision,cfg.revision) || !s.revision.present || !same(s.revision.value,cfg.revision) ||
@@ -32,6 +32,10 @@ bool inspect(const configuration::SafetyConfig &policy,const configuration::Loca
      !fresh(grid.estimate.observation.acquired_us,now,policy.state_ms,next.valid_until) ||
      !protocol::valid(grid.estimate.pose) || !cfg.tof_count || cfg.tof_count>3 || s.sample_count>4 || s.health_count>4)return false;
   next.input.pose=grid.estimate.pose;
+  if(cache && (!cache->ready || !same(cache->revision,cfg.revision))) {
+    for(auto &sensor:cache->sensors)sensor.ready=false;
+    cache->revision=cfg.revision;cache->ready=true;
+  }
   for(unsigned i=0;i<cfg.tof_count;++i) {
     const auto &geometry=cfg.tof[i];const sensors::SensorSample *sample=nullptr;bool healthy=false;unsigned healthCount=0;
     if(geometry.sensor_id>=3)return false;
@@ -50,14 +54,40 @@ bool inspect(const configuration::SafetyConfig &policy,const configuration::Loca
        scratch.resolution!=geometry.rows*geometry.columns || geometry.rows!=geometry.columns ||
        (geometry.rows!=4 && geometry.rows!=8))return false;
     next.input.ages_us[next.input.age_count++]=now-sample->acquired_us;
-    double r[9];rotation(geometry.rotation_xyzw,r);unsigned floorZones=0;
+    double r[9];unsigned floorZones=0;
+    GeometryCache::Sensor *model=cache?&cache->sensors[i]:nullptr;
+    if(model) {
+      bool sameModel=model->ready && model->revision==geometry.revision && model->rows==geometry.rows &&
+        model->horizontal_sign==geometry.horizontal_sign && model->vertical_sign==geometry.vertical_sign &&
+        model->horizontal_fov==geometry.horizontal_fov_rad && model->vertical_fov==geometry.vertical_fov_rad;
+      for(unsigned q=0;q<4;++q)sameModel=sameModel && model->quaternion[q]==geometry.rotation_xyzw[q];
+      if(!sameModel) {
+        model->ready=false;model->revision=geometry.revision;model->rows=geometry.rows;
+        model->horizontal_sign=geometry.horizontal_sign;model->vertical_sign=geometry.vertical_sign;
+        model->horizontal_fov=geometry.horizontal_fov_rad;model->vertical_fov=geometry.vertical_fov_rad;
+        for(unsigned q=0;q<4;++q)model->quaternion[q]=geometry.rotation_xyzw[q];
+        rotation(geometry.rotation_xyzw,model->rotation);
+        for(unsigned v=0;v<geometry.rows;++v) {
+          const double az=(v-(geometry.rows-1)*.5)*geometry.horizontal_sign*geometry.horizontal_fov_rad/geometry.rows;
+          const double el=(v-(geometry.rows-1)*.5)*geometry.vertical_sign*geometry.vertical_fov_rad/geometry.rows;
+          model->cos_az[v]=cos(az);model->sin_az[v]=sin(az);model->cos_el[v]=cos(el);model->sin_el[v]=sin(el);
+        }
+        model->ready=true;
+      }
+    } else rotation(geometry.rotation_xyzw,r);
+    const double *rotationMatrix=model?model->rotation:r;
     for(unsigned z=0;z<scratch.resolution;++z) {
       const unsigned row=z/geometry.rows,col=z%geometry.rows;
       const unsigned h=geometry.horizontal_is_row?row:col,v=geometry.horizontal_is_row?col:row;
-      const double az=(h-(geometry.rows-1)*.5)*geometry.horizontal_sign*geometry.horizontal_fov_rad/geometry.rows;
-      const double el=(v-(geometry.rows-1)*.5)*geometry.vertical_sign*geometry.vertical_fov_rad/geometry.rows;
-      const double raw[]={cos(el)*cos(az),cos(el)*sin(az),sin(el)};
-      double dir[3]={};for(unsigned a=0;a<3;++a)for(unsigned b=0;b<3;++b)dir[a]+=r[a*3+b]*raw[b];
+      double raw[3];
+      if(model) {
+        raw[0]=model->cos_el[v]*model->cos_az[h];raw[1]=model->cos_el[v]*model->sin_az[h];raw[2]=model->sin_el[v];
+      } else {
+        const double az=(h-(geometry.rows-1)*.5)*geometry.horizontal_sign*geometry.horizontal_fov_rad/geometry.rows;
+        const double el=(v-(geometry.rows-1)*.5)*geometry.vertical_sign*geometry.vertical_fov_rad/geometry.rows;
+        raw[0]=cos(el)*cos(az);raw[1]=cos(el)*sin(az);raw[2]=sin(el);
+      }
+      double dir[3]={};for(unsigned a=0;a<3;++a)for(unsigned b=0;b<3;++b)dir[a]+=rotationMatrix[a*3+b]*raw[b];
       const auto &zone=scratch.zones[z];const auto &target=zone.targets[0];
       const double range=target.distance_mm*.001*geometry.range_scale+geometry.range_offset_m;
       const bool valid=zone.targets_detected && (target.status==5 || target.status==9) &&

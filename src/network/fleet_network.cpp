@@ -194,16 +194,20 @@ void (*stopMotors)() = nullptr;
 void (*driveSpeedCb)(int16_t, int16_t, uint16_t) = nullptr;
 void (*configureCb)(const FleetSpeedConfig &) = nullptr;
 
-uint32_t droppedFrames = 0;   // unchanged legacy frame-drop counter
+FleetDeliveryStats deliveryStats;
+uint32_t droppedFrames = 0;   // legacy aggregate, not a queue-full counter
 uint64_t diagnosticDroppedFrames = 0;
 void syncQueue() {
   txSent = outgoing.sent; txSize = outgoing.bytes() + txSent;
   diagnostics::queue(uint32_t(outgoing.bytes()), diagnosticDroppedFrames);
 }
-void noteDrop(bool report = true) {
+enum class DropReason { capacity, coalesced, invalid_metadata };
+void noteDrop(bool report = true, DropReason reason = DropReason::capacity) {
+  auto &counter = reason==DropReason::capacity ? deliveryStats.capacity : reason==DropReason::coalesced ? deliveryStats.coalesced : deliveryStats.invalid_metadata;
+  if(counter<UINT64_MAX)++counter;
   ++droppedFrames;
   if (diagnosticDroppedFrames < uint64_t(INT64_MAX)) ++diagnosticDroppedFrames;
-  diagnostics::queue(uint32_t(txSize - txSent), diagnosticDroppedFrames, report);
+  diagnostics::queue(uint32_t(txSize - txSent), diagnosticDroppedFrames, report && reason==DropReason::capacity);
 }
 
 void applyStop() { if (stopMotors) stopMotors(); stopped = true; }
@@ -270,7 +274,7 @@ bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0) {
   syncQueue();
   // Replay retries silently. It must not recursively record a drop event while
   // trying to deliver a prior drop event; its cursor advances only on completion.
-  for(size_t i=0;i<dropped;++i) noteDrop(!replay);
+  for(size_t i=0;i<dropped;++i) noteDrop(!replay, i<outgoing.coalesced ? DropReason::coalesced : DropReason::capacity);
   if (!replay && !admitted) noteDrop();
   if (!admitted && frame.kind!=fleet::STATE && frame.kind!=fleet::TOF &&
       frame.kind!=fleet::IMU && frame.kind!=fleet::LOG) {
@@ -445,7 +449,7 @@ bool tickPolicy() {
 void measurement(uint8_t kind, const uint8_t *data, size_t size, const protocol::SampleStamp *stamp) {
   if (policy.version() == 1) { queue(fleet::Type(kind), data, size); return; }
   fleet_contract::Frame frame;
-  if (!stamp || !protocol::valid(*stamp) || !policy.encode_measurement(kind, {data, size}, *stamp, frame).ok()) { noteDrop(); return; }
+  if (!stamp || !protocol::valid(*stamp) || !policy.encode_measurement(kind, {data, size}, *stamp, frame).ok()) { noteDrop(false, DropReason::invalid_metadata); return; }
   queueFrame(frame); // copy the complete stamp/payload before owner storage is reused
 }
 
@@ -711,7 +715,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
       const auto result = features.capture_state(sample);
       if (!protocol::valid(result) || !result.ok() || !protocol::valid(sample) ||
           sample.pwm_left < -100 || sample.pwm_left > 100 || sample.pwm_right < -100 || sample.pwm_right > 100) {
-        noteDrop();
+        noteDrop(false, DropReason::invalid_metadata);
       } else {
         fleet::put(state, uint32_t(sample.encoder_left), 4); fleet::put(state + 4, uint32_t(sample.encoder_right), 4);
         state[8] = int8_t(sample.pwm_left); state[9] = int8_t(sample.pwm_right);
@@ -785,6 +789,7 @@ void fleetSendImu(uint32_t seq, const float q[4], const float gyro[3], const flo
 void fleetSetCapability(uint32_t bit, bool on) { if (on) extraCaps |= bit; else extraCaps &= ~bit; }
 bool fleetOwnsMotors() { return guard.welcomed; }
 uint32_t fleetDroppedFrames() { return droppedFrames; }
+FleetDeliveryStats fleetDeliveryStats() { return deliveryStats; }
 bool fleetSensorsWanted() { return guard.welcomed && sensorsWanted; }
 bool fleetCurrentSession(protocol::Identity &identity, uint64_t &generation) {
   if (!enabled || updating || sock < 0 || connecting || !authenticated || deferred ||
