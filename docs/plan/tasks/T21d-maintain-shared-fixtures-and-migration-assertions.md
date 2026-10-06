@@ -1,10 +1,28 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: done | Lane: contracts | Branch: task/T21d
+Status: ready | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
 Owns (may edit):
+- `src/network/diagnostics.cpp`
+- `include/network/diagnostics.h`
+- `include/network/tx_queue.h`
+- `src/control/local.cpp`
+- `src/control/local_safety.cpp`
+- `include/control/local_safety.h`
+- `src/estimation/service.cpp`
+- `include/estimation/service.h`
+- `include/sensors/snapshot.h`
+- `include/sensors/service.h`
+- `include/sensors/payload_limits.h`
+- `host/tests/network/test_firmware_diagnostics.py`
+- `host/tests/network/diagnostics_harness.cpp`
+- `host/tests/network/test_tx_queue.py`
+- `host/tests/network/queue_harness.cpp`
+- `host/tests/control/test_local_safety.py`
+- `host/tests/control/safety_harness.cpp`
+- `docs/control/firmware-performance.md`
 - `host/tests/control/test_sensor_policy.py`
 - `src/estimation/local_grid.cpp`
 - `host/tests/mapping/grid_harness.cpp`
@@ -1752,3 +1770,9 @@ after final report, then no further commands/edits/amendments until reassigned.
 ## M23 accepted fixture resolution
 
 REQ-T11c-6 resolved by `c4e907480aeba1f7f00d452322c833494bf77a7f`. Root3300tests/16warnings465.63s/all12/ownership4 passed on stable55e5edf04b533849fd7571038716faee457c49a3/main22a9ade18c142d29745b4d6357b1d68e68c7dc01. All four submitted file blobs preserved after rebase. Host-only fixture scope, no new native opt-in claim; M22 archive remains. T11c author quiescent at efe669e before root rebase/resumption; required corrected full gate still pending.
+
+## Maintenance M24 — user-authorized firmware performance correction
+
+2026-10-05: User requests implementation and tests after the loop/heap/drop analysis. The integrator assigns one serialized contracts maintenance worker; network/control are quiescent and T13b remains paused. Exact added ownership above is solely for these corrections, not deferred feature implementation.
+
+Acceptance: rate-limit diagnostic enrichment without delaying event ingress; distinguish coalescing/capacity/invalid-metadata counters and expose them truthfully; preserve fixed control reserve and immutable in-flight frames; remove avoidable repeated geometry/snapshot work without weakening freshness, revision, reset, expiry or motor deadlines; reduce demonstrably redundant native RAM with compiled resource evidence; restore truthful per-service profiler fields. Preserve v1/v2 wire compatibility and fail closed when no authentic v2 measurement stamp exists. Add focused regression tests, then full host suite and all12 builds. Report remaining physical performance validation explicitly; no hardware operation or claim of restored10000Hz/250kB. No new cards/deferred features.

@@ -224,3 +224,7 @@ All authorized implementation is done. T18b mergeba3ce59 accepted inba698f7. Fin
 Completed docs/plan/HANDOFF-TO-USER.md covers changes, recorded per-robot builds, explicit v2/provisioning/canonical activation, Wi-Fi/camera tests, standalone launch and pending physical/livevisual QA. Final status/hand-off commit is documentation/evidence only after the testedSHA. Stop now; do not start deferred cards without a new user instruction. No remote push, secret access or robot operation occurred.
 
 Final coordination32 passed19.114s (session45566exit0collected); synchronized plan validator and all handoff links/counts/proof assertions passed. Final commit stages documentation/evidence only. Completed control lease is released; no test/build/worker sessions remain active.
+
+## Firmware performance correction authorized 2026-10-05
+
+User explicitly requested implementation following analysis. Root reopens only T21d M24 with exact serialized network/control/sensor/estimation ownership amendments; no other workers or deferred lanes run. Preserve pausedT13b. One task worker implements in a clean T21d worktree; root reviews and performs full host/all12 integration gate. No secrets or hardware.

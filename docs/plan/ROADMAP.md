@@ -4,6 +4,10 @@ This is the implementation plan for the 21-task restructuring analysis, preserve
 
 Read AGENTS.md, this roadmap, and your assigned card at the start of every session. The integrator owns scheduling and this file; task branches own their card and task-local decision inbox only. Use [BOUNDARIES.md](BOUNDARIES.md) for the Phase 0 interface checklist. See [INTEGRATION.md](INTEGRATION.md) for startup, requests, and merge checks and [DECISIONS.md](DECISIONS.md) for accepted architecture decisions.
 
+## Authorized performance maintenance (2026-10-05)
+
+User authorized the diagnosed firmware fixes and subsequent tests. Reopen only T21d M24 as a single serialized maintenance task across the exact amended paths; all other deferred work, including T13b, stays paused. This overrides the historical completed-run stopping note below solely for this correction.
+
 ## Current stopping point — user-directed teleop delivery
 
 **Delivery completed; autonomous run stopped.** T18b and all required teleop-path merges are accepted. Final merged-state gate on `ba698f77b1951f3dcc5c58c5ec3cfbd9dda35a79` passed 3,428 host tests and all 12 builds. There are 48 done cards and 19 deferred cards; T13b stays paused at `591906e` with its retained worktree/lease. See [HANDOFF-TO-USER.md](HANDOFF-TO-USER.md). No additional assignment is authorized by the historical scheduling sections below.
@@ -295,7 +299,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T04a | contracts | done | `task/T04a` | T03b |
 | T21b | contracts | done | `task/T21b` | T04a, T06b |
 | T21c | contracts | done | `task/T21c` | T21b |
-| T21d | contracts | done | `task/T21d` | T21c, T04b, T12a, T07a |
+| T21d | contracts | in-progress | `task/T21d` | T21c, T04b, T12a, T07a |
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |
@@ -431,11 +435,11 @@ Initial done rows preserve independently accepted dependency baselines. These su
 
 | Existing card | Maintenance | Status | Request / exclusion |
 |---|---|---|---|
-| T21d | M1 | done | Accepted mergeef55489b4c1b3e677031f4752ea5b5318df9b4ff; REQ-T07b-1/-2, REQ-T05a-3 and REQ-T12b-2 provider resolved. Initial proofs archived. T07b still waits T05a; T05a/T12b resume after rebase. |
+| T21d | M1 | in-progress | Accepted mergeef55489b4c1b3e677031f4752ea5b5318df9b4ff; REQ-T07b-1/-2, REQ-T05a-3 and REQ-T12b-2 provider resolved. Initial proofs archived. T07b still waits T05a; T05a/T12b resume after rebase. |
 
 | Supplemental task | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M2 | done | Accepted merge244f8fb31bce00596f2bbeba49317b8f993035f0; REQ-T05a-4 resolved, exact fixture only. T05a can rebase/resume; T07b waits T05a. |
+| T21d | M2 | in-progress | Accepted merge244f8fb31bce00596f2bbeba49317b8f993035f0; REQ-T05a-4 resolved, exact fixture only. T05a can rebase/resume; T07b waits T05a. |
 
 
 ### Congestion and acquisition provider amendments
@@ -444,43 +448,43 @@ T07b and T05b are explicitly blocked/quiescent request-only branches. Existing T
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M3 | done | REQ-T07b-4/-5 composition and REQ-T05b-1/-2 shared providers; both requesters quiescent. |
+| T21d | M3 | in-progress | REQ-T07b-4/-5 composition and REQ-T05b-1/-2 shared providers; both requesters quiescent. |
 | T12b | M1 | done | REQ-T07b-5 real legacy estimator/control quality after M3; original dependency baseline retained. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M4 | done | Exact REQ-T07b-6 deadline/serialized receipt assertions only; T07b blocked and quiescent until accepted provider. |
+| T21d | M4 | in-progress | Exact REQ-T07b-6 deadline/serialized receipt assertions only; T07b blocked and quiescent until accepted provider. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M5 | done | Exact REQ-T07b-7 HELLO/legacy ACK fixture migration; T07b and T05b quiescent pending accepted provider. |
+| T21d | M5 | in-progress | Exact REQ-T07b-7 HELLO/legacy ACK fixture migration; T07b and T05b quiescent pending accepted provider. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M6 | done | Exact REQ-T08a-1 additive public SDK disconnect fake; T08a quiescent, T05b concurrent in disjoint owned files. |
+| T21d | M6 | in-progress | Exact REQ-T08a-1 additive public SDK disconnect fake; T08a quiescent, T05b concurrent in disjoint owned files. |
 
 Exact serialized exception: T05b may migrate only the two requested pending-reset branches and strict declaration expectation tests in mapping/test_time_frames.py (REQ-T05b-3). T12b→T07b→T05b prevents concurrent ownership; no other mapping work is granted.
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M7 | done | Exact REQ-T08b-1 recovery hooks/retained-generation query/shared reconnect fixture; T08b quiescent, T11b concurrent in disjoint sensor paths. |
-| T21d | M8 | done | Exact REQ-T11b-1/-2 snapshot/USB/app/shared fixtures plus REQ-T08b-2 absent-map repair; both requesters quiescent. |
+| T21d | M7 | in-progress | Exact REQ-T08b-1 recovery hooks/retained-generation query/shared reconnect fixture; T08b quiescent, T11b concurrent in disjoint sensor paths. |
+| T21d | M8 | in-progress | Exact REQ-T11b-1/-2 snapshot/USB/app/shared fixtures plus REQ-T08b-2 absent-map repair; both requesters quiescent. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M9 | done | Exact REQ-T11b-4 existing IMU SDK hold/intLevel fake and signature/call tests; T11b quiescent, T08b disjoint. |
+| T21d | M9 | in-progress | Exact REQ-T11b-4 existing IMU SDK hold/intLevel fake and signature/call tests; T11b quiescent, T08b disjoint. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M10 | done | Exact REQ-T11b-5 side-effect-free LED duty accessor and fixtures; T11b quiescent, T09a disjoint. |
+| T21d | M10 | in-progress | Exact REQ-T11b-5 side-effect-free LED duty accessor and fixtures; T11b quiescent, T09a disjoint. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M11 | done | Exact REQ-T09a-1 priority-aware completion fixture and strict selector regressions; T09a quiescent, T11b disjoint. |
+| T21d | M11 | in-progress | Exact REQ-T09a-1 priority-aware completion fixture and strict selector regressions; T09a quiescent, T11b disjoint. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M12 | done | Exact REQ-T09a-2 heartbeat window fixture and strict provider tests; T09a quiescent, T13a disjoint. |
+| T21d | M12 | in-progress | Exact REQ-T09a-2 heartbeat window fixture and strict provider tests; T09a quiescent, T13a disjoint. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
@@ -488,56 +492,56 @@ Exact serialized exception: T05b may migrate only the two requested pending-rese
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M13 | done | Exact REQ-T13a-2/REQ-T11b-6 native docs and shared fixture support; both requesters quiescent, network disjoint. |
+| T21d | M13 | in-progress | Exact REQ-T13a-2/REQ-T11b-6 native docs and shared fixture support; both requesters quiescent, network disjoint. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M14 | done | Exact REQ-T09b-1/-2 runtime and mapping boundary provider; T09b/T13a quiescent, native T11b M1 disjoint. |
+| T21d | M14 | in-progress | Exact REQ-T09b-1/-2 runtime and mapping boundary provider; T09b/T13a quiescent, native T11b M1 disjoint. |
 
 M14 exact temporary mapping state/live_map/new deferred test ownership follows T12a; added T12a→T21d edge serializes historical broad mapping ownership. T12b and all later mapping cards already depend on T21d. T09b requests do not grant network permission to edit mapping/runtime. Actual assigned scope remains M14's thirteen exact paths including the approved ownership characterization and two-fake keyword migration; historical broader Owns is not a parallel-write grant.
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M15 | done | Exact REQ-T09b-3 four absent-port test setups; T09b requester quiescent at amendment, later owned work disjoint. Native T13a disjoint. |
+| T21d | M15 | in-progress | Exact REQ-T09b-3 four absent-port test setups; T09b requester quiescent at amendment, later owned work disjoint. Native T13a disjoint. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M16 | done | Exact REQ-T13a-3 committed revision query; temporary control/service.h+service.cpp exception after acceptedT11bM1, controllanefree/T13aquiescent, T09bdisjoint. |
+| T21d | M16 | in-progress | Exact REQ-T13a-3 committed revision query; temporary control/service.h+service.cpp exception after acceptedT11bM1, controllanefree/T13aquiescent, T09bdisjoint. |
 
 M16 changes only its six original assigned paths plus the exact sensor TryGuard/four-lock definitions in src/sensors/service.cpp; historical broad Owns is not permission. Existing T04b→T21d→latercontrol dependency ancestry plus explicit supplemental owner reservation prevents overlapping nativecontrol work. No schema/wire/newcard.
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M17 | done | Exact REQ-T10a-1 active radio projection/shared SDK fixture; T10a native requester quiescent, T13a estimation disjoint, native control lane reserved. |
+| T21d | M17 | in-progress | Exact REQ-T10a-1 active radio projection/shared SDK fixture; T10a native requester quiescent, T13a estimation disjoint, native control lane reserved. |
 
 M17 changes only its twelve exact provider paths, including the approved context size assertion160→168. T10a separately owns five network fixture header-emission additions under REQ2, after provider acceptance. No reverse dependency or new card; original T21d done baseline remains accepted.
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M18 | done | Q017 exact app/USB/local tick and transport-retirement provider; T10a quiescent, control lane reserved, T13b request-only. |
+| T21d | M18 | in-progress | Q017 exact app/USB/local tick and transport-retirement provider; T10a quiescent, control lane reserved, T13b request-only. |
 
 M18 has ten exact provider paths plus own notes. T07a→T21d serializes the temporary native network exception with historical T07a; all later network cards already descend T21d. M17 is accepted. Only M18's exact current paths are granted; no historical control/mapping scope or replay provider implementation. T11c remains blocked on this caller/retirement request until resolution, and T10a is held until network source is released. No new card.
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M19 | done | Q018 bounded persistent-client discovery/diagnostic reads; exact ten host/docs/test/fixture provider paths after two narrow characterization amendments, disjoint from active T10a native network and T11c control. |
+| T21d | M19 | in-progress | Q018 bounded persistent-client discovery/diagnostic reads; exact ten host/docs/test/fixture provider paths after two narrow characterization amendments, disjoint from active T10a native network and T11c control. |
 
 M19 grants no historical native/control/mapping scope. T18a waits T11c and accepted M19 provider; T13b replay waits native source release. No new card or concurrent path intersection.
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M20 | done | Exact REQ-T11c-2/-3 eight SDK/positive-evidence fixtures; T11c quiescent, corrected native T10a gate disjoint. |
+| T21d | M20 | in-progress | Exact REQ-T11c-2/-3 eight SDK/positive-evidence fixtures; T11c quiescent, corrected native T10a gate disjoint. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M21 | done | Minimal headless v2 teleop launcher/provider tests/docs only; disjoint from T11c. No replay/mapping scope. |
+| T21d | M21 | in-progress | Minimal headless v2 teleop launcher/provider tests/docs only; disjoint from T11c. No replay/mapping scope. |
 
 | Existing card | Maintenance | Status | Scope / serialization |
 |---|---|---|---|
-| T21d | M22 | done | REQ-T11c-4/-5 exact grid traversal/fixture correction necessary for teleop; T13a done, T13b paused, T11c source disjoint. No new mapping card or replay scope. |
+| T21d | M22 | in-progress | REQ-T11c-4/-5 exact grid traversal/fixture correction necessary for teleop; T13a done, T13b paused, T11c source disjoint. No new mapping card or replay scope. |
 
 ## Supplemental M23
 
 | Task | Amendment | Status | Effective scope / concurrency |
 |---|---|---|---|
-| T21d | M23 | done | Exact sensor-demand source-list fixture and existing contracts provider test; T11c quiescent, T05b/T11b done, no production or new card. |
+| T21d | M23 | in-progress | Exact sensor-demand source-list fixture and existing contracts provider test; T11c quiescent, T05b/T11b done, no production or new card. |
