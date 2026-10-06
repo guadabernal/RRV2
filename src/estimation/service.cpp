@@ -16,9 +16,9 @@ constexpr unsigned side=24, cellCount=side*side;
 constexpr double resolution=.1, pi=3.14159265358979323846;
 constexpr uint64_t consumer=0x4c4f43414c475249ULL;
 constexpr uint64_t retryUs=1000000, demandUs=2000000;
-// Valid ranging bodies are <=3190 bytes; the unused IMU slot remains bounded
-// by its public maximum. Oversized future formats fail snapshot admission.
-constexpr size_t sensorBytes=3*3190+sensors::kSampleCapacity;
+// Supported decoded ranging bodies are <=3190B; the sole IMU producer emits45B.
+// These internal consumer bounds do not change the public4096B snapshot contract.
+constexpr size_t sensorBytes=3*3190+45;
 constexpr size_t stackReserve=6144;
 struct State {
   control::configuration::LocalConfig current;
@@ -189,7 +189,7 @@ bool snapshot(GridSnapshot &out){
   if(!state.odometry[state.active].snapshot(now,estimate)||estimate.status==LocalStatus::gap||!estimate.age_us.present||estimate.age_us.value>age)return false;
   for(unsigned i=0;i<state.requested.local.tof_count;++i)if(now<state.slotTimes[i]||now-state.slotTimes[i]>age)return false;
   // Synchronized sensor read only; never call loop-owned control from a reader.
-  if(!sensorCopy()||!applied()||state.sensors.configuration_generation!=state.generation)return false;
+  if(!sensors::snapshotHealth(state.sensors)||!applied()||state.sensors.configuration_generation!=state.generation)return false;
   const uintptr_t p=reinterpret_cast<uintptr_t>(out.cells),b=reinterpret_cast<uintptr_t>(&state);
   if(!p||out.capacity>UINTPTR_MAX-p||!(p+out.capacity<=b||p>=b+sizeof(state)))return false;
   for(unsigned slot=0;slot<state.requested.local.tof_count;++slot){

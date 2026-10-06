@@ -10,6 +10,7 @@ namespace sensors {
 constexpr size_t kTagMax = 32;
 constexpr size_t kFrameRawMax = 22 + kTagMax + VL53L5CX_RESOLUTION_8X8 * 9
     + VL53L5CX_RESOLUTION_8X8 * VL53L5CX_NB_TARGET_PER_ZONE * 10;
+static_assert(kFrameRawMax>=45,"producer buffer must also fit the45-byte IMU body");
 static_assert(kFrameRawMax<=kSampleCapacity,"complete ranging payload must fit its bounded snapshot slot");
 struct Config {
   uint8_t resolution     = VL53L5CX_RESOLUTION_8X8;  // 64
@@ -48,7 +49,8 @@ void serviceTofBringUp();
 void retryTofIfAbsent();
 void serviceSensorPower();
 void pollImu();
-void acquire(uint32_t &profileTofUs);
+// Adds main-loop sensor delivery time; driver reads run in the acquisition task.
+void acquire(uint32_t &profileDeliveryUs);
 bool collecting();
 
 // configuration is a loop-only completed-result reporting mirror. Direct driver

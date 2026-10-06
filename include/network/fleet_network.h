@@ -71,7 +71,12 @@ void fleetSetCapability(uint32_t bit, bool on);
 #endif
 
 bool fleetOwnsMotors();
-uint32_t fleetDroppedFrames();   // sensor packets skipped while the radio was stalled (link kept)
+// Legacy aggregate: coalescing, capacity loss and invalid metadata since boot.
+uint32_t fleetDroppedFrames();
+struct FleetDeliveryStats {
+  uint64_t coalesced=0, capacity=0, invalid_metadata=0;
+};
+FleetDeliveryStats fleetDeliveryStats();
 bool fleetSensorsWanted();   // a welcomed host has asked for the sensors to run (SENSORS command)
 // Detached authenticated active-v2 connection identity. Loop-owned, no effects;
 // false leaves both outputs untouched. Generation never repeats within a boot.

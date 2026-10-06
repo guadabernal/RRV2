@@ -56,7 +56,7 @@ struct TryGuard {
 static TryLock publicationLock,inputLock,commandLock;
 struct Input { bool valid=false,usb=false,legacy=false,updating=false,acquire=false; uint64_t independentUntil=0; };
 static Input input,ownerInput;
-struct Slot { uint8_t bytes[kSampleCapacity]; size_t size=0; SensorSample sample; SensorHealth health; uint32_t seq=0; };
+struct Slot { uint8_t bytes[kFrameRawMax]; size_t size=0; SensorSample sample; SensorHealth health; uint32_t seq=0; };
 static Slot slots[4];
 // Fixed owner backing (four complete payloads), independent of reader count.
 static_assert(sizeof(slots)<=20*1024,"snapshot publication memory budget");
@@ -261,14 +261,14 @@ static bool publishBoundary(){
   publishedGeneration=generation;completedConfig=cfg;calibratedRevision={};
   invalidPublication.store(false,std::memory_order_release);return true;
 }
-bool snapshot(SensorSnapshot &out){
+static bool readSnapshot(SensorSnapshot &out,bool healthOnly){
   if((out.capacity&&!out.storage)||out.capacity>SIZE_MAX-size_t(reinterpret_cast<uintptr_t>(out.storage)))return false;
   const uintptr_t begin=reinterpret_cast<uintptr_t>(out.storage),end=begin+out.capacity;
   const uintptr_t object=reinterpret_cast<uintptr_t>(&out);
   if(out.capacity&&begin<object+sizeof(out)&&end>object)return false;
   TryGuard guard(publicationLock);if(!guard.held||invalidPublication.load(std::memory_order_acquire)||!publishedGeneration)return false;
   size_t bytes=0;for(const auto &s:slots)bytes+=s.size;
-  if(bytes>out.capacity||(bytes&&!out.storage))return false;
+  if(!healthOnly&&(bytes>out.capacity||(bytes&&!out.storage)))return false;
   SensorSnapshot next;next.storage=out.storage;next.capacity=out.capacity;next.configuration_generation=publishedGeneration;next.revision=calibratedRevision;
   size_t at=0;const int64_t now=esp_timer_get_time();
   for(unsigned i=0;i<4;++i){
@@ -277,13 +277,15 @@ bool snapshot(SensorSnapshot &out){
     auto &h=next.health[next.health_count++];
     if(h.state==SensorState::ready&&h.last_good_us.present&&
        (now<0||uint64_t(now)<h.last_good_us.value||uint64_t(now)-h.last_good_us.value>500000))h.state=SensorState::stale;
-    if(!slots[i].size)continue;
+    if(healthOnly||!slots[i].size)continue;
     auto &sample=next.samples[next.sample_count++];sample=slots[i].sample;
     memcpy(out.storage+at,slots[i].bytes,slots[i].size);
     sample.payload={out.storage+at,slots[i].size};at+=slots[i].size;
   }
   out=next;return true;
 }
+bool snapshot(SensorSnapshot &out){return readSnapshot(out,false);}
+bool snapshotHealth(SensorSnapshot &out){return readSnapshot(out,true);}
 // All calls into control below are loop-only; publication readers/worker never
 // access the control arbiter, engine or parser workspace.
 static void reconcileApplication(){
@@ -433,7 +435,7 @@ static void failSample(unsigned i){
   slots[i].health.state=SensorState::failed;slots[i].health.failures=failures[i];
 }
 static bool publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t seq,uint64_t at,uint64_t driverId=0){
-  if(!at||at<lastSampleUs[i]||size>kSampleCapacity||acquisitionIds[i]==UINT64_MAX||(driverId&&driverId<=acquisitionIds[i])){failSample(i);return false;}
+  if(!at||at<lastSampleUs[i]||size>kFrameRawMax||acquisitionIds[i]==UINT64_MAX||(driverId&&driverId<=acquisitionIds[i])){failSample(i);return false;}
   // ID belongs to actual acquisition, even if a busy reader forces coalescing.
   const uint64_t id=driverId?driverId:acquisitionIds[i]+1;acquisitionIds[i]=id;lastSampleUs[i]=at;
   TryGuard guard(publicationLock);if(!guard.held){increment(losses[i]);return false;}
@@ -530,7 +532,7 @@ static void ownerPower(){
 static void acquireTof(){
   if(!ownerInput.acquire||ownerInput.updating||!tofOk||!cfg.streaming||!sensorsActive)return;
   const uint32_t now=millis();if(uint32_t(now-lastPoll)<2)return;lastPoll=now;
-  static uint8_t bytes[kSampleCapacity];
+  static uint8_t bytes[kFrameRawMax];
   for(int n=1;n<=tofm::N;++n){const int i=n%tofm::N;
     if(!ranging[i]||!tofFleet.sensor[i].isDataReady())continue;
     if(!tofFleet.sensor[i].getRangingData(&results)){failSample(i);continue;}
@@ -634,13 +636,14 @@ void pollImu(){
   if(on&&send)fleetSendImu(imuLast.seq,imuLast.q,imuLast.gyro,imuLast.accel,imuLast.accuracy);
 }
 void acquire(uint32_t &profile){
-  (void)profile;publishInput(true);
-  static uint8_t bytes[kSampleCapacity];
+  const uint32_t started=micros();publishInput(true);
+  static uint8_t bytes[kFrameRawMax];
   for(int n=1;n<=tofm::N;++n){const int i=n%tofm::N;size_t size=0;
     {TryGuard guard(publicationLock);if(guard.held&&!invalidPublication.load()&&slots[i].size&&sentIds[i]!=slots[i].sample.acquisition_id){
       size=slots[i].size;memcpy(bytes,slots[i].bytes,size);sentIds[i]=slots[i].sample.acquisition_id;}}
     if(!size)continue;if(i==0&&Serial)hooks.usbFrame(bytes,size);fleetSendTof(uint8_t(i),bytes,size);
   }
+  profile+=micros()-started;
 }
 void bind(const Hooks &value){hooks=value;}
 Config &configuration(){return reported;}

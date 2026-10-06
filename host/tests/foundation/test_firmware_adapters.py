@@ -239,6 +239,7 @@ bool fleetOwnsMotors() { return owns; }
 bool fleetUpdating() { return updating; }
 void fleetStopSession() { events.push_back("stop-session"); }
 uint32_t fleetDroppedFrames() { return 7; }
+FleetDeliveryStats fleetDeliveryStats() { return {}; }
 const char *fleetRobotId() { return "fake-id"; }
 namespace imu {
 bool online() { return false; }

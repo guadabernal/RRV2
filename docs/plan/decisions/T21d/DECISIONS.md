@@ -388,3 +388,11 @@ exact fullhost3300/16warnings/492.89s, all12 non-operational builds,
 coordination32 and ownership4 passed. Full/build processes exited before final
 review handoff. No new native opt-in or physical evidence claim; exact old/new
 source selection is independently established before actual T11c consumer merge.
+
+## M24 firmware performance corrections (2026-10-05)
+
+- M24-P1: Enrich diagnostic heap/RSSI at1Hz while retaining per-pass event ingress and original event timestamps/session identity; avoid SDK work per idle loop without delaying disconnect evidence.
+- M24-P2: Preserve legacy aggregate drop counters; expose saturating coalesced/capacity/invalid_metadata totals separately and emit queue_drop only for real queue pressure. Retain ordinary IMU bursts through the25ms flush window, coalescing same-stream IMU only under capacity pressure; fixed control reserves and immutable in-flight frames remain unchanged.
+- M24-P3: Size acquisition buffers to the actual compiled producer payload while retaining the public4096-byte maximum. Replace estimator's unused4096-byte IMU allowance with its actual45-byte format; initial WT901 linker staticRAM190580B versus210324B recovers19744B.
+- M24-P4: Add health-only atomic sensor snapshots for grid readers and cache only mounting trigonometry. Continue per-pass observation decoding, health/identity/generation/revision/freshness/permit checks and corridor validation; no cached authority, skipped safety tick or invented v2 metadata.
+- M24-P5: Name measured main-loop sensor delivery, estimation and safety elapsed times honestly; the acquisition worker's driver time is not represented by that delivery field. Physical loop/heap/thermal validation remains pending.

@@ -21,6 +21,9 @@ struct Pending { uint64_t us; uint32_t session; int32_t code; Detail detail; uin
 Pending ingress[kIngressCapacity];
 std::atomic<uint32_t> writeAt{0}, readAt{0}, lost{0};
 uint32_t reportedLost = 0;
+uint64_t sampledAt = 0;
+bool sampled = false;
+constexpr uint64_t sampleIntervalUs = 1000000;
 uint64_t nowUs() { return uint64_t(esp_timer_get_time()); }
 void increment(uint64_t &v) { if (v < uint64_t(INT64_MAX)) ++v; }
 protocol::IdentityValue identity(uint32_t sessionId) {
@@ -133,6 +136,9 @@ void poll() {
   }
   const uint32_t n = lost.load(std::memory_order_acquire);
   if (n != reportedLost) { reportedLost = n; record(Detail::ingress_overflow, 0, 7); }
+  const uint64_t at = nowUs();
+  if (sampled && at >= sampledAt && at - sampledAt < sampleIntervalUs) return;
+  sampled = true; sampledAt = at;
   health.free_heap_bytes = ESP.getFreeHeap(); health.minimum_heap_bytes = ESP.getMinFreeHeap();
   if (WiFi.status() == WL_CONNECTED) {
     const int32_t rssi = WiFi.RSSI();

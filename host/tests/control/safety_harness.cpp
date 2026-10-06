@@ -54,6 +54,42 @@ int main(int argc,char **argv) {
   if(mode=="gridfuture")grid.observations[0].value.acquired_us=now+1;
   if(mode=="cliff")body[22+64*9+8]=0;
   const bool valid=local::inspect(p,cfg,samples,grid,now,decoded,evidence);
+  if(mode=="geometry-cache") {
+    local::GeometryCache cache;local::Evidence cached;
+    assert(valid && local::inspect(p,cfg,samples,grid,now,decoded,cached,&cache));
+    assert(cache.ready && cache.sensors[0].ready && cached.valid_until==evidence.valid_until);
+    for(unsigned i=0;i<5;++i)assert(cached.input.ranges[i].present==evidence.input.ranges[i].present && cached.input.ranges[i].mm==evidence.input.ranges[i].mm);
+    assert(local::inspect(p,cfg,samples,grid,now+1000,decoded,cached,&cache));
+    assert(cached.valid_until==evidence.valid_until); // cache never renews freshness
+    assert(!local::inspect(p,cfg,samples,grid,now+99000,decoded,cached,&cache));
+    const auto original=cfg;
+    for(int change=0;change<7;++change) {
+      cfg=original; // each mutation has independent, valid sensor evidence
+      if(change==0)g.horizontal_sign=-1;
+      if(change==1)g.horizontal_fov_rad*=.8;
+      if(change==2){g.rotation_xyzw[2]=sin(.1);g.rotation_xyzw[3]=cos(.1);}
+      if(change==3)g.rows=g.columns=4;
+      if(change==4)++cfg.revision.config_epoch;
+      if(change==5)g.horizontal_is_row=false;
+      if(change==6){g.vertical_sign=-1;++g.revision;}
+      p.revision=samples.revision.value=grid.revision=grid.estimate.observation.revision=grid.observations[0].value.revision=cfg.revision;
+      const unsigned zones=g.rows*g.rows;memset(body,0,sizeof(body));body[0]=body[1]=1;body[11]=zones;body[12]=1;
+      for(unsigned z=0;z<zones;++z) {
+        const unsigned v=g.horizontal_is_row?z%g.rows:z/g.rows;
+        const double el=(double(v)-(g.rows-1)*.5)*g.vertical_sign*g.vertical_fov_rad/g.rows;
+        const double range=sin(el)<-.05 ? g.translation_m[2]/-sin(el):.5;
+        body[22+z*9+8]=1;const unsigned mm=unsigned(lround(range*1000)),at=22+zones*9+z*10;
+        body[at+6]=uint8_t(mm);body[at+7]=uint8_t(mm>>8);body[at+8]=5;
+      }
+      samples.samples[0].payload.size=22+zones*19;
+      local::Evidence expected;
+      assert(local::inspect(p,cfg,samples,grid,now,decoded,expected));
+      assert(local::inspect(p,cfg,samples,grid,now,decoded,cached,&cache));
+      assert(expected.reason==cached.reason && cached.valid_until==expected.valid_until);
+      for(unsigned i=0;i<5;++i)assert(cached.input.ranges[i].present==expected.input.ranges[i].present && cached.input.ranges[i].mm==expected.input.ranges[i].mm);
+    }
+    return 0;
+  }
   if(mode=="sparse" || mode=="cold-shape") {
     local::Reason reason;
     if(mode=="sparse") {

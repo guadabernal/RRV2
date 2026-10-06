@@ -5,8 +5,8 @@ import subprocess
 import pytest
 ROOT=Path(__file__).resolve().parents[3]
 
-@pytest.fixture(scope='module')
-def acquisition_binary(tmp_path_factory):
+@pytest.fixture(scope='module', params=[1,2])
+def acquisition_binary(tmp_path_factory, request):
     spec=importlib.util.spec_from_file_location('acquisition_sdk',ROOT/'host/tests/foundation/test_sensor_extraction.py')
     sdk=importlib.util.module_from_spec(spec);spec.loader.exec_module(sdk)
     # Shared SDK must supply all public IMU collaborators (REQ-T11b-4).
@@ -24,9 +24,9 @@ def acquisition_binary(tmp_path_factory):
     # actual counters without a production test switch or billions of captures.
     source=sdk.HARNESS+'\n#include "'+str(ROOT/'src/sensors/service.cpp')+'"\n'+(ROOT/'host/tests/control/acquisition_harness.cpp').read_text()
     empty=build/'empty.cpp';empty.write_text('')
-    return sdk.compile_native(build,'owner',source,str(empty),[])
+    return sdk.compile_native(build,'owner',source,str(empty),[f'-DVL53L5CX_NB_TARGET_PER_ZONE={request.param}'])
 
-@pytest.mark.parametrize('scenario',['demand','power','busy_power','wake_failure','acquisition','partial','recovery','upload_timeout','imu',
+@pytest.mark.parametrize('scenario',['health_only','demand','power','busy_power','wake_failure','acquisition','partial','recovery','upload_timeout','imu',
                                      'snapshot','capacity','commands','queue','contention','ids','led_boundary','imu_boundary','readback','setter_failure','delayed_read','delayed_config','delayed_recovery','generation_limit','ordinal_limit','clock','health','ttl','command_validation','recovery_ids','readers','idle_config','imu_rejected','imu_pending_boundary','wake_rate','deferred_recovery','tags','malformed_command','applied_rates'])
 def test_actual_acquisition_owner(acquisition_binary,scenario):
     subprocess.run([str(acquisition_binary),scenario],check=True,capture_output=True,text=True,timeout=15)

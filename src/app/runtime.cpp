@@ -134,14 +134,18 @@ static void logWifiChanges() {
 }
 
 // Loop profiler: passes per second and the worst pass, reported every 10 s.
-static uint32_t profPasses = 0, profWorstUs = 0, profAt = 0, profTofUs = 0, profNetUs = 0;
+static uint32_t profPasses = 0, profWorstUs = 0, profAt = 0, profTofUs = 0, profNetUs = 0, profEstimateUs = 0, profSafetyUs = 0;
 static void profReport() {
   uint32_t now = millis();
   if (now - profAt < 10000) return;
   float s = (now - profAt) / 1000.0f;
-  usb::logf("loop: %.1f passes/s, worst %lu ms, tof reads %lu ms/s, net %lu ms/s, heap %lu, dropped frames %lu", profPasses / s, (unsigned long)(profWorstUs / 1000),
-       (unsigned long)(profTofUs / 1000 / s), (unsigned long)(profNetUs / 1000 / s), (unsigned long)ESP.getFreeHeap(), (unsigned long)fleetDroppedFrames());
-  profPasses = 0; profWorstUs = 0; profTofUs = 0; profNetUs = 0; profAt = now;
+  const auto delivery=fleetDeliveryStats();
+  usb::logf("loop: %.1f passes/s, worst %lu ms, sensor delivery %lu ms/s, net %lu ms/s, heap %lu", profPasses / s, (unsigned long)(profWorstUs / 1000),
+       (unsigned long)(profTofUs / 1000 / s), (unsigned long)(profNetUs / 1000 / s), (unsigned long)ESP.getFreeHeap());
+  usb::logf("services: estimation %lu ms/s, safety %lu ms/s; delivery totals: coalesced=%llu capacity=%llu invalid_metadata=%llu",
+       (unsigned long)(profEstimateUs / 1000 / s), (unsigned long)(profSafetyUs / 1000 / s),
+       (unsigned long long)delivery.coalesced, (unsigned long long)delivery.capacity, (unsigned long long)delivery.invalid_metadata);
+  profPasses = 0; profWorstUs = 0; profTofUs = 0; profNetUs = 0; profEstimateUs = 0; profSafetyUs = 0; profAt = now;
 }
 
 void loop() {
@@ -170,9 +174,13 @@ void loop() {
   struct PassEnd { uint32_t start; ~PassEnd() { uint32_t d = micros() - start; if (d > profWorstUs) profWorstUs = d; } } passEnd{passStart};
 
   sensors::acquire(profTofUs);
+  uint32_t stageStart=micros();
   estimation::service();
+  profEstimateUs+=micros()-stageStart;
 #if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API == 1
+  stageStart=micros();
   if(localReady)control::serviceLocal();
+  profSafetyUs+=micros()-stageStart;
 #endif
   navigation::service();
 }

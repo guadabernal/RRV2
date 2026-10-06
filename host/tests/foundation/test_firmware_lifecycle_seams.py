@@ -227,6 +227,7 @@ namespace sensors {
 protocol::Result setDemand(const Demand &) { abort(); }
 void releaseDemand(uint64_t) { abort(); }
 bool snapshot(SensorSnapshot &) { return false; }
+bool snapshotHealth(SensorSnapshot &) { return false; }
 protocol::Result configure(const ConfigSnapshot &,const protocol::ResetBarrier &) { abort(); }
 }
 namespace diagnostics { Health snapshot() { return {}; } }

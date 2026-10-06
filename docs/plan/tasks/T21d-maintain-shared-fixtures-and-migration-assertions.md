@@ -1782,3 +1782,10 @@ Acceptance: rate-limit diagnostic enrichment without delaying event ingress; dis
 - Next: Implement and test the assigned firmware performance corrections.
 - Gotchas: Preserve safety deadlines and fail-closed missing v2 metadata; physical validation remains pending.
 - Branch state: task/T21d in /Users/gbernal/dev/RRV2-T21d; base main15b6c1c; clean startup commit follows.
+
+### M24 implementation checkpoint
+- Done: Bounded1Hz diagnostics enrichment with immediate ingress; separate delivery counters and pressure-only IMU coalescing; producer-sized acquisition buffers; health-only snapshots; exact-input mounting trig cache; honest service profiler; operator performance notes and regressions.
+- Done: Focused network/acquisition/safety198 tests passed34.90s (`/tmp/T21d-M24-focused3.log`), including one/two-target native fake builds. Actual WT901 build passed9.54s, staticRAM190580B versus210324B baseline. Ownership26 paths passed before this evidence update; diff whitespace clean.
+- Next: Run exact full host suite and all12 firmware builds, ownership and coordination checks. Full gate has not yet run; no review claim yet.
+- Gotchas: Existing v2 sensor stamp provider remains unavailable/fail-closed and now increments invalid_metadata, never queue-full evidence. Hardware loop speed, heap trend, radio and physical safety remain unvalidated. No other/deferred cards touched.
+- Branch state: task/T21d; base main15b6c1c16c089c853dd4ee642440711f820ef736, startup01c5176; implementation commit follows. All intended changes are owned; isolated host/.venv installed from locked project dependencies, no private files or physical operation.

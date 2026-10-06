@@ -35,10 +35,11 @@ class Queue {
     for (auto &row : rows_) row = {};
     count_=used_=pending_bytes_=active_size=sent=0; replay_to=0; noncontrol_=0;
   }
+  size_t coalesced = 0, evicted = 0;
   // Returns whole records discarded. Ordinary LOG never evicts a measurement;
   // replay pressure is silent so its own loss cannot generate another event.
   bool push(const fleet_contract::Frame &frame, uint64_t replay, size_t &dropped) {
-    dropped=0;
+    dropped=0; coalesced=evicted=0;
     Record row; row.frame=frame; row.frame.payload=nullptr; row.replay_to=replay;
     row.priority = replay ? 4 : frame.kind==fleet::STATE ? 1 :
       (frame.kind==fleet::TOF || frame.kind==fleet::IMU) ? 2 : frame.kind==fleet::LOG ? 3 : 0;
@@ -54,9 +55,16 @@ class Queue {
       futureBytes-=(rows_[i].frame.version==1?26:34)+rows_[i].frame.size;
       futureUsed-=rows_[i].frame.size; --futureRecords;
     };
-    if (row.priority==1 || row.priority==2) {
+    if (row.priority==1 || (row.priority==2 && frame.kind!=fleet::IMU)) {
       for(size_t i=0;i<count_;++i)
         if(rows_[i].frame.kind==frame.kind && rows_[i].stream==row.stream) discard(i);
+    }
+    size_t replacements=records()-futureRecords;
+    // Retain ordinary IMU bursts during the 25ms flush window. At real pressure,
+    // replace older pending samples of this stream before evicting other data.
+    if (frame.kind==fleet::IMU && (futureBytes+wire>cap || futureRecords>=slots || futureUsed+frame.size>kBytes)) {
+      for(size_t i=0;i<count_;++i) if(rows_[i].frame.kind==frame.kind) discard(i);
+      replacements=records()-futureRecords;
     }
     while(futureBytes+wire>cap || futureRecords>=slots || futureUsed+frame.size>kBytes) {
       size_t victim=count_;
@@ -67,6 +75,7 @@ class Queue {
       discard(victim);
     }
     for(size_t i=count_;i>0;--i) if(victims[i-1]) {remove(i-1);++dropped;}
+    coalesced=replacements; evicted=dropped-replacements;
     row.offset=used_; rows_[count_++]=row;
     if (frame.size) memcpy(arena_+used_,frame.payload,frame.size);
     used_+=frame.size; pending_bytes_+=wire;
