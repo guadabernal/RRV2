@@ -1,5 +1,7 @@
 # RRV2 delivery handoff
 
+Latest update (2026-10-05): **Firmware performance fixes are on main**, merged in `e975e3a`. The independent gate passed **3,475 tests and all 12 firmware builds**. Diagnostics now sample at 1 Hz; normal IMU batches survive the flush interval; separate counters identify coalescing, capacity loss and invalid metadata. Smaller buffers and cached mounting calculations recover about **19.3 KiB of static RAM** while retaining per-pass safety checks. See [changes and hardware comparison procedure](../control/firmware-performance.md) and [gate evidence](integration/T21d-M24.json). Board targets and credential provisioning below remain applicable. The existing missing v2 sensor-stamp provider remains fail-closed and is now reported separately; this correction does not implement that provider. No firmware was flashed or robot operated.
+
 The requested delivery ends at standalone teleop. **T21d M20 → T11c → T18a → T18b and their required merges are on main.** The roadmap contains **48 done and 19 deferred** cards. The final merged-state check on `ba698f77b1951f3dcc5c58c5ec3cfbd9dda35a79` passed **3,428 host tests and all twelve firmware environments**; [exact evidence](integration/FINAL-TELEOP.json) is committed. Nothing was pushed, flashed, or physically operated by the agents.
 
 ## What changed

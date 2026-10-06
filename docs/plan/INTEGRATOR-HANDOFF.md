@@ -228,3 +228,9 @@ Final coordination32 passed19.114s (session45566exit0collected); synchronized pl
 ## Firmware performance correction authorized 2026-10-05
 
 User explicitly requested implementation following analysis. Root reopens only T21d M24 with exact serialized network/control/sensor/estimation ownership amendments; no other workers or deferred lanes run. Preserve pausedT13b. One task worker implements in a clean T21d worktree; root reviews and performs full host/all12 integration gate. No secrets or hardware.
+
+## T21d M24 performance fixes accepted — stop
+
+Author quiescent at b1de43268b5f0e72d9a71eaefc1e604a778ae1f1; main base 15b6c1c16c089c853dd4ee642440711f820ef736. Root reviewed all production changes and regressions, verified author final commit was docs/status only, rebased (up to date), then ran independent exact full gate: 3475 tests/16 warnings/511.26s, all12 builds, ownership27, stable refs. Root gate session52435 exited0 and was collected; no remaining test/build process. Merge e975e3ab0cb568cae33f4a05435d48cb07ff22c0; evidence T21d-M24.json plus latest T21d.json. D378–D383 accepted. Production static RAM193484/190580/193196/188572B (Plus BNO085/WT901/CAM/CAM no capture); no hardware timing/free-heap or physical safety claim.
+
+All67 cards remain48done/19deferred. T13b worktree stays clean at591906e and paused. No further task assigned. Commit final coordination/docs after validation, then remove clean T21d worktree and release its lane. No push, secret access, flash or robot motion. Existing native v2 stamp limitation is explicitly recorded in QUESTIONS and operator handoff; missing metadata must never become invented proof.

@@ -6,7 +6,7 @@ Read AGENTS.md, this roadmap, and your assigned card at the start of every sessi
 
 ## Authorized performance maintenance (2026-10-05)
 
-User authorized the diagnosed firmware fixes and subsequent tests. Reopen only T21d M24 as a single serialized maintenance task across the exact amended paths; all other deferred work, including T13b, stays paused. This overrides the historical completed-run stopping note below solely for this correction.
+Performance maintenance is complete: T21d M24 merged in `e975e3a` after an independent 3,475-test/all-12-build gate. See [performance notes](../control/firmware-performance.md) and [evidence](integration/T21d-M24.json). All 48 completed cards remain done and 19 remain deferred; T13b is still paused. No further task is assigned. The historical teleop delivery below is unchanged.
 
 ## Current stopping point — user-directed teleop delivery
 
@@ -299,7 +299,7 @@ Statuses are the integrator ledger on main. Branch names below are planned, not 
 | T04a | contracts | done | `task/T04a` | T03b |
 | T21b | contracts | done | `task/T21b` | T04a, T06b |
 | T21c | contracts | done | `task/T21c` | T21b |
-| T21d | contracts | in-progress | `task/T21d` | T21c, T04b, T12a, T07a |
+| T21d | contracts | done | `task/T21d` | T21c, T04b, T12a, T07a |
 | T06a | network | done | `task/T06a` | T02g |
 | T06b | network | done | `task/T06b` | T06a |
 | T07a | network | done | `task/T07a` | T06b, T21b |

@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: review | Lane: contracts | Branch: task/T21d
+Status: done | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1807,3 +1807,9 @@ full gate restarts on the following clean test/evidence commit.
 - Next: Integrator independently review/rebase/retest/merge this maintenance; append accepted decisions and update user handoff. No deferred task or hardware operation is authorized by this maintenance. No unresolved outside ownership request.
 - Gotchas: Legacy aggregate drop APIs remain aggregates, not queue-full sensor counters. Actual v2 sensor stamp source remains unavailable/fail-closed, now counted as invalid_metadata. Current acquisition-worker I2C time is not main-loop sensor delivery time. Actual clock rate, heap trend, radio congestion, stack high-water, motion and thermal outcomes remain pending human validation. The historical interrupted bfa96a1 gate is not claimed; the successful00cad93 gate supersedes it.
 - Branch state: **task/T21d**, `/Users/gbernal/dev/RRV2-T21d`; base main **15b6c1c16c089c853dd4ee642440711f820ef736**; implementation **bfa96a1**, tested source **00cad93815278b0239b726db4eb47e3b0941159d**. This final commit changes only owned documentation/status after the clean-source gate. All intended files committed; no dirty or intended untracked files. Author tests/build sessions exited. Status **REVIEW**; author **QUIESCENT** after final report, no further edits until assigned.
+
+## Integrator acceptance
+
+- Accepted source `b1de43268b5f0e72d9a71eaefc1e604a778ae1f1`; tested main `15b6c1c16c089c853dd4ee642440711f820ef736`; merge `e975e3ab0cb568cae33f4a05435d48cb07ff22c0`.
+- Explicit author quiescence and acceptance review preceded independent rebase/gate. Full host suite, all twelve firmware builds and ownership passed; worktree clean.
+- Evidence: `docs/plan/integration/T21d.json`. Physical evidence remains pending where applicable.
