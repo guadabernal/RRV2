@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: ready | Lane: contracts | Branch: task/T21d
+Status: in-progress | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1776,3 +1776,9 @@ REQ-T11c-6 resolved by `c4e907480aeba1f7f00d452322c833494bf77a7f`. Root3300tests
 2026-10-05: User requests implementation and tests after the loop/heap/drop analysis. The integrator assigns one serialized contracts maintenance worker; network/control are quiescent and T13b remains paused. Exact added ownership above is solely for these corrections, not deferred feature implementation.
 
 Acceptance: rate-limit diagnostic enrichment without delaying event ingress; distinguish coalescing/capacity/invalid-metadata counters and expose them truthfully; preserve fixed control reserve and immutable in-flight frames; remove avoidable repeated geometry/snapshot work without weakening freshness, revision, reset, expiry or motor deadlines; reduce demonstrably redundant native RAM with compiled resource evidence; restore truthful per-service profiler fields. Preserve v1/v2 wire compatibility and fail closed when no authentic v2 measurement stamp exists. Add focused regression tests, then full host suite and all12 builds. Report remaining physical performance validation explicitly; no hardware operation or claim of restored10000Hz/250kB. No new cards/deferred features.
+
+### M24 Handoff Notes
+- Done: Read current assignment and source-of-truth coordination; exclusive maintenance startup.
+- Next: Implement and test the assigned firmware performance corrections.
+- Gotchas: Preserve safety deadlines and fail-closed missing v2 metadata; physical validation remains pending.
+- Branch state: task/T21d in /Users/gbernal/dev/RRV2-T21d; base main15b6c1c; clean startup commit follows.
