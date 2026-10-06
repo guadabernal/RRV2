@@ -396,3 +396,10 @@ source selection is independently established before actual T11c consumer merge.
 - M24-P3: Size acquisition buffers to the actual compiled producer payload while retaining the public4096-byte maximum. Replace estimator's unused4096-byte IMU allowance with its actual45-byte format; initial WT901 linker staticRAM190580B versus210324B recovers19744B.
 - M24-P4: Add health-only atomic sensor snapshots for grid readers and cache only mounting trigonometry. Continue per-pass observation decoding, health/identity/generation/revision/freshness/permit checks and corridor validation; no cached authority, skipped safety tick or invented v2 metadata.
 - M24-P5: Name measured main-loop sensor delivery, estimation and safety elapsed times honestly; the acquisition worker's driver time is not represented by that delivery field. Physical loop/heap/thermal validation remains pending.
+
+M24 author acceptance evidence: stable00cad93815278b0239b726db4eb47e3b0941159d
+onmain15b6c1c16c089c853dd4ee642440711f820ef736 passed3475 host tests/16warnings
+in508.25s, all12 firmware builds, ownership27 and separate coordination32.
+Final production linker staticRAM193484/190580/193196/188572B for
+PlusBNO085/WT901/CAM/CAMnocam respectively; software resource measurement only.
+Physical performance and existing authentic-v2-stamp limitation remain explicit.

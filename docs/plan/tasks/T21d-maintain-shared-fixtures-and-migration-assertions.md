@@ -1,6 +1,6 @@
 # T21d – Maintain shared fixtures and migration assertions
 
-Status: in-progress | Lane: contracts | Branch: task/T21d
+Status: review | Lane: contracts | Branch: task/T21d
 Depends on: T21c, T04b, T12a, T07a
 Original task: 21
 
@@ -1796,3 +1796,14 @@ within the224-byte formatter;40 adapter tests passed1.96s. The first author full
 gate onbfa96a1 was deliberately terminated before completion to add this test;
 no result from that interrupted gate is claimed. Production source unchanged;
 full gate restarts on the following clean test/evidence commit.
+
+
+### M24 final review handoff
+
+- Done: All required M24 software corrections and meaningful regressions are committed. Exact full host suite passed **3475 tests,16 warnings,508.25s**. All **12** AGENTS production/OTA/diagnostic builds passed. Gate's source/main stable check was true; authoritative ownership passed **27 paths**. Coordination unittest suite **32 passed20.256s**. Diff whitespace check passes.
+- Done: Gate command `PATH="$PWD/host/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 python3 scripts/agent/rrv2-integration-gate.py /Users/gbernal/dev/RRV2-T21d T21d` ran the exact AGENTS pytest command and `pio run -e <env>` for rrv2,rrv2_wt901,rrv2_cam,rrv2_cam_nocam,rrv2_ota,rrv2_wt901_ota,rrv2_cam_ota,rrv2_cam_nocam_ota,bringup,conntest,tofinit,camtest with the documented non-operational environment flags. Nodev26.5.0. No private files or hardware operation.
+- Evidence: `/var/folders/5q/z3z38sss3bz0bkf_l3jdl8qh0000gn/T/rrv2-integration/T21d/00cad93815278b0239b726db4eb47e3b0941159d/results.json` and adjacent individual logs. Summary `/tmp/T21d-M24-full-gate2.log`; focused198 tests `/tmp/T21d-M24-focused3.log`; adapter40 `/tmp/T21d-M24-profiler.log`; coordination `/tmp/T21d-M24-coordination.log`.
+- Resource evidence: Production linker staticRAM193484B Plus BNO085,190580B WT901,193196B CAM,188572B CAM no capture. WT901 recovered19744B versus210324B baseline; other production variants recovered19736B. Native symbols: safety State18056B within18432B cap, estimator State22152B, sensor slots6112B, two staging buffers1270B each, new delivery counters24B. No measured hardware heap/loop-rate improvement claim.
+- Next: Integrator independently review/rebase/retest/merge this maintenance; append accepted decisions and update user handoff. No deferred task or hardware operation is authorized by this maintenance. No unresolved outside ownership request.
+- Gotchas: Legacy aggregate drop APIs remain aggregates, not queue-full sensor counters. Actual v2 sensor stamp source remains unavailable/fail-closed, now counted as invalid_metadata. Current acquisition-worker I2C time is not main-loop sensor delivery time. Actual clock rate, heap trend, radio congestion, stack high-water, motion and thermal outcomes remain pending human validation. The historical interrupted bfa96a1 gate is not claimed; the successful00cad93 gate supersedes it.
+- Branch state: **task/T21d**, `/Users/gbernal/dev/RRV2-T21d`; base main **15b6c1c16c089c853dd4ee642440711f820ef736**; implementation **bfa96a1**, tested source **00cad93815278b0239b726db4eb47e3b0941159d**. This final commit changes only owned documentation/status after the clean-source gate. All intended files committed; no dirty or intended untracked files. Author tests/build sessions exited. Status **REVIEW**; author **QUIESCENT** after final report, no further edits until assigned.

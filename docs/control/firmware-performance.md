@@ -37,9 +37,12 @@ The estimator retains its full supported 3,190-byte-per-ToF format allowance;
 its unused 4,096-byte IMU allowance is reduced to the actual 45-byte producer.
 The safety trig cache and explicit counters consume a small part of these savings.
 
-The initial corrected WT901 native build uses **190,580 bytes static RAM**, versus
+The corrected WT901 native build uses **190,580 bytes static RAM**, versus
 **210,324 bytes** in the preceding accepted build: **19,744 bytes recovered**.
-Final all-environment build evidence is recorded in the task handoff. These linker
+The full host suite passed3,475 tests (16 warnings), and all12 firmware environments built.
+Production variant static RAM is193,484B (Plus BNO085),190,580B (WT901),
+193,196B (camera), and188,572B (camera without capture). Exact gate evidence is
+recorded in the task handoff. These linker
 numbers do not prove runtime heap, stack high-water or physical thermal behavior.
 The retained mapping, safety, protocol and configuration features still require
 more memory than the original monolithic firmware; this does not promise 250 kB.
