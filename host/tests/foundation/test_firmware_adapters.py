@@ -123,7 +123,7 @@ SerialType Serial;
 Esp ESP;
 Wifi WiFi;
 TwoWire Wire, Wire1;
-bool owns = false, updating = false, cameraOk = true, sensorOk = true;
+bool owns = false, updating = false, cameraOk = true, sensorOk = true, profileExercise=false;
 sensors::Config config;
 sensors::Hooks hooks;
 SparkFun_VL53L5CX sensor;
@@ -151,7 +151,7 @@ void serviceTofBringUp() { events.push_back("bringup"); }
 void retryTofIfAbsent() { events.push_back("retry"); }
 void serviceSensorPower() { events.push_back("power"); }
 void pollImu() { events.push_back("imu-poll"); }
-void acquire(uint32_t &us) { us += 123; events.push_back("acquire"); }
+void acquire(uint32_t &us) { us += profileExercise?123000:123; events.push_back("acquire"); }
 bool danceStop() { events.push_back("dance-stop"); return true; }
 bool danceStart() {
  events.push_back("dance-start"); config.resolution = sensor.resolution;
@@ -167,7 +167,7 @@ const imu::Sample &lastImu() { return sample; }
 }
 namespace estimation {
 void begin() { events.push_back("estimation-begin"); }
-void service() { events.push_back("estimation-service"); }
+void service() { events.push_back("estimation-service"); if(profileExercise)nowMs+=17; }
 }
 namespace navigation {
 void bindFeatureEmitter(protocol::Submit (*emit)(const protocol::FeatureEvent &)) { assert(emit == fleetEmitFeature); }
@@ -239,7 +239,7 @@ bool fleetOwnsMotors() { return owns; }
 bool fleetUpdating() { return updating; }
 void fleetStopSession() { events.push_back("stop-session"); }
 uint32_t fleetDroppedFrames() { return 7; }
-FleetDeliveryStats fleetDeliveryStats() { return {}; }
+FleetDeliveryStats fleetDeliveryStats() { FleetDeliveryStats out;out.coalesced=out.capacity=out.invalid_metadata=UINT64_MAX;return out; }
 const char *fleetRobotId() { return "fake-id"; }
 namespace imu {
 bool online() { return false; }
@@ -295,6 +295,9 @@ int main(int argc, char **argv) {
   nowMs = 1000; Serial.input = "MOT STOP\n"; config.streaming = false; sensorOk = false;
   app::loop();
   for (const auto &e : events) std::cout << e << '\n';
+ } else if (mode == "profiler") {
+  profileExercise=true;config.streaming=false;sensorOk=false;
+  nowMs=1000;app::loop();nowMs=10000;app::loop();dump();
  } else if (mode == "short") {
   Serial.shortWrite = true; usb::ack("first"); Serial.shortWrite = false;
   Serial.open = false; usb::ack("closed"); Serial.open = true;
@@ -440,3 +443,14 @@ def test_log_truncation_and_fleet_fanout(adapter_binary):
     result = run(adapter_binary, "log")
     assert frames(result.stdout) == [b"\x02" + b"x" * 223]
     assert result.stderr.strip() == "log:" + "x" * 223
+
+
+def test_profiler_measures_services_and_keeps_full_counter_labels(adapter_binary):
+    logs = [payload[1:].decode() for payload in frames(run(adapter_binary, "profiler").stdout) if payload[:1] == b"\x02"]
+    loop = next(line for line in logs if line.startswith("loop:"))
+    services = next(line for line in logs if line.startswith("services:"))
+    assert "sensor delivery 12 ms/s" in loop and "tof reads" not in loop
+    assert "estimation 1 ms/s, safety 0 ms/s" in services
+    for name in ("coalesced", "capacity", "invalid_metadata"):
+        assert f"{name}={2**64-1}" in services
+    assert len(loop) < 224 and len(services) < 224

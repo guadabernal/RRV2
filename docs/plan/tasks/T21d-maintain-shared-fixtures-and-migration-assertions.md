@@ -1789,3 +1789,10 @@ Acceptance: rate-limit diagnostic enrichment without delaying event ingress; dis
 - Next: Run exact full host suite and all12 firmware builds, ownership and coordination checks. Full gate has not yet run; no review claim yet.
 - Gotchas: Existing v2 sensor stamp provider remains unavailable/fail-closed and now increments invalid_metadata, never queue-full evidence. Hardware loop speed, heap trend, radio and physical safety remain unvalidated. No other/deferred cards touched.
 - Branch state: task/T21d; base main15b6c1c16c089c853dd4ee642440711f820ef736, startup01c5176; implementation commit follows. All intended changes are owned; isolated host/.venv installed from locked project dependencies, no private files or physical operation.
+
+M24 profiler review addition: actual app/USB adapter regression proves measured
+sensor-delivery/estimation labels and untruncated UINT64_MAX delivery counters
+within the224-byte formatter;40 adapter tests passed1.96s. The first author full
+gate onbfa96a1 was deliberately terminated before completion to add this test;
+no result from that interrupted gate is claimed. Production source unchanged;
+full gate restarts on the following clean test/evidence commit.
