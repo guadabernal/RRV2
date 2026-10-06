@@ -1,9 +1,9 @@
 # Configuration transaction codec and retry contract
 
-T04a implements pure codecs in Python `rrv2.protocol.config_transaction` and
+The configuration codec implements pure codecs in Python `rrv2.protocol.config_transaction` and
 C++ `protocol/config_transaction.h` (`protocol::config_wire`). The existing
 `Frame`, `ConfigRequest`, `ConfigResult`, `RequestMeta`, `Identity` and `Revision`
-records remain authoritative. T21b enables negotiated dispatch; T04b supplies
+records remain authoritative. Protocol negotiation enables negotiated dispatch; the configuration service supplies
 authenticated staging, schema/build/calibration validation, exact-byte SHA-256,
 stopped activation, persistent selection, and retry bookkeeping. These codecs
 perform none of those effects and do not advertise capabilities.
@@ -69,10 +69,10 @@ correlates a configuration request through transaction ID and requested hash,
 not through reuse of the request sequence as the device's outgoing sequence.
 The network writer continues to assign its single per-direction sequence.
 Codec decoding deliberately does not enforce replay freshness or transaction
-history; T21b/T04b enforce those policies before effects. Duplicate logical
+history; Protocol negotiation/The configuration service enforce those policies before effects. Duplicate logical
 requests use a fresh transport sequence within the authenticated session.
 
-## Bounds and retries required of T04b
+## Bounds and retries for configuration transactions
 
 - At most one staged transaction exists per robot/current authenticated session.
   BEGIN total is1..65536 bytes, schema1; each CHUNK is1..4051 bytes and its
@@ -83,7 +83,7 @@ requests use a fresh transport sequence within the authenticated session.
   through final length/hash validation.
 - Before BEGIN admission, reserve the entire declared staging budget, allocator
   overhead, validation workspace, and one transaction-history entry. No claim
-  that65536 fits a no-PSRAM device is implied. T04b must declare/test concrete
+  that65536 fits a no-PSRAM device is implied. The configuration service must declare/test concrete
   staging and history capacities against its compiled/runtime memory budget.
   Unavailable capacity rejects BEGIN as unsupported, before partial allocation
   or any change to active configuration. Never silently evict old admitted
@@ -134,8 +134,8 @@ verified committed supported configuration or known-good fallback while
 remaining disarmed. It may not manufacture a completion RESULT for a merely
 received old transaction. Old-boot frames fail the codec identity fence.
 A new-boot active report uses that boot's revision/epoch; reconnect/ACK never
-resumes an old motion command. T04b tests interrupted storage/activation and
-actual retry execution; T04a tests only the representable wire records and
+resumes an old motion command. The configuration service tests interrupted storage/activation and
+actual retry execution; The configuration codec tests only the representable wire records and
 identity fences, not power-loss recovery or physical behavior.
 
 ## Compatibility and conformance
@@ -180,7 +180,7 @@ preparation must remain pure and its returned commit must not fail or reenter.
 A delayed control completion holds the original callback/identity and therefore
 cannot publish to a replacement session, even if a wire session number repeats.
 
-Control/T04b owns candidate/result/transaction/hash/epoch correlation, including
+Control/The configuration service owns candidate/result/transaction/hash/epoch correlation, including
 matching an authenticated durable RESULT before constructing the active snapshot,
 reset fencing, persistence and the later activation/arming decision. This adapter
 is an atomic host input publication boundary; it does not prove device durability
@@ -191,7 +191,7 @@ or grant authority merely because a snapshot was bound.
 In explicit native opt-in modes, app composition ORs the optional declaration
 `RRV2_CONTROL_CONFIG_FEATURES` from `control/service.h` into supported features.
 An absent declaration contributes zero; required features remain zero and default
-mode0 remains unchanged. T04b may declare exactly stamped-measurement/configuration
+mode0 remains unchanged. The configuration service may declare exactly stamped-measurement/configuration
 bits0|1 only when its actual owner implements both, including truthful raw STATE
 with zero revision before activation. The provider adds no production declaration
 and tests this seam independently with a synthetic declared owner.
@@ -216,7 +216,7 @@ an estimator UNSUPPORTED may return the prior raw admission as `Ok(None)`. Other
 estimator/map errors remain errors. No calibrated Estimate, geometry, chassis
 transform, readiness or global Session freshness is manufactured by this adapter.
 
-T04b owns bounded raw stopped-evidence storage, acquisition and host-receipt
+The configuration service owns bounded raw stopped-evidence storage, acquisition and host-receipt
 freshness, identity/revision checks, candidate/RESULT correlation and retrying
 active publication only after the matching post-activation STATE. Zero-revision
 raw admission establishes neither an active configuration nor motion authority.

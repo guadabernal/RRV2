@@ -3,13 +3,12 @@
 `rrv2.navigation.planner.create_planner(config, query, *, catalog, policy, now_ns, acquisition_age_ns)`
 creates one explicitly configured robot's readiness owner. `query` is the existing
 immutable `MapQueryPort`; navigation receives no Session, socket, mutable map,
-renderer or motor writer. The default runtime service remains inert. T15c supplies
-numeric map behavior and T16b adds route search; `plan()` currently returns
+renderer or motor writer. The default runtime service remains inert. Numeric map behavior and route search remain incomplete; `plan()` currently returns
 `UNSUPPORTED`. Ready here means the goal admission checks passed, **not** that a
 route, reservation, control grant or safe physical motion exists.
 
 Use the navigation-owned `Goal` and `Zone` records with the exact fields in
-`contracts/interfaces/navigation.md`. Goal and zone IDs are1–64 ASCII bytes;
+`host/rrv2/protocol/map_query.py` and `host/rrv2/navigation/goals.py`. Goal and zone IDs are1–64 ASCII bytes;
 revisions are nonzero uint64. Coordinates must be finite and within±1,000,000m;
 goal tolerance is positive and at most1m. Zones have3–32 distinct vertices, nonzero
 area and no self-intersection, overlapping edges or repeated closing vertex. Both
@@ -85,13 +84,10 @@ fake ports; they do not activate mapping or assert physical calibration.
 
 
 The current production runtime has no acquisition-age conversion provider and
-preserves unknown `Stamp.uncertainty_us=None`; **T16a does not make it ready**.
-Existing estimation/coordinator work (T12b time-domain evidence and T17a's required
-bounded device-expiry conversion) must provide boot-scoped, generation-fenced
-alignment with an explicit conservative age/error bound before real readiness can
-be activated. If those owners lack an adequate public seam, that consumer must
-request its exact shared amendment. No guessed zero uncertainty, wall-clock offset
-or timestamp rewriting is an acceptable substitute. T16a tests explicitly inject a
+preserves unknown `Stamp.uncertainty_us=None`; **Navigation readiness does not make it ready**.
+A production provider must supply boot-scoped, generation-fenced alignment with
+an explicit conservative age/error bound. No guessed zero uncertainty, wall-clock offset
+or timestamp rewriting is an acceptable substitute. Navigation readiness tests explicitly inject a
 synthetic converter with a known device1000us↔host NOW anchor; it is a test fact,
 not a runtime inference. A fresh-receipt/old-acquisition test remains blocked even
 when a Stamp contains a small nominal uncertainty.

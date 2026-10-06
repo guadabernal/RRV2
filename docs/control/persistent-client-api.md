@@ -7,12 +7,6 @@ connection is required. This is software behavior, not physical qualification.
 
 ## Start the host
 
-Install the locked project from the repository root:
-
-```sh
-UV_PROJECT_ENVIRONMENT=host/.venv uv sync --locked --python 3.12 --all-groups
-```
-
 Provision the API credential separately from the fleet token. Use a fresh random
 32–256 character ASCII secret, retain it in an operator-controlled secret store,
 and supply the same value to host and clients. Do not put it in a fleet profile,
@@ -98,7 +92,7 @@ lease. `ttl_ms=0` releases it. Bounds are1–5000 ms; this is separate from moti
 Closing or releasing motion cannot turn off another viewer/mapping/recording
 consumer. Clients must explicitly renew acquisition if desired.
 
-## Canonical configuration provisioning (Q009 / Q019)
+## Canonical configuration provisioning
 
 Legacy fleet profiles and checked-in examples are not active canonical
 configuration proof. The examples contain unvalidated evidence. Do not change

@@ -7,7 +7,7 @@ running. Software tests use synthetic robot packets, not physical robots.
 
 ## Launch
 
-Install the locked environment and start/configure the fleet service using
+Start/configure the fleet service using
 [persistent-client-api.md](persistent-client-api.md). Use actual operator-evidenced
 canonical configuration; the checked-in examples are not calibration proof.
 Firmware must have the implemented v2 control features enabled. Discovery or a
@@ -68,7 +68,7 @@ The controller attempts a drive every20ms and a grant renewal every100ms, with a
 most one ordinary API operation in flight. Discovery is refreshed every500ms and
 again after acquisition, before first drive. Delayed operations are allowed to
 settle, never replayed in a catch-up burst. Native leases are authoritative:
-T11c clips driving to the original pose acquisition plus the checked horizon,
+Firmware clips driving to the original pose acquisition plus the checked horizon,
 normally100ms or less with pose age/configuration. Neither a requested300ms lease
 nor these Python scheduling intervals guarantees continuous or real-time motion.
 Congested links or a busy UI can deliberately stop the robot.
@@ -111,5 +111,5 @@ without opening a window; that is not visual QA.
 
 Physical calibration, stopping distance, cliff response, radio congestion and
 stack/timing qualification remain pending. Follow the procedures in
-[local-safety.md](local-safety.md) before any physical motion trial; this card does
+[local-safety.md](local-safety.md) before any physical motion trial; this procedure does
 not claim those results or implement deferred navigation/reservation tracking.

@@ -13,7 +13,7 @@ Design notes
   firmware log lines are printed the moment they arrive, whatever you were
   waiting for.
 - The dependency is **pyserial** (imported as ``serial``). The unrelated PyPI
-  package named ``serial`` breaks this import — see requirements.txt.
+  package named ``serial`` breaks this import — see pyproject.toml.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def find_port(explicit: str | None = None) -> str:
     if serial is None:
         raise LinkError(
             "pyserial is not installed (or the bogus PyPI 'serial' package "
-            "shadows it) — pip install -r requirements.txt."
+            "shadows it) — restore the pyserial project dependency."
         )
     if explicit:
         if sys.platform == "darwin" and explicit.startswith("/dev/tty."):

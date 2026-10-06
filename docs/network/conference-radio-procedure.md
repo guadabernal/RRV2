@@ -86,9 +86,9 @@ evidence, not automatic capture or an independent validation of that evidence.
    failures and compare within matched trial blocks. Never call a static address,
    fixed BSSID, higher power or disabled sleep a cure from these software tests.
 
-Native JSON write/idle/heartbeat deadline projection is not part of this card.
+Native JSON write/idle/heartbeat deadline projection is not part of this implementation.
 Only the accepted connect-timeout projection controls that existing configurable
-deadline; the network-owned send-progress/peer defaults remain separate (Q008).
+deadline; the network-owned send-progress/peer defaults remain separate.
 
 ## Implemented native application boundary
 

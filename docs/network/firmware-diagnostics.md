@@ -44,7 +44,7 @@ time during outages. Queue metrics describe unsent transport bytes, byte high
 water and saturating signed-64 diagnostic frame drops; the legacy 32-bit
 public counter retains its existing wrapping behavior. Reconnect count excludes the first successful connection.
 Reset reason, free/minimum heap, source and applicable metrics are copied as
-numeric fields. Camera/worker fields are reserved; this card emits no assertions
+numeric fields. Camera/worker fields are reserved; this implementation emits no assertions
 about their health. SDK callback event metrics other than occurrence/session are
 an owner-loop snapshot at drain time, not an atomic historical hardware sample.
 
@@ -73,16 +73,13 @@ All other public operations require the single network owner loop; they are not
 cross-task locks. ISR emit/replay and SDK-callback ingress are rejected, without
 blocking. The Arduino callback registration itself happens once during setup.
 
-## Delivery follow-up and limits
+## Delivery and limits
 
-T06a has **local C++ snapshot/replay access only**. It does not transmit the ring,
-add a USB command, call `fleetSendLog`, or activate negotiated HEALTH. The protocol
-contract reserves negotiated wire serialization for T21b. Operator delivery is
-assigned to existing T09a by main `0c6f05e` (D100/Q004): bounded retained-event and
-loss replay via redacted LOG or an approved equivalent, preserving original
-boot/session identity inside each record, avoiding current-session HEALTH
-relabeling, recursive diagnostic logs and control starvation. Until that work
-lands, operators cannot fetch this ring through existing fleet clients.
+Bounded retained events and health are exported as `RRD1` records through LOG.
+Requested/applied radio settings and SDK readback use `RRR1`. The host retains
+original boot/session identity and loss evidence; its persistent API provides
+read-only diagnostic epoch inventory, snapshots and replay. These records explain
+software observations, not physical antenna, power-supply or radio performance.
 
 ## Verification
 
@@ -94,6 +91,6 @@ reason, errno/source/symbol mapping, queue accounting, callback-only enqueue,
 redaction canaries, ingress overflow/reuse, ring replay/loss and byte budgets,
 ISR rejection, malformed/auth/policy rejection and the original deadline edges.
 Native object checks enforce bounded static stack use and absence of allocation
-symbols. Shared foundation policy scenarios remain enabled without assertion
+symbols. Shared native policy scenarios remain enabled without assertion
 changes. These are software and compilation checks; no physical radio,
 reconnect latency, safety or deployed firmware outcome is claimed.

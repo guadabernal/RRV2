@@ -342,7 +342,7 @@ def launch(args):
     # Apple's legacy Tk 8.5 can abort inside Tk_Init on recent macOS releases;
     # check before constructing a window so the CLI can give a useful error.
     if tk.TkVersion < 8.6:
-        raise ValueError("the GUI requires Tk 8.6+. See docs/WIFI_FLEET.md for the separate .venv-fleet setup; --headless works with this Python.")
+        raise ValueError("the GUI requires Tk 8.6+. See docs/control/persistent-client-api.md; --headless works without a GUI.")
     try:
         root = tk.Tk()
     except tk.TclError as exc:

@@ -54,7 +54,7 @@ separate from successfully projected map observations.
 
 The existing map correction, keyframing, grid size and interpolation algorithms
 remain unchanged. Full time-domain/acquisition alignment and typed sample/estimate
-consumption are T12b and later mapping work. Configuration activation and sensor
-sampling boundaries belong to their existing owners; this card does not establish
+consumption are Estimation and later mapping work. Configuration activation and sensor
+sampling boundaries belong to their existing owners; this implementation does not establish
 physical readiness or motion permission. Snapshot metadata explicitly reports
 physical validation as not established, including for configured geometry.

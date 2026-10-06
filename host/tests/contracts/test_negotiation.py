@@ -1,4 +1,4 @@
-"""Stopped opt-in host policy and reusable version-aware lane fixtures."""
+"""Stopped opt-in host policy and reusable version-aware fixtures."""
 from dataclasses import replace
 from pathlib import Path
 import struct

@@ -1,4 +1,4 @@
-# Firmware performance corrections (T21d M24)
+# Firmware performance corrections
 
 This correction follows the reported 1,300 versus 10,000 loop passes/s, 105 versus
 250 kB free internal heap, and 344 apparent dropped frames in 26 seconds. Those
@@ -41,8 +41,7 @@ The corrected WT901 native build uses **190,580 bytes static RAM**, versus
 **210,324 bytes** in the preceding accepted build: **19,744 bytes recovered**.
 The full host suite passed3,475 tests (16 warnings), and all12 firmware environments built.
 Production variant static RAM is193,484B (Plus BNO085),190,580B (WT901),
-193,196B (camera), and188,572B (camera without capture). Exact gate evidence is
-recorded in the task handoff. These linker
+193,196B (camera), and188,572B (camera without capture). The historical verification is recorded in [HANDOFF.md](../../HANDOFF.md). These linker
 numbers do not prove runtime heap, stack high-water or physical thermal behavior.
 The retained mapping, safety, protocol and configuration features still require
 more memory than the original monolithic firmware; this does not promise 250 kB.

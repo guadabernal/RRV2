@@ -1,4 +1,4 @@
-"""Version-aware, synthetic wire helpers for lane tests; no runtime activation."""
+"""Version-aware, synthetic wire helpers for protocol tests; no runtime activation."""
 from dataclasses import dataclass
 import struct
 import fleet_protocol as legacy

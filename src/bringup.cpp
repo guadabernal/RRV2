@@ -1,10 +1,7 @@
 // Bare-metal bring-up console for the RRV2 carrier (XIAO ESP32S3 Plus):
 // interactive motor ramp with breakaway + encoder-direction check, I2C bus
 // scan with idle-level check, and a VL53L8CX/VL53L5CX device-id probe.
-// No wire protocol, no libraries beyond Wire. Build + flash with
-//   pio run -e bringup -t upload      (monitor at 115200)
-// Originally ~/dev/newBoardTest/src/main.cpp (2026-07-30); moved into RRV2
-// 2026-09-15 as a second PlatformIO env so it stays buildable.
+// No wire protocol, no libraries beyond Wire.
 
 #include <Arduino.h>
 #include <Wire.h>

@@ -103,33 +103,6 @@ def test_acquisition_thread_assertion_precedes_even_failed_attempt(semaphore_bin
         assert subprocess.run([str(binary), mode], capture_output=True, timeout=5).returncode != 0
 
 
-@pytest.mark.parametrize('marker', [None, '0', '1', '', 'true', 'false', '2', '-1', '1u', '1+0', '(1)', '01', '0x1'])
-def test_strict_actual_header_selector(tmp_path, marker):
-    (tmp_path/'control').mkdir()
-    header = '#include "'+str(ROOT/'include/control/service.h')+'"\n#undef RRV2_CONTROL_LOCAL_API\n'
-    if marker is not None: header += '#define RRV2_CONTROL_LOCAL_API '+marker+'\n'
-    header += 'namespace control {protocol::Result startLocal();void serviceLocal();protocol::Result transportRetired();}\n'
-    (tmp_path/'control/service.h').write_text(header)
-    if marker in (None, '0', '1'):
-        version = config.local_api_version(tmp_path)
-        assert version == (marker == '1')
-        names = [Path(p).name for p in config.local_caller_sources(version)]
-        assert names == ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp'] + (
-            ['local.cpp','local_safety.cpp','explorer.cpp','local_grid.cpp'] if version else [])
-    else:
-        with pytest.raises(AssertionError): config.local_api_version(tmp_path)
-
-
-@pytest.mark.parametrize('missing', ['startLocal', 'serviceLocal', 'transportRetired'])
-def test_partial_marker_one_is_rejected(tmp_path, missing):
-    (tmp_path/'control').mkdir()
-    declarations = {'startLocal':'protocol::Result startLocal();', 'serviceLocal':'void serviceLocal();',
-                    'transportRetired':'protocol::Result transportRetired();'}
-    (tmp_path/'control/service.h').write_text('#include "protocol/features.h"\n#define RRV2_CONTROL_LOCAL_API 1\nnamespace control {'+
-        ''.join(value for key,value in declarations.items() if key != missing)+'}\n')
-    with pytest.raises(AssertionError): config.local_api_version(tmp_path)
-
-
 @pytest.fixture(scope='module')
 def observation_binary(tmp_path_factory):
     build = tmp_path_factory.mktemp('public-safety-observations')

@@ -107,10 +107,7 @@ disconnect/failure/release vocabulary. No host field enters device HEALTH or
 reuses device metric IDs1–17. No credential, endpoint, arbitrary string, payload,
 firmware description or exception text is stored in host diagnostic records.
 
-Firmware ring ingestion/export remains T09a/T21b. This host store cannot currently
-fetch or infer T06a Wi-Fi reason, RSSI, reset or device-ring events. Host time may
-correlate simultaneous gaps, write stalls and scheduler delay; it cannot alone
-identify a router, interface, firmware, cable or RF failure as the cause.
+Firmware diagnostics are available as bounded retained LOG records; use the persistent API for diagnostic inventory and replay. Host receipt time is not device event time.
 
 ## Read-only host-interface investigation
 
@@ -151,19 +148,4 @@ before sharing. Do not read fleet-local credentials. This procedure does not
 change router configuration, interface addresses/routes, Wi-Fi sleep/power,
 firewall rules or transport timeouts; it does not restart services, ping robots,
 run traffic/load tests or operate hardware. Those experiments require their
-separately assigned qualification work.
-
-## Inert policy selection seams (REQ-T21b-1)
-
-`ConnectionServer(..., *, policy_factory=None)` dynamically resolves the existing
-`protocol.create_policy` when None, or invokes the supplied factory with private
-Credentials for each connection and the existing unbound write fallback. Factories
-are per server, not global monkeypatches. Existing framing/default v1 behavior is
-unchanged. This card does not add policy options or actual negotiation.
-
-The six-argument `fleetBegin(..., hooks, configurePolicy)` calls the optional
-`bool(SessionPolicy&)` callback after feature binding and before identity/radio/
-OTA/socket startup. False leaves networking disabled. Existing overloads forward
-nullptr; no capability is advertised implicitly. The callback is startup-only,
-not a live reconfiguration API. Actual negotiated policies, their configuration
-methods and truthful capability advertisement remain T21b.
+physical qualification work.

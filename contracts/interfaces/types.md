@@ -1,9 +1,9 @@
 # In-process contract vocabulary
 
-All interfaces in this directory are specifications for the named owner cards,
-unless marked **existing**. They are not wire schemas or implemented services.
+Shared values are implemented in `include/protocol/types.h` and
+`host/rrv2/protocol/types.py`. A value type alone does not imply an implemented service.
 Wire layouts live in `../protocol/fleet-v2.md`. Types below are language-neutral
-records: Python future implementations use frozen dataclasses/tuples; firmware
+records: Python uses frozen dataclasses/tuples; firmware
 uses fixed-capacity value structs/views with explicit lengths. An immutable view
 never conveys permission to change another owner's object. No broad Session,
 socket, mutable config/map/grid, or GUI object crosses a service interface.
@@ -29,7 +29,7 @@ Common value records (field order shown is not a serialization layout):
   Legacy acquisition identity is scoped to session and labelled inferred.
 - `Pose2(x_m:F64,y_m:F64,yaw_rad:F64)`, `Velocity(v_mps:F64,w_radps:F64)`.
 - `Transform(parent:Id,child:Id,translation_m:tuple[F64,F64,F64],
-  rotation_xyzw:tuple[F64,F64,F64,F64],revision:U64)` uses config.md direction.
+  rotation_xyzw:tuple[F64,F64,F64,F64],revision:U64)` maps child coordinates into the parent frame.
 - `Grant(identity:Identity,owner_id:U64,epoch:U64,expires_us:DeviceUs,revision:Revision)`.
 - `Loss(topic:Id,first_id:U64,last_id:U64,count:U64,reason:Code)`.
 - `Submit(accepted:bool,replaced:U32,dropped:U32,reason:Code|None)`; accepted
@@ -46,36 +46,34 @@ callbacks execute on the declared owner loop, cannot synchronously reenter
 mutation or block on disk/network. Host cross-thread callers schedule onto that
 loop. Copy on enqueue; never retain borrowed driver buffers. Queue budgets count
 payload plus metadata, not just item counts. No-PSRAM firmware rejects allocations
-outside its validated internal envelope. Runtime creation of queues, new threads,
-subscriptions or authority remains the later behavior card's work.
+outside its validated internal envelope. Runtime composition controls service lifecycle and resource allocation.
 
 `ConfigSnapshot(robot_id:U64,revision:Revision,canonical:bytes,
 resolved:ReadOnlyJSON,readiness:ConfigReadiness)` is a deep immutable validated
 resolved document, not a Profile or mutable dictionary. `ReadOnlyJSON` means
 scalar/tuple/read-only string-key mapping recursively. `ConfigReadiness` =
 unconfigured|validated|staged|active|mismatch|failed; validation alone never means
-active. T03b supplies `rrv2.config.snapshot.from_resolved(resolved:dict)->ConfigSnapshot`
-with epoch=0/readiness=validated and canonical bytes/hash; only activation ACK
-constructs an active Revision. Its namespace is contracts-owned. Device equivalent
+active. The configuration loader supplies `rrv2.config.snapshot.from_resolved(resolved:dict)->ConfigSnapshot`
+with epoch=0/readiness=validated and canonical bytes/hash; only verified durable activation and matching STATE
+construct an active Revision. Device equivalent
 holds bounded parsed fields plus exact canonical hash; it need not retain a host
 Python tree. Firmware-created Stamp has received_ns/utc_ns=None until host ingress.
-`Reason` denotes the diagnostics Reason enum; `QueueClass` is defined in
-transport.md. Public callbacks named Config/ConfigSnapshot accept this record
+`Reason` denotes the diagnostics Reason enum; queue classes separate reserved control and optional telemetry. Public callbacks named Config/ConfigSnapshot accept this record
 unless an existing legacy signature explicitly specifies Profile.
 
-Python namespace mapping (T02i): shared `Revision`, `Ok`, `Error`, `Code`,
+Python namespace mapping: shared `Revision`, `Ok`, `Error`, `Code`,
 `Result`, `ReadOnlyJSON`, `freeze_json` and `thaw_json` live in
 `rrv2.protocol.types`. `ConfigSnapshot` lives in `rrv2.config.snapshot`;
 `RuntimePorts`/`ServiceEvent` in `rrv2.api.client`, and `ServiceCommand` in
 `rrv2.control.mission`. These are in-process values, not wire serialization.
 
-REQ-T02j-1 canonical native vocabulary lives in `include/protocol/types.h`;
+The canonical native vocabulary lives in `include/protocol/types.h`;
 Python common values extend `rrv2.protocol.types`. Feature requests/events,
 Sample/Estimate, sample/state metadata and FeatureHooks live in
 `include/protocol/features.h` and `rrv2.protocol.features`. These are shared
-contracts-owned records; domain owners must not define incompatible private copies.
+shared records; domain owners must not define incompatible private copies.
 
-T02j concrete names: Python `BootIdentity`, `Identity`, `LegacyIdentity`, `Stamp`,
+Concrete names: Python `BootIdentity`, `Identity`, `LegacyIdentity`, `Stamp`,
 `Pose2`, `Velocity` and `Submit` join the existing common values in
 `rrv2.protocol.types`. Native common names live in namespace `protocol`, including
 `IdentityValue` (the tagged identity alternatives), `Optional<T>`, `Hash`, `Id`,
@@ -90,10 +88,10 @@ The two feature modules provide `RequestMeta`, `ConfigRequest`,
 `protocol`; their tag enums distinguish the same closed alternatives. Python
 `event_size` and native `encodedSize` name the bounded wire-size checks, not codecs.
 
-REQ-T02l-1 native policy projection (T02l): `protocol::PolicyConfig` lives in
+Native policy projection: `protocol::PolicyConfig` lives in
 `include/protocol/features.h`. It contains `robot_id:U64`, `revision:Revision`,
 `readiness:ConfigReadiness`, `connect_timeout_ms:U32` (100..60000 inclusive),
-and optional detached `radio:Optional<RadioConfig>` (REQ-T10a-1).
+and optional detached `radio:Optional<RadioConfig>`.
 Native `ConfigReadiness` uses the six names above. Robot ID must be nonzero;
 `active` additionally requires nonzero configuration epoch, calibration revision,
 and active hash. Context construction requires the projection's robot ID to
@@ -110,7 +108,7 @@ changing its output. `read_revision` keeps its existing independent meaning.
 is the validated projection value when present, otherwise the explicitly named
 5000 ms policy fallback; this fallback changes no existing runtime deadline.
 
-T21d adds frozen Python `Grant` and `ResetBarrier` to `rrv2.protocol.types`.
+The shared protocol layer adds frozen Python `Grant` and `ResetBarrier` to `rrv2.protocol.types`.
 `Grant(identity:Identity,owner_id:U64,epoch:U64,expires_us:DeviceUs,revision:Revision)`
 requires nonzero owner, epoch and expiry and an active nonzero config epoch,
 calibration revision and hash. The native by-value `protocol::Grant` in types.h
@@ -119,16 +117,16 @@ clock, connection liveness, safety or authority is inferred by construction.
 `ResetBarrier(id:U64,old_revision:Revision)` requires a nonzero ID; old revision
 may be unconfigured. Native `protocol::ResetBarrier` uses the same fixed-width
 ID/Revision fields and nonzero-ID validation. It contains no stopped proof
-(see control.md/estimation.md).
+(see the control and estimation implementations).
 
-Frozen Python `Record` lives in `rrv2.protocol.features`, with the storage.md
+Frozen Python `Record` lives in `rrv2.protocol.features`, with the recording
 fields. Identity must exactly equal Stamp.identity; revision must exactly equal
 Stamp.revision, including None. Payload is immutable bytes of length at most
 65536, event is Id (1..64 ASCII), reset epoch is U64. Original absent stamp fields
 remain absent. Values carry evidence rather than asserting persistence or reset.
 
 
-### Native selected reply context (T21d M1)
+### Native selected reply context
 
 `FeatureRequest.selected_features` is a native-only uint64_t field, default zero.
 Wire decoding resets it to zero; RequestMeta and all wire payloads are unchanged.
@@ -148,7 +146,7 @@ nor infers selection from a previous grant. Direct legacy callers remain zero
 unless they pass through trusted policy dispatch. Policies share no selection
 state; close and new negotiation replace context even when wire IDs repeat.
 
-### Native requested radio projection (REQ-T10a-1)
+### Native requested radio projection
 
 `RadioConfig` is a copied native-only value in `protocol/features.h`, with no
 credentials, pointers, strings, SDK types or wire layout:

@@ -1,14 +1,8 @@
-# Fleet contract 2 — dormant specification
+# Fleet protocol v2
 
-T21a implements only strict frame and capability-offer codecs. Runtime continues
-using `fleet_protocol.Packet/read_packet` and `fleet::CommandGuard` unchanged.
-T04a implements configuration transaction payload codecs; T21b implements live
-negotiation and remaining shared wire types. Feature lanes must not invent wire
-layouts. USB is unchanged. All integers below are unsigned little endian unless
-marked signed; floats are finite IEEE754 binary32. No native C++ struct is a wire
-layout. Unknown versions/kinds, nonzero reserved fields, zero required identity,
-oversize/truncated/trailing bytes are rejected; close a malformed TCP stream,
-never scan for another magic or allocate the declared length first.
+The v2 codecs and opt-in runtime negotiation are implemented. Legacy mode remains
+the default. Capabilities advertise only supported features; reserved payloads and
+interfaces do not imply an available end-to-end consumer. See [current status](../../STATUS.md).
 
 ## Envelope and strict codecs
 
@@ -36,15 +30,14 @@ decoders accept v1 only; explicit opt-in is not proof of completed negotiation.
 
 ## Safe upgrade, version offer, and capability meanings
 
-No new kind or extended HELLO is sent to a legacy reader. T21b adds this opt-in
-state machine; it is not enabled by T21a:
+No new kind or extended HELLO is sent to a legacy reader. The opt-in state machine is:
 
 1. Device sends **unchanged 84-byte v1 HELLO**. Hardware bits 0–3 keep legacy
    semantics; bit 4 means compiled camera support (not current health). Bit 31
    means this authenticated device implements the upgrade exchange. Legacy
    devices never set it; old hosts ignore it and continue normal v1 WELCOME.
 2. New host authenticates HELLO and completes ordinary v1 WELCOME/ACK.
-   T21b composition defers controller creation, CONFIG, SENSORS and automatic
+   Protocol negotiation composition defers controller creation, CONFIG, SENSORS and automatic
    exploration resume while upgrade is selected; it sends authenticated STOP
    and waits for its ACK before the offer. No legacy ACK handler may auto-start
    a mission during this state. If bit 31
@@ -78,7 +71,7 @@ measured from upgrade selection through final ACK, independent of short motion
 leases and ordinary command ACK timing. STOP, offer, drain and confirmation all
 consume this shared bounded budget; no fresh timeout per packet or retry loop.
 Several-second network delay may complete inside that budget while motors remain
-stopped. Legacy timeouts remain unchanged until owning behavior cards. An upgraded connection cannot revert to v1; reconnect restarts the
+stopped. Transport timeouts remain independent of motion freshness. An upgraded connection cannot revert to v1; reconnect restarts the
 handshake. Capability changes require a new session. Host policy requiring v2
 persists across reconnects; authenticated negotiation is not downgrade protection
 against an on-path attacker on plaintext TCP.
@@ -100,14 +93,14 @@ Features describe supported implementations, never readiness, calibration or
 permission to move. Features 1–8 require bit 0; 2 requires 1+3; 5 requires 1;
 6 requires 1+2; 7 requires 1+2+6. Camera feature requires hardware camera bit;
 local motion features require motors+encoders and applicable configured sensing.
-T21b enforces dependencies before selection. Shared token authenticates fleet
+Protocol negotiation enforces dependencies before selection. Shared token authenticates fleet
 membership only: a holder can impersonate another chip ID. Strong device binding
 needs provisioned per-device credentials/authenticated transport in a later
 approved contract. Neither a hash nor boot ID supplies that property.
 
 ## Reserved payload layouts for subsequent codec owners
 
-These fixed prefixes are frozen requirements. T04a implements the configuration
+These fixed prefixes are frozen requirements. The configuration codec implements the configuration
 transaction payload APIs and retry/reset rules in [config-transaction.md](config-transaction.md);
 the other payload APIs remain assigned to their subsequent codec owners.
 Lengths count bytes after the envelope. Bounded variable suffixes consume the
@@ -123,10 +116,10 @@ host command payloads and must be removed before logging.
 | ACK | `<IB>` legacy command sequence/result, 5 bytes; config uses dedicated transaction ACK below |
 | COMMAND | `<B32sQQIQ32s>`: opcode, token, owner_id, authority_epoch, config_epoch, observed_state_id, active_hash (93 bytes), then opcode-specific body: WELCOME/STOP empty; DRIVE `<bbH>`; DRIVE_SPEED `<hhH>`; SENSORS `<BH>` demand/run and TTL_ms. Legacy CONFIG and opcode6 forbidden after upgrade |
 | LOG | UTF-8, ≤1024 bytes, validated/redacted before enqueue; binary error details use HEALTH |
-| CONFIG_TRANSACTION | T04a subtypes below |
+| CONFIG_TRANSACTION | The configuration codec subtypes below |
 | AUTHORITY | `<B32sQQIH32s>`: action (0 acquire/1 renew/2 release), token, owner_id, authority_epoch, config_epoch, lease_ms, active_hash; 87 bytes. Owner nonzero; epoch zero only for acquire; result uses HEALTH/control event with correlated command sequence; no grant inferred from plain ACK |
-| HEALTH | `<BBHiQQI>` category, reason, flags=0, signed SDK code, event_id, occurred_us, body_bytes; 28-byte prefix plus exact body schema in diagnostics.md |
-| RESERVATION | `<BQQQQI>` action (0 request/1 grant/2 release/3 deny), coordinator_epoch, grant_id, owner_id, expires_device_us, body_bytes; 37-byte prefix plus navigation.md zone/path identity body |
+| HEALTH | `<BBHiQQI>` category, reason, flags=0, signed SDK code, event_id, occurred_us, body_bytes; 28-byte prefix plus body validated by `feature_wire` |
+| RESERVATION | `<BQQQQI>` action (0 request/1 grant/2 release/3 deny), coordinator_epoch, grant_id, owner_id, expires_device_us, body_bytes; 37-byte prefix plus zone/path identity body (reserved; navigation unavailable) |
 
 Owner IDs are random nonzero u64 granted to one authenticated client/mission;
 config epochs are nonzero u32 monotonic per boot; authority epochs are nonzero
@@ -136,7 +129,7 @@ sensor stream per boot; no wrap/reuse. Unknown measurement/config hash must not
 silently feed configured estimation. V1 has no invented boot ID or hash: metadata
 marks legacy uncertainty instead of fabricating authority.
 
-T04a configuration subtypes (kind 9) share `<BQ>`: subtype and nonzero transaction
+The configuration codec configuration subtypes (kind 9) share `<BQ>`: subtype and nonzero transaction
 ID (9 bytes). Host requests then carry token[32]. BEGIN=0 adds `<II32s>` total
 bytes (1..65536), schema_version=1, proposed hash; CHUNK=1 adds offset:u32 and
 1..4051 exact bytes (9+32+4+data ≤4096); COMMIT=2 adds proposed hash[32]; ABORT=3
@@ -155,7 +148,7 @@ match staged length/hash; hash exact transmitted canonical bytes. Transaction
 identity is (robot,boot,transaction), bound to the authenticated session; reconnect
 aborts incomplete staging. Completed retries return the same result only for
 identical hash/identity. ACK durable-active only after stopped activation and
-verified persistent selection per config.md. Failure reports current active hash
+verified persistent selection by the configuration service. Failure reports current active hash
 (or 32 zero bytes/epochs zero if none), never falsely reports staged hash active.
 
 ## Time, freshness and queues
@@ -177,24 +170,23 @@ and stream; v1 reconnect uptime heuristic remains legacy-only. Device monotonic
 u64 values and epochs never wrap within a boot. Acquisition gaps are counted
 separately from wire sequence gaps; packet coalescing never renumbers samples.
 
-All proposed queues have explicit message and byte caps from validated config:
+All queues have explicit message and byte caps from validated config:
 STOP/authority/config ACK are reserved control class (failure disarms/closes,
 never evicts partially sent bytes); STATE/health snapshots coalesce latest per
 robot/topic; ToF/IMU/live camera drop oldest complete unsent sample with loss
 counters; log/replay are bounded best-effort and cannot starve control. Once any
 frame byte is sent the entire remainder is retained or the connection closes.
 Writers are independent per robot. Subscriber callbacks cannot block transport
-or own socket writes. These are T09a/T09b requirements; current v1 8192-byte
-queue, drop behavior and deadlines remain unchanged.
+or own socket writes. Queue limits and loss counters are enforced by the network implementation.
 
-T21d clarifies authority's dependency on HEALTH: bit2 requires bits0|1|3
+The shared protocol layer clarifies authority's dependency on HEALTH: bit2 requires bits0|1|3
 (mask11) because grants are correlated HEALTH/control evidence. Local mask7 is
 invalid. An optional peer mask7 selects only mask3; requiring bit2 without HEALTH
 fails negotiation. Transitive path/reservation dependencies include this rule.
 No frozen payload bytes change and an ordinary ACK never grants authority.
 
 
-## Transport-only keepalive (T21d maintenance M1 / REQ-T07b-2)
+## Transport-only keepalive
 
 V2 feature bit9 (`KEEPALIVE_FEATURE`) is independent of control, configuration,
 and acquisition features. Selecting it does not prove readiness or authority.
@@ -215,20 +207,17 @@ An ordinary capability-off WELCOME retains its prior domain behavior.
 
 Legacy HELLO bit5 (`KEEPALIVE_CAPABILITY`) is reserved for an implemented native
 legacy consumer. Its post-welcome keepalive uses the existing37-byte WELCOME
-payload and uptime0 with left/right/lease zero and the normal token. First
-WELCOME retains its existing behavior regardless of the bit. T21d supplies the
-constant, structural `protocol::canonicalHeartbeat(Frame)` helper and host API;
-**it does not advertise bit5 or implement the legacy network consumer**. T07b
-must implement/authenticate/fence that exact consumer and prove no control side
-effects before setting the bit. The helper alone is never admission proof.
+payload and uptime0 with left/right/lease zero and the normal token. First WELCOME retains its existing behavior regardless of the bit. The native
+network implementation advertises bit5 and admits canonical, authenticated
+keepalives after welcome. These refresh transport liveness without renewing motion.
 
 Old hosts cannot originate this capability-aware keepalive. An old-host/new-native
-idle connection can still hit T07a's10s peer-silence deadline and reconnect.
+idle connection can still hit the native 10 s peer-silence deadline and reconnect.
 Existing actual-source tests retain that boundary; no sustained idle old-host
 interoperability or radio reliability is claimed. TCP keepalive and outbound
 telemetry do not renew the native application peer deadline.
 
-### SENSORS acquisition projection (REQ-T05b-2 clarification)
+### SENSORS acquisition projection
 
 The existing COMMAND SENSORS suffix `<BH>` remains bool demand plus U16 TTL_ms;
 no field/layout/opcode change. With selected bit8, the acquisition owner admits
@@ -238,6 +227,5 @@ and left/right are zero. The host projects at most eight owner-local consumers
 into this one captured-session aggregate; consumer IDs, kinds and requested rates
 are never encoded. Bounds/admission are acquisition-owner semantics, not a claim
 that the structural codec enforces the complete demand policy. ACK is admission
-only. See sensors.md for independent local/remote/USB lifetime and transport.md
-for generation fencing. V1 retains its existing aggregate on/off representation,
+only. Local/remote/USB demand lifetimes are independent and generation-fenced. V1 retains its existing aggregate on/off representation,
 with no fabricated wire TTL or authority guarantee.

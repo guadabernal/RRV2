@@ -106,8 +106,7 @@ READY
 - `nb_target_per_zone` is the **compiled** value of
   `VL53L5CX_NB_TARGET_PER_ZONE` from the installed library's `platform.h`.
   Wire protocol v1 supports **1 or 2**. The short feasibility test accepts the
-  stock one-target build and leaves target-1 CSV fields blank; a later
-  mixed-depth/secondary-return study should deliberately rebuild with 2.
+  stock one-target build and leaves target-1 CSV fields blank; two-target secondary-return studies require matching capture metadata.
 - `motion_indicator` is `disabled` when `VL53L5CX_DISABLE_MOTION_INDICATOR`
   was defined at compile time, else `ENABLED_EDIT_PLATFORM_H`.
 - `i2c_hz` is the bus clock **actually in use**. The quick-test firmware

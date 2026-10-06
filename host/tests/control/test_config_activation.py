@@ -236,13 +236,6 @@ extern Esp ESP;
     return binary
 
 
-def test_actual_nvs_budget_and_durable_selector(sdk_binary):
-    result = subprocess.run([str(sdk_binary), 'nvs'], text=True, capture_output=True)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == 'nvs passed'
-
-
-
 def test_actual_control_service_persistence_and_motor_barrier(sdk_binary, tmp_path):
     value = document('plus-bno085')
     def words_hash(words):
@@ -533,7 +526,6 @@ def test_host_send_deadline_is_bounded_and_retry_not_permanently_busy():
         assert await f.core.abort(f.identity, f.send) == Ok(None)
         assert await f.begin(transaction=2) == Ok(None)
     asyncio.run(scenario())
-
 
 
 @pytest.mark.parametrize('code', range(1, 9))

@@ -14,17 +14,17 @@ reserved bytes, oversize/trailing data, immutable/numeric domains, native failur
 output preservation, and deterministic mutated-frame parity. Existing native
 CommandGuard and legacy golden tests remain unchanged and continue to run.
 
-`config-transactions.json` adds T04a's independently packed kind9 BEGIN/CHUNK/
+`config-transactions.json` contains independently packed kind9 BEGIN/CHUNK/
 COMMIT/ABORT and all RESULT-code vectors, including the existing fixed CAM
 canonical document split across two chunks and exact boundary sizes. The native
 `config_transaction.cpp` driver decodes/re-encodes actual protocol headers with
 sanitizers, checks unchanged failure outputs, and exercises the unchanged legacy
 CONFIG CommandGuard. These fixtures describe bytes and identity fences only;
-transaction staging, retry execution and durable activation belong to T04b.
+transaction staging, retry execution and durable activation belong to the configuration service.
 
-T21b's `peers.py` supplies a frozen synthetic `Peer(version=1|2)` with explicit
+`peers.py` supplies a frozen synthetic `Peer(version=1|2)` with explicit
 identity, unchanged v1 HELLO/command helpers, and version-aware ACK/offer framing.
-Lane tests may load this fixture module without modifying legacy expectations;
+Tests may load this fixture module without modifying legacy expectations;
 use `feature_wire` and credential-free records for v2 commands/measurements.
 `features.cpp` checks strict native payload round trips; `negotiation.cpp` exercises
 the real native SessionPolicy's stopped exchange, final drain phase, replay and

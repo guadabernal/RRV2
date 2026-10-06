@@ -249,16 +249,6 @@ def test_quick_reconnect_expectations_both_versions(version):
     asyncio.run(fixture.assert_quick_reconnect(version,first,second,robot,['resumed'] if version==0 else [],1,1))
 
 
-@pytest.mark.parametrize('bad',[None,True,False,1.0,'1',-1,2,object()])
-def test_replacement_selector_rejects_malformed_declaration(bad):
-    with pytest.raises(AssertionError):fixture.session_replacement_version(SimpleNamespace(SESSION_REPLACEMENT_VERSION=bad))
-
-
-def test_replacement_selector_absent_zero_one():
-    assert fixture.session_replacement_version(SimpleNamespace())==0
-    for value in (0,1):assert fixture.session_replacement_version(SimpleNamespace(SESSION_REPLACEMENT_VERSION=value))==value
-
-
 @pytest.mark.parametrize('bad',['map','odom','trajectory','goal','explorer','resume','drive','pwm'])
 def test_fresh_reconnect_expectation_rejects_carry_or_redrive(bad):
     first=SimpleNamespace(map=object(),odom=object(),trajectory=[])

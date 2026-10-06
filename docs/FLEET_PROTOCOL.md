@@ -155,7 +155,7 @@ keep these services off the internet, and use a separate robot LAN if needed.
 Internet operation would require authenticated encryption and a separate
 firmware-signing/provisioning design.
 
-## Dormant successor contracts (T21a)
+## Dormant successor contracts
 
 The deployed/runtime v1 contract above is unchanged. Strict optional codecs in
 `host/rrv2/protocol/contracts.py` and `include/protocol/contracts.h` implement
@@ -168,7 +168,7 @@ unsupported-version behavior and future queue classes. No v2 frame or extended
 HELLO is sent to an old peer. Unknown or malformed framing closes the connection;
 there is no heuristic downgrade/resynchronization. Default codecs still select v1.
 [Service contracts](../contracts/interfaces/types.md) and the
-[serial gate adapters](../contracts/interfaces/gate-adapters.md) distinguish
+[architecture](architecture.md) distinguish
 in-process future interfaces from wire payloads and existing extraction adapters.
 Implemented negotiation and transaction activation are explicit opt-ins; their
 receipts do not grant motion permission.
@@ -234,12 +234,12 @@ legacy demo; combining `--demo` with either v2 mode fails before listening inste
 of implying simulator support. Protocol/compiler tests do not validate physical
 calibration, stopping distances, Wi-Fi or multi-robot safety.
 
-### Shared fixture migration rules (T21d)
+### Shared fixture migration rules
 
 Authority selection now requires HEALTH (feature bits0|1|2|3); legacy/default and
 configuration-only mask3 retain their existing behavior. AUTHORITY bytes and all
 golden captures remain unchanged. See contracts/protocol/fleet-v2.md and
-contracts/interfaces/transport.md for assigned-sequence receipts, which do not
+host/rrv2/transport/server.py for assigned-sequence receipts, which do not
 prove delivery or grant motion. Native app fixtures exercise absent, config-only
 and synthetic authority declarations in all three modes without enabling a new
 production feature. Foundation legacy reconnect, duplicate rejection and PWM

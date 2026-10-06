@@ -51,7 +51,7 @@ content or falsely invents a valid activation hash.
 All layered profiles are read-only (`calibrated=False`): even declared validated
 evidence does not prove physical measurements or authenticated device activation.
 Disk candidates have configuration epoch zero. Normal candidates are staged;
-T04a/T04b own verified activation. This loader does not implement a device
+Configuration transactions own verified activation. This loader does not implement a device
 transaction, grant motion, or turn source-file edits into an active configuration.
 Invalid documents raise `ConfigValidationError`; no partial layered snapshot is
 admitted. Legacy profiles retain their existing semantics.

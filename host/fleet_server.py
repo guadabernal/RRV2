@@ -2,7 +2,7 @@
 """LAN fleet server, capture recorder and waypoint controller (1–4 robots).
 
 Run `python host/fleet_server.py --demo` for the native live GUI with two
-simulated TCP robots, or see docs/WIFI_FLEET.md for physical robots.
+simulated TCP robots, or see docs/control/persistent-client-api.md for physical robots.
 """
 from rrv2.runtime.server import (
     FleetServer, Session, Recorder, ROOT, DEMO_TOKEN, Profile, ExploreConfig,

@@ -48,7 +48,7 @@ the caller, who must retry; HTTP returns through its private serialized path.
 
 Compiled admission limits are VGA (640×480), one outstanding lease, and JPEG
 sizes up to 65,536 bytes without PSRAM or 262,144 with PSRAM. Driver configuration
-retains one DRAM frame buffer or two PSRAM buffers; this card adds no driver
+retains one DRAM frame buffer or two PSRAM buffers; this implementation adds no driver
 buffer or application JPEG allocation. These are bounded framing checks:
 JPEG format, positive bounded dimensions, SOI/EOI markers and payload length.
 They do not decode entropy data or prove full JPEG semantic validity. Invalid
@@ -113,7 +113,7 @@ Validation is in `host/tests/camera/test_lifecycle.py` and
 with AddressSanitizer/UndefinedBehaviorSanitizer. They inject startup/capture,
 heap, mutex and either HTTP-server failure, timestamp wrap, driver contention,
 borrowed reset/idle, send failure, PSRAM/no-PSRAM and disabled configurations.
-The contracts-owned foundation suite independently pins exact version-1 boot
+The native regression suite independently pins exact version-1 boot
 and route order and retains its explicit legacy mode.
 
 `test_buffer_ownership.py` and `buffer_harness.cpp` additionally exercise actual

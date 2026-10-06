@@ -12,7 +12,7 @@ reservation bit7 cannot be selected yet, although its frozen payload codec exist
 
 `feature_wire` on both sides implements strict motion/authority/reservation,
 measurement, ACK and diagnostic payloads over the existing shared typed records.
-Configuration reuses T04a's codec. Credential fields encode as zero reservations
+Configuration uses the configuration transaction codec. Credential fields encode as zero reservations
 and only the private existing seal hook fills them. Full layouts and identity are
 validated before decoded requests reach owners. Python authentication accepts
 literal True only and sanitizes failures. Decoded views/values contain no token.
@@ -86,8 +86,8 @@ the five-argument fleetBegin call;1 chooses prefer_v2;2 requires v2. Other value
 are compile errors. Opt-in builds alone allocate static negotiation storage and
 use the startup-only configuration callback. Successful configuration advertises
 HELLO bit31 and, when CAMERA_OV is compiled, camera bit4; failed configuration
-advertises neither and starts no networking. Both shipped supported/required
-feature masks remain zero until their owning implementations explicitly opt in.
+advertises neither and starts no networking. The application combines implemented protocol and control capabilities; unsupported
+features must never be advertised.
 The public six-argument fleetBegin callback also supports programmatic selection
 using caller-owned storage and truthfully chosen owner feature masks.
 
@@ -100,6 +100,6 @@ failed configuration. Fixtures never claim physical readiness.
 The native app also consumes the optional control-owned
 `RRV2_CONTROL_CONFIG_FEATURES` declaration: absent means zero, present bits are
 ORed into supported features in explicit opt-in mode only, and required stays
-zero. Current inert control declares nothing. The configuration owner is
-responsible for declaring bits0|1 only with truthful stamped STATE and configuration
-support; compilation of a provider fake does not claim that production behavior.
+zero. Current control declares mask `0x10f` (stamped measurements, configuration,
+authority, health and sensor demand). This does not establish end-to-end native
+ToF/IMU emission: the missing acquisition-stamp provider is documented in STATUS.md.

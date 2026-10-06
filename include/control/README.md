@@ -99,7 +99,7 @@ must read this owner snapshot at their acquisition boundary.
 
 Once a configuration is published, legacy raw/speed/single-wheel/configure entry
 points reject motion and configuration mutation. They cannot bypass the future
-T05a authority checks. STOP remains available, and reboot/reconnect/ACK never
+Motion authority authority checks. STOP remains available, and reboot/reconnect/ACK never
 resume motion. Unconfigured legacy operation retains its existing behavior when
 NVS recovery proves no selected configuration exists. Unreadable startup NVS is
 fail-closed. This owner declares exactly stamped measurement/configuration bits
@@ -145,8 +145,7 @@ a synchronous callback; awaiting/throwing/malformed callbacks cannot activate th
 owner. `matches` provides only configuration eligibility and grants no motion
 or authority.
 
-REQ-T04b-1/-2 were resolved by T21b merge
-`c32478e195de7fb4cda435ebf146d08635930c08`. `MissionControl` now receives typed
+`MissionControl` now receives typed
 STATE/RESULT through the real runtime, binds bounded captured control handles,
 and calls the synchronous typed publication callback. Both wire identity and
 captured control ownership must remain current across sends; reusing wire IDs in
@@ -170,12 +169,10 @@ payloads remain unsupported. Status/abort for a different ID return conflict,
 so an old UI action cannot abort a replacement operation. These calls require
 explicit host negotiation options selecting supported mask3, a currently
 negotiated peer and fresh stopped evidence. Default server/firmware modes never
-start a transaction automatically. There is no GUI or HTTP activation endpoint
-added here.
+start a transaction automatically. The authenticated persistent API provides configuration admission and status.
 
 Configuration success leaves readiness false and does not start a controller.
-Negotiated motion checks require matching active revision and then reject until
-T05a authority support lands. Actual runtime tests send wire BEGIN/CHUNK/COMMIT,
+Negotiated motion checks require matching active revision and also require current authority and local safety. Actual runtime tests send wire BEGIN/CHUNK/COMMIT,
 NACK/RESULT and stamped STATE through negotiation/transport; they prove identical
 Session/estimator/mapper publication, connected retry recovery and no calibrated
 Estimate invention. A native sanitizer harness links actual app, network, policy,

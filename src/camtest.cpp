@@ -1,7 +1,7 @@
 // Camera read test for the Seeed XIAO ESP32S3 Sense (OV2640 on the expansion
 // board). Initialises the camera, prints the sensor id, and on SNAP (or once at
 // boot) sends one JPEG over serial as base64 between "IMG <bytes>" and "END".
-// `pio run -e camtest -t upload`, serial monitor at 115200.
+// Serial monitor at 115200.
 #include <Arduino.h>
 #include "esp_camera.h"
 

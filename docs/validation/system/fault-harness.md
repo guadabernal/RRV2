@@ -1,6 +1,6 @@
 # Application fault harness
 
-T21e supplies reusable test tools in `rrv2.simulation.faults`,
+The fault harness supplies reusable test tools in `rrv2.simulation.faults`,
 `rrv2.simulation.proxy` and `rrv2.simulation.peer`. The original `SimRobot`,
 `demo_profiles` and compatibility `fleet_sim` imports are unchanged.
 

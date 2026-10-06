@@ -2,8 +2,8 @@
   RRV2 firmware — VL53L5CX sensor + wire-protocol interface for the assembled
   robot (XIAO ESP32S3 Plus on the custom carrier + sense board).
 
-  Ported from the marker_study rig firmware, marker_study.ino (M2); that sketch
-  is kept verbatim at ../docs/marker_study.ino for reference.
+  Serial command handling inherited from the marker-study rig.
+  Current command and frame formats are documented in PROTOCOL.md.
   Protocol: ../PROTOCOL.md (authoritative, unchanged, still v1). ESP32->host
   is COBS-framed binary delimited by 0x00; host->ESP32 is plain ASCII lines.
   The host tools in ../host consume this firmware unmodified.

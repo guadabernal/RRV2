@@ -66,7 +66,7 @@ continue after ordinary transport retirement. Retirement still revokes remote
 grants and aborts session configuration staging. `stop` policy stops local mode;
 remote manual/waypoint authority always expires or is revoked. Native reserved
 path tracking is currently unsupported and fails closed. Running a real reserved
-tracker through host loss remains deferred T16c/T17 integration; a fake grant is
+tracker through host loss remains unfinished navigation/coordinator work; a fake grant is
 not evidence of reservation safety.
 
 ## Physical qualification procedure (not performed)
@@ -104,38 +104,12 @@ estimator into the cold grid, then explicit local start produces motor commands.
 The same geometry is used by the fault/race tests. Synthetic driver measurements
 remain labelled simulation evidence; no cells are overwritten to make motion
 pass. Separate synthetic public-snapshot tests isolate command timing and
-residual slew geometry. Resource measurements and final gate evidence are in the
-task handoff; physical qualification remains pending.
+residual slew geometry. Historical software verification is summarized in [HANDOFF.md](../../HANDOFF.md);
+physical qualification remains pending.
 
-## Software resource bounds
+## Resource measurements
 
-The safety owner stores its detached sensor bodies, decoded frame, grid and
-behavior state in one fixed workspace capped at18,432 bytes by a compile-time
-assertion. It uses no allocation on the tested periodic/start paths. The largest
-configured grid accepted by this reader is24×24 cells; larger/unavailable copies
-fail closed. Acquisition and estimation keep their separately owned storage.
-
-Final ESP32-S3 builds (Plus BNO085/WT901, CAM, no-camera and OTA counterparts)
-measure these selected objects identically with `nm -S -C`:
-
-| Object | Bytes |
-|---|---:|
-| Local safety workspace | 16,856 |
-| Motor-owned detached permit | 136 |
-| Cached safety policy | 104 |
-| Two aligned mailbox flags and captured token | 16 |
-
-These are selected objects, not total firmware RAM. Main firmware linker RAM is
-213,220 bytes on Plus/BNO085,210,324 on Plus/WT901,212,932 on CAM and208,308 on
-no-camera, out of327,680. Runtime SDK allocations and task stacks require the
-separate physical high-water check; linker headroom is not that measurement.
-Local safety storage requires no PSRAM.
-
-With `-fstack-usage`, start/service frames are288/304 bytes, inspection592,
-continuous corridor304, its segment helper784 and disc helper224. The largest
-compiler-accounted cold validated-config path is3,984 bytes including the USB
-caller chain and seven256-byte parser frames; the conservative corridor chain
-is smaller. Sensor snapshot's1,104-byte frame and grid snapshot copy paths are
-called separately, not accumulated with parsing. Prebuilt numeric/SHA/libm/RTOS
-frames and real stack high-water are not supplied by these reports. Reported
-bounds do not establish physical timing or the qualified operating envelope.
+The performance correction reduced total static RAM to 193,484 bytes on Plus/BNO085,
+190,580 on WT901, 193,196 on CAM and 188,572 without camera. These are linker totals,
+not runtime heap or stack margins. Current timing and physical resource validation
+remain pending; see [performance corrections](firmware-performance.md).

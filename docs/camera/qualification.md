@@ -1,6 +1,6 @@
 # Camera recovery and thermal qualification procedure
 
-**Status: physical evidence pending.** T20c delivers software tools and fake-server
+**Status: physical evidence pending.** Camera qualification delivers software tools and fake-server
 proof only. No camera, robot, power supply or temperature instrument was operated.
 Every generated physical case starts pending with null measurements. The historical
 OV3660 failures in STATUS.md do not identify heat, power, software or hardware as

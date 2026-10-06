@@ -14,7 +14,7 @@ tags drive the simulated scene the same way a human placing markers would.
 
 Parity with the firmware is by construction and covered by
 test_commands_offline.py; anything only the real silicon can prove is listed
-in docs/marker_study_reference.md §10, "verified on hardware only".
+in HANDOFF.md; simulated behavior is not hardware validation.
 """
 
 from __future__ import annotations

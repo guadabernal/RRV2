@@ -16,7 +16,7 @@ rrv2-fleet = "rrv2.runtime.launcher:main"
 # Tk 8.6+ comes from the Python/OS installation, never from pip.
 ui = []
 analysis = ["matplotlib>=3.7", "pandas>=2.0", "PyYAML>=6.0"]
-test = ["pytest>=7", "hatchling==1.29.0", "uv==0.11.3"]
+test = ["pytest>=7"]
 firmware = ["platformio==6.2.0"]
 
 [tool.uv]

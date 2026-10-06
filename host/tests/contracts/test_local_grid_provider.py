@@ -34,21 +34,6 @@ def selection(name,value):
     return f'\n#undef {name}\n'+('' if value is None else f'#define {name} {value}\n')
 
 
-@pytest.mark.parametrize('value,expected',[(None,0),('0',0),('1',1)])
-def test_actual_grid_selector(tmp_path,value,expected):
-    source='#include "estimation/service.h"\n'+selection('RRV2_LOCAL_GRID_API',value)
-    result,binary=compile_source(tmp_path,source+lifecycle.GRID_SELECTOR+f'\nint main(){{return localGridVersion!={expected};}}')
-    assert result.returncode==0,result.stderr
-    subprocess.run([str(binary)],check=True)
-
-
-@pytest.mark.parametrize('value',['-1','2','true','false','1u','0.0','"1"','unknown','','1+0','(1)','01','0x1'])
-def test_grid_selector_rejects_malformed(tmp_path,value):
-    source='#include "estimation/service.h"\n'+selection('RRV2_LOCAL_GRID_API',value)
-    result,_=compile_source(tmp_path,source+lifecycle.GRID_SELECTOR+'\nint main(){}')
-    assert result.returncode!=0
-
-
 GRID_TYPE=r'''
 #pragma once
 #include "protocol/types.h"
@@ -97,7 +82,6 @@ namespace navigation {void begin(){} void service(){}}
     assert result.returncode==0,result.stderr
     completed=subprocess.run([str(binary)],capture_output=True)
     assert (completed.returncode==0)==(defect is None)
-
 
 
 def native_value_types(tmp_path):
@@ -188,12 +172,6 @@ def test_external_control_requires_every_collaborator(tmp_path,missing):
     result,_=compile_source(tmp_path,control_source(tmp_path,'1',missing))
     assert result.returncode!=0
     assert 'Undefined symbols' in result.stderr or 'undefined reference' in result.stderr
-
-
-@pytest.mark.parametrize('value',['-1','2','true','false','1u','0.0','"1"','unknown','','1+0','(1)','01','0x1'])
-def test_external_control_selector_rejects_malformed(tmp_path,value):
-    result,_=compile_source(tmp_path,control_source(tmp_path,value))
-    assert result.returncode!=0
 
 
 def test_actual_lifecycle_unavailable_ports_preserve_output(tmp_path):

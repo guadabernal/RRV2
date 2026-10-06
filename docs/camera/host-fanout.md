@@ -1,6 +1,6 @@
 # Host camera fanout and viewer
 
-T20b adds an explicitly activated camera service to the existing fleet runtime.
+The camera service adds an explicitly activated camera service to the existing fleet runtime.
 The default factory remains inert: no camera subscription, task, HTTP listener or
 robot request. Enable it when launching your configured host with
 `RRV2_CAMERA_FANOUT=1`, then open `http://127.0.0.1:8081/`. The installed entry point
@@ -127,7 +127,7 @@ A random `X-Host-Viewer-Instance` identifies only this local viewer lifetime.
 A page can reset its **host** cursor after a host restart without treating that
 value as a robot boot identifier. A frame response must match the roster's viewer
 instance. Authenticated registry reconnect similarly starts a new host association
-window. Q007 remains: standalone camera headers contain no truthful device boot
+window. A remaining limitation: standalone camera headers contain no truthful device boot
 identity; a frame counter reset alone never proves reboot or continuity. The
 existing standalone device page and its documented limitation are unchanged.
 

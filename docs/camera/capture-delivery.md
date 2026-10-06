@@ -62,7 +62,7 @@ frame and its own budget.
 On-demand requires single-buffer. Configuration changes require the driver off,
 no borrowed frame/drain and no active delivery. Invalid/busy requests do not mutate
 configuration. There is no fleet configuration activation or new schema in this
-card. Default rate is 2 fps. Three consecutive failed requests or requests lasting
+implementation. Default rate is 2 fps. Three consecutive failed requests or requests lasting
 at least 400 ms reduce it to 1 fps; five consecutive faster successes restore the
 configured maximum. Pacing measures starts, applies across both endpoints, has no
 accumulated tokens/bursts, and does not delay the lifecycle's exact sensor-backoff
@@ -97,7 +97,7 @@ modes trade buffering/continuous acquisition for initialization latency and may
 increase request latency or reduce useful throughput. SDK/frame timing, sensor
 power, image quality, temperature and reconnect behavior need physical evidence.
 Lower HTTP delivery rate alone does not establish lower capture workload or heat.
-Defaults are retained until such evaluation; this card makes no thermal claim.
+Defaults are retained until such evaluation; this implementation makes no thermal claim.
 
 `host/tests/camera/test_capture_delivery.py` compiles the real source with
 ASan/UBSan SDK fakes and runs the actual embedded page script with Node.js. The
@@ -106,4 +106,4 @@ lifecycle mutex is released. The page harness models complete, partial, failed,
 slow and cancelled response/decode paths; it is not a physical browser/sensor
 qualification. Node absence fails clearly instead of skipping coverage. The
 author used `/opt/homebrew/bin/node` v26.5.0; reproducible CI provisioning belongs
-to the contracts/integrator environment owner.
+in the maintenance handoff.

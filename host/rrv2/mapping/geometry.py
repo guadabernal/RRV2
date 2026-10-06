@@ -1,6 +1,6 @@
 """Bounded calibrated ToF projection, independent of occupancy accumulation.
 
-Coordinates follow contracts/interfaces/config.md. The current 2-D mapper treats
+Coordinates follow docs/architecture.md. The current 2-D mapper treats
 base z=0 as its floor plane; an origin above it rejects hits on/below that plane.
 Projection can be evaluated offline from staged synthetic config, but does not
 establish activation, physical calibration evidence or motion readiness.

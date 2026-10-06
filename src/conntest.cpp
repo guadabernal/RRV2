@@ -1,6 +1,6 @@
 // Connection test: proves the USB flash path, serial in both directions, and
 // that the two sense-board I2C lines are alive. Read-only: no sensor init, no
-// motors. `pio run -e conntest -t upload`, then a serial monitor at 115200.
+// motors. Serial monitor at 115200.
 // Type SCAN to rescan; anything else is echoed back.
 #include <Arduino.h>
 #include <Wire.h>
