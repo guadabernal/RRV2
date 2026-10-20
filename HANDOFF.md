@@ -1,8 +1,37 @@
-# Maintenance handoff — 2026-10-05
+# Maintenance handoff, 2026-10-19
 
 The delivered software reaches standalone teleop. See [STATUS.md](STATUS.md) for
 capabilities and unresolved limits, and [architecture](docs/architecture.md) for code locations.
-No physical robot was operated during the recent performance correction or cleanup.
+No physical robot was operated during this host publication increment.
+
+## Host publication increment
+
+Commits `8de66c7` through `9307bf4` preserve exact ingress receipt nanoseconds
+through protocol waits and publish STATE, IMU and per-sensor ToF observations
+through the existing authenticated API. Observations retain source identity and
+time; legacy records leave unavailable provenance absent. Runtime-instance scope
+distinguishes service restarts. Sensor uint64 fields are decimal strings.
+
+Bounded delivery reports separate upstream, socket-peer and client losses.
+Subscription teardown clears loss records; client unsubscribe and close also
+discard buffered observations.
+Independent review found three teardown gaps, which were reproduced and fixed
+before integration. Its final check passed 331 tests plus independent lifecycle,
+churn and control-priority probes at `9307bf4`.
+
+The broad runnable regression at that same commit passed **3,097 tests** in
+471.86 seconds. It excluded `test_quick_offline.py` and `test_runner_offline.py`,
+which cannot collect without compatible pandas and PyYAML, and deselected the
+installed-entrypoint case because `rrv2-fleet` is absent from the environment.
+The shim-entrypoint case passed. No dependencies were installed. Checks use
+existing Python 3.12.13 and package paths, not a complete environment provisioned
+from `uv.lock`. The unavailable checks are not counted as passing.
+
+The API schema and lifecycle behavior are in
+[persistent-client-api.md](docs/control/persistent-client-api.md). This completes
+the sensor-publication prerequisite, not all of Q020 or the 19 deferred cards.
+No native implementation, production firmware build or physical qualification
+is claimed by this increment. Commits remain local.
 
 ## Recent correction
 
@@ -25,9 +54,9 @@ describe the hardware comparison still needed.
    ToF/IMU delivery. Preserve original acquisition time and fence boot/session,
    configuration revision and reset generation. Test delayed delivery across
    reconnect/reset; never replace missing evidence with current receipt time.
-2. Keep host client-subscription publication separate from that native fix.
-   Typed samples currently reach host domains when supplied, but are not exposed
-   by the persistent API. Preserve bounded delivery and control priority.
+2. Build remaining reset, navigation and map-query API operations when their
+   domain owners are implemented. Sensor publication is now available. Preserve
+   its bounded delivery, original provenance and control priority.
 3. Isolate expensive mapping and recording from the host loop before expanding
    mapping/storage features. Historical outage observations must never refresh
    live safety. There is no negotiated replay carrier yet.
@@ -62,7 +91,7 @@ The viewer is at `http://127.0.0.1:8081/`; capture defaults to 1 fps with indepe
 requests and retry backoff. See [camera qualification](docs/camera/qualification.md)
 and [radio procedure](docs/network/conference-radio-procedure.md).
 
-## Cleanup verification
+## Historical cleanup verification, 2026-10-05
 
 The repository now uses direct maintenance documentation and one regression CI job.
 Historical migration records remain available in Git at `9df4fa3`.
