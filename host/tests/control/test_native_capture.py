@@ -65,11 +65,12 @@ struct SPIClass{explicit SPIClass(int){}void begin(int,int,int,int){}void setDat
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
     network_source = (ROOT / 'src/network/fleet_network.cpp').read_text()
-    network_source = network_source.replace('protocol::SessionPolicy policy({authenticate, seal});', r'''bool retireOnSeal=false;
+    network_source = network_source.replace('protocol::SessionPolicy policy({authenticate, seal});', r'''bool retireOnSeal=false,failOnSeal=false;uint32_t retiredSequence=0;
 bool selectionSeal(const fleet_contract::Frame &frame,fleet_contract::Frame &out){
  if(retireOnSeal&&(frame.kind==fleet::TOF||frame.kind==fleet::IMU)){
-  retireOnSeal=false;sensors::capture::retire();
+  retireOnSeal=false;retiredSequence=frame.seq;sensors::capture::retire();
  }
+ if(failOnSeal)return false;
  return seal(frame,out);
 }
 protocol::SessionPolicy policy({authenticate, selectionSeal});''')
@@ -132,7 +133,7 @@ extern void driverObservation();
     return binary,path,mode
 
 
-@pytest.mark.parametrize('scenario',['fresh','replacement','reset','reconnect','disconnected','preconfiguration','parked','parked_imu','pending_reset','selection_retirement','active_config','selected_config','configuration','parked_reconnect','wrap','exhausted','legacy'])
+@pytest.mark.parametrize('scenario',['fresh','replacement','reset','reconnect','disconnected','preconfiguration','parked','parked_imu','pending_reset','selection_retirement','selection_failure','active_config','selected_config','configuration','parked_reconnect','wrap','exhausted','legacy'])
 def test_composed_capture(composed, scenario):
     if (composed[2]==0)!=(scenario=='legacy'):
         pytest.skip('The default mode exercises legacy delivery; opt-ins exercise v2.')
@@ -158,6 +159,9 @@ int main(){
  b.lock.store(1);assert(!b.resolve(ticket,context));b.retire();assert(!b.begin().serial);b.lock.store(0);
  assert(!b.resolve(ticket,context));assert(b.publish(b.proof(),context));assert(b.begin().serial!=ticket.serial);
  auto different=context;++different.connection;assert(!b.resolve(b.begin(),different));
+ for(unsigned i=0;i<1000;++i)assert(b.commitSelection(b.begin().serial));
+ assert(!b.commitSelection(0)&&!b.commitSelection(b.proof()+2));
+ auto selected=b.begin().serial;b.retire();assert(!b.commitSelection(selected));assert(b.publish(b.proof(),context));
  b.state.store(0x7ffffffe);b.retire();assert(!b.begin().serial&&!b.publish(b.proof(),context));
  for(unsigned i=0;i<1000;++i){
   Broker race;const auto before=race.proof();std::atomic<bool> go(false);

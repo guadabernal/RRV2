@@ -34,7 +34,6 @@ int main(int argc,char**argv){
   for(auto&f:frames())if(f.kind==3){assert(f.version==1&&f.payload[0]<3&&f.payload[1]==1&&f.payload[2]==1);}return 0;
  }
  negotiate();
- // Original preconfiguration samples are consumed without being given a later stamp.
  const auto missing=fleetDeliveryStats().invalid_metadata;sensors::acquire(profile);assert(fleetDeliveryStats().invalid_metadata==missing+3);
  activate(doc);app::loop();
  assert(sensors::capture::begin().serial);
@@ -47,6 +46,15 @@ int main(int argc,char**argv){
  assert(sensors::snapshot(snapshot));assert(snapshot.sample_count==4);
  uint64_t ids[3]={},times[3]={};for(size_t i=0;i<snapshot.sample_count;++i){const auto&s=snapshot.samples[i];if(s.kind==sensors::SampleKind::tof){ids[s.sensor_id]=s.acquisition_id;times[s.sensor_id]=s.acquired_us;assert(s.ticket.serial);}}
  const size_t previous=measurements();const auto invalid=fleetDeliveryStats().invalid_metadata;
+ if(scenario=="selection_failure"){
+  nowMs+=51;poll();assert(!outgoing.bytes());
+  sensors::pollImu();sensors::acquire(profile);
+  const auto bytes=outgoing.bytes(),records=outgoing.records();const auto sequence=txSeq;
+  failOnSeal=true;assert(outgoing.activateFrame(policy,sequence+1,millis())==fleet_tx::Selection::invalid);
+  assert(outgoing.bytes()==bytes&&outgoing.records()==records&&!outgoing.active_size&&!outgoing.sent&&!outgoing.replay_to);
+  assert(txSeq==sequence&&std::all_of(outgoing.active,outgoing.active+sizeof(outgoing.active),[](uint8_t value){return !value;}));
+  failOnSeal=false;const auto before=measurements();flush();assert(measurements()==before+4);return 0;
+ }
  if(scenario=="selection_retirement"){
   nowMs+=51;poll();assert(!outgoing.bytes());
   const auto oldMeasurements=measurements();const auto oldSequence=txSeq;
@@ -54,10 +62,12 @@ int main(int argc,char**argv){
   sensors::pollImu();sensors::acquire(profile);assert(outgoing.records()==4&&!outgoing.active_size);
   retireOnSeal=true;flush();assert(!retireOnSeal);
   assert(measurements()==oldMeasurements);
-  assert(!outgoing.bytes()&&!outgoing.records()&&!outgoing.active_size&&!outgoing.sent);
+  assert(!outgoing.bytes()&&!outgoing.records()&&!outgoing.active_size&&!outgoing.sent&&!outgoing.replay_to);
+  assert(std::all_of(outgoing.active,outgoing.active+sizeof(outgoing.active),[](uint8_t value){return !value;}));
   assert(txSeq==oldSequence&&fleetDeliveryStats().invalid_metadata==before.invalid_metadata+4);
   assert(fleetDeliveryStats().capacity==before.capacity&&fleetDeliveryStats().coalesced==before.coalesced);
-  legacy(1,100);assert(sock>=0&&frames().back().kind==fleet::ACK);
+  uint8_t stop[93]={fleet::STOP};memcpy(stop+1,RRV2_FLEET_TOKEN,32);typed(fleet::COMMAND,100,stop,sizeof(stop));
+  assert(sock>=0&&frames().back().kind==fleet::ACK&&frames().back().seq==retiredSequence);
   app::refreshCapture();assert(sensors::capture::begin().serial);
   nowMs+=30;driverObservation();fake::step();sensors::pollImu();sensors::acquire(profile);flush();
   assert(measurements()==oldMeasurements+4);return 0;
@@ -109,7 +119,6 @@ int main(int argc,char**argv){
   return 0;
  }
  if(scenario=="reconnect"||scenario=="disconnected"){
-  // Keep an authentic driver observation in its ring across transport retirement.
   driverObservation();const auto old=guard.session;fleetStopSession();
   if(scenario=="disconnected"){nowMs+=20;driverObservation();fake::step();}
   output.clear();guard.session=old-1;forcedRandom=old;nowMs+=2000;poll();
@@ -129,6 +138,5 @@ int main(int argc,char**argv){
   for(auto&f:frames())if(f.kind==3&&f.payload[56]==0&&fleet::get(f.payload,8)==ids[0]+1){assert(fleet::get(f.payload+59,4)==0);wrapped=true;}
   assert(wrapped);
  }
- // Legacy entry points never consult the old sequence callback in v2.
  const auto rejected=fleetDeliveryStats().invalid_metadata;uint8_t bytes[22]={};fleetSendTof(0,bytes,sizeof(bytes));assert(fleetDeliveryStats().invalid_metadata==rejected+1);
 }

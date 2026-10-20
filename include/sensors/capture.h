@@ -26,6 +26,11 @@ public:
   uint32_t proof() const {return state.load(std::memory_order_acquire);}
   Ticket begin() const {Ticket t;const auto s=proof();if((s&1)&&!(s&disabled))t.serial=s;return t;}
   Ticket complete(Ticket before) const {return before.serial && proof()==before.serial ? before : Ticket{};}
+  bool commitSelection(uint32_t serial) {
+    if(!(serial&1) || serial&disabled)return false;
+    auto expected=serial;
+    return state.compare_exchange_strong(expected,serial,std::memory_order_acq_rel,std::memory_order_relaxed);
+  }
   void retire() {
     auto s=proof();
     if(s&disabled)return;

@@ -466,7 +466,7 @@ void measurement(uint8_t kind, const uint8_t *data, size_t size, const protocol:
   if (policy.version() == 1) { queue(fleet::Type(kind), data, size); return; }
   fleet_contract::Frame frame;
   if (((kind==fleet::TOF || kind==fleet::IMU) && !capture) || !stamp || !protocol::valid(*stamp) || !policy.encode_measurement(kind, {data, size}, *stamp, frame).ok()) { noteDrop(false, DropReason::invalid_metadata); return; }
-  queueFrame(frame,0,capture); // copy the complete stamp/payload before owner storage is reused
+  queueFrame(frame,0,capture);
 }
 
 wifi_power_t txPowerFor(int dbm) {   // the largest driver step that does not exceed the requested power
@@ -757,11 +757,16 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
       pruneCaptured();
       if(!outgoing.bytes())break;
       const bool selecting = !outgoing.active_size;
-      if (!outgoing.activateFrame(policy, txSeq + 1, millis())) {
+      const auto selection=outgoing.activateFrame(policy, txSeq + 1, millis());
+      if (selection==fleet_tx::Selection::invalid) {
         protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
         disconnect(diagnostics::Detail::policy_rejected, 0, 4); return;
       }
       protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
+      if (selection==fleet_tx::Selection::retired) {
+        syncQueue();noteDrop(false,DropReason::invalid_metadata);continue;
+      }
+      if (!outgoing.active_size) break;
       if (selecting) ++txSeq;
       int n = send(sock, outgoing.active + outgoing.sent, outgoing.active_size - outgoing.sent, MSG_DONTWAIT);
       if (n > 0) {

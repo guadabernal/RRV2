@@ -29,6 +29,16 @@ Legacy senders never consult it. V1 retains its payload format and defaults.
 Pending network records retain the capture ticket. The network owner discards
 retired pending records before admission or frame selection and counts them as
 invalid metadata. This includes IMU samples waiting for the 25 ms batch flush.
+Frame selection first encodes an unpublished candidate into the inactive buffer.
+After encoding and credential sealing succeed, one same-value broker CAS against
+the candidate's ticket commits selection. This CAS and retirement share the atomic
+state's modification order. Retirement first rejects and erases the candidate;
+selection first preserves its original bytes. Only infallible queue bookkeeping
+follows the CAS. No callback or encoding remains after that point.
+Rejected preparation consumes neither a wire sequence nor a scheduler turn.
+The encoder and credential sealer do not reserve sequences. The network owner
+advances its sequence only for a committed frame. Retirement never waits for
+selection, and selection adds no broker lock or permanent-disable condition.
 Control reserve, queue limits, coalescing, and capacity counters remain separate.
 The 8192-byte arena uses 16-bit record offsets, so the ticket fits without
 increasing the target record or queue object size.

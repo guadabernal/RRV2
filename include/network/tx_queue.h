@@ -1,5 +1,6 @@
 #pragma once
 #include "protocol/session.h"
+#include "sensors/capture.h"
 
 namespace fleet_tx {
 // Payload arena plus exactly one encoded, immutable in-flight frame. The wire
@@ -15,6 +16,7 @@ struct Record {
 };
 static_assert(kBytes<=UINT16_MAX,"record offsets cover the bounded arena");
 static_assert(sizeof(Record)<=72,"fixed transmit record budget");
+enum class Selection { ready, retired, invalid };
 class Queue {
  public:
   explicit Queue(uint8_t (&arena)[kBytes]) : arena_(arena) {}
@@ -92,20 +94,26 @@ class Queue {
   }
   // Select only at a frame boundary. No selected frame can be replaced, even
   // after EAGAIN before its first byte; its reserved sequence remains immutable.
-  bool activateFrame(protocol::SessionPolicy &policy, uint32_t sequence, uint32_t uptime) {
-    if (active_size || !count_) return true;
+  Selection activateFrame(protocol::SessionPolicy &policy, uint32_t sequence, uint32_t uptime) {
+    if (active_size || !count_) return Selection::ready;
     size_t at=0;
     for (size_t i=1;i<count_;++i) if (rows_[i].priority<rows_[at].priority) at=i;
     if(rows_[at].priority && noncontrol_>=4)
       for(size_t i=0;i<count_;++i) if(rows_[i].replay_to) {at=i;break;}
-    if(rows_[at].priority) noncontrol_=rows_[at].replay_to?0:noncontrol_+size_t(noncontrol_<4);
     auto frame=rows_[at].frame; frame.payload=arena_+rows_[at].offset;
-    if (frame.seq && frame.seq!=sequence) return false; // never rewrite an explicit reservation
+    if (frame.seq && frame.seq!=sequence) return Selection::invalid; // never rewrite an explicit reservation
     if (!frame.seq) { frame.seq=sequence; frame.uptime_ms=uptime; }
-    const auto result=policy.encode(frame,active,sizeof(active),active_size);
-    if (!protocol::valid(result) || !result.ok() || active_size!=(frame.version==1?26:34)+frame.size) return false;
-    replay_to=rows_[at].replay_to; remove(at); sent=0;
-    return true;
+    size_t prepared=0;
+    const auto result=policy.encode(frame,active,sizeof(active),prepared);
+    if (!protocol::valid(result) || !result.ok() || prepared!=(frame.version==1?26:34)+frame.size) {
+      protocol::detail::erase(active,sizeof(active));return Selection::invalid;
+    }
+    if(rows_[at].capture && !sensors::capture::broker().commitSelection(rows_[at].capture)) {
+      protocol::detail::erase(active,prepared);remove(at);return Selection::retired;
+    }
+    if(rows_[at].priority) noncontrol_=rows_[at].replay_to?0:noncontrol_+size_t(noncontrol_<4);
+    active_size=prepared;replay_to=rows_[at].replay_to;remove(at);sent=0;
+    return Selection::ready;
   }
   uint64_t advance(size_t n) {
     protocol::detail::erase(active+sent,n); sent+=n;
