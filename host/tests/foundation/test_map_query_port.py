@@ -76,9 +76,9 @@ def test_values_are_bounded_immutable_and_preserve_exact_revisions():
     for data in (bytearray(cells), cells + b'\xff', b'', b'\x65' * 65536):
         with pytest.raises(ValueError): Occupancy(q, data, 0)
     assert Occupancy(QUERY, b'\x00\x64', 0).cells == b'\x00\x64'
-    t = Tile(replace(TILE, size_px=512), 'image/png', b'x' * 1048576)
+    t = Tile(replace(TILE, size_px=512), 'image/png', b'x' * (96 * 1024))
     with pytest.raises(FrozenInstanceError): t.request.x = 0
-    for data in (b'', bytearray(b'x'), b'x' * 1048577):
+    for data in (b'', bytearray(b'x'), b'x' * (96 * 1024 + 1)):
         with pytest.raises(ValueError): Tile(TILE, 'image/png', data)
     with pytest.raises(ValueError): Tile(TILE, 'image/jpeg', b'x')
     class PretendsPng:

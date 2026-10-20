@@ -5,6 +5,10 @@ Independent Python clients connect to its authenticated loopback endpoint. Closi
 a client leaves that process and other clients running. No GUI or second robot
 connection is required. This is software behavior, not physical qualification.
 
+Registered historical workspaces support authenticated occupancy, cost, and PNG
+queries. See [shared maps](../mapping/shared-maps.md) for registration, immutable
+revisions, bounded replies, and the separation from navigation readiness.
+
 ## Start the host
 
 Provision the API credential separately from the fleet token. Use a fresh random

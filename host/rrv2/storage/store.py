@@ -42,7 +42,10 @@ def usage(directory):
     with os.scandir(directory) as entries:
         for entry in entries:
             if entry.is_file(follow_symlinks=False):
-                total += entry.stat(follow_symlinks=False).st_size
+                try:
+                    total += entry.stat(follow_symlinks=False).st_size
+                except FileNotFoundError:
+                    continue
     return total
 
 
@@ -327,6 +330,7 @@ class StoreWorker:
         self.tickets = {}
         self.incomplete = False
         self.failures = 0
+        self.shared = None
 
     def __call__(self, raw):
         value = decode(raw, STATE_BYTES, 32768)
@@ -342,16 +346,34 @@ class StoreWorker:
                 value["state"] = encode(state, STATE_BYTES, 32768)
                 value["checksum"] = hashlib.sha256(value["state"]).digest()
                 value["watermark"] = source
-            result = self.store.commit(value)
+            if value["kind"] in ("shared_revision", "shared_membership", "shared_budget"):
+                from .shared import SharedStore, commit_page, commit_revision
+                directory = value["directory"]
+                if self.shared is None:
+                    self.shared = SharedStore(directory, self.store.quota)
+                if str(self.shared.directory) != directory:
+                    raise ValueError("one shared workspace per writer")
+                if value["kind"] == "shared_budget":
+                    result = self.shared.reserve_scratch(value["scratch_bytes"])
+                elif value["kind"] == "shared_revision":
+                    result = commit_revision(self.shared, value["revision"])
+                else:
+                    result = commit_page(self.shared, value["members"])
+            else:
+                result = self.store.commit(value)
         except OverflowError:
             result = dict(status="full", ordinal=0, inserted=False)
+        except sqlite3.OperationalError as error:
+            result = dict(status="full" if "full" in str(error) else "failed", ordinal=0, inserted=False)
         except (OSError, sqlite3.Error, ValueError):
             result = dict(status="failed", ordinal=0, inserted=False)
+        result["shared"] = value["kind"] in ("shared_revision", "shared_membership", "shared_budget")
         if result["status"] == "ok":
-            self.tickets[value["ticket"]] = result["ordinal"]
+            if not result.get("shared", False):
+                self.tickets[value["ticket"]] = result["ordinal"]
             while len(self.tickets) > 256:
                 del self.tickets[next(iter(self.tickets))]
-        else:
+        elif not result["shared"]:
             self.incomplete = True
             self.failures += 1
         return encode(dict(ticket=value["ticket"], **result))
@@ -415,6 +437,28 @@ class HistoryReader:
             except (OSError, ValueError, TypeError, KeyError, zlib.error):
                 self._loss(watermark, "invalid_checkpoint")
         return 0, None
+
+    def observation_page(self, *, after, through, limit=128):
+        if (type(after) is not int or type(through) is not int or after < 0 or through < after
+                or type(limit) is not int or not 1 <= limit <= 128):
+            raise ValueError("invalid observation page")
+        rows = self.db.execute(
+            "SELECT e.ordinal,c.hash,c.path,c.bytes,coalesce(f.count,0) FROM events e "
+            "JOIN chunks c ON c.hash=e.chunk LEFT JOIN conflicts f ON f.key=e.key "
+            "WHERE e.kind='observation' AND e.ordinal>? AND e.ordinal<=? ORDER BY e.ordinal LIMIT ?",
+            (after, min(through, self.watermark), limit))
+        result, used, cursor = [], 0, after
+        for ordinal, digest, path, size, conflicts in rows:
+            value = self._read(digest, path, size)
+            charge = len(encode(value, STATE_BYTES, 32768))
+            if charge > 1024 * 1024:
+                raise OverflowError("observation page record full")
+            if result and used + charge > 1024 * 1024:
+                break
+            used += charge
+            cursor = ordinal
+            result.append((ordinal, value, conflicts))
+        return cursor, tuple(result)
 
     def submaps(self, robot, *, after=0, limit=32):
         from rrv2.mapping.values import Submap

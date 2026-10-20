@@ -129,7 +129,7 @@ class _ConsumerDelivery:
 class FleetServer:
     def __init__(self, token: str, profiles: dict[str, Profile] | None = None,
                  capture_dir: Path = ROOT / "data", max_robots: int = 4, *, protocol_options=None,
-                 capture_quota_bytes=1024**3):
+                 capture_quota_bytes=1024**3, shared_workspace=None):
         if not re.fullmatch(r"[0-9a-fA-F]{32}", token):
             raise ValueError("RRV2_FLEET_TOKEN must be exactly 32 hex characters")
         if type(max_robots) is not int or not 1 <= max_robots <= 16:
@@ -143,6 +143,10 @@ class FleetServer:
         self.profiles = profiles or {}
         self.registry = RobotRegistry[Session](max_robots)
         self.recorder = Recorder(capture_dir, quota_bytes=capture_quota_bytes)
+        self.shared_maps = None
+        if shared_workspace is not None:
+            from rrv2.mapping.shared import SharedMaps
+            self.shared_maps = SharedMaps(self.recorder, shared_workspace)
         self._mapper_slots = MapperSlots(max_robots)
         self.events = deque(maxlen=40)
         self._services = Services(self.events.append)
@@ -168,9 +172,12 @@ class FleetServer:
         try:
             if type(await self.recorder.astart()) is not Ok:
                 raise RuntimeError("capture writer did not open")
+            if self.shared_maps is not None:
+                self.shared_maps.start()
             await self.transport.start(bind, port, self._accept)
             if self._map_queries is None:
-                self._map_queries = bind_queries(self._map_query_input, self._map_query_inventory, lambda: self.closing or self._services._closed)
+                self._map_queries = (self.shared_maps.port if self.shared_maps is not None else
+                    bind_queries(self._map_query_input, self._map_query_inventory, lambda: self.closing or self._services._closed))
             legacy = self.client_api
             secret = self.token.decode('ascii')
             client = replace(legacy, snapshot=lambda: redact(legacy.snapshot(), secret),
@@ -275,7 +282,11 @@ class FleetServer:
         try:
             await self._services.close()
         finally:
-            maps = await self._mapper_slots.close()
+            map_results = await asyncio.gather(self._mapper_slots.close(),
+                *(() if self.shared_maps is None else (self.shared_maps.close(),)))
+            maps = CloseResult(all(m.settled for m in map_results),
+                tuple(pid for m in map_results for pid in m.unsettled),
+                discarded=sum(m.discarded for m in map_results))
             storage = await self.recorder.aclose()
             self.close_result = CloseResult(maps.settled and storage.settled,
                 maps.unsettled + storage.unsettled, storage.durable_watermark,
@@ -1069,6 +1080,8 @@ class FleetServer:
 
     async def close(self):
         self._mapper_slots.retire()
+        if self.shared_maps is not None:
+            self.shared_maps.retire()
         for session in self.sessions.values():
             session.mapping.retire_runtime()
         await self.transport.close()
