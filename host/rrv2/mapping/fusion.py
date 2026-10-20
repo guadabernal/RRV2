@@ -10,7 +10,7 @@ import numpy as np
 
 from rrv2.storage.codec import decode, encode
 from rrv2.storage.store import HistoryReader
-from rrv2.storage.shared import read_membership
+from rrv2.storage.shared import read_membership_evidence
 from .shared_values import MAX_PAGES, PAGE_BYTES, PAGE_ROWS, SharedRevision, read_plan, validate_membership
 from .graph import (GRAPH_BYTES, Constraint, GTSAM, GraphRejected, Node, solve, wrap)
 from .submaps import Submaps
@@ -26,7 +26,8 @@ class Eligibility:
     def __init__(self, workspace, revision):
         self.revision = revision
         self.readers = []
-        self.members = (row for page in read_membership(workspace.directory, revision) for row in page)
+        self.pages = read_membership_evidence(workspace.directory, revision)
+        self.members = iter(())
         self.result = None
         self.unavailable = self.missing_source = False
         try:
@@ -52,8 +53,9 @@ class Eligibility:
 
     def close(self):
         readers, self.readers = self.readers, []
+        self.members = iter(())
         error = None
-        for resource in (self.members, *(reader for reader, _, _ in readers)):
+        for resource in (self.pages, *(reader for reader, _, _ in readers)):
             try:
                 resource.close()
             except (ValueError, OSError, sqlite3.Error) as caught:
@@ -69,9 +71,16 @@ class Eligibility:
         for _ in range(8):
             member = next(self.members, None)
             if member is None:
-                if self.unavailable:
-                    raise ValueError("source evidence unavailable")
-                return True
+                page = next(self.pages, ())
+                if page is None:
+                    self.unavailable = True
+                elif page:
+                    self.members = iter(page)
+                else:
+                    if self.unavailable:
+                        raise ValueError("source evidence unavailable")
+                    return True
+                continue
             digest = None
             found = False
             conflict = False

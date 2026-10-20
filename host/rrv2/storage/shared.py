@@ -79,17 +79,24 @@ def commit_page(store, members):
     return dict(status="ok", ordinal=0, inserted=False, digest=digest)
 
 
+def membership_page(reader, expected):
+    row = reader.db.execute(
+        "SELECT c.hash,c.path,c.bytes FROM shared_membership m "
+        "JOIN chunks c ON c.hash=m.chunk WHERE m.digest=?", (expected,)).fetchone()
+    if row is None:
+        raise ValueError("missing membership page")
+    members = reader._read(*row)["members"]
+    validate_membership(members)
+    if hashlib.sha256(encode(members, PAGE_BYTES)).digest() != expected:
+        raise ValueError("invalid membership page")
+    return members
+
+
 def membership_pages(reader, revision):
     last, count = b"", 0
     for expected in revision.membership_pages:
-        row = reader.db.execute(
-            "SELECT c.hash,c.path,c.bytes FROM shared_membership m "
-            "JOIN chunks c ON c.hash=m.chunk WHERE m.digest=?", (expected,)).fetchone()
-        if row is None:
-            raise ValueError("missing membership page")
-        members = reader._read(*row)["members"]
-        validate_membership(members)
-        if hashlib.sha256(encode(members, PAGE_BYTES)).digest() != expected or members[0][0] <= last:
+        members = membership_page(reader, expected)
+        if members[0][0] <= last:
             raise ValueError("invalid membership page")
         last = members[-1][0]
         count += len(members)
@@ -101,6 +108,23 @@ def membership_pages(reader, revision):
 def read_membership(directory, revision):
     with HistoryReader(directory) as reader:
         yield from membership_pages(reader, revision)
+
+
+def read_membership_evidence(directory, revision):
+    with HistoryReader(directory) as reader:
+        last, count, ordered = b"", 0, True
+        for expected in revision.membership_pages:
+            try:
+                members = membership_page(reader, expected)
+            except (ValueError, TypeError, KeyError, OSError, sqlite3.Error):
+                members = None
+            if members is not None:
+                ordered &= members[0][0] > last
+                last = members[-1][0]
+                count += len(members)
+            yield members
+        if not ordered or count != revision.membership_count:
+            yield None
 
 
 def commit_revision(store, value):
