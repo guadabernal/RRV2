@@ -66,7 +66,8 @@ def malformed(value, fault):
     else:
         snapshot = Snapshot(b"s" * 32, 1, (Node("n", b"r" * 32, (0., 0., 0.), 1, "odom/r1"),))
         evidence = dict(snapshot=asdict(snapshot), result=dict(
-            status="ok", digest=snapshot.digest, poses=(("n", value.frame, (0., 0., 0.)),)))
+            status="ok", digest=snapshot.digest, poses=(("n", value.frame, (0., 0., 0.)),)),
+            plan=b"p" * 32, source_prefix=())
         if fault == "graph_scalar":
             evidence = None
         elif fault == "graph_missing":
@@ -239,7 +240,7 @@ def test_valid_revision_formats_round_trip(tmp_path, graph):
             snapshot = Snapshot(b"s" * 32, 1, (node,))
             value = replace(value, nodes=(tuple(asdict(node).values()),), graph=encode(dict(
                 snapshot=asdict(snapshot), result=dict(status="ok", digest=snapshot.digest,
-                poses=((node.key, value.frame, node.initial),)))))
+                poses=((node.key, value.frame, node.initial),)), plan=b"p" * 32, source_prefix=())))
         commit_revision(store, asdict(value))
         payload = record(value)
         if not graph:

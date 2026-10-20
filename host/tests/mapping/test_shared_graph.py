@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import asdict, replace
+import hashlib
 import os
 import signal
 import math
@@ -202,6 +203,8 @@ def test_configured_registration_uses_actual_canonical_rays(tmp_path, monkeypatc
             revision = await until(lambda: server.shared_maps.published)
             evidence = decode(revision.graph)
             edge = evidence["snapshot"]["constraints"][0]
+            assert evidence["plan"] == hashlib.sha256(selection.graph_plan).digest()
+            assert not snapshot.constraints and evidence["snapshot"] != asdict(snapshot)
             assert edge["key"] == pair.key and edge["support"] >= 32
             assert np.allclose(edge["measurement"], truth, atol=.02)
             assert abs(edge["covariance"][0][1]) > 1e-8
@@ -210,10 +213,13 @@ def test_configured_registration_uses_actual_canonical_rays(tmp_path, monkeypatc
             answer = await response(lambda: client.occupancy(KEY, q))
             assert answer.value.cells == revision.occupancy
             assert revision.membership_count == 200
+            assert read_revisions(selection.directory, selection.name)[0] == revision
         finally:
             if client is not None:
                 await client.close()
             assert (await server.close()).settled
+            assert server.shared_maps.worker.process.exitcode is not None
+            assert server.shared_maps.worker.task.done() and server.shared_maps.task.done()
     asyncio.run(scenario())
 
 

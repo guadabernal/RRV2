@@ -1,5 +1,6 @@
 from dataclasses import asdict, replace
 import hashlib
+import math
 import sqlite3
 
 import pytest
@@ -187,3 +188,28 @@ def test_historical_graph_metadata_retains_existing_prefix_contract(tmp_path, pr
 def test_graph_encoding_is_bounded(raw):
     with pytest.raises(ValueError):
         replace(revision(b"p" * 32), graph=raw)
+
+
+def test_result_cannot_repeat_one_node_in_place_of_another():
+    valid = graph_record(revision(b"p" * 32))
+    evidence = decode(valid.graph)
+    first = Node("n", b"r" * 32, (0., 0., 0.), 1, "odom/r1")
+    second = replace(first, key="other")
+    snapshot = Snapshot(b"s" * 32, 1, (first, second))
+    evidence["snapshot"] = asdict(snapshot)
+    evidence["result"].update(digest=snapshot.digest, poses=(POSE, POSE))
+    with pytest.raises(ValueError):
+        replace(valid, graph=encode(evidence))
+
+
+def test_relative_result_frames_and_pose_endpoints_remain_valid(tmp_path):
+    store = SharedStore(tmp_path, 1024**3)
+    try:
+        valid = graph_record(revision(commit_page(store, members())["digest"]))
+        evidence = decode(valid.graph)
+        evidence["result"]["poses"] = (("n", "relative/component", (1e6, -1e6, math.pi)),)
+        valid = replace(valid, graph=encode(evidence))
+        assert commit_revision(store, asdict(valid))["status"] == "ok"
+        assert read_revisions(tmp_path, "study") == (valid,)
+    finally:
+        store.close()

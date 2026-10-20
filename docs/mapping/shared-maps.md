@@ -69,7 +69,11 @@ revision)` yields validated pages. Explicit workspace startup checks the newest
 two stored revisions, including candidates with unavailable chunks. Each candidate
 must contain a typed shared revision whose workspace, number, and digest match
 the retained index. Malformed records are skipped within that same two-candidate
-limit. Before publishing either, it rechecks eight physical
+limit. Graph records require a validated snapshot, matching successful result and
+complete poses, a 32-byte plan digest, and a bounded source prefix. The plan digest
+identifies the original request and may differ from the current requested plan.
+Explicit historical support prefixes remain valid after observations are appended.
+Before publishing either, it rechecks eight physical
 memberships per worker turn against the registered sources. Stored watermarks
 prove original contribution membership. Current selected watermarks bound
 same-key conflict checks, including records appended to another selected capture

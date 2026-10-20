@@ -210,18 +210,7 @@ class SharedRevision:
             Node(*node)
         require(type(self.graph) is bytes and len(self.graph) <= GRAPH_BYTES)
         if self.graph:
-            from rrv2.storage.codec import decode
-            from .graph import read_snapshot
-            evidence = decode(self.graph, GRAPH_BYTES, 32768)
-            snapshot = read_snapshot(evidence["snapshot"])
-            result = evidence["result"]
-            require(result["status"] == "ok" and result["digest"] == snapshot.digest)
-            require({p[0] for p in result["poses"]} == {n.key for n in snapshot.nodes})
-            require(len(result["poses"]) == len(snapshot.nodes))
-            from .graph import pose
-            for key, frame, value in result["poses"]:
-                identifier(frame)
-                pose(value)
+            validate_graph(self.graph)
         encode(asdict(self), STATE_BYTES, 32768)
 
     @property
@@ -241,6 +230,45 @@ class SharedRevision:
         return tuple(sorted({format(t[0], "012x") for t in self.transforms}))
 
 
+def validate_source_prefix(prefix):
+    require(type(prefix) is tuple and len(prefix) <= 16)
+    for source in prefix:
+        require(type(source) is tuple and len(source) == 6)
+        identifier(source[0])
+        require(type(source[1]) is str and len(source[1]) == 32)
+        for number in (source[2], source[4], source[5]):
+            uint(number, 64)
+        require(source[3] in ("open", "complete", "incomplete"))
+    require(len({source[0] for source in prefix}) == len(prefix))
+
+
+def validate_graph(raw):
+    from rrv2.storage.codec import decode
+    from .graph import GRAPH_BYTES, pose, read_snapshot
+    evidence = decode(raw, GRAPH_BYTES, 32768)
+    require(type(evidence) is dict)
+    try:
+        snapshot = read_snapshot(evidence["snapshot"])
+        require(type(evidence["plan"]) is bytes and len(evidence["plan"]) == 32)
+        validate_source_prefix(evidence["source_prefix"])
+        result = evidence["result"]
+        require(type(result) is dict and result["status"] == "ok")
+        require(type(result["digest"]) is bytes and len(result["digest"]) == 32
+                and result["digest"] == snapshot.digest)
+        require(type(result["poses"]) is tuple and len(result["poses"]) == len(snapshot.nodes))
+        pending = {node.key for node in snapshot.nodes}
+        for row in result["poses"]:
+            require(type(row) is tuple and len(row) == 3)
+            key, frame, value = row
+            identifier(key)
+            require(key in pending)
+            pending.remove(key)
+            identifier(frame)
+            pose(value)
+    except (KeyError, TypeError, IndexError) as error:
+        raise ValueError("invalid shared graph record") from error
+
+
 def read_plan(raw):
     from rrv2.storage.codec import decode
     from .graph import GRAPH_BYTES, read_snapshot
@@ -258,15 +286,7 @@ def read_plan(raw):
         require(pair.a in keys and pair.b in keys)
     require(all(sum(p.a == key or p.b == key for p in pairs) <= 4 for key in keys))
     prefix = value["source_prefix"]
-    require(type(prefix) is tuple and len(prefix) <= 16)
-    for source in prefix:
-        require(type(source) is tuple and len(source) == 6)
-        identifier(source[0])
-        require(type(source[1]) is str and len(source[1]) == 32)
-        for number in (source[2], source[4], source[5]):
-            uint(number, 64)
-        require(source[3] in ("open", "complete", "incomplete"))
-    require(len({source[0] for source in prefix}) == len(prefix))
+    validate_source_prefix(prefix)
     return snapshot, pairs, prefix
 
 
