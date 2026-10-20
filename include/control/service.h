@@ -27,4 +27,5 @@ bool captureState(protocol::StateSample &);
 protocol::Result beginReset(protocol::ResetBarrier &);
 protocol::Result validateReset(const protocol::ResetBarrier &);
 protocol::Result finishReset(const protocol::ResetBarrier &,const protocol::Revision &);
+protocol::Result finishPreparedReset(const protocol::ResetBarrier &,const protocol::Revision &);
 } // namespace control

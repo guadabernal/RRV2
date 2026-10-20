@@ -9,7 +9,8 @@ interfaces do not imply an available end-to-end consumer. See [current status](.
 V1 is exactly the existing 26-byte `<2sBBHQIII>` header, kinds 1–7 and payload
 ≤4096 bytes. Version 2 keeps these offsets but changes byte 2 to 2 and appends
 `boot_id:u64` at offset 26 (header 34 bytes). Kinds 1–7 retain names; 8 NEGOTIATE,
-9 CONFIG_TRANSACTION, 10 AUTHORITY, 11 HEALTH, 12 RESERVATION are v2-only.
+9 CONFIG_TRANSACTION, 10 AUTHORITY, 11 HEALTH, 12 RESERVATION, and 14 LIFECYCLE
+are v2-only. Kind 13 remains reserved for replay.
 `robot_id:u64`, `session_id:u32`, and v2 `boot_id:u64` are nonzero. Sequence and
 uptime may be zero. Robot identity is the factory chip ID, never IP/name/order.
 The device generates a random nonzero boot ID once per boot, a fresh random
@@ -88,10 +89,14 @@ against an on-path attacker on plaintext TCP.
 | 7 | Reservation/partition authority |
 | 8 | Independent acquisition demand |
 | 9 | Transport-only post-startup keepalive |
+| 10 | Reserved replay carrier, unadvertised |
+| 11 | Native lifecycle time, reset, and status |
 
 Features describe supported implementations, never readiness, calibration or
 permission to move. Features 1–8 require bit 0; 2 requires 1+3; 5 requires 1;
-6 requires 1+2; 7 requires 1+2+6. Camera feature requires hardware camera bit;
+6 requires 1+2; 7 requires 1+2+6; 11 requires 0+1+2+3.
+The production host excludes bit 11 until its lifecycle owner exists.
+Camera feature requires hardware camera bit;
 local motion features require motors+encoders and applicable configured sensing.
 Protocol negotiation enforces dependencies before selection. Shared token authenticates fleet
 membership only: a holder can impersonate another chip ID. Strong device binding
@@ -112,7 +117,7 @@ host command payloads and must be removed before logging.
 |---|---|
 | HELLO | Not sent after upgrade; v1 HELLO is the only discovery record |
 | NEGOTIATE | Offer, 20 bytes as above |
-| STATE / TOF / IMU | Measurement prefix `<QQII32s>`: acquisition_id, acquired_us, config_epoch, calibration_revision, active_hash (56 bytes), followed by exact v1 payload for that kind |
+| STATE / TOF / IMU | Measurement prefix `<QQII32s>`: acquisition_id, acquired_us, config_epoch, calibration_revision, active_hash (56 bytes). Selected bit 11 appends native_epoch:u64, making 64 bytes. The exact v1 body follows. |
 | ACK | `<IB>` legacy command sequence/result, 5 bytes; config uses dedicated transaction ACK below |
 | COMMAND | `<B32sQQIQ32s>`: opcode, token, owner_id, authority_epoch, config_epoch, observed_state_id, active_hash (93 bytes), then opcode-specific body: WELCOME/STOP empty; DRIVE `<bbH>`; DRIVE_SPEED `<hhH>`; SENSORS `<BH>` demand/run and TTL_ms. Legacy CONFIG and opcode6 forbidden after upgrade |
 | LOG | UTF-8, ≤1024 bytes, validated/redacted before enqueue; binary error details use HEALTH |
@@ -120,6 +125,7 @@ host command payloads and must be removed before logging.
 | AUTHORITY | `<B32sQQIH32s>`: action (0 acquire/1 renew/2 release), token, owner_id, authority_epoch, config_epoch, lease_ms, active_hash; 87 bytes. Owner nonzero; epoch zero only for acquire; result uses HEALTH/control event with correlated command sequence; no grant inferred from plain ACK |
 | HEALTH | `<BBHiQQI>` category, reason, flags=0, signed SDK code, event_id, occurred_us, body_bytes; 28-byte prefix plus body validated by `feature_wire` |
 | RESERVATION | `<BQQQQI>` action (0 request/1 grant/2 release/3 deny), coordinator_epoch, grant_id, owner_id, expires_device_us, body_bytes; 37-byte prefix plus zone/path identity body (reserved; navigation unavailable) |
+| LIFECYCLE | Fixed time, reset, status, and epoch subtypes in [native lifecycle](lifecycle.md) |
 
 Owner IDs are random nonzero u64 granted to one authenticated client/mission;
 config epochs are nonzero u32 monotonic per boot; authority epochs are nonzero

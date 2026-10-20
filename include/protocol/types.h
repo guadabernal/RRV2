@@ -69,11 +69,12 @@ inline bool valid(const Grant &v) {
 }
 struct Stamp {
   IdentityValue identity; Id stream; uint64_t acquisition_id; Optional<uint64_t> acquired_us;
-  uint32_t serialized_ms; Optional<uint64_t> received_ns, utc_ns; Optional<uint32_t> uncertainty_us; Optional<Revision> revision;
+  uint32_t serialized_ms; Optional<uint64_t> received_ns, utc_ns; Optional<uint32_t> uncertainty_us; Optional<Revision> revision; Optional<uint64_t> native_epoch;
 };
 inline bool valid(const Stamp &v) {
   return valid(v.identity) && (v.identity.kind == IdentityKind::legacy ||
-    (v.identity.kind == IdentityKind::connected && v.acquisition_id)) && valid(v.stream);
+    (v.identity.kind == IdentityKind::connected && v.acquisition_id)) && valid(v.stream) &&
+    (!v.native_epoch.present || v.native_epoch.value);
 }
 struct Pose2 { double x_m, y_m, yaw_rad; };
 struct Velocity { double v_mps, w_radps; };

@@ -1,6 +1,7 @@
 #include "estimation/service.h"
 #include "estimation/local_grid.h"
 #include "control/service.h"
+#include "control/lifecycle.h"
 #include "sensors/snapshot.h"
 #include "sensors/demand.h"
 #include "network/diagnostics.h"
@@ -98,7 +99,7 @@ bool prepare(protocol::BootIdentity boot,uint64_t generation){
   GridConfig config={resolution,side,side,c.local_grid_bytes,c.obstacle_freshness_ms};
   return state.odometry[next].reset(boot,c.revision,generation,wheels)&&state.grids[next].reset(config,boot,c.revision,generation,state.epoch+1,state.cells[next],state.scratch,cellCount);
 }
-void fail(uint64_t now){unavailable();state.cancelled=true;retireBarrier();state.retryAt=now+retryUs;}
+void fail(uint64_t now){control::lifecycle::owner().failed();unavailable();state.cancelled=true;retireBarrier();state.retryAt=now+retryUs;}
 void pending(uint64_t now,protocol::BootIdentity boot,bool current){
   if(!current||!bootEqual(boot,state.requestedBoot)||!control::configuration::equal(state.current,state.requested.local)||now>=state.deadline||now<state.deadline-5000000)fail(now);
   // Even cancelled operations retain their copied request until the reserved
@@ -108,13 +109,15 @@ void pending(uint64_t now,protocol::BootIdentity boot,bool current){
   if(!result.ok()||state.cancelled){fail(now);state.pending=false;state.barrier={};return;}
   if(!control::validateReset(state.barrier).ok()){fail(now);state.pending=false;state.barrier={};return;}
   if(!sensorCopy()||!applied())return;
-  if(!prepare(boot,state.sensors.configuration_generation)||!control::finishReset(state.barrier,state.requested.local.revision).ok()){
+  if(!prepare(boot,state.sensors.configuration_generation)||!control::finishPreparedReset(state.barrier,state.requested.local.revision).ok()){
     fail(now);state.pending=false;state.barrier={};return;
   }
   // All potentially failing work is complete. This prepared swap cannot fail.
   state.active=1-state.active;state.boot=boot;state.generation=state.sensors.configuration_generation;++state.epoch;++state.publication;
   const int64_t committedAt=esp_timer_get_time();
-  state.anchoredAfter=committedAt>0?uint64_t(committedAt):UINT64_MAX;state.pending=false;state.cancelled=false;state.barrier={};state.configured=true;state.ready=false;
+  state.anchoredAfter=committedAt>0?uint64_t(committedAt):UINT64_MAX;
+  control::lifecycle::owner().completed(state.barrier,state.requested.local.revision,committedAt>0?uint64_t(committedAt):0);
+  state.pending=false;state.cancelled=false;state.barrier={};state.configured=true;state.ready=false;
   memset(state.slotIds,0,sizeof(state.slotIds));memset(state.slotTimes,0,sizeof(state.slotTimes));
 }
 bool payloadInside(protocol::Bytes bytes){
@@ -162,6 +165,17 @@ void observe(uint64_t now){
 }
 }
 void begin(){Guard guard;if(guard.held)state.started=true;}
+protocol::Result requestReset(){
+  Guard guard;if(!guard.held||state.pending)return {Code::busy};
+  const int64_t clock=esp_timer_get_time();const auto boot=actualBoot();
+  if(!state.started||clock<=0||uint64_t(clock)>UINT64_MAX-5000000||
+     !control::readLocalConfig(state.current).ok()||!protocol::valid(boot))return {Code::not_ready};
+  state.requested.local=state.current;state.requestedBoot=boot;
+  if(!prepare(boot,1))return {Code::failed};
+  protocol::ResetBarrier barrier{};const auto result=control::beginReset(barrier);if(!result.ok())return result;
+  state.barrier=barrier;state.pending=true;state.cancelled=false;state.ready=false;
+  state.deadline=uint64_t(clock)+5000000;return {Code::ok};
+}
 void service(){
   Guard guard;if(!guard.held||!state.started)return;
   const int64_t clock=esp_timer_get_time();

@@ -9,6 +9,7 @@ from typing import Awaitable, Callable
 from .types import (Identity, BootIdentity, Revision, Stamp, Pose2, Velocity, Result,
                     Code, Error, uint, sint, finite, require, identifier, octets, collection, LegacyIdentity)
 from .contracts import Frame, decode_offer
+from .lifecycle import LifecycleRequest, LifecycleEvent, EVENT_SIZES
 
 ZERO_HASH = bytes(32)
 
@@ -103,9 +104,12 @@ class ConfigResult:
 @dataclass(frozen=True, slots=True)
 class SampleStamp:
     acquisition_id: int; acquired_us: int; revision: Revision
+    native_epoch: int | None = None
     def __post_init__(self):
         uint(self.acquisition_id, 64); uint(self.acquired_us, 64)
         require(self.acquisition_id != 0 and type(self.revision) is Revision)
+        if self.native_epoch is not None:
+            uint(self.native_epoch, 64); require(self.native_epoch != 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,19 +197,20 @@ class Event:
         object.__setattr__(self, 'metrics', metrics)
 
 
-FeatureRequest = ConfigRequest | AuthorityRequest | MotionRequest | WireReservation
-FeatureEvent = CommandResult | ConfigResult | Event | Sample | WireReservation
+FeatureRequest = ConfigRequest | AuthorityRequest | MotionRequest | WireReservation | LifecycleRequest
+FeatureEvent = CommandResult | ConfigResult | Event | Sample | WireReservation | LifecycleEvent
 
 
 def event_size(event):
-    """Exact future v2 frame size, or invalid if not a wire-representable event."""
+    """Exact v2 frame size, or invalid if not a wire-representable event."""
+    if type(event) is LifecycleEvent: return 34 + EVENT_SIZES[("time", "reset", "status", "epoch").index(event.kind)]
     if type(event) is CommandResult: return 39
     if type(event) is ConfigResult: return 116
     if type(event) is WireReservation: return 73 + len(event.path_id) + sum(1 + len(z) for z in event.zones)
     if type(event) is Sample:
         require(type(event.stamp.identity) is Identity and event.stamp.acquired_us is not None and event.stamp.revision is not None)
         require(len(event.payload) <= 4040)
-        return 90 + len(event.payload)
+        return 90 + len(event.payload) + (8 if event.stamp.native_epoch is not None else 0)
     require(type(event) is Event and type(event.identity) is Identity)
     require(any(m.id == 16 for m in event.metrics))
     if event.category == 5 and event.reason == 9: require({11, 12, 13, 14, 15} <= {m.id for m in event.metrics})

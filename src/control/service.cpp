@@ -1,4 +1,5 @@
 #include "control/service.h"
+#include "control/lifecycle.h"
 #include "control/build_facts.h"
 #include "sensors/capture.h"
 #include "sensors/demand.h"
@@ -53,6 +54,7 @@ struct MotorPublication : Publication {
     const auto *active = engine ? engine->active() : nullptr;
     committedRevision.revision = active ? active->revision : protocol::Revision{};
     committedRevision.present = active != nullptr;
+    lifecycle::owner().configuration(committedRevision.revision);
     leaveConfiguration();
     committedRevision.release();
   }
@@ -60,7 +62,7 @@ struct MotorPublication : Publication {
 std::aligned_storage<sizeof(DocumentValidation),alignof(DocumentValidation)>::type validationMemory;
 std::aligned_storage<sizeof(Engine),alignof(Engine)>::type engineMemory;
 bool recovered = false;
-uint64_t acquisition = 0;
+uint64_t acquisition = 0,lastStateUs=0;
 Arbiter arbiter;
 local::Permit safetyPermit;
 uint64_t safetyResetEpoch=1,lastSafetyGeneration=0,lastSafetyOdom=0,rejectedGeneration=0,rejectedOdom=0;
@@ -221,18 +223,21 @@ bool readPolicyConfig(protocol::PolicyConfig &out) {
 }
 bool captureState(protocol::StateSample &out) {
   if(!engine || !recovered || acquisition==UINT64_MAX)return false;
-  const auto *snapshot=activeConfiguration();
   protocol::StateSample sample={};
-  if(!captureMotorState(sample))return false;
-  sample.stamp={++acquisition,uint64_t(esp_timer_get_time()),snapshot?snapshot->revision:protocol::Revision{}};
-  observeAuthorityState(sample.stamp.acquisition_id,sample.stamp.acquired_us);
+  if(!captureMotorState(sample,[](protocol::StateSample &value){
+    const auto *snapshot=activeConfiguration();const int64_t at=esp_timer_get_time();
+    if(at<=0||uint64_t(at)<lastStateUs||acquisition==UINT64_MAX)return false;
+    lastStateUs=uint64_t(at);
+    value.stamp={++acquisition,lastStateUs,snapshot?snapshot->revision:protocol::Revision{},lifecycle::owner().epoch()};
+    authorityObserve(value.stamp.acquisition_id,value.stamp.acquired_us);return true;
+  }))return false;
   out=sample;return true;
 }
 protocol::Result beginReset(protocol::ResetBarrier &barrier) {
   return withStoppedMotorProof([](bool stopped,void *value){
-    if(safetyResetEpoch==UINT64_MAX)return protocol::Result{protocol::Code::full};
+    if(safetyResetEpoch==UINT64_MAX||!lifecycle::owner().canBegin()||esp_timer_get_time()<=0)return protocol::Result{protocol::Code::full};
     auto result=arbiter.begin_reset(stopped,*static_cast<protocol::ResetBarrier*>(value));
-    if(result.ok()) {sensors::capture::retire();++safetyResetEpoch;safetyPermit={};commandActive=false;
+    if(result.ok()) {sensors::capture::retire();lifecycle::owner().began(*static_cast<protocol::ResetBarrier*>(value),uint64_t(esp_timer_get_time()));++safetyResetEpoch;safetyPermit={};commandActive=false;
       rejectedGeneration=lastSafetyGeneration;rejectedOdom=lastSafetyOdom;}
     return result;
   },&barrier);
@@ -243,17 +248,21 @@ protocol::Result validateReset(const protocol::ResetBarrier &barrier) {
     return arbiter.validate_reset(*static_cast<protocol::ResetBarrier*>(value),stopped);
   },&copy);
 }
-protocol::Result finishReset(const protocol::ResetBarrier &barrier,const protocol::Revision &revision) {
-  struct Completion {protocol::ResetBarrier barrier;protocol::Revision revision;} context={barrier,revision};
+static protocol::Result finishResetProof(const protocol::ResetBarrier &barrier,const protocol::Revision &revision,bool prepared) {
+  struct Completion {protocol::ResetBarrier barrier;protocol::Revision revision;bool prepared;} context={barrier,revision,prepared};
   return withStoppedMotorProof([](bool stopped,void *value){
     auto &completion=*static_cast<Completion*>(value);
     const auto *active=activeConfiguration();
     if(!active || active->revision.config_epoch!=completion.revision.config_epoch ||
        active->revision.calibration_revision!=completion.revision.calibration_revision ||
        !protocol::equal(active->revision.active_hash,completion.revision.active_hash))return protocol::Result{protocol::Code::stale};
-    return arbiter.finish_reset(completion.barrier,completion.revision,stopped);
+    const auto result=arbiter.finish_reset(completion.barrier,completion.revision,stopped);
+    if(result.ok()&&!completion.prepared)lifecycle::owner().failed();
+    return result;
   },&context);
 }
+protocol::Result finishReset(const protocol::ResetBarrier &barrier,const protocol::Revision &revision){return finishResetProof(barrier,revision,false);}
+protocol::Result finishPreparedReset(const protocol::ResetBarrier &barrier,const protocol::Revision &revision){return finishResetProof(barrier,revision,true);}
 namespace local {
 void requestVeto(uint64_t token) {
   if(!token)globalVetoPending.store(1,std::memory_order_release);

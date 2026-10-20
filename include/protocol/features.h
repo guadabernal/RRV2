@@ -1,5 +1,6 @@
 #pragma once
 #include "protocol/types.h"
+#include "protocol/lifecycle.h"
 // Arduino's DISABLED macro must not rewrite the legacy codec enum dependency.
 #ifdef DISABLED
 #pragma push_macro("DISABLED")
@@ -99,20 +100,23 @@ inline bool valid(const WireReservation &v) {
     for (size_t j = 0; j < i; ++j) if (equal(v.zones[i], v.zones[j])) return false; }
   return v.action == ReservationAction::request || v.action == ReservationAction::deny ? !v.grant_id && !v.expires_us : v.grant_id != 0;
 }
-enum class RequestKind : uint8_t { invalid, config, authority, motion, reservation };
-struct FeatureRequest { RequestKind kind; union { ConfigRequest config; AuthorityRequest authority; MotionRequest motion; WireReservation reservation; };
+enum class RequestKind : uint8_t { invalid, config, authority, motion, reservation, lifecycle };
+struct FeatureRequest { RequestKind kind; union { ConfigRequest config; AuthorityRequest authority; MotionRequest motion; WireReservation reservation; LifecycleRequest lifecycle; };
   // Native-only, borrowed policy context; never authority or wire data.
   uint64_t selected_features = 0;
 };
 inline bool valid(const FeatureRequest &v) {
-  switch (v.kind) { case RequestKind::config: return valid(v.config); case RequestKind::authority: return valid(v.authority);
+  switch (v.kind) { case RequestKind::lifecycle: return valid(v.lifecycle); case RequestKind::config: return valid(v.config); case RequestKind::authority: return valid(v.authority);
     case RequestKind::motion: return valid(v.motion); case RequestKind::reservation: return valid(v.reservation); default: return false; }
 }
 struct CommandResult { RequestMeta meta; uint8_t result; };
 struct ConfigResult { RequestMeta meta; uint64_t transaction_id; uint8_t result; Revision revision; Hash requested_hash; };
 inline bool valid(const CommandResult &v) { return valid(v.meta); }
 inline bool valid(const ConfigResult &v) { return valid(v.meta) && v.transaction_id && v.result <= 8 && (v.result || (v.revision.config_epoch && !zero(v.revision.active_hash) && equal(v.revision.active_hash, v.requested_hash))); }
-struct SampleStamp { uint64_t acquisition_id, acquired_us; Revision revision; };
+struct SampleStamp {
+  uint64_t acquisition_id, acquired_us; Revision revision; uint64_t native_epoch;
+  SampleStamp(uint64_t id=0,uint64_t at=0,const Revision &rev={},uint64_t epoch=0):acquisition_id(id),acquired_us(at),revision(rev),native_epoch(epoch){}
+};
 struct StateSample { int32_t encoder_left, encoder_right, pwm_left, pwm_right; SampleStamp stamp; };
 inline bool valid(const SampleStamp &v) { return v.acquisition_id != 0; }
 inline bool valid(const StateSample &v) { return valid(v.stamp); }
@@ -172,12 +176,13 @@ inline bool valid(const Event &v) {
     for (size_t j = 0; j < i; ++j) if (m.id == v.metrics[j].id) return false; }
   return true;
 }
-enum class FeatureKind : uint8_t { invalid, command, config, diagnostic, sample, reservation };
-struct FeatureEvent { FeatureKind kind; union { CommandResult command; ConfigResult config; Event diagnostic; Sample sample; WireReservation reservation; }; };
+enum class FeatureKind : uint8_t { invalid, command, config, diagnostic, sample, reservation, lifecycle };
+struct FeatureEvent { FeatureKind kind; union { CommandResult command; ConfigResult config; Event diagnostic; Sample sample; WireReservation reservation; LifecycleEvent lifecycle; }; };
 // Output size is untouched on failure. Counts include v2 header and fixed prefixes.
 inline bool encodedSize(const FeatureEvent &v, size_t &out) {
   size_t n = 0;
   switch (v.kind) {
+    case FeatureKind::lifecycle: if(!valid(v.lifecycle))return false; n=34+lifecycleSize(v.lifecycle.kind); break;
     case FeatureKind::command: if (!valid(v.command)) return false; n = 39; break;
     case FeatureKind::config: if (!valid(v.config)) return false; n = 116; break;
     case FeatureKind::reservation:
@@ -186,7 +191,7 @@ inline bool encodedSize(const FeatureEvent &v, size_t &out) {
     case FeatureKind::sample:
       if (!valid(v.sample) || v.sample.stamp.identity.kind != IdentityKind::connected || !v.sample.stamp.acquired_us.present ||
           !v.sample.stamp.revision.present || v.sample.payload.size > 4040) return false;
-      n = 90 + v.sample.payload.size; break;
+      n = 90 + v.sample.payload.size + (v.sample.stamp.native_epoch.present?8:0); break;
     case FeatureKind::diagnostic: {
       const Event &e = v.diagnostic; if (!valid(e) || e.identity.kind != IdentityKind::connected) return false;
       uint32_t mask = 0; for (size_t i = 0; i < e.metric_count; ++i) mask |= uint32_t(1) << e.metrics[i].id;
@@ -238,8 +243,15 @@ inline Result unsupported(StateSample &) { return {Code::unsupported}; }
 inline bool absent(PolicyConfig &) { return false; }
 inline bool absent(Revision &) { return false; }
 inline bool absent(uint8_t, uint8_t, uint32_t, SampleStamp &) { return false; }
+struct LifecycleHooks {
+  Result (*request)(const LifecycleRequest &, FeatureReplyBuffer &);
+  bool (*ready)(const SampleStamp &);
+  void (*admitted)(const LifecycleEvent &);
+};
+inline bool valid(const LifecycleHooks &v){return v.request&&v.ready&&v.admitted;}
 struct FeatureHooks {
   Result (*control)(const FeatureRequest &, FeatureReplyBuffer &) = unsupported;
+  const LifecycleHooks *lifecycle = nullptr;
   Result (*navigation)(const WireReservation &, FeatureReplyBuffer &) = unsupported;
   Result (*received)(const FeatureEvent &) = unsupported;
   bool (*read_revision)(Revision &) = absent;

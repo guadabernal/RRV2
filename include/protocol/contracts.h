@@ -5,7 +5,8 @@ namespace fleet_contract {
 constexpr size_t V1_HEADER = 26, V2_HEADER = 34, OFFER_SIZE = 20;
 constexpr uint32_t UPGRADE_CAPABILITY = uint32_t(1) << 31, CAMERA_CAPABILITY = 16, KEEPALIVE_CAPABILITY = 32;
 constexpr uint64_t KEEPALIVE_FEATURE = uint64_t(1) << 9;
-constexpr uint64_t KNOWN_FEATURES = (uint64_t(1) << 10) - 1;
+constexpr uint64_t LIFECYCLE_FEATURE = uint64_t(1) << 11;
+constexpr uint64_t KNOWN_FEATURES = ((uint64_t(1) << 10) - 1) | LIFECYCLE_FEATURE;
 // payload is borrowed for the call/result lifetime; callers copy before enqueue.
 struct Frame {
   uint8_t version = 1, kind = 0;
@@ -16,7 +17,7 @@ struct Frame {
 };
 inline bool valid(const Frame &f) {
   return (f.version == 1 || f.version == 2) && f.kind >= 1 &&
-      f.kind <= (f.version == 1 ? 7 : 12) && f.robot_id && f.session_id &&
+      f.kind <= (f.version == 1 ? 7 : 14) && f.robot_id && f.session_id &&
       (f.version == 1 ? f.boot_id == 0 : f.boot_id != 0) &&
       f.size <= fleet::MAX_PAYLOAD && (!f.size || f.payload);
 }

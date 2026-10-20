@@ -66,6 +66,15 @@ def credential_field(frame):
         size, offset = layouts[op]
         require(len(payload) == size)
         return slice(offset, offset + 32)
+    if frame.version == 2 and frame.kind == 14:
+        from .lifecycle import REQUEST_SIZES, EVENT_SIZES
+        require(bool(payload))
+        op = payload[0]
+        if op < 3:
+            require(len(payload) == REQUEST_SIZES[op])
+            return slice(1, 33)
+        require(128 <= op <= 131 and len(payload) == EVENT_SIZES[op-128])
+        return None
     if frame.version == 2 and frame.kind == 10:
         require(len(payload) == 87 and payload[0] <= 2)
         return slice(1, 33)

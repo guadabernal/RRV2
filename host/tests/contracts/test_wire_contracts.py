@@ -63,7 +63,7 @@ def test_offer_goldens(vector, native):
 
 def test_frame_boundaries_and_malformed(native):
     raw = Frame(1, 1, 1, 0, 0).encode()
-    v2 = Frame(12, (1<<64)-1, (1<<32)-1, 0, 0, b'\xff'*4096, 2, (1<<64)-1).encode()
+    v2 = Frame(14, (1<<64)-1, (1<<32)-1, 0, 0, b'\xff'*4096, 2, (1<<64)-1).encode()
     assert decode_frame(v2, allow_v2=True).payload == b'\xff'*4096
     assert native([('F1', v2)]) == [v2.hex()]
     invalid = [raw[:n] for n in range(len(raw))] + [raw+b'\x00', v2[:-1], v2+b'\x00']
@@ -74,7 +74,7 @@ def test_frame_boundaries_and_malformed(native):
         bad=bytearray(raw);bad[offset:offset+size]=bytes(size);invalid.append(bytes(bad))
     for size in (1,4096,4097,65535):
         bad=bytearray(raw);struct.pack_into('<H',bad,4,size);invalid.append(bytes(bad))
-    invalid.extend([raw[:2]+b'\x02'+raw[3:]+bytes(8), v2[:3]+b'\x0d'+v2[4:]])
+    invalid.extend([raw[:2]+b'\x02'+raw[3:]+bytes(8), v2[:3]+b'\x0f'+v2[4:]])
     for bad in invalid:
         with pytest.raises(ContractError): decode_frame(bad, allow_v2=True)
     assert native([('F1',bad) for bad in invalid]) == ['ERROR']*len(invalid)

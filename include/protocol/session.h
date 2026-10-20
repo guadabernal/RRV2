@@ -1,5 +1,6 @@
 #pragma once
 #include "protocol/features.h"
+#include "protocol/lifecycle_wire.h"
 
 namespace protocol {
 constexpr size_t kActionLimit = 8, kEncodedBudget = 4096;
@@ -77,6 +78,10 @@ inline bool credentialField(const fleet_contract::Frame &f, Optional<size_t> &ou
     }
     if (f.size != length) return false;
     field = {true, offset};
+  } else if(f.version==2&&f.kind==14){
+    if(!f.size)return false;
+    if(f.payload[0]<128){if(f.size!=lifecycle_wire::requestSize(f.payload[0]))return false;field={true,1};}
+    else if(f.payload[0]>131||f.size!=lifecycleSize(LifecycleKind(f.payload[0])))return false;
   } else if (f.version == 2 && f.kind == 10) {
     if (f.size != 87 || f.payload[0] > 2) return false;
     field = {true, 1};

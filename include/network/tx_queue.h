@@ -49,13 +49,13 @@ class Queue {
   size_t coalesced = 0, evicted = 0;
   // Returns whole records discarded. Ordinary LOG never evicts a measurement;
   // replay pressure is silent so its own loss cannot generate another event.
-  bool push(const fleet_contract::Frame &frame, uint64_t replay, size_t &dropped, uint32_t capture=0) {
+  bool push(const fleet_contract::Frame &frame, uint64_t replay, size_t &dropped, uint32_t capture=0, uint8_t stream=255) {
     dropped=0; coalesced=evicted=0;
     Record row; row.frame=frame; row.frame.payload=nullptr; row.replay_to=replay;row.capture=capture;
     row.priority = replay ? 4 : frame.kind==fleet::STATE ? 1 :
       (frame.kind==fleet::TOF || frame.kind==fleet::IMU) ? 2 : frame.kind==fleet::LOG ? 3 : 0;
     const size_t prefix = frame.version==1 ? 0 : 56 /* public feature_wire measurement prefix */;
-    if (frame.kind==fleet::TOF && frame.size>prefix) row.stream=frame.payload[prefix];
+    if (frame.kind==fleet::TOF && frame.size>prefix) row.stream=stream==255?frame.payload[prefix]:stream;
     const size_t wire = (frame.version==1 ? 26 : 34) + frame.size;
     const size_t cap = row.priority ? kBytes-kControlBytes : kBytes;
     const size_t slots = row.priority ? kRecords-kControlRecords : kRecords;

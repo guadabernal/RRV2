@@ -18,7 +18,10 @@ def load(name, path):
 
 @pytest.fixture(scope='module', params=[('bno085',0),('bno085',1),('bno085',2),('wt901',0),('wt901',1),('wt901',2)])
 def composed(request, tmp_path_factory):
-    driver_name,mode=request.param
+    return build_composed(*request.param, tmp_path_factory)
+
+
+def build_composed(driver_name, mode, tmp_path_factory, *, lifecycle=False):
     sensor = load('capture_sensor', 'host/tests/foundation/test_sensor_extraction.py')
     network = load('capture_network', 'host/tests/foundation/test_native_network_binding.py')
     control = load('capture_control', 'host/tests/control/test_config_activation.py')
@@ -93,7 +96,11 @@ void busRecover(int,int,Print*){}const char*resultName(Result){return "OK";}bool
 Result assignAll(Fleet&f,Print&,uint32_t,bool){for(int i=0;i<N;++i)f.present[i]=true;return OK;}}
 extern void driverObservation();
 '''
-    source += (ROOT / 'host/tests/control/native_capture_harness.cpp').read_text()
+    if lifecycle:
+        source='#include <atomic>\n#include "protocol/features.h"\n#include "sensors/capture.h"\n#define private public\n#include "control/lifecycle.h"\n#undef private\n'+source
+        source=source.replace('o.supported=3;', 'o.supported=15|fleet_contract::LIFECYCLE_FEATURE;')
+        source=source.replace('namespace estimation {void begin(){}void service(){}protocol::Result requestReset(){return {protocol::Code::unsupported};}}', '')
+    source += (ROOT / ('host/tests/control/native_lifecycle_harness.cpp' if lifecycle else 'host/tests/control/native_capture_harness.cpp')).read_text()
     (build / 'composed.cpp').write_text(source)
     driver = '#include "Arduino.h"\n#include "Wire.h"\n#include "' + str(ROOT / ('src/sensors/imu_' + driver_name + '.cpp')) + '"\n'
     if driver_name == 'wt901':
@@ -104,6 +111,11 @@ extern void driverObservation();
     sources = [ROOT / 'src/control' / n for n in ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp', 'build_facts.cpp']]
     sensor_source=build/'sensor.cpp'
     sensor_source.write_text('#include "'+str(ROOT/'src/sensors/service.cpp')+'"\nvoid seedWrap(){sensors::wireSeq[0]=UINT32_MAX;}void exhaustTof(){sensors::acquisitionIds[0]=UINT64_MAX;}\n')
+    if lifecycle:
+        control_source=build/'control.cpp'
+        control_source.write_text('#include "'+str(ROOT/'src/control/service.cpp')+'"\nvoid exhaustState(){control::acquisition=UINT64_MAX;}\n')
+        sources=[control_source if source==ROOT/'src/control/service.cpp' else source for source in sources]
+        sources += [ROOT/'src/estimation/service.cpp', ROOT/'src/estimation/local_grid.cpp']
     sources += [sensor_source, ROOT / 'src/network/diagnostics.cpp', build / 'driver.cpp', build / 'composed.cpp']
     command = [shutil.which('clang++') or shutil.which('g++'), '-std=c++11', '-pthread', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations', '-Wno-mismatched-tags', '-Wno-unused-but-set-variable', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-DRRV2_PROTOCOL_MODE='+str(mode), '-DCAMERA_OV=0', '-I', str(build), '-I', str(ROOT/'include'), '-I', str(ROOT/'src')]
     if driver_name == 'wt901':

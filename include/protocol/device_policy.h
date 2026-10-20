@@ -12,10 +12,11 @@ class NegotiatedState {
   bool configure(const PolicyOptions&o,CredentialHooks c,FeatureHooks f,const void*owner) {
     if(bound_||!valid(o)||o.mode==NegotiationMode::legacy||!valid(c)||!valid(f))return false;
     bound_=true;owner_=owner;
-    options_=o;credentials_=c;features_=f;close();return true;
+    options_=o;if(!f.lifecycle||!valid(*f.lifecycle))options_.supported&=~fleet_contract::LIFECYCLE_FEATURE;
+    if(options_.required&~options_.supported)return false;credentials_=c;features_=f;close();return true;
   }
   bool owned_by(const void*owner)const{return owner_==owner;}
-  void bind(FeatureHooks hooks){features_=hooks;}
+  void bind(FeatureHooks hooks){features_=hooks;if(!hooks.lifecycle||!valid(*hooks.lifecycle))options_.supported&=~fleet_contract::LIFECYCLE_FEATURE;}
   uint8_t version()const{return version_;}
   void close(){phase_=Phase::new_session;version_=1;identity_={};rx_present_=false;welcomed_=false;selected_={};
     deadline_=last_now_=0;latest_=0;for(auto&s:states_)s={};for(auto&s:sample_ids_)s=0;
@@ -25,7 +26,7 @@ class NegotiatedState {
     uint8_t kind=p.data[3];size_t n=fleet::get(p.data+4,2);
     if(n>4096||!fleet::get(p.data+6,8)||!fleet::get(p.data+14,4))return {Code::invalid};
     if(version_==1){if(kind!=5||(n!=37&&n!=39&&n!=50&&n!=53))return {Code::invalid};}
-    else if(kind<1||kind>12)return {Code::invalid};
+    else if(kind<1||kind>14)return {Code::invalid};
     out=version_==1?26:34;return {Code::ok};
   }
   Result decode(Bytes bytes,fleet_contract::Frame&out)const {
@@ -110,9 +111,10 @@ class NegotiatedState {
   }
   Result dispatch(const FeatureRequest&r,FeatureReplyBuffer&out){
     if(phase_!=Phase::active||!valid(r)||!permits(r))return {Code::unsupported};
-    Identity id=r.kind==RequestKind::config?r.config.meta.identity:r.kind==RequestKind::authority?r.authority.meta.identity:r.kind==RequestKind::motion?r.motion.meta.identity:r.reservation.meta.identity;
+    Identity id=r.kind==RequestKind::config?r.config.meta.identity:r.kind==RequestKind::authority?r.authority.meta.identity:r.kind==RequestKind::motion?r.motion.meta.identity:r.kind==RequestKind::lifecycle?r.lifecycle.identity:r.reservation.meta.identity;
     if(!same(id,identity_))return {Code::stale};
     if(r.kind==RequestKind::motion&&(r.motion.opcode==MotionOpcode::drive||r.motion.opcode==MotionOpcode::drive_speed)&&!fresh(r.motion,last_now_))return {Code::stale};
+    if(r.kind==RequestKind::lifecycle)return features_.lifecycle&&valid(*features_.lifecycle)?features_.lifecycle->request(r.lifecycle,out):Result{Code::unsupported};
     if(r.kind==RequestKind::reservation)return features_.navigation(r.reservation,out);
     FeatureRequest admitted=r;admitted.selected_features=selected_.supported;
     return features_.control(admitted,out);
@@ -120,10 +122,11 @@ class NegotiatedState {
   Result encode_event(const FeatureEvent&e,fleet_contract::Frame&out){used_=0;return event(e,out);}
   Result encode_measurement(uint8_t kind,Bytes payload,const SampleStamp&stamp,fleet_contract::Frame&out){
     if(phase_!=Phase::active||!(selected_.supported&1))return {Code::unsupported};
+    if((selected_.supported&fleet_contract::LIFECYCLE_FEATURE)&&(!features_.lifecycle||!valid(*features_.lifecycle)||!features_.lifecycle->ready(stamp)))return {Code::not_ready};
     if(!valid(stamp)||!feature_wire::measurement(kind,payload))return {Code::invalid};
     unsigned slot=kind==2?0:kind==7?4:1+payload.data[0];
     if(stamp.acquisition_id<=sample_ids_[slot])return {Code::stale};
-    size_t n=0;if(!feature_wire::encodeMeasurement(kind,payload,stamp,bytes_,sizeof(bytes_),n))return {Code::invalid};
+    size_t n=0;if(!feature_wire::encodeMeasurement(kind,payload,stamp,bytes_,sizeof(bytes_),n,bool(selected_.supported&fleet_contract::LIFECYCLE_FEATURE)))return {Code::invalid};
     sample_ids_[slot]=stamp.acquisition_id;
     if(kind==2){states_[latest_++%8]=stamp;}
     auto f=base(kind,2);f.payload=bytes_;f.size=n;out=f;return {Code::ok};
@@ -156,7 +159,7 @@ class NegotiatedState {
     fleet::put(bytes_+used_,seq,4);bytes_[used_+4]=status;used_+=5;send(f);}
   Disposition reject(const fleet_contract::Frame&f,uint8_t status){used_=0;count_=0;add(ActionKind::stop);ack(f.seq,status,version_);return finish();}
   bool permits(const FeatureRequest&r)const{
-    uint64_t bit=r.kind==RequestKind::config?2:r.kind==RequestKind::authority?4:r.kind==RequestKind::reservation?128:
+    uint64_t bit=r.kind==RequestKind::lifecycle?fleet_contract::LIFECYCLE_FEATURE:r.kind==RequestKind::config?2:r.kind==RequestKind::authority?4:r.kind==RequestKind::reservation?128:
       r.kind==RequestKind::motion?(r.motion.opcode==MotionOpcode::welcome||r.motion.opcode==MotionOpcode::stop?0:r.motion.opcode==MotionOpcode::sensors?256:4):UINT64_MAX;
     return (selected_.supported&bit)==bit;
   }
@@ -170,8 +173,9 @@ class NegotiatedState {
   }
   Result event(const FeatureEvent&e,fleet_contract::Frame&out){
     if(phase_!=Phase::active)return {Code::not_ready};
+    if(e.kind==FeatureKind::sample&&((selected_.supported&fleet_contract::LIFECYCLE_FEATURE)||e.sample.stamp.native_epoch.present))return {Code::unsupported};
     Identity id={};uint64_t bit=0;
-    switch(e.kind){case FeatureKind::command:id=e.command.meta.identity;break;case FeatureKind::config:id=e.config.meta.identity;bit=2;break;
+    switch(e.kind){case FeatureKind::lifecycle:id=e.lifecycle.identity;bit=fleet_contract::LIFECYCLE_FEATURE;break;case FeatureKind::command:id=e.command.meta.identity;break;case FeatureKind::config:id=e.config.meta.identity;bit=2;break;
       case FeatureKind::reservation:id=e.reservation.meta.identity;bit=128;break;case FeatureKind::diagnostic:
         if(e.diagnostic.identity.kind!=IdentityKind::connected)return {Code::invalid};id=e.diagnostic.identity.connected;bit=8;break;
       case FeatureKind::sample:if(e.sample.stamp.identity.kind!=IdentityKind::connected)return {Code::invalid};id=e.sample.stamp.identity.connected;bit=1;break;default:return {Code::invalid};}
