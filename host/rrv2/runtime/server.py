@@ -694,6 +694,8 @@ class FleetServer:
                 # Missing estimation/history is a domain outcome, not peer death.
                 return Ok(None) if type(result) is Error and result.code in (Code.NOT_READY, Code.BUSY, Code.FULL, Code.CLOSED) else result
             peer = self.lifecycle.peer(s)
+            if peer is not None and event.stamp.native_epoch is not None:
+                peer.observed_origin = True
             if peer is not None and not peer.accepts(event.stamp):
                 if event.kind == 'state' and peer.raw_state(event.stamp):
                     result = await self.control.receive_feature(event)

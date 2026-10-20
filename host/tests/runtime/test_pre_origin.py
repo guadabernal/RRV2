@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from test_origin_publication import fixture
+from test_origin_publication import fixture, sample
 from rrv2.control.configuration import ConfigTransactions
 from rrv2.protocol import feature_wire
 from rrv2.protocol.contracts import Frame
@@ -43,7 +43,7 @@ def test_zero_epoch_decoder_is_a_separate_control_value():
 
 
 @pytest.mark.parametrize('fault', [None, 'missing_status', 'stale_status', 'early_state',
-                                  'moving', 'prior_origin', 'wrong_source', 'replacement',
+                                  'moving', 'prior_origin', 'prior_sample', 'wrong_source', 'replacement',
                                   'failed_reset', 'repeated_acquisition'])
 def test_only_current_unconfigured_status_and_original_state_reach_raw_control(fault):
     async def run():
@@ -66,6 +66,10 @@ def test_only_current_unconfigured_status_and_original_state_reach_raw_control(f
         if fault == 'early_state': value = replace(value, received_ns=now-2)
         if fault == 'moving': value = replace(value, payload=struct.pack('<iibbBBII', 0, 0, 1, 0, 0, 3, 0, 0))
         if fault == 'prior_origin': peer.observed_origin = True
+        if fault == 'prior_sample':
+            server.transport.negotiated_identity = lambda _: peer.source.identity
+            assert await FleetServer._receive_feature(server, session,
+                sample(peer, session.config_snapshot.revision, 1, 100)) == Ok(None)
         if fault == 'wrong_source': value = replace(value, identity=replace(value.identity, boot_id=99))
         if fault == 'replacement': server.transport.connection_generation = lambda _: Ok(2)
         if fault == 'failed_reset':

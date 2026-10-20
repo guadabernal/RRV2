@@ -238,13 +238,14 @@ def test_actual_host_configured_authority_caller(tmp_path,monkeypatch,case):
             task=asyncio.create_task(server.control.service_command(command('acquire',{'owner_id':7,'mode':'waypoint'})))
             if case in ('early_drain','delayed_drain'):w.gate=asyncio.Event()
             if case=='delayed_drain':
-                # Public fake writer models an admitted three-second drain.
-                # Existing production transport still owns its .2s deadline;
-                # this collaborator deliberately completes that cancellation
-                # later, independently of unmerged T07b timing changes.
+                # This collaborator retains the admitted drain across both
+                # transport cancellations, with its own finite cleanup bound.
                 async def admitted_drain():
-                    try:await w.gate.wait()
-                    except asyncio.CancelledError:await w.gate.wait()
+                    deadline=asyncio.get_running_loop().time()+4
+                    while not w.gate.is_set():
+                        try:
+                            async with asyncio.timeout_at(deadline):await w.gate.wait()
+                        except asyncio.CancelledError:pass
                 w.drain=admitted_drain
             frame=await next_frame(task,10)
             await ack(frame.seq)

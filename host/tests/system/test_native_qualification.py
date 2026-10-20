@@ -256,6 +256,18 @@ def test_real_fleet_server_admission_stop_and_source_replacement(native, count, 
             async with asyncio.timeout(max(0, deadline - time.monotonic() - 3)):
                 while not predicate():
                     await asyncio.sleep(.01)
+        def fresh_states():
+            states = []
+            for session in server.sessions.values():
+                identity = server.transport.negotiated_identity(session)
+                if identity is None:
+                    return None
+                state = server.control.configurations.raw_state(identity)
+                if (state is None or state.identity != identity or state.acquisition_id == 0
+                        or state.acquired_us == 0 or not 0 <= time.monotonic_ns()-state.received_ns <= 350_000_000):
+                    return None
+                states.append(state)
+            return states if len(states) == count else None
         try:
             await server.start('127.0.0.1', 0)
             for robot in range(1, count + 1):
@@ -265,7 +277,12 @@ def test_real_fleet_server_admission_stop_and_source_replacement(native, count, 
                 peers.append(peer); await peer.start('127.0.0.1', proxy.port)
             await until(lambda: len(server.snapshot()['robots']) == count and
                         all(p.snapshot().version == 2 for p in peers))
-            await until(lambda: all(robot['state_hz'] > 0 for robot in server.snapshot()['robots']))
+            await until(fresh_states)
+            initial_states = {state.identity.robot_id: state for state in fresh_states()}
+            await until(lambda: (states := fresh_states()) and all(
+                state.acquisition_id > initial_states[state.identity.robot_id].acquisition_id
+                and state.acquired_us >= initial_states[state.identity.robot_id].acquired_us
+                and state.received_ns > initial_states[state.identity.robot_id].received_ns for state in states))
             first = peers[0].snapshot()
             await peers[0].set_output_limit(0)
             other_before = peers[-1].snapshot().native_ms
@@ -463,7 +480,9 @@ def test_pending_reset_failure_is_retained_across_same_child_reconnect(native):
     asyncio.run(run())
 
 
-def test_unconfigured_lifecycle_boot_has_no_typed_stopped_state(native):
+def test_unconfigured_lifecycle_boot_has_only_pre_origin_control_state(native):
+    from rrv2.protocol.features import Sample
+    from rrv2.protocol.lifecycle import PreOriginState
     async def run():
         deadline = time.monotonic() + 10
         driver, proxy = NativeDriver(), FaultProxy(max_connections=1)
@@ -477,9 +496,11 @@ def test_unconfigured_lifecycle_boot_has_no_typed_stopped_state(native):
             observed_since = time.monotonic_ns()
             await asyncio.sleep(.12)
             observed_ns = time.monotonic_ns() - observed_since
-            typed = sum(f.version == 2 and f.kind in (2, 3, 7) for f in driver.frames)
-            print('unconfigured_window_ns', observed_ns, 'typed_samples', typed, flush=True)
-            assert typed == 0
+            typed = [decode_event(f, driver.identity, lifecycle=True) for f in driver.frames
+                     if f.version == 2 and f.kind in (2, 3, 7)]
+            print('unconfigured_window_ns', observed_ns, 'pre_origin_states', len(typed), flush=True)
+            assert typed and all(type(event) is PreOriginState for event in typed)
+            assert all(event.identity == driver.identity and event.acquisition_id > 0 for event in typed)
             snap = await peer.observe()
             assert snap.left_percent == snap.right_percent == 0 and snap.native_epoch == 0
             await driver.configure(native[1])
@@ -487,7 +508,9 @@ def test_unconfigured_lifecycle_boot_has_no_typed_stopped_state(native):
                 and decode_lifecycle(f.payload, driver.identity).phase == 'complete' for f in driver.frames))
             activated = await driver.lifecycle('status', 2)
             assert activated.current_epoch == 1 and activated.result.revision.config_epoch == 1
-            await driver.until(lambda: any(f.version == 2 and f.kind == 2 for f in driver.frames))
+            await driver.until(lambda: any(type(event := decode_event(f, driver.identity, lifecycle=True)) is Sample
+                and event.stamp.native_epoch == 1 and event.stamp.revision == activated.result.revision
+                for f in driver.frames if f.version == 2 and f.kind == 2))
             print('configured', activated.current_epoch, activated.phase, activated.result.code, flush=True)
         finally:
             await shutdown(driver, proxy, peer)

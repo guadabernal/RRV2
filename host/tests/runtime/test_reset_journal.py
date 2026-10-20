@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import asdict
+import sqlite3
 
 from rrv2.protocol.lifecycle import LifecycleRequest, RequestId
 from rrv2.protocol.lifecycle_wire import encode_request
@@ -10,8 +11,8 @@ from rrv2.storage.reset_journal import ResetJournal
 import pytest
 
 
-def record(n=1, status='pending'):
-    source = Source('a'*32, 1, Identity(1, 2, 3))
+def record(n=1, status='pending', robot=1):
+    source = Source('a'*32, 1, Identity(robot, 2, 3))
     request = LifecycleRequest(source.identity, 'reset', RequestId(n.to_bytes(16, 'little')),
                                expected_epoch=1, revision=Revision(1, 1, bytes(32)))
     return dict(operation=request.id.value.hex(), source=asdict(source),
@@ -64,6 +65,32 @@ def test_full_disk_rejects_write_on_existing_writer_and_restart_keeps_prior_inte
         assert await resumed.reset_journal('read') == Ok((record(),))
         assert (await resumed.aclose()).settled
     asyncio.run(run())
+
+
+def test_sqlite_capacity_rollback_preserves_exact_prior_intents(tmp_path):
+    journal = ResetJournal(tmp_path, 128 * 1024)
+    saved = []
+    try:
+        for robot in range(1, 17):
+            value = dict(record(robot, robot=robot), canonical=b'x' * 4608)
+            try:
+                journal.call(dict(action='put', record=value))
+            except sqlite3.OperationalError as error:
+                assert 'full' in str(error)
+                break
+            saved.append(value)
+        else:
+            pytest.fail('bounded SQLite pages did not fill')
+        assert saved and journal.call(dict(action='read')) == saved
+        journal.check_usage()
+    finally:
+        journal.close()
+    reopened = ResetJournal(tmp_path, 128 * 1024)
+    try:
+        assert reopened.call(dict(action='read')) == saved
+        reopened.check_usage()
+    finally:
+        reopened.close()
 
 
 def test_terminal_retention_is_bounded_and_preserves_unresolved(tmp_path):

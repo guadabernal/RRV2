@@ -120,6 +120,39 @@ def test_possible_send_cancellation_survives_restart_without_reset_retry(tmp_pat
     asyncio.run(run())
 
 
+def test_reset_entry_revokes_existing_grant_even_when_preparation_fails(tmp_path):
+    from rrv2.control.authority import Authority
+    from rrv2.protocol.features import CommandResult, Event, Metric, RequestMeta
+    async def run():
+        owner, peer, session, evidence = await configured(tmp_path)
+        authority = owner.server.control.authority = Authority(now_ns=lambda: 1_000_000_000)
+        identity = peer.source.identity
+        raw = SimpleNamespace(revision=evidence.revision, acquired_us=1000,
+                              received_ns=1_000_000_000, pwm_left=0, pwm_right=0)
+        async def send(request, *, assigned):
+            meta = RequestMeta(identity, 1)
+            assert assigned(meta) == Ok(None)
+            authority.receive(CommandResult(meta, 0))
+            authority.receive(Event(identity, 1, 1000, None, None, 5, 9, 0, None, 0,
+                tuple(Metric(k, v) for k, v in ((11, request.owner_id), (12, 1),
+                      (13, 101000), (14, 1), (15, evidence.revision.config_epoch), (16, 0)))))
+            return Ok(None)
+        authority.bind(identity, session, evidence.revision, send, lambda: True, lambda: raw)
+        assert type(await authority.acquire(identity, 7, lease_ms=100)) is Ok
+        def fail():
+            raise MemoryError('synthetic preparation failure')
+        session.estimation.prepare_origin = fail
+        try:
+            assert type(await owner.begin(1)) is Ok
+            assert authority.snapshot(identity) == Ok(('idle', None))
+            await next(iter(owner.operations.values())).task
+            assert not peer.open and authority.snapshot(identity) == Ok(('idle', None))
+        finally:
+            await owner.close()
+            assert (await owner.server.recorder.aclose()).settled
+    asyncio.run(run())
+
+
 def test_old_lookup_epoch_equality_does_not_establish_exact_completion(tmp_path):
     async def run():
         owner, peer, _, evidence = await configured(tmp_path)
@@ -138,6 +171,42 @@ def test_old_lookup_epoch_equality_does_not_establish_exact_completion(tmp_path)
             assert op.result.status == 'ambiguous' and op.result.native_epoch is None
             assert not peer.open
         finally:
+            await owner.close()
+            assert (await owner.server.recorder.aclose()).settled
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('cause', ['local', 'configuration'])
+def test_competing_origin_during_retirement_cannot_complete_public_reset(tmp_path, cause):
+    async def run():
+        owner, peer, session, evidence = await configured(tmp_path)
+        original = peer.origin
+        entered, released = asyncio.Event(), asyncio.Event()
+        async def exchange(request, timeout=1):
+            peer.evidence = replace(evidence, epoch=2, began_us=1200, completed_us=1300)
+            return Ok(LifecycleEvent(peer.source.identity, 'reset', request.id, result=peer.evidence))
+        async def retire():
+            entered.set()
+            await released.wait()
+            return SimpleNamespace(settled=True)
+        peer.exchange, session.mapping.retire_origin = exchange, retire
+        try:
+            begun = await owner.begin(1)
+            operation = owner.unresolved(1)
+            await entered.wait()
+            revision = (evidence.revision if cause == 'local'
+                        else replace(evidence.revision, config_epoch=evidence.revision.config_epoch+1))
+            competing = replace(evidence, epoch=3, began_us=1400, completed_us=1500, revision=revision)
+            assert peer.receive(LifecycleEvent(peer.source.identity, 'epoch', result=competing,
+                current_epoch=3, phase='complete')) == Ok(None)
+            released.set()
+            await operation.task
+            assert operation.result.operation_id == begun.value.operation_id
+            assert operation.result.status == 'ambiguous' and operation.result.native_epoch is None
+            assert peer.origin is original and not peer.open
+            assert owner.server.control.authority._peers[1].grant is None
+        finally:
+            released.set()
             await owner.close()
             assert (await owner.server.recorder.aclose()).settled
     asyncio.run(run())

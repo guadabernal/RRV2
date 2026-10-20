@@ -277,8 +277,8 @@ class Lifecycle:
         while len(terminal) > 127:
             self.operations.pop(terminal.pop(0))
         if len(self.operations) >= 144: return Error(Code.FULL)
-        self.operations[request.id] = op
         peer.close_admission()
+        self.operations[request.id] = op
         op.task = asyncio.create_task(self.run_reset(peer, op))
         return Ok(op.result)
 
