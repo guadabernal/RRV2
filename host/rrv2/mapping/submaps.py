@@ -89,7 +89,8 @@ def restore_map(value):
 
 
 class Submaps:
-    def __init__(self):
+    def __init__(self, integration=None):
+        self.integration = integration
         self.live = None
         self.segment = None
         self.origin = (0., 0.)
@@ -170,6 +171,10 @@ class Submaps:
             self.ordinal += 1
             self.origin = (x, y)
             self.live = BoundedMap(MapConfig(size_m=size), geometry=geometry_read(geometry))
+            if self.integration is not None:
+                ordinal, origin, segment = self.ordinal, self.origin, self.segment
+                self.live.integration = lambda key, outcome, pose, rays: self.integration(
+                    key, outcome, segment, ordinal, origin, pose, rays)
             self.live.poses = deque(maxlen=128)
             self.live.path = deque(maxlen=300)
             self.first, self.observations = key, 0
@@ -180,7 +185,8 @@ class Submaps:
         elif observation.kind == "tof":
             frame = wire.unpack_tof(observation.payload) if observation.id.boot is not None else decode(observation.payload)
             try:
-                self.live.add_captured_frame(frame, local_pose, ms, True)
+                self.live.add_captured_frame(frame, local_pose, ms, True,
+                                             key if self.integration is not None else None)
             except ValueError:
                 self.note_loss("projection_rejected", key)
                 return "unprojected"
@@ -205,7 +211,7 @@ class Submaps:
         if value.pop("algorithm") != ALGORITHM or value.pop("numpy") != np.__version__:
             raise ValueError("incompatible checkpoint")
         result = cls()
-        if (set(value) != set(result.__dict__) or len(value["sealed"]) > 2
+        if (set(value) != set(result.__dict__) - {"integration"} or len(value["sealed"]) > 2
                 or len(value["recent"]) > 128 or len(value["cursors"]) > 16
                 or len(value["losses"]) > 128 or len(value["geometry"]) > 3):
             raise ValueError("unbounded checkpoint")

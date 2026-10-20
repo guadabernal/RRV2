@@ -425,7 +425,10 @@ class Peer:
                 if key[0] == sid:
                     self.sensor_loss.pop(key)
             return Ok(dict(loss=dict(peer=losses, upstream=upstream))) if losses or upstream else Ok(None)
-        if op in ('reset','waypoint','reserve','occupancy','tile'):
+        if op in ('map_readiness', 'occupancy', 'cost', 'tile'):
+            from .maps import dispatch
+            return dispatch(self.service.ports.map_query, op, a)
+        if op in ('reset','waypoint','reserve'):
             return Error(Code.UNSUPPORTED)
         if op == 'configuration_result' and set(a) == {'ticket'}:
             uint(a['ticket'],64)

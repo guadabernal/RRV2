@@ -67,9 +67,10 @@ class Recorder:
         ticket = value["ticket"]
         callback = self.pending.pop(ticket, None)
         if value["status"] == "ok":
-            self.durable_count += int(value["inserted"])
-            self.watermark = max(self.watermark, value["ordinal"])
-        else:
+            if not value.get("shared", False):
+                self.durable_count += int(value["inserted"])
+                self.watermark = max(self.watermark, value["ordinal"])
+        elif not value.get("shared", False):
             self.last_error = value["status"]
             self.dropped += 1
         self.results[ticket] = value

@@ -1,0 +1,204 @@
+"""Explicit historical workspace selection and immutable complete revisions."""
+from dataclasses import asdict, dataclass
+import hashlib
+from pathlib import Path
+
+from rrv2.protocol.types import finite, identifier, require, uint
+from rrv2.storage.codec import encode
+from .values import STATE_BYTES
+
+ALGORITHM = "rrv2-shared-rays-1"
+PAGE_BYTES = 256 * 1024
+PAGE_ROWS = 128
+MAX_PAGES = 4096
+
+
+def validate_membership(members):
+    require(type(members) is tuple and 1 <= len(members) <= PAGE_ROWS)
+    last = b""
+    for member in members:
+        require(type(member) is tuple and len(member) == 7)
+        key, digest, outcome, segment, ordinal, pose, geometry = member
+        require(type(key) is bytes and last < key and len(key) <= 1024)
+        last = key
+        require(type(digest) is bytes and len(digest) == 32)
+        require(type(geometry) is bytes and len(geometry) == 32)
+        require(outcome in ("integrated", "pending_replaced", "pose_settle", "frozen",
+                            "keyframe_skip", "no_rays", "projection_rejected", "unprojected",
+                            "missing_alignment", "conflict", "projection_conflict", "non_occupancy",
+                            "late", "source_limit"))
+        require(type(segment) is bytes and len(segment) <= 1024)
+        uint(ordinal, 64)
+        require(pose is None or type(pose) is tuple and len(pose) == 3)
+        if pose is not None:
+            for value in pose:
+                finite(value)
+    encode(members, PAGE_BYTES, 4096)
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    observations: int = PAGE_ROWS
+    source_bytes: int = 1024 * 1024
+    ray_bytes: int = 1024 * 1024
+    scratch_bytes: int = 64 * 1024 * 1024
+    pending_queries: int = 16
+    cache_entries: int = 64
+    cache_bytes: int = 16 * 1024 * 1024
+    slice_timeout: float = 2.
+    build_timeout: float = 60.
+
+    def __post_init__(self):
+        for name, maximum in (("observations", PAGE_ROWS), ("source_bytes", 1024 * 1024),
+                              ("ray_bytes", 1024 * 1024), ("scratch_bytes", 64 * 1024 * 1024),
+                              ("pending_queries", 16),
+                              ("cache_entries", 64), ("cache_bytes", 16 * 1024 * 1024)):
+            value = getattr(self, name)
+            require(type(value) is int and 1 <= value <= maximum)
+        finite(self.slice_timeout)
+        finite(self.build_timeout)
+        require(self.scratch_bytes >= 32768)
+        require(.05 <= self.slice_timeout <= 2 and .1 <= self.build_timeout <= 60)
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    name: str
+    directory: str
+    capture: str
+    watermark: int
+
+    def __post_init__(self):
+        identifier(self.name)
+        require(type(self.directory) is str and 1 <= len(self.directory) <= 4096)
+        require(type(self.capture) is str and len(self.capture) == 32
+                and all(c in "0123456789abcdef" for c in self.capture))
+        uint(self.watermark, 64)
+
+
+@dataclass(frozen=True, slots=True)
+class Alignment:
+    robot: int
+    source_frame: str
+    target_frame: str
+    pose: tuple
+    authority: str
+
+    def __post_init__(self):
+        uint(self.robot, 64)
+        require(self.robot > 0)
+        identifier(self.source_frame)
+        identifier(self.target_frame)
+        identifier(self.authority)
+        require(type(self.pose) is tuple and len(self.pose) == 3)
+        for value in self.pose:
+            finite(value)
+
+
+@dataclass(frozen=True, slots=True)
+class Workspace:
+    name: str
+    directory: str
+    sources: tuple[Source, ...]
+    alignments: tuple[Alignment, ...]
+    frame: str
+    x0_m: float = -3.
+    y0_m: float = -3.
+    width: int = 300
+    height: int = 300
+    resolution_m: float = .02
+
+    def __post_init__(self):
+        identifier(self.name)
+        identifier(self.frame)
+        require(type(self.directory) is str and 1 <= len(self.directory) <= 4096)
+        require(type(self.sources) is tuple and 1 <= len(self.sources) <= 16)
+        require(type(self.alignments) is tuple and 1 <= len(self.alignments) <= 64)
+        require(all(type(s) is Source for s in self.sources)
+                and len({s.name for s in self.sources}) == len(self.sources))
+        require(all(type(a) is Alignment and a.target_frame == self.frame for a in self.alignments))
+        require(len({(a.robot, a.source_frame) for a in self.alignments}) == len(self.alignments))
+        require(len({a.robot for a in self.alignments}) <= 16)
+        for s in self.sources:
+            s.__post_init__()
+            require(Path(s.directory).absolute() != Path(self.directory).absolute())
+        for a in self.alignments:
+            a.__post_init__()
+        for v in (self.x0_m, self.y0_m, self.resolution_m):
+            finite(v)
+        require(.01 <= self.resolution_m <= 1)
+        require(all(type(v) is int and 1 <= v <= 512 for v in (self.width, self.height)))
+        encode(asdict(self))
+
+    @property
+    def selection(self):
+        value = asdict(self)
+        value.pop("directory")
+        value["sources"] = tuple((s.name, s.capture, s.directory) for s in self.sources)
+        return hashlib.sha256(encode(value)).digest()
+
+
+@dataclass(frozen=True, slots=True)
+class SharedRevision:
+    workspace: str
+    number: int
+    selection: bytes
+    frame: str
+    region: tuple
+    sources: tuple
+    transforms: tuple
+    membership_pages: tuple
+    membership_count: int
+    occupancy: bytes
+    occupied: bytes
+    conflicts: bytes
+    diagnostics: tuple
+    algorithm: str = ALGORITHM
+
+    def __post_init__(self):
+        identifier(self.workspace)
+        identifier(self.frame)
+        uint(self.number, 64)
+        require(self.number > 0 and type(self.selection) is bytes and len(self.selection) == 32)
+        require(self.algorithm == ALGORITHM)
+        require(type(self.region) is tuple and len(self.region) == 5)
+        x, y, width, height, resolution = self.region
+        for v in (x, y, resolution):
+            finite(v)
+        require(all(type(v) is int and 1 <= v <= 512 for v in (width, height)))
+        require(.01 <= resolution <= 1)
+        require(type(self.sources) is tuple and 1 <= len(self.sources) <= 16)
+        for source in self.sources:
+            require(type(source) is tuple and len(source) == 6)
+            identifier(source[0])
+            require(type(source[1]) is str and len(source[1]) == 32)
+            uint(source[2], 64)
+            require(source[3] in ("open", "complete", "incomplete"))
+            uint(source[4], 64)
+            uint(source[5], 64)
+        require(type(self.transforms) is tuple and 1 <= len(self.transforms) <= 64)
+        for value in self.transforms:
+            require(type(value) is tuple)
+            Alignment(*value)
+        require(type(self.membership_pages) is tuple and len(self.membership_pages) <= MAX_PAGES)
+        require(all(type(digest) is bytes and len(digest) == 32 for digest in self.membership_pages))
+        require(len(set(self.membership_pages)) == len(self.membership_pages))
+        uint(self.membership_count, 64)
+        require(len(self.membership_pages) <= self.membership_count <= len(self.membership_pages) * PAGE_ROWS)
+        for value in (self.occupancy, self.occupied, self.conflicts):
+            require(type(value) is bytes and len(value) == width * height)
+        require(all(v <= 100 or v == 255 for v in self.occupancy))
+        require(all(v <= 1 for v in self.occupied) and all(v <= 1 for v in self.conflicts))
+        require(type(self.diagnostics) is tuple and len(self.diagnostics) <= 128)
+        for diagnostic in self.diagnostics:
+            require(type(diagnostic) is tuple and len(diagnostic) == 2)
+            require(all(type(item) is str and len(item) <= 64 for item in diagnostic))
+        encode(asdict(self), STATE_BYTES, 32768)
+
+    @property
+    def digest(self):
+        return hashlib.sha256(encode(asdict(self), STATE_BYTES, 32768)).digest()
+
+    @property
+    def robots(self):
+        return tuple(sorted({format(t[0], "012x") for t in self.transforms}))

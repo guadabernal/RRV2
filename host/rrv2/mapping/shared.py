@@ -1,0 +1,435 @@
+"""One killable shared-map child, durable publication, and cache-only query ports."""
+import asyncio
+from collections import OrderedDict, deque
+from dataclasses import asdict, replace
+import hashlib
+from pathlib import Path
+import sqlite3
+import time
+
+from rrv2.protocol.map_query import (Cost, CostQuery, MapQueryPort, Occupancy, Query,
+                                     Readiness, Tile, TileRequest, robot_key)
+from rrv2.protocol.types import Code, Error, Ok
+from rrv2.storage.codec import decode, encode
+from rrv2.storage.shared import read_revisions
+from rrv2.storage.store import HistoryReader
+from rrv2.workers import Worker
+from .fusion import Build, materialize
+from .shared_values import Alignment, Limits, PAGE_BYTES, SharedRevision, Source, Workspace
+from .values import STATE_BYTES
+
+
+def workspace_read(value):
+    return Workspace(**{**value, "sources": tuple(Source(**s) for s in value["sources"]),
+                        "alignments": tuple(Alignment(**a) for a in value["alignments"])})
+
+
+class SharedWorker:
+    def __init__(self, options):
+        self.limits = Limits(**options["limits"])
+        self.revisions = OrderedDict()
+        self.build = None
+
+    def __call__(self, raw):
+        value = decode(raw, STATE_BYTES, 32768)
+        try:
+            kind = value["kind"]
+            result = None
+            if kind == "recover":
+                if (Path(value["directory"]) / "capture.sqlite").exists():
+                    revisions = read_revisions(value["directory"], value["workspace"])
+                    for revision in reversed(revisions):
+                        self.revisions[revision.number] = revision
+                    if revisions:
+                        with HistoryReader(value["directory"]) as history:
+                            serial = history.db.execute("SELECT max(number) FROM shared_revisions").fetchone()[0]
+                        result = dict(revision=asdict(revisions[0]), serial=int.from_bytes(serial, "big"))
+            elif kind == "begin":
+                if self.build is not None:
+                    self.build.close()
+                self.revisions = OrderedDict((number, revision) for number, revision in self.revisions.items()
+                                             if number in value["retained"])
+                self.build = Build(workspace_read(value["workspace"]), value["number"], self.limits)
+            elif kind == "advance":
+                revision = self.build.advance()
+                if type(revision) is tuple:
+                    result = dict(members=revision)
+                elif revision is not None:
+                    self.build.close()
+                    self.build = None
+                    self.revisions[revision.number] = revision
+                    while len(self.revisions) > 3:
+                        self.revisions.popitem(last=False)
+                    result = dict(revision=asdict(revision))
+            elif kind == "query":
+                revision = self.revisions.get(value["number"])
+                if revision is None:
+                    return encode(dict(status="stale"))
+                result = materialize(revision, value["query_kind"], value["request"])
+                from rrv2.api.maps import result_value
+                request = value["request"]
+                if value["query_kind"] == "occupancy":
+                    answer = Occupancy(Query(**request), result, revision.number)
+                elif value["query_kind"] == "cost":
+                    answer = Cost(CostQuery(**{**request, "query": Query(**request["query"])}),
+                                  result, revision.number)
+                else:
+                    answer = Tile(TileRequest(**request), "image/png", result)
+                result_value(answer)
+            else:
+                raise ValueError("invalid shared work")
+            return encode(dict(status="ok", value=result), STATE_BYTES, 32768)
+        except OverflowError:
+            if kind != "query" and self.build is not None:
+                self.build.close()
+                self.build = None
+            return encode(dict(status="full"))
+        except (ValueError, TypeError, KeyError, OSError, sqlite3.Error):
+            if kind != "query" and self.build is not None:
+                self.build.close()
+                self.build = None
+            return encode(dict(status="failed"))
+
+
+class SharedMaps:
+    def __init__(self, recorder, workspace, *, limits=Limits()):
+        if type(workspace) is not Workspace or type(limits) is not Limits:
+            raise ValueError("invalid shared workspace")
+        workspace.__post_init__()
+        limits.__post_init__()
+        self.recorder, self.workspace, self.limits = recorder, workspace, limits
+        self.worker = None
+        self.closed = False
+        self.generation = self.serial = 0
+        self.phase = "recover"
+        self.job = None
+        self.candidate = None
+        self.pending_page = None
+        self.published = None
+        self.previous = None
+        self.dirty = True
+        self.restore_allowed = True
+        self.cache = OrderedDict()
+        self.cache_bytes = 0
+        self.queries = OrderedDict()
+        self.restarts = deque(maxlen=3)
+        self.next_start = 0.
+        self.build_started = 0.
+        self.build_turns = 0
+        self.error = None
+        self.publications = self.failures = 0
+        self.task = None
+        self.port = MapQueryPort(self.readiness,
+            lambda key, q: self.query("occupancy", key, q),
+            lambda key, q: self.query("tile", key, q),
+            lambda key, q: self.query("cost", key, q))
+
+    def start(self):
+        if self.task is None and not self.closed:
+            self.task = asyncio.create_task(self._run())
+
+    def select(self, workspace):
+        if self.closed:
+            return Error(Code.CLOSED)
+        if type(workspace) is not Workspace:
+            return Error(Code.INVALID)
+        workspace.__post_init__()
+        if workspace.name != self.workspace.name or workspace.directory != self.workspace.directory:
+            return Error(Code.INVALID)
+        old_watermarks = {s.name: s.watermark for s in self.workspace.sources}
+        if (workspace.selection != self.workspace.selection
+                or any(s.watermark < old_watermarks.get(s.name, 0) for s in workspace.sources)):
+            self.generation += 1
+            self.restore_allowed = False
+            self.published = self.previous = None
+            self.cache.clear()
+            self.cache_bytes = 0
+            self.queries.clear()
+        self.workspace = workspace
+        self.dirty = True
+        return Ok(None)
+
+    def notice(self, source, watermark, *, retracted=False):
+        if type(watermark) is not int or not 0 <= watermark < 2**64 or type(retracted) is not bool:
+            return Error(Code.INVALID)
+        found = next((s for s in self.workspace.sources if s.name == source), None)
+        if found is None:
+            return Error(Code.INVALID)
+        if watermark < found.watermark:
+            return Error(Code.STALE)
+        if retracted:
+            self.generation += 1
+            self.restore_allowed = False
+            self.published = self.previous = None
+            self.cache.clear()
+            self.cache_bytes = 0
+            self.queries.clear()
+        if watermark == found.watermark and not retracted:
+            return Ok(None)
+        return self.select(replace(self.workspace, sources=tuple(
+            replace(s, watermark=watermark) if s.name == source else s for s in self.workspace.sources)))
+
+    @property
+    def inventory(self):
+        return dict(children=int(self.worker is not None and self.worker.process.exitcode is None),
+                    worker={} if self.worker is None else self.worker.inventory,
+                    pending_queries=len(self.queries), cache_entries=len(self.cache),
+                    cache_bytes=self.cache_bytes, publications=self.publications,
+                    failures=self.failures, phase=self.phase, error=self.error)
+
+    def readiness(self, key):
+        try:
+            robot_key(key)
+        except ValueError:
+            return Error(Code.INVALID)
+        if self.closed:
+            return Error(Code.CLOSED)
+        revision = self.published
+        if revision is None or key not in revision.robots:
+            return Error(Code.NOT_READY)
+        return Ok(Readiness(False, Code.NOT_READY, revision.number, revision.frame,
+                            2**32 - 1, available=True, historical=True))
+
+    def query(self, kind, key, request):
+        try:
+            robot_key(key)
+            if type(request) is not {"occupancy": Query, "cost": CostQuery, "tile": TileRequest}[kind]:
+                return Error(Code.INVALID)
+            request.__post_init__()
+        except (ValueError, TypeError, AttributeError):
+            return Error(Code.INVALID)
+        if self.closed:
+            return Error(Code.CLOSED)
+        query = request.query if kind == "cost" else request
+        if kind != "tile" and not .01 <= query.resolution_m <= 1:
+            return Error(Code.INVALID)
+        if kind == "cost" and not request.historical:
+            return Error(Code.NOT_READY)
+        revision = next((r for r in (self.published, self.previous)
+                         if r is not None and r.number == query.revision), None)
+        if revision is None:
+            return Error(Code.STALE if self.published else Code.NOT_READY)
+        if key not in revision.robots or query.frame != revision.frame:
+            return Error(Code.NOT_READY)
+        cache_key = (kind, request)
+        if cache_key in self.cache:
+            self.cache.move_to_end(cache_key)
+            return self.cache[cache_key][0]
+        if cache_key not in self.queries:
+            if len(self.queries) >= self.limits.pending_queries:
+                return Error(Code.FULL)
+            self.queries[cache_key] = self.generation
+        return Error(Code.NOT_READY)
+
+    async def _run(self):
+        try:
+            while not self.closed:
+                await self._tick()
+                await asyncio.sleep(.005)
+        except asyncio.CancelledError:
+            pass
+
+    async def _tick(self):
+        now = time.monotonic()
+        if self.worker is not None and (self.worker.failed or self.worker.process.exitcode is not None):
+            self.worker.retire()
+            result = await self.worker.settle(now + .3)
+            if not result.settled:
+                self.error = "unsettled_worker"
+                return
+            self.worker = None
+            self.job = self.candidate = None
+            self.pending_page = None
+            self.queries.clear()
+            self.phase, self.dirty = "recover", True
+            self.failures += 1
+            self.restarts.append(now)
+            self.next_start = now + 2**(len(self.restarts) - 1)
+        if self.worker is None:
+            while self.restarts and now - self.restarts[0] > 60:
+                self.restarts.popleft()
+            if len(self.restarts) >= 3 or now < self.next_start:
+                self.error = "restart_limit" if len(self.restarts) >= 3 else "restarting"
+                return
+            self.worker = Worker(SharedWorker, dict(limits=asdict(self.limits)), self._received,
+                                 entries=1, byte_limit=STATE_BYTES + 4, timeout=self.limits.slice_timeout)
+        if self.job is not None or not self.worker.ready:
+            return
+        if self.phase in ("committing", "staging") and (self.recorder.worker.failed
+                or now - self.commit_started > 30):
+            self.candidate = None
+            self.pending_page = None
+            self.phase, self.error = "idle", "durability_failed"
+            self.failures += 1
+        if self.phase in ("building", "staging") and now - self.build_started > self.limits.build_timeout:
+            self.worker.retire()
+            self.worker.process.terminate()
+            self.error = "build_timeout"
+            return
+        if self.phase == "recover":
+            self._submit("recover", directory=self.workspace.directory, workspace=self.workspace.name)
+        elif self.phase == "idle" and self.dirty:
+            self.serial += 1
+            self.dirty = False
+            self.build_started = now
+            self.phase = "building"
+            self._submit("begin", workspace=asdict(self.workspace), number=self.serial,
+                         retained=tuple(r.number for r in (self.published, self.previous) if r is not None))
+        elif self.queries and (self.build_turns >= 4 or self.phase != "building"):
+            cache_key = next(iter(self.queries))
+            kind, request = cache_key
+            q = request.query if kind == "cost" else request
+            self._submit("query", number=q.revision, query_kind=kind, request=asdict(request),
+                         cache_key=cache_key)
+            self.build_turns = 0
+        elif self.phase == "building":
+            self._submit("advance")
+            self.build_turns += 1
+
+    def _submit(self, kind, *, cache_key=None, **value):
+        result = self.worker.submit(encode(dict(kind=kind, **value), STATE_BYTES, 32768))
+        if type(result) is Ok:
+            self.job = (kind, self.generation, cache_key)
+
+    def _received(self, raw):
+        kind, generation, cache_key = self.job
+        self.job = None
+        result = decode(raw, STATE_BYTES, 32768)
+        if generation != self.generation:
+            if self.phase not in ("committing", "staging"):
+                self.phase, self.dirty = "idle", True
+            return
+        if result["status"] != "ok":
+            self.error = result["status"]
+            self.failures += 1
+            if cache_key is not None:
+                self.queries.pop(cache_key, None)
+                code = {"full": Code.FULL, "stale": Code.STALE}.get(result["status"], Code.FAILED)
+                self._cache(cache_key, Error(code), 256)
+            else:
+                self.phase = "idle"
+            return
+        if kind == "query":
+            self.queries.pop(cache_key, None)
+            operation, request = cache_key
+            raw = result["value"]
+            if operation == "occupancy":
+                answer = Occupancy(request, raw, request.revision)
+            elif operation == "cost":
+                answer = Cost(request, raw, request.query.revision)
+            else:
+                answer = Tile(request, "image/png", raw)
+            self._cache(cache_key, Ok(answer), len(raw) + 1024)
+        elif kind == "recover":
+            self.phase = "idle"
+            if result["value"] is not None:
+                revision = SharedRevision(**result["value"]["revision"])
+                self.serial = max(self.serial, result["value"]["serial"])
+                if self.restore_allowed and revision.selection == self.workspace.selection:
+                    self._publish(revision)
+                    self.dirty = any((s.name, s.capture, s.watermark) != saved[:3]
+                                     for s, saved in zip(self.workspace.sources, revision.sources))
+        elif kind == "advance" and result["value"] is not None:
+            if "members" in result["value"]:
+                members = result["value"]["members"]
+                page = (self.serial, hashlib.sha256(encode(members, PAGE_BYTES)).digest())
+                self.pending_page = page
+                self.phase = "staging"
+                self.commit_started = time.monotonic()
+                receipt = self.recorder.submit(dict(kind="shared_membership",
+                    directory=self.workspace.directory, members=members),
+                    lambda value: self._staged(value, generation, page), limit=PAGE_BYTES + 512)
+                if type(receipt) is Error:
+                    self.pending_page = None
+                    self.phase, self.error = "idle", receipt.code.value
+                    self.failures += 1
+                return
+            revision = SharedRevision(**result["value"]["revision"])
+            self.candidate = revision
+            self.phase = "committing"
+            self.commit_started = time.monotonic()
+            receipt = self.recorder.submit(dict(kind="shared_revision", directory=self.workspace.directory,
+                revision=asdict(revision)), lambda value: self._committed(value, generation, revision), limit=STATE_BYTES)
+            if type(receipt) is Error:
+                self.phase = "idle"
+                self.candidate = None
+                self.error = receipt.code.value
+                self.failures += 1
+
+    def _staged(self, value, generation, page):
+        if self.pending_page != page:
+            return
+        self.pending_page = None
+        if self.closed:
+            return
+        if value["status"] != "ok" or value.get("digest") != page[1]:
+            self.phase, self.error = "idle", "durability_failed"
+            self.failures += 1
+        elif generation != self.generation:
+            self.phase, self.dirty = "idle", True
+        else:
+            self.phase = "building"
+
+    def _committed(self, value, generation, revision):
+        if self.candidate is not revision:
+            return
+        self.candidate = None
+        self.phase = "idle"
+        if self.closed or revision is None:
+            return
+        if value["status"] != "ok" or value.get("digest") != revision.digest:
+            self.error = "durability_failed"
+            self.failures += 1
+            return
+        if generation == self.generation:
+            self.restore_allowed = True
+            self._publish(revision)
+        else:
+            self.dirty = True
+
+    def _publish(self, revision):
+        self.previous, self.published = self.published, revision
+        self.publications += 1
+        self.error = None
+        retained = {r.number for r in (self.published, self.previous) if r is not None}
+        for key in tuple(self.cache):
+            q = key[1].query if key[0] == "cost" else key[1]
+            if q.revision not in retained:
+                _, size = self.cache.pop(key)
+                self.cache_bytes -= size
+
+    def _cache(self, key, value, size):
+        if size > self.limits.cache_bytes:
+            return
+        while self.cache and (len(self.cache) >= self.limits.cache_entries
+                              or self.cache_bytes + size > self.limits.cache_bytes):
+            _, (_, charge) = self.cache.popitem(last=False)
+            self.cache_bytes -= charge
+        old = self.cache.pop(key, None)
+        if old is not None:
+            self.cache_bytes -= old[1]
+        self.cache[key] = value, size
+        self.cache_bytes += size
+
+    def retire(self):
+        self.closed = True
+        self.queries.clear()
+        self.cache.clear()
+        self.cache_bytes = 0
+        if self.worker is not None:
+            self.worker.retire()
+
+    async def close(self):
+        self.retire()
+        if not hasattr(self, "_close_task"):
+            self._close_task = asyncio.create_task(self._close())
+        return await asyncio.shield(self._close_task)
+
+    async def _close(self):
+        if self.task is not None:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+        if self.worker is None:
+            from .values import CloseResult
+            return CloseResult(True)
+        return await self.worker.settle(time.monotonic() + 1)

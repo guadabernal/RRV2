@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import Callable
 
-from .types import Code, Result, finite, identifier, octets, require, sint, uint
+from .types import Code, Error, Result, finite, identifier, octets, require, sint, uint
 
 
 def robot_key(value):
@@ -18,11 +18,15 @@ class Readiness:
     revision: int
     frame: str
     age_ms: int
+    available: bool = False
+    historical: bool = False
 
     def __post_init__(self):
         require(type(self.ready) is bool)
         require(self.reason is None if self.ready else type(self.reason) is Code)
         uint(self.revision, 64); identifier(self.frame); uint(self.age_ms, 32)
+        require(type(self.available) is bool and type(self.historical) is bool)
+        require(not self.historical or not self.ready)
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,8 +84,41 @@ class Tile:
         require(type(self.request) is TileRequest)
         self.request.__post_init__()
         require(type(self.content_type) is str and self.content_type == 'image/png')
-        octets(self.bytes, 1048576)
+        octets(self.bytes, 96 * 1024)
         require(len(self.bytes) > 0)
+
+
+@dataclass(frozen=True, slots=True)
+class CostQuery:
+    query: Query
+    inflation_m: float
+    occupied_percent: int = 65
+    historical: bool = False
+
+    def __post_init__(self):
+        require(type(self.query) is Query)
+        self.query.__post_init__()
+        finite(self.inflation_m)
+        require(0 <= self.inflation_m <= 5)
+        require(type(self.occupied_percent) is int and 1 <= self.occupied_percent <= 100)
+        require(type(self.historical) is bool)
+
+
+@dataclass(frozen=True, slots=True)
+class Cost:
+    request: CostQuery
+    cells: bytes
+    transform_revision: int
+
+    def __post_init__(self):
+        require(type(self.request) is CostQuery)
+        self.request.__post_init__()
+        octets(self.cells, 65536, self.request.query.width * self.request.query.height)
+        uint(self.transform_revision, 64)
+
+
+def unsupported_cost(*args):
+    return Error(Code.UNSUPPORTED)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +126,7 @@ class MapQueryPort:
     readiness: Callable[[str], Result[Readiness]]
     occupancy: Callable[[str, Query], Result[Occupancy]]
     tile: Callable[[str, TileRequest], Result[Tile]]
+    cost: Callable[[str, CostQuery], Result[Cost]] = unsupported_cost
 
     def __post_init__(self):
-        require(all(callable(fn) for fn in (self.readiness, self.occupancy, self.tile)))
+        require(all(callable(fn) for fn in (self.readiness, self.occupancy, self.tile, self.cost)))

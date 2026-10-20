@@ -192,6 +192,20 @@ class Client:
         return await self.request('configure',robot_id=robot_id,canonical=canonical.hex(),hash=hash.hex(),transaction=transaction)
     async def configuration_result(self,ticket):return await self.request('configuration_result',ticket=ticket)
     async def reset(self,robot_id):return await self.request('reset',robot_id=robot_id)
+    async def _map(self, kind, robot, request=None):
+        from .maps import query_value, response_read
+        try:
+            args = dict(robot=robot)
+            if request is not None:
+                args["request"] = query_value(request)
+            result = await self.request(kind, **args)
+            return Ok(response_read(kind, result.value)) if type(result) is Ok else result
+        except (ValueError, TypeError, KeyError):
+            return Error(Code.INVALID)
+    async def map_readiness(self, robot): return await self._map('map_readiness', robot)
+    async def occupancy(self, robot, request): return await self._map('occupancy', robot, request)
+    async def cost(self, robot, request): return await self._map('cost', robot, request)
+    async def tile(self, robot, request): return await self._map('tile', robot, request)
     async def diagnostic_epochs(self):return await self.request('diagnostic_epochs')
     async def diagnostic_usage(self):return await self.request('diagnostic_usage')
     async def diagnostic_snapshot(self,epoch):return await self.request('diagnostic_snapshot',epoch=epoch)

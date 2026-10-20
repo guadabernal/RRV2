@@ -97,7 +97,8 @@ def frame_points(frame: dict, cfg: MapConfig):
 
 
 class LiveMap:
-    def __init__(self, cfg: MapConfig | None = None, *, geometry: Geometry | None = None):
+    def __init__(self, cfg: MapConfig | None = None, *, geometry: Geometry | None = None,
+                 integration=None):
         if geometry is not None and type(geometry) is not Geometry:
             raise ValueError("invalid calibrated geometry")
         self.geometry = geometry
@@ -112,6 +113,8 @@ class LiveMap:
         self.path = deque(maxlen=8000)                    # corrected (x, y)
         self.pose = (0.0, 0.0, 0.0)                       # latest corrected pose
         self.pending = {}
+        self.pending_evidence = {}
+        self.integration = integration
         self.last_match_ms = None
         self.last_accept_ms = None
         self.ref = None                                   # lagged blurred occupancy used for matching
@@ -191,7 +194,7 @@ class LiveMap:
                 return pose, turn/(dt/1000) <= self.cfg.match_max_turn_rate
         return None
 
-    def add_captured_frame(self, frame, odom, acquired_ms, steady):
+    def add_captured_frame(self, frame, odom, acquired_ms, steady, evidence=None):
         """Owner-validated deferred work: no current-history/pose lookup."""
         if self.geometry is None:
             points = frame_points(frame, self.cfg)
@@ -200,18 +203,43 @@ class LiveMap:
                 points = self.geometry.project(frame)
             except ValueError:
                 self.projection_rejected += 1
+                self._outcome(evidence, "projection_rejected", odom)
                 return
             if not points:
+                self._outcome(evidence, "no_rays", odom)
                 return
         if points is None:
+            self._outcome(evidence, "no_rays", odom)
             return
         self.frames += 1
+        previous = self.pending_evidence.pop(frame["sensor"], None)
+        if previous is not None:
+            self._outcome(previous, "pending_replaced", self.pending[frame["sensor"]][0])
+        if evidence is not None:
+            self.pending_evidence[frame["sensor"]] = evidence
         self.pending[frame["sensor"]] = (odom, points)
         if not self.cfg.match:
             self._integrate_pending()
         elif self.last_match_ms is None or acquired_ms-self.last_match_ms >= self.cfg.match_every_ms:
             self.last_match_ms = acquired_ms
             self._match_and_integrate(acquired_ms, steady=steady)
+
+    def _outcome(self, evidence, outcome, odom, rays=()):
+        if evidence is not None and self.integration is not None:
+            self.integration(evidence, outcome, self._apply(self.corr, *odom), rays)
+
+    def _finish_pending(self, outcome):
+        for sensor, evidence in self.pending_evidence.items():
+            odom, points = self.pending[sensor]
+            rays = ()
+            if outcome == "integrated":
+                pending = self.pending
+                self.pending = {sensor: (odom, points)}
+                rays = tuple(tuple(float(v) for v in ray) for ray in zip(*self._world_points(self.corr)))
+                self.pending = pending
+            self._outcome(evidence, outcome, odom, rays)
+        self.pending_evidence.clear()
+        self.pending = {}
 
     def add_projected_frame(self, sensor, points, odom, acquired_ms):
         """Typed adapter: caller has proven bounded acquisition-time alignment."""
@@ -283,8 +311,8 @@ class LiveMap:
                 self.matches += 1
                 self.last_accept_ms = ms
                 corrected = True
-        self.pending = {}
         if corrected or cfg.freeze:
+            self._finish_pending("pose_settle" if corrected else "frozen")
             return   # let the pose settle before these points go into the map
         # Keyframes: add to the map only after some travel, so the newest points do
         # not dominate the reference the next match is made against.
@@ -293,14 +321,16 @@ class LiveMap:
             turned = abs(math.atan2(math.sin(centre[2] - self.last_key[2]), math.cos(centre[2] - self.last_key[2])))
             if moved < cfg.keyframe_m and turned < math.radians(cfg.keyframe_deg):
                 self.skipped += 1
+                self._finish_pending("keyframe_skip")
                 return
         self.last_key = centre
         self._integrate(sx, sy, hx, hy, w)
+        self._finish_pending("integrated")
 
     def _integrate_pending(self):
         if self.pending and not self.cfg.freeze:
             self._integrate(*self._world_points(self.corr))
-        self.pending = {}
+        self._finish_pending("frozen" if self.cfg.freeze else "integrated")
 
     def _blurred_prob(self):
         p = 1 / (1 + np.exp(-self.grid))

@@ -1,0 +1,106 @@
+# Historical shared maps
+
+`FleetServer(..., shared_workspace=workspace)` binds one explicitly registered
+workspace to the authenticated API and navigation's `MapQueryPort`. Omitting it
+preserves the existing per-robot query binding. Registration is a server-side
+Python operation. Clients cannot supply filesystem paths.
+
+`rrv2.mapping.shared_values.Workspace` contains a workspace name and directory,
+`Source` tuples, supplied `Alignment` tuples, a named frame, and grid bounds.
+Each source identifies its directory, persisted capture identity, and committed
+watermark. An alignment names the robot, source frame, target frame, SE(2) pose,
+and authority. Its pose maps source coordinates into the target frame.
+Relative frames support display without asserting world alignment.
+
+```python
+from rrv2.mapping.shared_values import Alignment, Source, Workspace
+
+workspace = Workspace(
+    "study", workspace_directory,
+    (Source("first", capture_directory, capture_identity, committed_watermark),),
+    (Alignment(1, "odom/r1", "relative/study", (0., 0., 0.), "operator"),),
+    "relative/study")
+```
+
+Use genuine recorded poses. Missing pose or alignment leaves evidence
+unprojected. Automatic registration, graph optimization, native outage pose
+reconstruction, and current navigation readiness require their separate owners.
+This implementation always returns historical readiness with `available=True`,
+`ready=False`, and `age_ms=4294967295` after publication. New receipt or replay
+time never makes historical data fresh.
+
+## Evidence and publication
+
+The worker reads every selected observation through the frozen watermarks.
+A physical observation ID contributes at most once across captures. Different
+immutable content quarantines that ID as `conflict`. Different recorded pose,
+frame, or geometry with equal immutable content quarantines it as
+`projection_conflict`. Neither case silently chooses one source.
+
+Canonical replay records actual mapper integration and pending replacement,
+keyframe skip, pose-settle discard, frozen, missing-pose, and rejection outcomes.
+State and IMU records do not vote occupancy. Pending ToF records retain their
+identity through seal. Saturated cells still retain exact physical membership.
+The worker reprojects integrated rays in physical-key order with float64 sums,
+clamps log odds to [-8, 8], and encodes unknown cells as 255. Occupied/free
+conflict remains blocked in diagnostic cost output.
+
+Changing an alignment or source selection builds a complete replacement.
+Old cells are never subtracted from a clipped grid. `shared_maps.notice(name,
+watermark)` coalesces append-only changes behind a frozen build. That build
+publishes before its successor starts. Use `retracted=True` when previously
+selected evidence becomes invalid. Retractions immediately revoke cached
+results and fence in-flight publication. `select(workspace)` also fences changed
+selection, transforms, and decreasing watermarks.
+
+Membership streams in checked pages through the existing sole durable writer.
+The writer commits all transforms, grid bytes, source watermarks, membership
+page references, capture completeness and loss counts, and diagnostics with one
+head transaction. The service publishes
+only after its durable receipt. `storage.shared.read_membership(directory,
+revision)` yields validated pages. Explicit workspace startup checks the newest
+two stored revisions and can restore the last valid historical revision.
+It restores no live origin or motion permission.
+
+## Bounds and failure behavior
+
+The default policy admits 16 sources, 16 robots, 64 named alignments, and a grid
+of at most 512 by 512 cells at 0.01 through 1 m resolution. One child owns source
+reads, scratch reconstruction, projection, cost calculation, and rendering.
+Starting and retiring children count until their exit is observed.
+
+Source pages hold at most 128 records and 1 MiB of encoded input. The canonical
+ledger and rays use a 64 MiB scratch SQLite file with a 2 MiB page cache.
+Replay processes eight records per turn and projection processes sixteen.
+Geometry admits at most three sensors with 64 zones each. Membership pages
+hold at most 128 rows and 256 KiB, with at most 4,096 page references per
+revision. The 2,048-observation limit applies only to a local submap before
+seal, never to lifetime workspace history.
+
+The child retains two published revisions and one candidate. The parent keeps
+two revisions, at most 16 query misses, and at most 64 cached results totaling
+16 MiB. IPC uses the existing 4 MiB frame bound and one shared child job.
+The writer keeps its existing 256-job and 4 MiB queue. Workspace history,
+staged pages, and orphan files count against the recorder's configured disk
+quota. Failed scratch, page, or disk admission reports an error through
+`shared_maps.inventory` and preserves the last published revision. It never
+publishes a truncated prefix. History is not automatically deleted.
+
+Worker turns have a 2 s watchdog and builds have a 60 s watchdog. Up to three
+failures per 60 s trigger bounded restart backoff. Shutdown waits for observed
+shared-child settlement alongside the mapper children, then drains the writer.
+These are software policy limits, not measured radio or motion guarantees.
+
+## Queries
+
+`RemoteClient.map_readiness(robot)`, `occupancy(robot, Query(...))`,
+`cost(robot, CostQuery(..., historical=True))`, and `tile(robot, TileRequest(...))`
+use the same registered port. Cache misses return `NOT_READY`; full admission
+returns `FULL`. Retry the exact request. Evicted revisions return `STALE`.
+Synchronous port callbacks do no disk, projection, inflation, or rendering.
+
+Numeric responses hold at most 65,536 bytes. PNGs hold at most 96 KiB, and every
+result passes the complete 262,144-byte JSON envelope check. Revision identities
+are decimal strings on the wire. Cost uses conservative square inflation,
+including unknown coverage and a cell margin. It is a diagnostic historical
+cost map and cannot establish navigation safety.

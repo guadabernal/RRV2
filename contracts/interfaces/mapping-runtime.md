@@ -1,5 +1,9 @@
 # Host mapping and capture
 
+For supplied-transform historical fusion, exact streamed membership, durable
+shared revisions, and authenticated queries, see
+[historical shared maps](../../docs/mapping/shared-maps.md).
+
 `FleetServer` binds mapping before session configuration. Typed and legacy ingress
 admit copied observations to a spawned mapper and a separate capture writer.
 Live estimation, raw STATE/control delivery, publication and latest ToF remain on

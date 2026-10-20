@@ -207,7 +207,7 @@ class CloseResult:
 
     def __post_init__(self):
         if (type(self.settled) is not bool or type(self.unsettled) is not tuple
-                or len(self.unsettled) > 17 or self.settled and self.unsettled
+                or len(self.unsettled) > 18 or self.settled and self.unsettled
                 or any(type(pid) is not int or pid <= 0 for pid in self.unsettled)
                 or any(type(v) is not int or v < 0 for v in (self.durable_watermark, self.discarded))):
             raise ValueError("invalid close result")
