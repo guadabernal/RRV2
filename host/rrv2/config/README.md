@@ -66,3 +66,12 @@ while these omissions remain unresolved. `camera_url` is retained through the
 existing Profile camera routing adapter, outside the physical configuration.
 Complete the missing physical calibration explicitly and validate/resolve the
 result before any later activation workflow.
+
+## Local provisioning
+
+`python -m rrv2.config` provides `manifest`, `candidate`, `inspect`, `apply`, and
+read-only `reconcile`. Follow the [provisioning procedure](../../../docs/control/persistent-client-api.md#canonical-configuration-provisioning).
+`build_manifest.py` verifies linked artifacts. `provision.py` owns immutable
+source revisions and bundles. `transactions.py` owns durable bounded attempts
+through the persistent API. The loader remains the source-resolution and
+canonicalization owner.

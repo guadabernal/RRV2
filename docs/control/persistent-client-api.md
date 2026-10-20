@@ -99,77 +99,106 @@ configuration proof. The examples contain unvalidated evidence. Do not change
 status flags merely to pass validation. Actual wheel/encoder signs, geometry,
 sensor mounting, board/pins/layout, flash/PSRAM budgets and calibration require
 operator evidence. No physical calibration was performed by these software tests.
-There is currently no dedicated compiled-manifest export or candidate-generation
-CLI; the accepted public loader provides the following usable recipe.
+Use `python -m rrv2.config` from the project Python 3.12 environment. The CLI
+exports public build facts, retains versioned sources, and sends an explicit
+candidate through the persistent loopback API. It never opens a robot socket or
+requests motion, authority, sensing, or reset.
 
-Prepare operator-evidenced versioned hardware, robot and experiment JSON source
-files with exact matching references, and a compiled-manifest JSON describing
-the intended actual firmware build. `compiled` is the schema's compiled object,
-not an entire configuration/profile. From the repository environment:
+Build the intended production target. Export its exact ELF, app image, and
+partition binary with the pinned PlatformIO esptool package:
 
-```python
-import json
-from pathlib import Path
-from rrv2.config.loader import ConfigLoader
-
-load = lambda path: json.loads(Path(path).read_bytes())
-resolution = ConfigLoader().resolve(load('/operator/hardware.json'),
-                                    load('/operator/robot.json'),
-                                    load('/operator/experiment.json'),
-                                    compiled=load('/operator/compiled-manifest.json'))
-candidate = resolution.snapshot
-assert candidate.readiness == 'staged'  # mismatch/failed is not admissible
-assert all(v == 'validated' for v in resolution.calibration_status.values())
-assert candidate.revision.config_epoch == 0
-assert len(candidate.canonical) <= 4608  # current native durable-storage limit
-Path('/operator/candidate.json').write_bytes(candidate.canonical)
-print(candidate.revision.active_hash.hex())  # configuration hash, not a credential
+```sh
+python -m platformio run -e rrv2_wt901
+python -m rrv2.config manifest \
+  --elf .pio/build/rrv2_wt901/firmware.elf \
+  --image .pio/build/rrv2_wt901/firmware.bin \
+  --partitions .pio/build/rrv2_wt901/partitions.bin \
+  --esptool "$PLATFORMIO_CORE_DIR/packages/tool-esptoolpy/esptool.py" \
+  --out data/provisioning/build.json
 ```
 
-Keep one `ConfigLoader` instance across reloads when checking immutable named
-source revisions. This recipe resolves and hashes files; it does not upload,
-activate, certify hardware, or synthesize a firmware manifest. The device also
-checks board/build compatibility. Submitted canonical bytes must match precisely;
-pretty-printing changes bytes and is rejected. The API verifies exact SHA256,
-canonical schema, robot identity, evidence declarations and bounded document
-before retaining a transaction ticket.
+Set `PLATFORMIO_CORE_DIR` to the core used for the build. The exporter supports
+the four production variants and their OTA aliases. Bringup, connection-test,
+ToF-init, and camera-test images have no provisioning descriptor and are rejected.
+The exporter requires the retained named symbol, checks the actual partition
+digest, regenerates `firmware.bin` with esptool 4.11.0, and compares every byte.
+Missing, stripped, or mismatched artifacts fail. Existing output files are never
+replaced. Artifact hashes identify local files, not a deployed robot image.
+
+The manifest records actual pins, drivers, inventory, policy budgets, partition
+layout, configured flash size, compiled PSRAM support, and protocol mode.
+Runtime flash size and usable PSRAM remain unavailable offline. Supply those
+capacity declarations in the hardware source with the referenced hardware
+evidence. Native activation still compares SDK measurements and installed
+partitions. Production defaults remain protocol mode 0; offline candidate
+admission does not establish v2 support or device readiness.
+
+Prepare operator-evidenced hardware, robot, and experiment revisions with exact
+references. The following paths are operator inputs, not supplied calibration:
+
+```sh
+python -m rrv2.config candidate \
+  --hardware data/provisioning/hardware.json \
+  --robot data/provisioning/robot.json \
+  --experiment data/provisioning/experiment.json \
+  --build data/provisioning/build.json --store data/provisioning
+python -m rrv2.config inspect --bundle data/provisioning/candidates/BUNDLE_ID
+```
+
+`candidate` prints the actual bundle path, exact candidate SHA-256 and size,
+capacity declarations, evidence statuses, and diagnostics. Exit 0 means an
+admissible disk candidate. Exit 2 means a retained draft. Exit 1 means invalid
+input or storage failure. A draft cannot be applied. Evidence, static build
+agreement, native sensor identities, lease and gain limits, side swapping, and
+the exact 4,608-byte cap determine admission. The CLI never changes evidence
+labels, truncates fields, or rewrites source files.
+
+The store retains original and canonical sources, the static manifest, exact
+candidate bytes, and diagnostics. SQLite serializes immutable kind/ID/revision
+claims across processes. Formatting-only changes keep the same source revision
+identity but retain distinct raw-byte bundles. Changed canonical content needs a
+new source revision and updated references. Bundle directories are immutable and
+content-addressed. A publication crash can leave an unused source reservation or
+hidden staging directory, but it cannot advertise a partial bundle. `inspect`
+rechecks all hashes and resolves the retained sources again. Hashes detect
+changed content; they do not authenticate evidence supplied by an operator.
 
 After stopping the robot and receiving current authenticated zero-PWM STATE,
-submit through the already-connected client:
+apply the inspected bundle to the explicit matching robot. The service owns the
+current stopped-state check. Discovery alone cannot prove physical stopping.
+Keep `RRV2_CLIENT_TOKEN` in the environment, separately from the fleet token.
 
-```python
-import hashlib
-from pathlib import Path
-from rrv2.protocol.types import Ok
-
-raw = Path('/operator/candidate.json').read_bytes()
-robot_id = int('ccac39d9b4dc', 16)  # select/verify intended robot from list_robots
-transaction = 1  # caller key, nonzero U64, scoped to this API connection
-admission = await client.configure(robot_id, raw, hashlib.sha256(raw).digest(),
-                                   transaction=transaction)
-print(admission)
-# Poll at a bounded cadence; Ok(None) means pending, never active.
-status = await client.configuration_result(transaction)
-print(status)
+```sh
+python -m rrv2.config apply \
+  --bundle data/provisioning/candidates/BUNDLE_ID \
+  --robot ccac39d9b4dc --port 8765 --wait-seconds 30
+python -m rrv2.config reconcile \
+  --attempt data/provisioning/attempts/ATTEMPT_ID --port 8765
 ```
 
-`Ok({'ticket': transaction, 'revision': ...})` is admission. Only
-`configuration_result` returning a non-null Revision proves the host observed
-**durable device RESULT + matching authenticated STATE + successful active
-publication**. A plain ACK, completed socket write, or disk validation does not.
-No motion is started on successful configuration.
+The commands print the actual bundle and attempt paths. Each apply creates a
+unique append-only attempt journal before possible send. It uses one connection,
+one caller key, and a default 30-second overall deadline, configurable from 1 to
+55 seconds. Only a matching non-null `configuration_result` with nonzero epoch
+proves completion. An admission reply, including a revision, remains pending.
+The API's result means durable device RESULT, matching authenticated STATE, and
+successful active publication. Successful configuration never starts motion.
 
-The endpoint retains the caller-key → captured binding/native transaction/hash
-mapping before the first awaited send. After a timeout retry exactly the same
-`configure(..., transaction=...)`; it retains the same native transaction even
-when the earlier COMMIT drain was ambiguous. Poll status first. A terminal NACK
-remains terminal for that transaction; a deliberate new attempt uses a new caller
-key. Changed bytes/hash under the same key conflict. Replacement makes old tickets
-stale even if robot/boot/session wire IDs repeat. Tickets are connection-scoped,
-non-evicting and limited to16 per client; disconnect loses the client ticket handle,
-not knowledge or durability guarantees in the device. A fresh client must inspect
-current discovery and deliberately reconcile configuration; do not claim an old
-transaction was rolled back simply because the client disappeared.
+After a service timeout on the open connection, apply polls status before at
+most one identical same-key retry. A terminal refusal is not retried. Closure,
+transport timeout, cancellation, exhausted deadline, generic service failure,
+or final journal failure after possible send produces `unknown`. Exit 0 means
+activated, 2 means rejected or stale, 3 means unknown, and 1 means invalid input.
+Rejected or stale tickets do not prove that an earlier device state rolled back.
+An interrupted journal ending in submitted or pending also has unknown outcome.
+
+Reconcile opens a fresh connection and reads discovery only. It reports whether
+the currently confirmed active revision matches the saved candidate and records
+the current identity in its output. It does not modify the attempt, query the old
+connection-scoped ticket, infer rollback, or retry. A deliberate later apply
+creates a new attempt and caller key. API tickets remain non-evicting, limited to
+16 per connection, and bound to the captured robot connection even if wire IDs
+repeat after replacement.
 
 ## Reads, subscriptions and limits
 

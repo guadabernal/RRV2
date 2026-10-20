@@ -42,10 +42,25 @@ The compiled manifest is independent of the request:
   65,536 bytes and PSRAM policy envelope is 1,048,576 bytes on CAM, zero on Plus.
 - `pin_map_revision`: `pins-v1-XXXXXXXX`, FNV-1a over four-byte little-endian
   configured motor/encoder/I2C/ToF and active IMU/camera pin words, in the order
-  listed in `service.cpp`. Pin overrides therefore change the manifest.
+  listed in `build_facts.cpp`. Pin overrides therefore change the manifest.
 - `flash_layout_revision`: `layout-v1-XXXXXXXX`, the same hash over address/size
   pairs for actual `nvs,otadata,app0,app1,spiffs,coredump` partitions in that order.
   An absent partition uses `0xffffffff` for each word.
+
+`build_facts.cpp` supplies both the runtime `Build` and the retained 996-byte
+`rrv2_build_descriptor` symbol. Production linking retains the symbol with
+`-u,rrv2_build_descriptor`. The exporter requires its allocated, loadable
+`.flash.rodata` section. The pinned linker marks that section writable in ELF
+metadata even though the descriptor is a constant in mapped flash.
+`scripts/config_build.py` generates image settings and the SHA-256 of the actual
+`partitions.bin` before compiling the descriptor. Its dependency causes a changed
+partition binary to rebuild the descriptor and relink the app.
+
+The offline [provisioning CLI](../../docs/control/persistent-client-api.md#canonical-configuration-provisioning)
+regenerates the exact firmware image with pinned esptool 4.11.0 before export.
+Configured flash and compiled PSRAM support do not replace SDK capacity checks.
+The descriptor contains public facts only. ELF and image hashes remain external
+because embedding either would create a hash cycle.
 
 Storage images, history, parser workspace and readback buffers are fixed static
 storage, with no BEGIN allocation or allocator overhead. Static assertions bound

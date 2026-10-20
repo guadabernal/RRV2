@@ -20,3 +20,16 @@ calibration, actual radio performance or thermal safety.
 Migration-document checks, synthetic selector/oracle tests and repeated distribution
 reinstallation have been removed. Real recovery, timing, invalid input and safety
 regressions remain. CI runs this suite once; there is no separate orchestration gate.
+
+Provisioning tests use synthetic declarations and loopback peers. The optional
+actual-build suite compiles all twelve environments and checks eight production
+exports, partition relinking, pin overrides, v2 opt-in, and mismatched artifacts:
+
+```sh
+RRV2_PIO_CORE="$PLATFORMIO_CORE_DIR" PYTHONPATH=host python -m pytest -q -p no:cacheprovider \
+  --basetemp=data/provision-build-tests host/tests/contracts/test_provision_build.py
+```
+
+The build suite uses an isolated build directory below the supplied test
+directory and never flashes firmware. Without `RRV2_PIO_CORE`, its actual-build
+case is explicitly skipped; native fake Build-parity cases still run.
