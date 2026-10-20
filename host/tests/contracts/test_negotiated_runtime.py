@@ -12,7 +12,9 @@ from rrv2.runtime.session import Session
 from rrv2.runtime.paths import DEMO_TOKEN
 from rrv2.config import Profile,ExploreConfig
 from rrv2.protocol.negotiation import PolicyOptions
-from rrv2.protocol.types import Error,Code
+from rrv2.protocol.types import Error,Code,Ok,Revision
+from rrv2.protocol.features import Disposition,SampleStamp
+from rrv2.protocol import feature_wire
 import fleet_protocol as wire
 P=Peer();V=Peer(version=2)
 
@@ -126,4 +128,42 @@ def test_stalled_upgrade_write_never_releases_barrier(tmp_path):
                 lambda:server.transport.negotiated_identity(s),until,started=started)
         finally:
             writer.gate.set();reader.feed_eof();await task;await server.close()
+    asyncio.run(run())
+
+def test_policy_preparation_preserves_exact_ingress_receipt(tmp_path):
+    async def run():
+        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path,protocol_options=PolicyOptions('prefer_v2',1))
+        reader,writer,task=await connect(server)
+        release=asyncio.Event()
+        try:
+            s=await finish_upgrade(server,reader,writer,features=1)
+            seen=[]; receipts=[]
+            async def receive(_session,event):
+                seen.append(event)
+                return Ok(None)
+            server._receive_feature=receive
+            original=server.transport._policy_step
+            async def observed_policy_step(session,callback,*args,receipt=None):
+                if receipt is not None and args[0].version==2:
+                    receipts.append(receipt[1])
+                return await original(session,callback,*args,receipt=receipt)
+            server.transport._policy_step=observed_policy_step
+            async def hold(_context):
+                await release.wait()
+                return Disposition('active',(),False)
+            holder=asyncio.create_task(server.transport._policy_step(s,hold))
+            await until(lambda:server.transport._slots.get(id(s)) is not None and
+                        server.transport._slots[id(s)].preparing is holder)
+            payload=feature_wire.encode_measurement(2,bytes(20),SampleStamp(1,100,Revision(0,0,bytes(32))))
+            reader.feed_data(V.frame(2,8,payload).encode())
+            await until(lambda:len(receipts)==1)
+            await asyncio.sleep(.01)
+            released_at=time.monotonic_ns()
+            release.set()
+            await holder
+            await until(lambda:len(seen)==1)
+            assert seen[0].stamp.received_ns==receipts[0]
+            assert seen[0].stamp.received_ns<released_at
+        finally:
+            release.set();reader.feed_eof();await task;await server.close()
     asyncio.run(run())

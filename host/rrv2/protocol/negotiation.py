@@ -213,7 +213,7 @@ class NegotiatedPolicy(SessionPolicy):
             if frame.kind == 6:
                 require(len(frame.payload) <= 1024); frame.payload.decode('utf-8')
                 return self._result()  # no credential-bearing arbitrary text publication
-            event = feature_wire.decode_event(frame, self.identity, context.now_us * 1000)
+            event = feature_wire.decode_event(frame, self.identity, context.received_ns)
             require(self.selected.supported & feature_bit(event) == feature_bit(event))
             if type(event) is Sample:
                 stamp = event.stamp

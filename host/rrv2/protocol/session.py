@@ -32,11 +32,14 @@ class ProtocolContext:
     connect_timeout_ms: int
     config: ConfigSnapshot | None
     capabilities: int
+    received_ns: int | None = None
 
     def __post_init__(self):
         require(type(self.identity) in (Identity, LegacyIdentity))
         require(type(self.authenticated) is bool and type(self.stopped) is bool)
         uint(self.now_us, 64); uint(self.connect_timeout_ms, 32); uint(self.capabilities, 32)
+        if self.received_ns is not None:
+            uint(self.received_ns, 64)
         from rrv2.config.snapshot import check_snapshot
         check_snapshot(self.config, self.identity.robot_id)
 

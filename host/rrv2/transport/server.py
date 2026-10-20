@@ -238,7 +238,7 @@ class ConnectionServer:
                     binding = self._policies[id(s)]
                     if getattr(s, '_transport_retiring', False) or not self.current(s, binding[1]):
                         raise ConnectionError('stale policy operation')
-                    context = self._context(s)
+                    context = self._context(s, received_ns=receipt[1] if receipt is not None else None)
                     result = await self._policy_call(callback, context, *args)
                     if type(result) is not Disposition:
                         raise wire.WireError('invalid protocol disposition')
@@ -440,12 +440,12 @@ class ConnectionServer:
         except Exception:
             raise wire.WireError('protocol policy failed') from None
 
-    def _context(self, s, identity=None):
+    def _context(self, s, identity=None, *, received_ns=None):
         stopped, config = self.hooks.context(s) if self.hooks.context else (False, None)
         return protocol.ProtocolContext(identity or self._policies[id(s)][1], True, stopped,
                                         time.monotonic_ns() // 1000,
                                         config.resolved['policy']['network']['connect_timeout_ms'] if config else 5000,
-                                        config, s.capabilities)
+                                        config, s.capabilities, received_ns)
 
     async def read_frame(self, reader, policy, timeout=HELLO_SECONDS, on_timeout=None):
         async def read():

@@ -16,8 +16,8 @@ from rrv2.protocol.features import MotionRequest, RequestMeta, SampleStamp
 from rrv2.protocol import feature_wire
 
 P=Peer();V=Peer(version=2)
-def context(identity=P.identity,now=1000,stopped=False,caps=UPGRADE_CAPABILITY|3):
-    return ProtocolContext(identity,True,stopped,now,5000,None,caps)
+def context(identity=P.identity,now=1000,stopped=False,caps=UPGRADE_CAPABILITY|3,received_ns=None):
+    return ProtocolContext(identity,True,stopped,now,5000,None,caps,received_ns)
 def seal(f):
     span=credential_field(f)
     return Ok(replace(f,payload=f.payload if span is None else f.payload[:span.start]+b'0'*32+f.payload[span.stop:]))
@@ -111,8 +111,8 @@ def test_capability_gate_and_outgoing_sequence_owner():
 
 def test_measurement_stream_replay_and_host_receipt_time():
     p=upgrade(policy());payload=feature_wire.encode_measurement(2,bytes(20),SampleStamp(1,100,Revision(0,0,bytes(32))))
-    d=p.received(context(identity=V.identity,now=2000),V.frame(2,7,payload))
-    assert d.actions[0].event.stamp.received_ns==2_000_000
+    d=p.received(context(identity=V.identity,now=2000,received_ns=2_000_001),V.frame(2,7,payload))
+    assert d.actions[0].event.stamp.received_ns==2_000_001
     assert d.actions[0].event.stamp.acquired_us==100
     assert p.received(context(identity=V.identity,now=2001),V.frame(2,8,payload)).mode=='closed'
 
