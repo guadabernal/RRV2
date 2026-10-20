@@ -213,7 +213,7 @@ def test_jsonl_import_same_source_is_idempotent(tmp_path):
         rows = list(reader.events())
     assert len(rows) == 2
     assert rows[0][1]['observation']['id']['legacy_source'] == identity
-    assert store.db.execute('SELECT count FROM deliveries').fetchone()[0] == 2
+    assert store.db.execute('SELECT count FROM deliveries').fetchone()[0] == 1
     store.close()
 
 

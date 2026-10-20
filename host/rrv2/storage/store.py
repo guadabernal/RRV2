@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import struct
 import time
+import uuid
 import zlib
 
 from rrv2.mapping.values import Observation, STATE_BYTES
@@ -68,6 +69,15 @@ class DurableStore:
                 key BLOB PRIMARY KEY, count INTEGER NOT NULL, first BLOB NOT NULL, last BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS conflicts (
                 key BLOB PRIMARY KEY, count INTEGER NOT NULL, digest BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS capture_identity (
+                id INTEGER PRIMARY KEY CHECK(id=1), source TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS import_receipts (
+                source TEXT NOT NULL, key BLOB NOT NULL, digest BLOB NOT NULL,
+                event INTEGER NOT NULL REFERENCES events(ordinal), PRIMARY KEY(source,key));
+            CREATE TABLE IF NOT EXISTS source_evidence (
+                source TEXT NOT NULL, key BLOB NOT NULL, count INTEGER NOT NULL,
+                first BLOB NOT NULL, last BLOB NOT NULL, conflicts INTEGER NOT NULL,
+                conflict_digest BLOB, PRIMARY KEY(key,source));
             CREATE TABLE IF NOT EXISTS checkpoints (
                 ordinal INTEGER PRIMARY KEY REFERENCES events(ordinal),
                 robot TEXT NOT NULL, watermark INTEGER NOT NULL);
@@ -80,10 +90,21 @@ class DurableStore:
                 admission_loss INTEGER NOT NULL, writer_loss INTEGER NOT NULL);
             INSERT OR IGNORE INTO capture_status VALUES (1,'open',0,0);
             UPDATE capture_status SET state='open' WHERE id=1;
-            PRAGMA user_version=1;
+            PRAGMA user_version=2;
         """)
-        self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         self.db.execute(f"PRAGMA max_page_count={max(1, (quota - RESERVE) // 4096)}")
+        identity = self.db.execute("SELECT source FROM capture_identity").fetchone()
+        self.source = identity[0] if identity else uuid.uuid4().hex
+        if identity is None:
+            with self.db:
+                self.db.execute("INSERT INTO capture_identity VALUES (1,?)", (self.source,))
+                self.db.execute(
+                    "INSERT INTO source_evidence SELECT ?,d.key,d.count,d.first,d.last,"
+                    "coalesce(c.count,0),c.digest FROM deliveries d LEFT JOIN conflicts c ON c.key=d.key",
+                    (self.source,))
+                if usage(self.directory) > self.quota:
+                    raise OverflowError("capture quota")
+        self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def boundary(self, name):
         if self.fault == name:
@@ -127,8 +148,17 @@ class DurableStore:
             self.boundary("rename")
         return digest, name, len(file)
 
-    def commit(self, value):
+    def commit(self, value, *, receipt=None, delivery_source=None):
         kind = value["kind"]
+        if receipt is not None:
+            previous = self.db.execute(
+                "SELECT digest,event FROM import_receipts WHERE source=? AND key=?",
+                receipt[:2]).fetchone()
+            if previous:
+                return dict(status="ok" if previous[0] == receipt[2] else "conflict",
+                            ordinal=previous[1], inserted=False)
+        else:
+            delivery_source = self.source
         if kind == "status":
             lost, failed = value["admission_loss"], value["writer_loss"]
             previous = self.db.execute(
@@ -165,13 +195,23 @@ class DurableStore:
             previous = self.db.execute("SELECT ordinal,digest FROM events WHERE key=?", (key,)).fetchone()
             if previous:
                 if previous[1] != digest:
-                    self.db.execute("INSERT INTO conflicts VALUES (?,1,?) ON CONFLICT(key) "
-                                    "DO UPDATE SET count=min(count+1,9223372036854775807),digest=excluded.digest",
-                                    (key, digest))
-                    self.db.commit()
+                    if receipt is None:
+                        with self.db:
+                            self.db.execute("INSERT INTO conflicts VALUES (?,1,?) ON CONFLICT(key) "
+                                            "DO UPDATE SET count=min(count+1,9223372036854775807),digest=excluded.digest",
+                                            (key, digest))
+                            self.db.execute(
+                                "INSERT INTO source_evidence VALUES (?,?,0,?,?,1,?) ON CONFLICT(source,key) "
+                                "DO UPDATE SET conflicts=min(conflicts+1,9223372036854775807),"
+                                "conflict_digest=excluded.conflict_digest",
+                                (self.source, key, encode(None), encode(None), digest))
                     return dict(status="conflict", ordinal=previous[0], inserted=False)
-                self._delivery(key, value["delivery"])
-                self.db.commit()
+                with self.db:
+                    if delivery_source is not None:
+                        self._delivery(key, value["delivery"], delivery_source)
+                    self._receipt(receipt, previous[0])
+                    self.boundary("index")
+                self.boundary("commit")
                 self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 return dict(status="ok", ordinal=previous[0], inserted=False)
         elif kind == "checkpoint" or "import_key" in value:
@@ -187,6 +227,9 @@ class DurableStore:
                 digest = hashlib.sha256(encode(content, STATE_BYTES, 32768)).digest()
             previous = self.db.execute("SELECT ordinal,digest FROM events WHERE key=?", (key,)).fetchone()
             if previous:
+                if previous[1] == digest:
+                    with self.db:
+                        self._receipt(receipt, previous[0])
                 return dict(status="ok" if previous[1] == digest else "conflict",
                             ordinal=previous[0], inserted=False)
         raw = encode(value, STATE_BYTES, 32768)
@@ -201,8 +244,9 @@ class DurableStore:
                                     "VALUES (?,?,?,?,?,?,?,?)",
                                     (kind, key, digest, segment, acquired, stream, sequence, chunk_hash))
             ordinal = cursor.lastrowid
-            if kind == "observation":
-                self._delivery(key, value["delivery"])
+            if kind == "observation" and delivery_source is not None:
+                self._delivery(key, value["delivery"], delivery_source)
+            self._receipt(receipt, ordinal)
             self.boundary("index")
             if kind == "checkpoint":
                 self.db.execute("INSERT INTO checkpoints VALUES (?,?,?)",
@@ -225,11 +269,53 @@ class DurableStore:
         self.boundary("receipt")
         return dict(status="ok", ordinal=ordinal, inserted=True)
 
-    def _delivery(self, key, delivery):
+    def _receipt(self, receipt, ordinal):
+        if receipt is not None:
+            self.db.execute("INSERT INTO import_receipts VALUES (?,?,?,?)", (*receipt, ordinal))
+
+    def _delivery(self, key, delivery, source):
         raw = encode(delivery)
+        self.db.execute(
+            "INSERT INTO source_evidence VALUES (?,?,1,?,?,0,NULL) ON CONFLICT(source,key) "
+            "DO UPDATE SET count=min(count+1,9223372036854775807),"
+            "first=CASE WHEN count=0 THEN excluded.first ELSE first END,last=excluded.last",
+            (source, key, raw, raw))
         self.db.execute("INSERT INTO deliveries VALUES (?,1,?,?) ON CONFLICT(key) "
                         "DO UPDATE SET count=min(count+1,9223372036854775807),last=excluded.last",
                         (key, raw, raw))
+
+    def import_evidence(self, value):
+        from .evidence import validate
+        source, key, digest, count, first, last, conflicts, conflict_digest = validate(value)
+        observed = self.db.execute("SELECT digest FROM events WHERE key=?", (key,)).fetchone()
+        if observed is None or observed[0] != digest:
+            raise ValueError("evidence observation mismatch")
+        previous = self.db.execute(
+            "SELECT count,first,last,conflicts,conflict_digest FROM source_evidence WHERE source=? AND key=?",
+            (source, key)).fetchone()
+        if previous is not None:
+            if previous != (count, first, last, conflicts, conflict_digest):
+                raise ValueError("conflicting source evidence")
+            return
+        with self.db:
+            self.db.execute(
+                "INSERT INTO source_evidence VALUES (?,?,?,?,?,?,?)",
+                (source, key, count, first, last, conflicts, conflict_digest))
+            if count:
+                self.db.execute(
+                    "INSERT INTO deliveries VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET "
+                    "count=min(count+excluded.count,9223372036854775807),last=excluded.last",
+                    (key, count, first, last))
+            if conflicts:
+                self.db.execute(
+                    "INSERT INTO conflicts VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET "
+                    "count=min(count+excluded.count,9223372036854775807),digest=excluded.digest",
+                    (key, conflicts, conflict_digest))
+            self.boundary("index")
+            if usage(self.directory) > self.quota:
+                raise OverflowError("capture quota")
+        self.boundary("commit")
+        self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def close(self):
         self.db.close()

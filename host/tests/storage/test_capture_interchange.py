@@ -173,10 +173,10 @@ def test_import_failure_retains_durable_prefix(tmp_path, damage):
                     ('{' if damage == 'malformed' else '{"event":"note","data":"second"}\n'))
     store = DurableStore(tmp_path / 'destination')
     original = store.commit
-    def commit(value):
+    def commit(value, **kwargs):
         if damage == 'disk' and value.get('record', {}).get('data') == 'second':
             store.fault = 'disk_full'
-        return original(value)
+        return original(value, **kwargs)
     store.commit = commit
     with pytest.raises(ValueError) as failed:
         import_jsonl(store, path)
@@ -241,8 +241,8 @@ def test_import_reports_unavailable_final_status(tmp_path):
     path.write_text('{"event":"note","data":"retained"}\n')
     store = DurableStore(tmp_path / 'destination')
     original = store.commit
-    store.commit = lambda value: (dict(status='full', ordinal=0, inserted=False)
-                                  if value['kind'] == 'status' else original(value))
+    store.commit = lambda value, **kwargs: (dict(status='full', ordinal=0, inserted=False)
+                                  if value['kind'] == 'status' else original(value, **kwargs))
     with pytest.raises(ValueError) as failed:
         import_jsonl(store, path)
     assert failed.value.committed == 1 and failed.value.status == 'full'

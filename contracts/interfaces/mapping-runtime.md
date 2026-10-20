@@ -136,14 +136,44 @@ algorithm/NumPy environment; no cross-platform numerical guarantee is claimed.
 ## Offline interchange
 
 `HistoryReader.export_jsonl(path)` exclusively creates a new file. Version
-`rrv2-capture-1` has a header with `format`, a 32-character `source` scope and
-decimal-string source `watermark`. Each data row contains decimal-string
+`rrv2-capture-2` has a header with `format`, a persisted 32-character capture
+`source` scope and decimal-string source `watermark`. Each event row contains decimal-string
 `ordinal` and `value_hex`, the hexadecimal bounded local value encoding from
 `rrv2.storage.codec`. The encoding preserves bytes, tuples, uint64 values and
 observation/delivery provenance without JSON numeric conversion. The footer has
 `end`, data-row `count`, `sha256` over the exact header/data lines including
 newlines, original `completeness`, and bounded reader `losses` plus `loss_count`.
-Missing/corrupt chunks are omitted with explicit footer loss.
+Missing/corrupt chunks are omitted with explicit footer loss. Repeated exports
+and filesystem copies of one capture preserve its source identity.
+
+Each observation row is followed by source-ordered `evidence_hex` rows. Their
+bounded binary values contain `source`, physical `key`, observation `digest`,
+delivery `count`, original `first` and `last` Delivery values, `conflicts`, and
+the last retained `conflict_digest`. A conflict-only source has zero deliveries
+and absent endpoints. Export preserves each origin through subsequent imports
+and exports. It does not reconstruct discarded intermediate deliveries or
+conflict payloads. Counts saturate at `2**63 - 1`.
+
+The writer stores one aggregate per capture source and observation key.
+Actual runtime arrivals update the local source and combined counters.
+Offline event receipts commit with their event rows. A source aggregate acts as
+its own receipt and commits with the corresponding combined counters.
+An imported observation is not an arrival. An exact retry changes no counters,
+including after a process crash. Changed aggregates for an already known source
+and physical key reject without changing the retained evidence. Count growth
+alone cannot prove ancestry when filesystem copies may continue independently.
+Thus incremental export after redelivery of an already imported observation
+can conflict. New observations from the same source remain importable.
+
+Distinct capture sources retain distinct evidence. Overlap between independently
+assigned capture sources cannot be inferred from physical observation identity.
+Combined counters sum recorded capture deliveries, not a proven count of unique
+network transmissions. Across sources, combined first/last fields and the
+combined last conflict digest follow destination admission order. Source
+aggregates preserve the original endpoints and retained conflict digests.
+Existing databases receive a persisted source and seed their retained aggregates
+when opened by `DurableStore`; upgrade before read-only export or copying.
+Pre-upgrade copies lack a shared persistent capture identity.
 
 `import_jsonl(store, path)` retains native and legacy domain observations and
 replays them normally. A checkpoint becomes `source_checkpoint` archival
@@ -164,8 +194,10 @@ If that status also fails, the exception includes the failed status operation.
 Missing headers/footers, malformed rows and checksum mismatch cannot complete
 an import. Incomplete/open source status remains incomplete at the destination.
 
-Repeating a versioned file import uses its embedded source scope. The supported
-legacy `rx` and event JSONL format remains accepted; give
+Repeating a versioned file import uses its embedded source scope. Version 2
+rejects source reassignment. Version 1 imports retain the one recorded delivery
+per observation; that format omitted aggregate delivery and conflict history.
+The supported legacy `rx` and event JSONL format remains accepted; give
 `source=<stable UUID hex>` for idempotent legacy retries. Omitting that argument
 for legacy input creates a distinct source. Legacy ordinals are shared among
 streams and imply no native acquisition gaps.

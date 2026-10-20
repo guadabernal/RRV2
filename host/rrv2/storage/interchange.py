@@ -8,7 +8,8 @@ import uuid
 from rrv2.mapping.values import Delivery, Observation, ObservationId, STATE_BYTES
 from .codec import encode, decode
 
-FORMAT = "rrv2-capture-1"
+FORMAT = "rrv2-capture-2"
+LEGACY_FORMAT = "rrv2-capture-1"
 ROW_BYTES = 2 * STATE_BYTES + 1024
 
 
@@ -25,7 +26,8 @@ def export_jsonl(history, destination):
         return (json.dumps(value, allow_nan=False, separators=(",", ":")) + "\n").encode()
     digest = hashlib.sha256()
     with Path(destination).open("xb") as output:
-        header = line(dict(format=FORMAT, source=uuid.uuid4().hex,
+        source = history.db.execute("SELECT source FROM capture_identity").fetchone()[0]
+        header = line(dict(format=FORMAT, source=source,
                            watermark=str(history.watermark)))
         output.write(header)
         digest.update(header)
@@ -36,6 +38,19 @@ def export_jsonl(history, destination):
             output.write(row)
             digest.update(row)
             count += 1
+            if value["kind"] == "observation":
+                observation = Observation.read(value["observation"])
+                evidence = history.db.execute(
+                    "SELECT source,count,first,last,conflicts,conflict_digest "
+                    "FROM source_evidence WHERE key=? ORDER BY source", (observation.id.key,))
+                for origin, deliveries, first, last, conflicts, conflict_digest in evidence:
+                    raw = encode(dict(source=origin, key=observation.id.key, digest=observation.content_hash,
+                                      count=deliveries, first=decode(first), last=decode(last),
+                                      conflicts=conflicts, conflict_digest=conflict_digest))
+                    row = line(dict(evidence_hex=raw.hex()))
+                    output.write(row)
+                    digest.update(row)
+                    count += 1
         output.write(line(dict(end=FORMAT, count=count, sha256=digest.hexdigest(),
                                completeness=history.completeness,
                                loss_count=history.loss_count, losses=history.losses)))
@@ -75,15 +90,17 @@ def import_jsonl(store, path, *, source=None):
     if type(source) is not str or len(source) != 32:
         raise ValueError("invalid import source")
     line_number = committed = inserted = count = previous = 0
-    header = footer = None
+    header = footer = pending_key = None
+    delivery_seen = False
+    previous_origin = ""
     digest = hashlib.sha256()
     prior = store.db.execute(
         "SELECT state,admission_loss,writer_loss FROM capture_status WHERE id=1").fetchone()
     occupied = bool(store.db.execute("SELECT 1 FROM events LIMIT 1").fetchone())
 
-    def commit(value):
+    def commit(value, **kwargs):
         nonlocal committed, inserted
-        result = store.commit(value)
+        result = store.commit(value, **kwargs)
         if result["status"] != "ok":
             raise ImportFailure(source, line_number, committed, inserted, result["status"])
         if value["kind"] != "status":
@@ -106,9 +123,12 @@ def import_jsonl(store, path, *, source=None):
                 if type(row) is not dict:
                     raise ValueError("invalid JSONL row")
                 if line_number == 1 and "format" in row and "event" not in row:
-                    if row["format"] != FORMAT or type(row.get("source")) is not str or len(row["source"]) != 32:
+                    if (row["format"] not in (FORMAT, LEGACY_FORMAT)
+                            or type(row.get("source")) is not str or len(row["source"]) != 32):
                         raise ValueError("invalid interchange header")
                     header = row
+                    if chosen is not None and row["format"] == FORMAT and chosen != row["source"]:
+                        raise ValueError("capture source cannot be reassigned")
                     source = chosen or row["source"]
                     watermark = int(row["watermark"])
                     if not 0 <= watermark < 2**63:
@@ -116,14 +136,19 @@ def import_jsonl(store, path, *, source=None):
                     digest.update(raw)
                     continue
                 if header is None:
-                    if "value_hex" in row or "end" in row or "watermark" in row and "source" in row:
+                    if ("value_hex" in row or "evidence_hex" in row or "end" in row
+                            or "watermark" in row and "source" in row):
                         raise ValueError("missing interchange header")
-                    commit(_legacy(row, source, line_number))
+                    commit(_legacy(row, source, line_number),
+                           receipt=(source, encode(("event", line_number)), hashlib.sha256(raw).digest()),
+                           delivery_source=source)
                     continue
                 if footer is not None:
                     raise ValueError("data after interchange footer")
                 if "end" in row:
-                    if (row["end"] != FORMAT or row.get("count") != count
+                    if pending_key is not None and not delivery_seen:
+                        raise ValueError("missing delivery evidence")
+                    if (row["end"] != header["format"] or row.get("count") != count
                             or row.get("sha256") != digest.hexdigest()):
                         raise ValueError("invalid interchange footer")
                     _status(row.get("completeness"))
@@ -132,14 +157,37 @@ def import_jsonl(store, path, *, source=None):
                         raise ValueError("invalid interchange loss")
                     footer = row
                     continue
+                if "evidence_hex" in row:
+                    if header["format"] != FORMAT:
+                        raise ValueError("unsupported source evidence")
+                    from .evidence import validate
+                    evidence = decode(bytes.fromhex(row["evidence_hex"]))
+                    origin, key, _, deliveries, *_ = validate(evidence)
+                    if key != pending_key or origin <= previous_origin:
+                        raise ValueError("invalid evidence order")
+                    store.import_evidence(evidence)
+                    delivery_seen |= deliveries > 0
+                    previous_origin = origin
+                    committed += 1
+                    count += 1
+                    digest.update(raw)
+                    continue
+                if pending_key is not None and not delivery_seen:
+                    raise ValueError("missing delivery evidence")
+                pending_key = None
+                delivery_seen = False
+                previous_origin = ""
                 ordinal = int(row["ordinal"])
                 if not previous < ordinal <= watermark:
                     raise ValueError("invalid source ordinal")
-                value = decode(bytes.fromhex(row["value_hex"]), STATE_BYTES, 32768)
+                encoded = bytes.fromhex(row["value_hex"])
+                value = decode(encoded, STATE_BYTES, 32768)
                 kind = value["kind"]
                 if kind == "observation":
-                    Observation.read(value["observation"])
+                    observation = Observation.read(value["observation"])
                     Delivery(**value["delivery"])
+                    if header["format"] == FORMAT:
+                        pending_key = observation.id.key
                 elif kind == "checkpoint":
                     if hashlib.sha256(value["state"]).digest() != value["checksum"]:
                         raise ValueError("checkpoint checksum")
@@ -148,7 +196,8 @@ def import_jsonl(store, path, *, source=None):
                     raise ValueError("unsupported interchange record")
                 if kind != "observation":
                     value["import_key"] = encode((source, ordinal))
-                commit(value)
+                commit(value, receipt=(source, encode(("event", ordinal)), hashlib.sha256(encoded).digest()),
+                       delivery_source=source if header["format"] == LEGACY_FORMAT else None)
                 count += 1
                 previous = ordinal
                 digest.update(raw)
@@ -161,7 +210,7 @@ def import_jsonl(store, path, *, source=None):
         if footer is not None:
             commit(dict(kind="source_status", source=source, watermark=watermark,
                         completeness=status, loss_count=footer["loss_count"], losses=footer["losses"],
-                        import_key=encode((source, "status"))))
+                        import_key=encode((source, "status", hashlib.sha256(encode(footer)).digest()))))
         commit(dict(kind="status", admission_loss=lost, writer_loss=failed))
         return source
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError,
