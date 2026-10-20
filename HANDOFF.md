@@ -28,8 +28,9 @@ existing Python 3.12.13 and package paths, not a complete environment provisione
 from `uv.lock`. The unavailable checks are not counted as passing.
 
 The API schema and lifecycle behavior are in
-[persistent-client-api.md](docs/control/persistent-client-api.md). This completes
-the sensor-publication prerequisite, not all of Q020 or the 19 deferred cards.
+[persistent-client-api.md](docs/control/persistent-client-api.md). Q020's
+sensor-publication prerequisite is complete. Reset, navigation and map-query
+operations and the 19 deferred cards remain open.
 No native implementation, production firmware build or physical qualification
 is claimed by this increment. Commits remain local.
 
