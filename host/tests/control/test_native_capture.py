@@ -64,6 +64,17 @@ struct SPIClass{explicit SPIClass(int){}void begin(int,int,int,int){}void setDat
         path = build / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
+    network_source = (ROOT / 'src/network/fleet_network.cpp').read_text()
+    network_source = network_source.replace('protocol::SessionPolicy policy({authenticate, seal});', r'''bool retireOnSeal=false;
+bool selectionSeal(const fleet_contract::Frame &frame,fleet_contract::Frame &out){
+ if(retireOnSeal&&(frame.kind==fleet::TOF||frame.kind==fleet::IMU)){
+  retireOnSeal=false;sensors::capture::retire();
+ }
+ return seal(frame,out);
+}
+protocol::SessionPolicy policy({authenticate, selectionSeal});''')
+    (build / 'network').mkdir()
+    (build / 'network/fleet_network.cpp').write_text(network_source)
     source = control.NATIVE_CONFIGURATION_CALLER.split('int main(int argc')[0]
     source = source.replace('SerialPort Serial;', 'SerialType Serial;\nstd::vector<std::string> events;TwoWire Wire,Wire1;void(*taskFn)(void*)=nullptr;bool parkedRead=false,parkedImu=false;uint32_t forcedRandom=0;')
     source = source.replace('uint32_t millis(){return nowMs;}\nvoid pinMode(int,int){}void digitalWrite(int,int){}int digitalRead(int){return 0;}\n', '')
@@ -121,7 +132,7 @@ extern void driverObservation();
     return binary,path,mode
 
 
-@pytest.mark.parametrize('scenario',['fresh','replacement','reset','reconnect','disconnected','preconfiguration','parked','parked_imu','pending_reset','active_config','selected_config','configuration','parked_reconnect','wrap','exhausted','legacy'])
+@pytest.mark.parametrize('scenario',['fresh','replacement','reset','reconnect','disconnected','preconfiguration','parked','parked_imu','pending_reset','selection_retirement','active_config','selected_config','configuration','parked_reconnect','wrap','exhausted','legacy'])
 def test_composed_capture(composed, scenario):
     if (composed[2]==0)!=(scenario=='legacy'):
         pytest.skip('The default mode exercises legacy delivery; opt-ins exercise v2.')

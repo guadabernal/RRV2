@@ -47,6 +47,21 @@ int main(int argc,char**argv){
  assert(sensors::snapshot(snapshot));assert(snapshot.sample_count==4);
  uint64_t ids[3]={},times[3]={};for(size_t i=0;i<snapshot.sample_count;++i){const auto&s=snapshot.samples[i];if(s.kind==sensors::SampleKind::tof){ids[s.sensor_id]=s.acquisition_id;times[s.sensor_id]=s.acquired_us;assert(s.ticket.serial);}}
  const size_t previous=measurements();const auto invalid=fleetDeliveryStats().invalid_metadata;
+ if(scenario=="selection_retirement"){
+  nowMs+=51;poll();assert(!outgoing.bytes());
+  const auto oldMeasurements=measurements();const auto oldSequence=txSeq;
+  const auto before=fleetDeliveryStats();
+  sensors::pollImu();sensors::acquire(profile);assert(outgoing.records()==4&&!outgoing.active_size);
+  retireOnSeal=true;flush();assert(!retireOnSeal);
+  assert(measurements()==oldMeasurements);
+  assert(!outgoing.bytes()&&!outgoing.records()&&!outgoing.active_size&&!outgoing.sent);
+  assert(txSeq==oldSequence&&fleetDeliveryStats().invalid_metadata==before.invalid_metadata+4);
+  assert(fleetDeliveryStats().capacity==before.capacity&&fleetDeliveryStats().coalesced==before.coalesced);
+  legacy(1,100);assert(sock>=0&&frames().back().kind==fleet::ACK);
+  app::refreshCapture();assert(sensors::capture::begin().serial);
+  nowMs+=30;driverObservation();fake::step();sensors::pollImu();sensors::acquire(profile);flush();
+  assert(measurements()==oldMeasurements+4);return 0;
+ }
  if(scenario=="pending_reset"){
   sensors::pollImu();sensors::acquire(profile);assert(outgoing.records()>=4);assert(!outgoing.active_size);
   protocol::ResetBarrier barrier;assert(control::beginReset(barrier).ok());flush();
