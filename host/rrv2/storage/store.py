@@ -397,13 +397,17 @@ class HistoryReader:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.db = sqlite3.connect(f"file:{self.directory / 'capture.sqlite'}?mode=ro", uri=True)
-        self.db.execute("BEGIN")
-        self.watermark = self.db.execute("SELECT coalesce(max(ordinal),0) FROM events").fetchone()[0]
-        self.losses = []
-        self.loss_count = 0
-        state, admitted, failed = self.db.execute(
-            "SELECT state,admission_loss,writer_loss FROM capture_status WHERE id=1").fetchone()
-        self.completeness = dict(state=state, admission_loss=admitted, writer_loss=failed)
+        try:
+            self.db.execute("BEGIN")
+            self.watermark = self.db.execute("SELECT coalesce(max(ordinal),0) FROM events").fetchone()[0]
+            self.losses = []
+            self.loss_count = 0
+            state, admitted, failed = self.db.execute(
+                "SELECT state,admission_loss,writer_loss FROM capture_status WHERE id=1").fetchone()
+            self.completeness = dict(state=state, admission_loss=admitted, writer_loss=failed)
+        except Exception:
+            self.db.close()
+            raise
 
     def _loss(self, ordinal, reason):
         self.loss_count += 1
@@ -411,14 +415,22 @@ class HistoryReader:
             self.losses.append((ordinal, reason))
 
     def _read(self, digest, name, size):
-        if size > STATE_BYTES + HEADER.size + 4096:
-            raise ValueError("oversize chunk")
+        if type(size) is not int or not HEADER.size <= size <= STATE_BYTES + HEADER.size + 4096:
+            raise ValueError("invalid chunk size")
+        if type(name) is not str:
+            raise ValueError("invalid chunk path")
         path = self.directory / name
         with path.open("rb") as stream:
             raw = stream.read(size + 1)
         if len(raw) != size or hashlib.sha256(raw).digest() != digest:
             raise ValueError("corrupt chunk file")
-        return decode(unchunk(raw), STATE_BYTES, 32768)
+        try:
+            value = decode(unchunk(raw), STATE_BYTES, 32768)
+        except zlib.error as error:
+            raise ValueError("corrupt compressed chunk") from error
+        if type(value) is not dict:
+            raise ValueError("invalid chunk value")
+        return value
 
     def events(self, *, after=0, through=None, canonical=False, robot=None):
         through = self.watermark if through is None else min(through, self.watermark)

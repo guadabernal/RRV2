@@ -14,7 +14,9 @@ from rrv2.storage.shared import read_revisions
 from rrv2.storage.store import HistoryReader
 from rrv2.workers import Worker
 from .fusion import Build, Eligibility, materialize
-from .shared_values import Alignment, Limits, PAGE_BYTES, SharedRevision, Source, Workspace
+from .graph import GraphRejected
+from .shared_values import (Alignment, Limits, PAGE_BYTES, SharedRevision, Source, Workspace,
+                            graph_plan)
 from .values import STATE_BYTES
 
 
@@ -29,16 +31,21 @@ class SharedWorker:
         self.revisions = OrderedDict()
         self.build = None
         self.eligibility = None
+        self.validation = deque()
+        self.eligibility_unavailable = False
 
     def __call__(self, raw):
         value = decode(raw, STATE_BYTES, 32768)
         try:
             kind = value["kind"]
             result = None
+            if self.eligibility is not None and self.eligibility.result is False:
+                rejected, self.eligibility = self.eligibility, None
+                rejected.close()
             if kind == "recover":
+                self.eligibility_unavailable = False
                 self.recovery_workspace = workspace_read(value["workspace"])
                 directory = self.recovery_workspace.directory
-                (Path(directory) / ".shared-build.sqlite").unlink(missing_ok=True)
                 self.recovery = deque()
                 self.recovery_serial = 0
                 if (Path(directory) / "capture.sqlite").exists():
@@ -58,17 +65,23 @@ class SharedWorker:
                 if self.eligibility is None and self.recovery:
                     self.eligibility = Eligibility(self.recovery_workspace, self.recovery.popleft())
                 if self.eligibility is None:
+                    if self.eligibility_unavailable:
+                        return encode(dict(status="failed"))
                     result = dict(revision=None, serial=self.recovery_serial)
                 else:
                     eligible = self.eligibility.advance()
                     if eligible is not None:
                         revision = self.eligibility.revision
-                        self.eligibility.close()
-                        self.eligibility = None
                         if eligible:
-                            self.revisions[revision.number] = revision
-                            result = dict(revision=asdict(revision), serial=self.recovery_serial)
+                            self.eligibility.close()
+                            self.eligibility = None
+                            if not self.eligibility_unavailable:
+                                self.revisions[revision.number] = revision
+                                result = dict(revision=asdict(revision), serial=self.recovery_serial)
+                        else:
+                            result = dict(rejected=revision.number)
             elif kind in ("discard", "abort"):
+                self.validation.clear()
                 if self.eligibility is not None:
                     self.eligibility.close()
                     self.eligibility = None
@@ -76,11 +89,32 @@ class SharedWorker:
                     self.build.close()
                     self.build = None
                 (Path(self.recovery_workspace.directory) / ".shared-build.sqlite").unlink(missing_ok=True)
+            elif kind == "validate":
+                self.eligibility_unavailable = False
+                if self.eligibility is not None:
+                    self.eligibility.close()
+                    self.eligibility = None
+                self.validation_workspace = workspace_read(value["workspace"])
+                self.revisions = OrderedDict((number, revision) for number, revision in self.revisions.items()
+                                             if number in value["retained"])
+                self.validation = deque(revision for revision in self.revisions.values() if revision.graph)
+            elif kind == "validate_advance":
+                if self.eligibility is None and self.validation:
+                    self.eligibility = Eligibility(self.validation_workspace, self.validation.popleft())
+                if self.eligibility is not None:
+                    eligible = self.eligibility.advance()
+                    if eligible is not None:
+                        if not eligible:
+                            return encode(dict(status="graph_rejected", reason="ineligible_publication"))
+                        self.eligibility.close()
+                        self.eligibility = None
+                    return encode(dict(status="ok", value=None, work_phase="eligibility"))
+                if self.eligibility_unavailable:
+                    return encode(dict(status="failed"))
+                result = True
             elif kind == "begin":
                 if self.build is not None:
                     self.build.close()
-                self.revisions = OrderedDict((number, revision) for number, revision in self.revisions.items()
-                                             if number in value["retained"])
                 self.build = Build(workspace_read(value["workspace"]), value["number"], self.limits,
                                    scratch_bytes=value["scratch_bytes"])
             elif kind == "advance":
@@ -111,7 +145,13 @@ class SharedWorker:
                 result_value(answer)
             else:
                 raise ValueError("invalid shared work")
-            return encode(dict(status="ok", value=result), STATE_BYTES, 32768)
+            return encode(dict(status="ok", value=result,
+                               work_phase=None if self.build is None else self.build.phase), STATE_BYTES, 32768)
+        except GraphRejected as error:
+            if self.build is not None:
+                self.build.close()
+                self.build = None
+            return encode(dict(status="graph_rejected", reason=str(error)))
         except OverflowError:
             if kind != "query" and self.build is not None:
                 self.build.close()
@@ -123,8 +163,15 @@ class SharedWorker:
                     self.build.close()
                     self.build = None
                 if self.eligibility is not None:
-                    self.eligibility.close()
-                    self.eligibility = None
+                    unavailable, self.eligibility = self.eligibility, None
+                    try:
+                        unavailable.close()
+                    except (ValueError, OSError, sqlite3.Error):
+                        if kind not in ("validate_advance", "recover_advance"):
+                            raise
+            if kind in ("validate_advance", "recover_advance"):
+                self.eligibility_unavailable = True
+                return encode(dict(status="ok", value=None, work_phase="eligibility"))
             return encode(dict(status="failed"))
 
 
@@ -154,6 +201,7 @@ class SharedMaps:
         self.build_started = 0.
         self.build_turns = 0
         self.error = None
+        self.work_phase = None
         self.publications = self.failures = 0
         self.task = None
         self.port = MapQueryPort(self.readiness,
@@ -165,6 +213,14 @@ class SharedMaps:
         if self.task is None and not self.closed:
             self.task = asyncio.create_task(self._run())
 
+    def _retract(self):
+        self.generation += 1
+        self.restore_allowed = False
+        self.published = self.previous = None
+        self.cache.clear()
+        self.cache_bytes = 0
+        self.queries.clear()
+
     def select(self, workspace):
         if self.closed:
             return Error(Code.CLOSED)
@@ -174,17 +230,45 @@ class SharedMaps:
         if workspace.name != self.workspace.name or workspace.directory != self.workspace.directory:
             return Error(Code.INVALID)
         old_watermarks = {s.name: s.watermark for s in self.workspace.sources}
+        if workspace.graph_plan != self.workspace.graph_plan:
+            self.generation += 1
         if (workspace.selection != self.workspace.selection
                 or any(s.watermark < old_watermarks.get(s.name, 0) for s in workspace.sources)):
-            self.generation += 1
-            self.restore_allowed = False
-            self.published = self.previous = None
-            self.cache.clear()
-            self.cache_bytes = 0
-            self.queries.clear()
+            self._retract()
         self.workspace = workspace
         self.dirty = True
         return Ok(None)
+
+    def graph_catalog(self):
+        if self.closed:
+            return Error(Code.CLOSED)
+        revision = self.published
+        if revision is None:
+            return Error(Code.NOT_READY)
+        if not revision.nodes:
+            return Error(Code.FULL)
+        return Ok(dict(source=revision.graph_source, generation=self.generation, nodes=revision.nodes))
+
+    def optimize(self, snapshot, pairs=()):
+        from .graph import Snapshot
+        if self.closed:
+            return Error(Code.CLOSED)
+        try:
+            if type(snapshot) is not Snapshot or type(pairs) is not tuple:
+                return Error(Code.INVALID)
+            revision = self.published
+            if (revision is None or snapshot.source != revision.graph_source
+                    or snapshot.generation != self.generation):
+                return Error(Code.STALE)
+            raw = graph_plan(snapshot, pairs, source_prefix=revision.sources)
+            if self.phase != "idle" or self.dirty:
+                return Error(Code.FULL)
+            workspace = replace(self.workspace, graph_plan=raw, graph_reason=None, sources=tuple(
+                replace(source, watermark=saved[2]) for source, saved
+                in zip(self.workspace.sources, revision.sources)))
+            return self.select(workspace)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return Error(Code.INVALID)
 
     def notice(self, source, watermark, *, retracted=False):
         if type(watermark) is not int or not 0 <= watermark < 2**64 or type(retracted) is not bool:
@@ -195,12 +279,7 @@ class SharedMaps:
         if watermark < found.watermark:
             return Error(Code.STALE)
         if retracted:
-            self.generation += 1
-            self.restore_allowed = False
-            self.published = self.previous = None
-            self.cache.clear()
-            self.cache_bytes = 0
-            self.queries.clear()
+            self._retract()
         if watermark == found.watermark and not retracted:
             return Ok(None)
         return self.select(replace(self.workspace, sources=tuple(
@@ -278,9 +357,6 @@ class SharedMaps:
             self.job = self.candidate = None
             self.pending_page = None
             self.queries.clear()
-            self.published = self.previous = None
-            self.cache.clear()
-            self.cache_bytes = 0
             self.phase, self.dirty = "recover", True
             self.failures += 1
             self.restarts.append(now)
@@ -301,7 +377,7 @@ class SharedMaps:
             self.pending_page = None
             self.phase, self.error = "aborting", "durability_failed"
             self.failures += 1
-        if self.phase in ("building", "staging", "recovering") and now - self.build_started > self.limits.build_timeout:
+        if self.phase in ("building", "staging", "recovering", "validating") and now - self.build_started > self.limits.build_timeout:
             self.worker.retire()
             self.worker.process.terminate()
             self.error = "build_timeout"
@@ -315,24 +391,26 @@ class SharedMaps:
             self.serial += 1
             self.dirty = False
             self.build_started = now
-            self.phase = "preparing"
+            self.phase = "validating"
+            self._submit("validate", workspace=asdict(self.workspace),
+                         retained=tuple(r.number for r in (self.published, self.previous) if r is not None))
+        elif self.phase in ("preparing", "recovered"):
             self._submit("discard")
         elif self.phase == "aborting":
             self._submit("abort")
         elif self.phase == "begin":
             self.phase = "building"
             self._submit("begin", workspace=asdict(self.workspace), number=self.serial,
-                         scratch_bytes=self.scratch_bytes,
-                         retained=tuple(r.number for r in (self.published, self.previous) if r is not None))
-        elif self.queries and (self.build_turns >= 4 or self.phase != "building"):
+                         scratch_bytes=self.scratch_bytes)
+        elif self.queries and (self.build_turns >= 4 or self.phase not in ("building", "validating")):
             cache_key = next(iter(self.queries))
             kind, request = cache_key
             q = request.query if kind == "cost" else request
             self._submit("query", number=q.revision, query_kind=kind, request=asdict(request),
                          cache_key=cache_key)
             self.build_turns = 0
-        elif self.phase == "building":
-            self._submit("advance")
+        elif self.phase in ("building", "validating"):
+            self._submit("advance" if self.phase == "building" else "validate_advance")
             self.build_turns += 1
 
     def _submit(self, kind, *, cache_key=None, **value):
@@ -344,12 +422,13 @@ class SharedMaps:
         kind, generation, cache_key = self.job
         self.job = None
         result = decode(raw, STATE_BYTES, 32768)
+        self.work_phase = result.get("work_phase")
         if generation != self.generation:
             if self.phase not in ("committing", "staging", "budget"):
                 self.phase, self.dirty = "idle", True
             return
         if result["status"] != "ok":
-            self.error = result["status"]
+            self.error = (result["reason"] if result["status"] == "graph_rejected" else result["status"])
             self.failures += 1
             if cache_key is not None:
                 self.queries.pop(cache_key, None)
@@ -357,6 +436,17 @@ class SharedMaps:
                 self._cache(cache_key, Error(code), 256)
             else:
                 self.phase = "idle"
+                if result["status"] == "graph_rejected":
+                    if result["reason"] == "graph_node_set_changed":
+                        self.workspace = replace(self.workspace, graph_plan=b"",
+                                                 graph_reason="graph_node_set_changed")
+                        self.dirty = True
+                    elif result["reason"] == "stale_graph_nodes":
+                        self._retract()
+                        self.dirty = False
+                    elif result["reason"] == "ineligible_publication":
+                        self._retract()
+                        self.dirty = True
             return
         if kind == "query":
             self.queries.pop(cache_key, None)
@@ -373,17 +463,47 @@ class SharedMaps:
             self.phase = "recovering"
         elif kind == "recover_advance":
             if result["value"] is not None:
-                self.phase = "idle"
+                if "rejected" in result["value"]:
+                    if any(r is not None and r.number == result["value"]["rejected"]
+                           for r in (self.published, self.previous)):
+                        allowed = self.restore_allowed
+                        self._retract()
+                        self.restore_allowed = allowed
+                    return
+                self.phase = "recovered"
                 self.serial = max(self.serial, result["value"]["serial"])
+                recovered = result["value"]["revision"]
+                if self.published is not None:
+                    if recovered is None or recovered["number"] != self.published.number:
+                        allowed = self.restore_allowed
+                        self._retract()
+                        self.restore_allowed = allowed
+                    else:
+                        self.previous = None
+                        for key in tuple(self.cache):
+                            q = key[1].query if key[0] == "cost" else key[1]
+                            if q.revision != self.published.number:
+                                _, size = self.cache.pop(key)
+                                self.cache_bytes -= size
                 if result["value"]["revision"] is not None:
                     revision = SharedRevision(**result["value"]["revision"])
                     if self.restore_allowed and revision.selection == self.workspace.selection:
-                        self._publish(revision)
+                        if self.published is None or revision.number != self.published.number:
+                            self._publish(revision)
                         self.dirty = any((s.name, s.capture, s.watermark) != saved[:3]
                                          for s, saved in zip(self.workspace.sources, revision.sources))
+                        if self.workspace.graph_plan:
+                            evidence = decode(revision.graph, 512 * 1024, 32768) if revision.graph else None
+                            self.dirty |= (evidence is None
+                                or evidence["plan"] != hashlib.sha256(self.workspace.graph_plan).digest())
         elif kind == "abort":
             self.phase = "idle"
+        elif kind == "validate_advance" and result["value"] is not None:
+            self.phase = "preparing"
         elif kind == "discard":
+            if self.phase == "recovered":
+                self.phase = "idle"
+                return
             self.phase = "budget"
             self.commit_started = time.monotonic()
             receipt = self.recorder.submit(dict(kind="shared_budget", directory=self.workspace.directory,

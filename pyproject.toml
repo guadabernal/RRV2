@@ -9,6 +9,9 @@ description = "RRV2 fleet host services and simulation"
 requires-python = ">=3.12,<3.13"
 dependencies = ["numpy>=1.24", "pyserial>=3.5", "jsonschema==4.26.0", "referencing>=0.37"]
 
+[project.optional-dependencies]
+graph = ["gtsam==4.3.0"]
+
 [project.scripts]
 rrv2-fleet = "rrv2.runtime.launcher:main"
 

@@ -173,6 +173,20 @@ wheels = [
 ]
 
 [[package]]
+name = "gtsam"
+version = "4.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pytest" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/35/c8/139a044606e650d289e52c09464c0f601e0a200de83051668dfb830b43d3/gtsam-4.3.0-cp312-cp312-macosx_10_15_universal2.whl", hash = "sha256:771a992142368fb5ff58c8684202c2f1d22abfa861b1c158572acbd5b51a8e05", size = 46961345, upload-time = "2026-09-19T01:05:21.776Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/72/1a36023b71f784ed673318783f10db5c568adb78eb4e74350c0b6ff6aff8/gtsam-4.3.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a23c4e604c4e1437c64bf5cc07cd8e8b9cd21d072914a514ba184730d1cae501", size = 33312798, upload-time = "2026-09-19T01:05:24.763Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/2e/2fee779af337321716cadd20dc81c878f6b7431a698faac4bc8984e92a3e/gtsam-4.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b8f227ae3ec96641d511e64fd2d26e2804f4ba94e67d0272fbdaad2b0dca5455", size = 34583489, upload-time = "2026-09-19T01:05:27.546Z" },
+]
+
+[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -543,6 +557,11 @@ dependencies = [
     { name = "referencing" },
 ]
 
+[package.optional-dependencies]
+graph = [
+    { name = "gtsam" },
+]
+
 [package.dev-dependencies]
 analysis = [
     { name = "matplotlib" },
@@ -558,11 +577,13 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "gtsam", marker = "extra == 'graph'", specifier = "==4.3.0" },
     { name = "jsonschema", specifier = "==4.26.0" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "pyserial", specifier = ">=3.5" },
     { name = "referencing", specifier = ">=0.37" },
 ]
+provides-extras = ["graph"]
 
 [package.metadata.requires-dev]
 analysis = [

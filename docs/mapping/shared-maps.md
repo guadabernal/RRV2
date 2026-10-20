@@ -1,5 +1,8 @@
 # Historical shared maps
 
+Optional [bounded pose graphs](pose-graphs.md) register exact submap evidence
+and publish corrected maps through this same owner.
+
 `FleetServer(..., shared_workspace=workspace)` binds one explicitly registered
 workspace to the authenticated API and navigation's `MapQueryPort`. Omitting it
 preserves the existing per-robot query binding. Registration is a server-side
@@ -54,12 +57,23 @@ results and fence in-flight publication. `select(workspace)` also fences changed
 selection, transforms, and decreasing watermarks.
 
 Membership streams in checked pages through the existing sole durable writer.
+Repeated page commits repair derived indexes from verified canonical bytes.
+Corrupt canonical files still fail the write. Revision commits authenticate
+every page, its order, and the total membership count before advancing the head.
+Exact revision retries verify durable support without moving a newer head backward.
 The writer commits all transforms, grid bytes, source watermarks, membership
 page references, capture completeness and loss counts, and diagnostics with one
 head transaction. The service publishes
 only after its durable receipt. `storage.shared.read_membership(directory,
 revision)` yields validated pages. Explicit workspace startup checks the newest
-two stored revisions. Before publishing either, it rechecks eight physical
+two stored revisions, including candidates with unavailable chunks. Each candidate
+must contain a typed shared revision whose workspace, number, and digest match
+the retained index. Malformed records are skipped within that same two-candidate
+limit. Graph records require a validated snapshot, matching successful result and
+complete poses, a 32-byte plan digest, and a bounded source prefix. The plan digest
+identifies the original request and may differ from the current requested plan.
+Explicit historical support prefixes remain valid after observations are appended.
+Before publishing either, it rechecks eight physical
 memberships per worker turn against the registered sources. Stored watermarks
 prove original contribution membership. Current selected watermarks bound
 same-key conflict checks, including records appended to another selected capture
@@ -67,6 +81,10 @@ after the stored watermark. Identical and unrelated additions preserve eligible
 historical revisions. Explicit older selection bounds exclude later event rows,
 but retained conflicts on included rows remain authoritative even when their
 arrival did not advance an observation watermark.
+Chunk reads reject invalid stored lengths before opening a file. Decompression
+and decoded-container failures make a page unavailable. Retained validation
+continues to later authenticated pages for contradictions, while strict recovery
+still requires complete membership.
 An invalid head cannot become a fallback. Recovery
 remains unavailable until an eligible complete revision is checked or rebuilt.
 It restores no live origin or motion permission.

@@ -1,4 +1,4 @@
-from dataclasses import asdict, astuple
+from dataclasses import asdict, astuple, replace
 import hashlib
 import math
 from pathlib import Path
@@ -10,8 +10,9 @@ import numpy as np
 
 from rrv2.storage.codec import decode, encode
 from rrv2.storage.store import HistoryReader
-from rrv2.storage.shared import read_membership
-from .shared_values import MAX_PAGES, PAGE_BYTES, PAGE_ROWS, SharedRevision, validate_membership
+from rrv2.storage.shared import read_membership_evidence
+from .shared_values import MAX_PAGES, PAGE_BYTES, PAGE_ROWS, SharedRevision, read_plan, validate_membership
+from .graph import (GRAPH_BYTES, Constraint, GTSAM, GraphRejected, Node, solve, wrap)
 from .submaps import Submaps
 from .values import Observation
 
@@ -25,50 +26,106 @@ class Eligibility:
     def __init__(self, workspace, revision):
         self.revision = revision
         self.readers = []
-        self.members = (row for page in read_membership(workspace.directory, revision) for row in page)
+        self.pages = read_membership_evidence(workspace.directory, revision)
+        self.members = iter(())
+        self.result = None
+        self.unavailable = self.missing_source = False
         try:
             for source, saved in zip(workspace.sources, revision.sources):
-                reader = HistoryReader(source.directory)
-                self.readers.append((reader, saved[2], min(reader.watermark, source.watermark)))
-                identity = reader.db.execute("SELECT source FROM capture_identity").fetchone()
-                if identity != (source.capture,) or min(reader.watermark, source.watermark) < saved[2]:
-                    raise ValueError("source identity or watermark unavailable")
+                reader = None
+                try:
+                    reader = HistoryReader(source.directory)
+                    identity = reader.db.execute("SELECT source FROM capture_identity").fetchone()
+                    if identity != (source.capture,) or min(reader.watermark, source.watermark) < saved[2]:
+                        raise ValueError("source identity or watermark unavailable")
+                except (ValueError, TypeError, KeyError, OSError, sqlite3.Error):
+                    self.unavailable = self.missing_source = True
+                    if reader is not None:
+                        try:
+                            reader.close()
+                        except (ValueError, OSError, sqlite3.Error):
+                            pass
+                else:
+                    self.readers.append((reader, saved[2], min(reader.watermark, source.watermark)))
         except Exception:
             self.close()
             raise
 
     def close(self):
-        self.members.close()
-        for reader, _, _ in self.readers:
-            reader.close()
-        self.readers.clear()
+        readers, self.readers = self.readers, []
+        self.members = iter(())
+        error = None
+        for resource in (self.pages, *(reader for reader, _, _ in readers)):
+            try:
+                resource.close()
+            except (ValueError, OSError, sqlite3.Error) as caught:
+                error = caught
+        if error is not None:
+            raise error
 
     def advance(self):
+        self.result = self._advance()
+        return self.result
+
+    def _advance(self):
         for _ in range(8):
             member = next(self.members, None)
             if member is None:
-                return True
-            digest = projection = None
-            outcome = None
+                page = next(self.pages, ())
+                if page is None:
+                    self.unavailable = True
+                elif page:
+                    self.members = iter(page)
+                else:
+                    if self.unavailable:
+                        raise ValueError("source evidence unavailable")
+                    return True
+                continue
+            digest = None
             found = False
+            conflict = False
+            missing = self.missing_source
+            rows = []
             for reader, contribution_watermark, conflict_watermark in self.readers:
-                row = reader.db.execute(
-                    "SELECT e.digest,c.hash,c.path,c.bytes,coalesce(f.count,0),e.ordinal "
-                    "FROM events e JOIN chunks c ON c.hash=e.chunk "
-                    "LEFT JOIN conflicts f ON f.key=e.key WHERE e.key=? AND e.ordinal<=?",
-                    (member[0], conflict_watermark)).fetchone()
+                try:
+                    row = reader.db.execute(
+                        "SELECT e.digest,c.hash,c.path,c.bytes,coalesce(f.count,0),e.ordinal "
+                        "FROM events e JOIN chunks c ON c.hash=e.chunk "
+                        "LEFT JOIN conflicts f ON f.key=e.key WHERE e.key=? AND e.ordinal<=?",
+                        (member[0], conflict_watermark)).fetchone()
+                except sqlite3.Error:
+                    self.unavailable = missing = True
+                    continue
                 if row is None:
                     continue
                 found |= row[5] <= contribution_watermark
-                value = reader._read(*row[1:4])
-                candidate = projection_hash(Observation.read(value["observation"]), value["geometry"])
-                if row[4] or digest is not None and digest != row[0]:
-                    outcome = "conflict"
-                elif projection is not None and projection != candidate and outcome != "conflict":
+                conflict |= bool(row[4]) or digest is not None and digest != row[0]
+                if conflict and member[2] != "conflict":
+                    return False
+                digest = row[0]
+                rows.append((reader, row))
+            if not found and not missing:
+                return False
+            if conflict:
+                continue
+            if digest is not None and digest != member[1] and member[2] not in ("conflict", "projection_conflict"):
+                return False
+            projection = None
+            outcome = None
+            unreadable = missing
+            for reader, row in rows:
+                try:
+                    value = reader._read(*row[1:4])
+                    candidate = projection_hash(Observation.read(value["observation"]), value["geometry"])
+                except (ValueError, TypeError, KeyError, OSError, sqlite3.Error):
+                    self.unavailable = unreadable = True
+                    continue
+                if projection is not None and projection != candidate:
                     outcome = "projection_conflict"
-                digest, projection = row[0], candidate
-            if (not found or outcome is not None and member[2] != outcome
-                    or outcome is None and digest != member[1]):
+                    if member[2] != outcome and not (missing and member[2] == "conflict"):
+                        return False
+                projection = candidate
+            if not unreadable and outcome is None and digest != member[1]:
                 return False
         return None
 
@@ -92,8 +149,9 @@ class Build:
                 key BLOB PRIMARY KEY, value BLOB NOT NULL, digest BLOB NOT NULL,
                 projection BLOB NOT NULL, segment BLOB NOT NULL, acquired BLOB NOT NULL,
                 kind INTEGER NOT NULL, stream TEXT NOT NULL, sequence BLOB NOT NULL,
-                member BLOB NOT NULL, rays BLOB);
+                member BLOB NOT NULL, rays BLOB, node TEXT, in_graph INTEGER NOT NULL);
             CREATE INDEX canonical ON records(segment,acquired,kind,stream,sequence,key);
+            CREATE INDEX node_records ON records(node,key);
         """)
         self.source_index = self.cursor = self.count = 0
         self.reader = self.maps = self.segment = None
@@ -101,11 +159,31 @@ class Build:
         self.replay_cursor = None
         self.project_cursor = self.member_cursor = b""
         self.pages, self.diagnostics, self.sources = [], [], []
+        if workspace.graph_reason is not None:
+            self.diagnostics.append(("graph_unresolved", workspace.graph_reason))
         shape = (workspace.height, workspace.width)
         self.odds = np.zeros(shape, dtype=np.float64)
         self.free = np.zeros(shape, dtype=bool)
         self.hit = np.zeros(shape, dtype=bool)
         self.alignments = {(a.robot, a.source_frame): a for a in workspace.alignments}
+        self.graph_request, self.pairs, self.graph_prefix = (
+            read_plan(workspace.graph_plan) if workspace.graph_plan else (None, (), ()))
+        self.prefix = {source[0]: source for source in self.graph_prefix}
+        self.graph_support = {node.key: [None, hashlib.sha256()]
+                              for node in self.graph_request.nodes} if self.graph_request else {}
+        if self.graph_prefix and (len(self.graph_prefix) != len(workspace.sources)
+                or any(source.name not in self.prefix or self.prefix[source.name][1] != source.capture
+                       or self.prefix[source.name][2] > source.watermark for source in workspace.sources)):
+            self.close()
+            raise GraphRejected("stale_graph_prefix")
+        self.catalog = {}
+        self.catalog_complete = True
+        self.catalog_failure = ("graph_catalog_limit", "256")
+        self.nodes = ()
+        self.graph_evidence = b""
+        self.solved = None
+        self.catalog_cursor = b""
+        self.pair_index = 0
 
     def close(self):
         if self.reader is not None:
@@ -145,13 +223,76 @@ class Build:
             if self.maps is not None:
                 self.maps.seal()
                 self.maps = None
+            self.phase = "catalog"
+        if self.phase == "catalog":
+            rows = self.db.execute("SELECT key,member,node,in_graph FROM records WHERE key>? "
+                "ORDER BY key LIMIT 128", (self.catalog_cursor,)).fetchall()
+            for key, member, node, in_graph in rows:
+                if node in self.graph_support and (in_graph or not self.graph_prefix):
+                    self.graph_support[node][1].update(encode((key, decode(member))))
+                if node is not None and self.catalog_complete:
+                    raw = encode((key, decode(member)))
+                    self.catalog[node][1].update(raw)
+                self.catalog_cursor = key
+            if rows:
+                return None
+            if self.catalog_complete:
+                self.nodes = tuple(astuple(replace(node, revision=digest.digest()))
+                    for _, (node, digest) in sorted(self.catalog.items()))
+            else:
+                self.diagnostics.append(self.catalog_failure)
+            if self.graph_request is not None:
+                if any(node is None for node, _ in self.graph_support.values()):
+                    raise GraphRejected("stale_graph_nodes")
+                supported = tuple(astuple(replace(node, revision=original.digest()))
+                                  for _, (node, original) in sorted(self.graph_support.items()))
+                source = hashlib.sha256(encode((self.workspace.selection,
+                    self.graph_prefix or tuple(self.sources), supported))).digest()
+                if self.graph_request.source != source or tuple(astuple(n) for n in self.graph_request.nodes) != supported:
+                    raise GraphRejected("stale_graph_nodes")
+                if not self.catalog_complete or {n.key for n in self.graph_request.nodes} != {n[0] for n in self.nodes}:
+                    raise GraphRejected("graph_node_set_changed")
+                self.phase = "register"
+            else:
+                self.phase = "project"
+        if self.phase == "register":
+            if self.pair_index < len(self.pairs):
+                self._register(self.pairs[self.pair_index])
+                self.pair_index += 1
+                return None
+            self.phase = "solve"
+            return None
+        if self.phase == "solve":
+            result = solve(self.graph_request, GTSAM())
+            if result.status != "ok":
+                raise GraphRejected(result.status)
+            self.graph_evidence = encode(dict(snapshot=asdict(self.graph_request), result=asdict(result),
+                                         plan=hashlib.sha256(self.workspace.graph_plan).digest(),
+                                         source_prefix=self.graph_prefix),
+                                         GRAPH_BYTES, 32768)
+            self.solved = {key: value for key, frame, value in result.poses if frame == self.workspace.frame}
+            if len(self.solved) < len(self.nodes):
+                self.diagnostics.append(("relative_components", str(len(self.nodes) - len(self.solved))))
             self.phase = "project"
+            return None
         if self.phase == "project":
-            rows = self.db.execute("SELECT key,rays FROM records WHERE key>? "
+            rows = self.db.execute("SELECT key,rays,node,value FROM records WHERE key>? "
                 "ORDER BY key LIMIT 16", (self.project_cursor,)).fetchall()
-            for key, raw in rows:
+            for key, raw, node, value in rows:
                 if raw is not None:
-                    self._project(np.frombuffer(raw, dtype="<f8").reshape(-1, 5))
+                    if self.solved is not None:
+                        alignment = self.solved.get(node)
+                    else:
+                        observation = Observation.read(decode(value)[0])
+                        alignment = self.alignments[observation.id.robot, observation.frame].pose
+                    if alignment is not None:
+                        array = np.frombuffer(raw, dtype="<f8").reshape(-1, 5).copy()
+                        tx, ty, theta = alignment
+                        c, s = math.cos(theta), math.sin(theta)
+                        for x, y in ((0, 1), (2, 3)):
+                            xx, yy = array[:, x].copy(), array[:, y].copy()
+                            array[:, x], array[:, y] = c * xx - s * yy + tx, s * xx + c * yy + ty
+                        self._project(array)
                 self.project_cursor = key
             if rows:
                 return None
@@ -176,7 +317,7 @@ class Build:
             (w.x0_m, w.y0_m, w.width, w.height, w.resolution_m), tuple(self.sources),
             tuple(astuple(a) for a in w.alignments), tuple(self.pages), self.count, cells.tobytes(),
             self.hit.astype("u1").tobytes(), (self.free & self.hit).astype("u1").tobytes(),
-            tuple(self.diagnostics))
+            tuple(self.diagnostics), nodes=self.nodes, graph=self.graph_evidence)
 
     def _page(self):
         source = self.workspace.sources[self.source_index]
@@ -217,6 +358,7 @@ class Build:
             digest = observation.content_hash
             geometry_hash = hashlib.sha256(encode(geometry)).digest()
             old = self.db.execute("SELECT digest,projection,member FROM records WHERE key=?", (key,)).fetchone()
+            in_graph = int(bool(self.graph_prefix) and ordinal <= self.prefix[source.name][2])
             if old is not None:
                 member = list(decode(old[2]))
                 if old[0] != digest or conflicts:
@@ -227,15 +369,16 @@ class Build:
                     retained = (member[0], member[2], member[5])
                     candidate = (digest, observation.segment, geometry_hash)
                     member[0], member[2], member[5] = min(retained, candidate)
-                self.db.execute("UPDATE records SET member=? WHERE key=?", (encode(tuple(member)), key))
+                self.db.execute("UPDATE records SET member=?,in_graph=max(in_graph,?) WHERE key=?",
+                                (encode(tuple(member)), in_graph, key))
             else:
                 member = (digest, "conflict" if conflicts else "unprojected",
                           observation.segment, 0, None, geometry_hash)
-                self.db.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,NULL)",
+                self.db.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,NULL,NULL,?)",
                     (key, encode((observation.value(), geometry)), digest, projection, observation.segment,
                      (observation.acquired_us if observation.acquired_us is not None else
                       observation.id.sequence).to_bytes(8, "big"), int(observation.kind != "state"),
-                     observation.id.stream, observation.id.sequence.to_bytes(8, "big"), encode(member)))
+                     observation.id.stream, observation.id.sequence.to_bytes(8, "big"), encode(member), in_graph))
                 self.count += 1
             self.cursor = ordinal
 
@@ -268,19 +411,64 @@ class Build:
         member = list(decode(raw_member))
         member[1:5] = [outcome, segment, ordinal, (pose[0] + origin[0], pose[1] + origin[1], pose[2])]
         raw = None
+        node_key = None
         if outcome == "integrated":
             observation = Observation.read(decode(value)[0])
             alignment = self.alignments[observation.id.robot, observation.frame]
             array = np.asarray(rays, dtype="<f8")
             if array.nbytes > self.limits.ray_bytes:
                 raise OverflowError("ray page full")
-            tx, ty, theta = alignment.pose
-            c, s = math.cos(theta), math.sin(theta)
             for x, y in ((0, 1), (2, 3)):
-                xx, yy = array[:, x] + origin[0], array[:, y] + origin[1]
-                array[:, x], array[:, y] = c * xx - s * yy + tx, s * xx + c * yy + ty
+                array[:, x] += origin[0]
+                array[:, y] += origin[1]
             raw = array.tobytes()
-        self.db.execute("UPDATE records SET member=?,rays=? WHERE key=?", (encode(tuple(member)), raw, key))
+            node_key = hashlib.sha256(encode((segment, ordinal, origin))).hexdigest()
+            node = None
+            initial = (*alignment.pose[:2], wrap(alignment.pose[2]))
+            if max(abs(initial[0]), abs(initial[1])) <= 1e6:
+                node = Node(node_key, bytes(32), initial, observation.id.robot, observation.frame)
+            else:
+                self.catalog_complete = False
+                self.catalog.clear()
+                self.catalog_failure = ("graph_catalog_unavailable", "pose_extent")
+            if node is not None and node_key in self.graph_support:
+                self.graph_support[node_key][0] = node
+            if self.catalog_complete and node_key not in self.catalog:
+                if len(self.catalog) == 256:
+                    self.catalog_complete = False
+                    self.catalog.clear()
+                else:
+                    self.catalog[node_key] = (node, hashlib.sha256())
+        self.db.execute("UPDATE records SET member=?,rays=?,node=? WHERE key=?",
+                        (encode(tuple(member)), raw, node_key, key))
+
+    def _register(self, pair):
+        from .registration import register
+        points = []
+        free = []
+        for key in (pair.a, pair.b):
+            rows = self.db.execute("SELECT rays FROM records WHERE node=? AND rays IS NOT NULL "
+                                   + ("AND in_graph=1 " if self.graph_prefix else "")
+                                   + "ORDER BY key LIMIT 256", (key,))
+            arrays = []
+            for (raw,) in rows:
+                rays = np.frombuffer(raw, dtype="<f8").reshape(-1, 5)
+                selected = rays[np.linspace(0, len(rays) - 1, min(16, len(rays)), dtype=int)]
+                arrays.append(selected[:, 2:4])
+                if key == pair.a and len(free) < 256:
+                    free.append((selected[0, :2] + selected[0, 2:4]) / 2)
+            if not arrays:
+                raise GraphRejected("missing_registration_points")
+            points.append(np.concatenate(arrays))
+        result = register(*points, pair.initial, pair.policy, free=free)
+        if result.status != "accepted":
+            raise GraphRejected(result.reason)
+        nodes = {n.key: n for n in self.graph_request.nodes}
+        edge = Constraint(pair.key, pair.a, pair.b, nodes[pair.a].revision, nodes[pair.b].revision,
+                          result.transform, result.covariance, pair.policy.uncertainty,
+                          support=result.support, ambiguity=result.ambiguity)
+        self.graph_request = replace(self.graph_request,
+                                     constraints=self.graph_request.constraints + (edge,))
 
     def _project(self, rays):
         w = self.workspace
