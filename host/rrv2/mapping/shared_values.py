@@ -106,6 +106,8 @@ class Workspace:
     width: int = 300
     height: int = 300
     resolution_m: float = .02
+    graph_plan: bytes = b""
+    graph_reason: str | None = None
 
     def __post_init__(self):
         identifier(self.name)
@@ -127,12 +129,19 @@ class Workspace:
             finite(v)
         require(.01 <= self.resolution_m <= 1)
         require(all(type(v) is int and 1 <= v <= 512 for v in (self.width, self.height)))
+        require(type(self.graph_plan) is bytes)
+        if self.graph_plan:
+            read_plan(self.graph_plan)
+        if self.graph_reason is not None:
+            identifier(self.graph_reason)
         encode(asdict(self))
 
     @property
     def selection(self):
         value = asdict(self)
         value.pop("directory")
+        value.pop("graph_plan")
+        value.pop("graph_reason")
         value["sources"] = tuple((s.name, s.capture, s.directory) for s in self.sources)
         return hashlib.sha256(encode(value)).digest()
 
@@ -153,6 +162,8 @@ class SharedRevision:
     conflicts: bytes
     diagnostics: tuple
     algorithm: str = ALGORITHM
+    nodes: tuple = ()
+    graph: bytes = b""
 
     def __post_init__(self):
         identifier(self.workspace)
@@ -192,12 +203,76 @@ class SharedRevision:
         for diagnostic in self.diagnostics:
             require(type(diagnostic) is tuple and len(diagnostic) == 2)
             require(all(type(item) is str and len(item) <= 64 for item in diagnostic))
+        from .graph import GRAPH_BYTES, Node
+        require(type(self.nodes) is tuple and len(self.nodes) <= 256)
+        require(len({n[0] for n in self.nodes}) == len(self.nodes))
+        for node in self.nodes:
+            Node(*node)
+        require(type(self.graph) is bytes and len(self.graph) <= GRAPH_BYTES)
+        if self.graph:
+            from rrv2.storage.codec import decode
+            from .graph import read_snapshot
+            evidence = decode(self.graph, GRAPH_BYTES, 32768)
+            snapshot = read_snapshot(evidence["snapshot"])
+            result = evidence["result"]
+            require(result["status"] == "ok" and result["digest"] == snapshot.digest)
+            require({p[0] for p in result["poses"]} == {n.key for n in snapshot.nodes})
+            require(len(result["poses"]) == len(snapshot.nodes))
+            from .graph import pose
+            for key, frame, value in result["poses"]:
+                identifier(frame)
+                pose(value)
         encode(asdict(self), STATE_BYTES, 32768)
 
     @property
     def digest(self):
-        return hashlib.sha256(encode(asdict(self), STATE_BYTES, 32768)).digest()
+        value = asdict(self)
+        if not self.nodes and not self.graph:
+            value.pop("nodes")
+            value.pop("graph")
+        return hashlib.sha256(encode(value, STATE_BYTES, 32768)).digest()
+
+    @property
+    def graph_source(self):
+        return hashlib.sha256(encode((self.selection, self.sources, self.nodes))).digest()
 
     @property
     def robots(self):
         return tuple(sorted({format(t[0], "012x") for t in self.transforms}))
+
+
+def read_plan(raw):
+    from rrv2.storage.codec import decode
+    from .graph import GRAPH_BYTES, read_snapshot
+    from .registration import Pair, Policy
+    require(type(raw) is bytes and len(raw) <= GRAPH_BYTES)
+    value = decode(raw, GRAPH_BYTES, 32768)
+    require(type(value["version"]) is int and value["version"] == 1)
+    snapshot = read_snapshot(value["snapshot"])
+    pairs = tuple(Pair(**{**v, "policy": Policy(**v["policy"])}) for v in value["pairs"])
+    require(len(pairs) <= 16 and len(pairs) + len(snapshot.constraints) <= 512)
+    require(len({p.key for p in pairs} | {e.key for e in snapshot.constraints})
+            == len(pairs) + len(snapshot.constraints))
+    keys = {n.key for n in snapshot.nodes}
+    for pair in pairs:
+        require(pair.a in keys and pair.b in keys)
+    require(all(sum(p.a == key or p.b == key for p in pairs) <= 4 for key in keys))
+    prefix = value["source_prefix"]
+    require(type(prefix) is tuple and len(prefix) <= 16)
+    for source in prefix:
+        require(type(source) is tuple and len(source) == 6)
+        identifier(source[0])
+        require(type(source[1]) is str and len(source[1]) == 32)
+        for number in (source[2], source[4], source[5]):
+            uint(number, 64)
+        require(source[3] in ("open", "complete", "incomplete"))
+    require(len({source[0] for source in prefix}) == len(prefix))
+    return snapshot, pairs, prefix
+
+
+def graph_plan(snapshot, pairs=(), *, source_prefix=()):
+    from .graph import GRAPH_BYTES
+    raw = encode(dict(version=1, snapshot=asdict(snapshot), source_prefix=source_prefix,
+                      pairs=tuple(asdict(p) for p in pairs)), GRAPH_BYTES, 32768)
+    read_plan(raw)
+    return raw

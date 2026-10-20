@@ -1,5 +1,8 @@
 # Historical shared maps
 
+Optional [bounded pose graphs](pose-graphs.md) register exact submap evidence
+and publish corrected maps through this same owner.
+
 `FleetServer(..., shared_workspace=workspace)` binds one explicitly registered
 workspace to the authenticated API and navigation's `MapQueryPort`. Omitting it
 preserves the existing per-robot query binding. Registration is a server-side
