@@ -592,12 +592,13 @@ def test_actual_deferred_mapping_keeps_safety_inline_and_original_pose(tmp_path)
         from rrv2.simulation.robot import SimRobot
         from rrv2.config import Profile
         server=FleetServer(DEMO_TOKEN,profiles={wire.robot_key(1):Profile(calibrated=True)},capture_dir=tmp_path)
-        assert type(await server.recorder.astart()) is Ok
-        submitted,published=pause_mapper(server)
-        a=await legacy(server,caps=wire.ENCODERS|wire.TOF_SENSOR)
-        b=await legacy(server,2);r,w,t,s=a
-        sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
+        peers=[]
         try:
+            assert type(await server.recorder.astart()) is Ok
+            submitted,published=pause_mapper(server)
+            a=await legacy(server,caps=wire.ENCODERS|wire.TOF_SENSOR);peers.append(a)
+            b=await legacy(server,2);peers.append(b);r,w,t,s=a
+            sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
             assert server._bind_mapping(s)==Ok(None)
             assert type(s.mapping.observe_legacy_pose(50,s.odom.pose,1)) is Ok
             s.odom.pose.x_m=.1
@@ -642,7 +643,7 @@ def test_actual_deferred_mapping_keeps_safety_inline_and_original_pose(tmp_path)
             assert len(stored)==1 and Observation.read(stored[0]['observation'])==observation
             assert stored[0]['delivery']==dict(session=s.session_id,
                 generation=server.transport.connection_generation(s).value,arrival_ns=10**9,historical=False)
-        finally:await finish(server,a,b)
+        finally:await finish(server,*peers)
         assert server.close_result.settled
         assert all(worker.process.exitcode is not None and worker.task.done()
                    for worker in server._mapper_slots.workers)
@@ -918,11 +919,12 @@ def test_actual_mapping_all_sensor_slots_share_original_fifo(tmp_path):
         from rrv2.simulation.robot import SimRobot
         from rrv2.config import Profile
         server=FleetServer(DEMO_TOKEN,profiles={wire.robot_key(1):Profile(calibrated=True)},capture_dir=tmp_path)
-        assert type(await server.recorder.astart()) is Ok
-        submitted,published=pause_mapper(server)
-        peer=await legacy(server,caps=wire.ENCODERS|wire.TOF_SENSOR);r,w,t,s=peer
-        sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
+        peers=[]
         try:
+            assert type(await server.recorder.astart()) is Ok
+            submitted,published=pause_mapper(server)
+            peer=await legacy(server,caps=wire.ENCODERS|wire.TOF_SENSOR);peers.append(peer);r,w,t,s=peer
+            sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
             assert server._bind_mapping(s)==Ok(None)
             assert type(s.mapping.observe_legacy_pose(50,s.odom.pose,1)) is Ok
             s.odom.pose.x_m=.1
@@ -952,7 +954,7 @@ def test_actual_mapping_all_sensor_slots_share_original_fifo(tmp_path):
             assert [decode(value['summary'])['frames'] for value in published]==list(range(1,7))
             assert s.map.frames==6 and s.map.rays>0 and s.connected
             assert type(await server.recorder.flush()) is Ok
-        finally:await finish(server,peer)
+        finally:await finish(server,*peers)
         assert server.close_result.settled
         assert all(worker.process.exitcode is not None and worker.task.done()
                    for worker in server._mapper_slots.workers)
