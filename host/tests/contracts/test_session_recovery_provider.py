@@ -17,6 +17,7 @@ from rrv2.runtime.session import Session
 from rrv2.transport.liveness import Freshness
 from test_negotiated_runtime import Writer, connect, until, finish_upgrade, V
 from rrv2.protocol.negotiation import PolicyOptions
+from capture_support import capture_text
 
 ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location('recovery_fleet_fixture', ROOT/'host/tests/test_fleet.py')
@@ -147,22 +148,34 @@ def prepared(server, identity=Identity(1,99,8)):
 
 @pytest.mark.parametrize('ports',[False,True])
 def test_recovered_actual_dispatch_frozen_optional_consumers_and_one_event(server,ports):
-    s,data=prepared(server);seen=[];published=[]
-    server._services.subscribe('proof',('registry',),published.append)
-    if ports:
-        def receive(event):
-            assert type(event) is ServiceEvent and event.topic=='registry' and event.received_ns==data['received_ns']
-            with pytest.raises(TypeError):event.data['generation']=5
-            seen.append(event);return Ok(None)
-        server.control.recovered=receive;s.estimation.recovered=receive
-    assert server.transport.hooks.recovered(s,data)==Ok(None)
-    assert len(seen)==(2 if ports else 0) and len(published)==1
-    assert published[0].data==data and not s.ready and s.controller is None and not s.writer.frames
-    assert s.goal is s.explorer is s.resume_explore is None
-    records=[json.loads(row) for row in server.recorder.path.read_text().splitlines()]
-    assert [r['event'] for r in records]==['session_recovery']
-    assert records[0]['received_ns']==data['received_ns']
-    assert server._recovered(s,data)==Error(Code.STALE) and len(published)==1
+    async def run():
+        try:
+            assert type(await server.recorder.astart()) is Ok
+            s,data=prepared(server);seen=[];published=[]
+            server._services.subscribe('proof',('registry',),published.append)
+            if ports:
+                def receive(event):
+                    assert type(event) is ServiceEvent and event.topic=='registry' and event.received_ns==data['received_ns']
+                    with pytest.raises(TypeError):event.data['generation']=5
+                    with pytest.raises(TypeError):event.data['identity']['robot_id']=2
+                    seen.append(event);return Ok(None)
+                server.control.recovered=receive;s.estimation.recovered=receive
+            assert server.transport.hooks.recovered(s,data)==Ok(None)
+            assert len(seen)==(2 if ports else 0) and len(published)==1
+            assert published[0].data==data and not s.ready and s.controller is None and not s.writer.frames
+            assert s.goal is s.explorer is s.resume_explore is None
+            with pytest.raises(TypeError):published[0].data['identity']['robot_id']=2
+            assert server._recovered(s,data)==Error(Code.STALE) and len(published)==1
+            records=[json.loads(row) for row in (await capture_text(server.recorder)).splitlines()]
+            assert [r['event'] for r in records]==['session_recovery']
+            assert {key:records[0][key] for key in data}==data
+            assert server.recorder.durable_count==1
+        finally:
+            result=await server.recorder.aclose()
+            assert result.settled and not result.unsettled
+            assert server.recorder.worker.process.exitcode is not None
+            assert server.recorder.worker.task.done()
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize('case',['wrong_identity','wrong_generation','replacement','retired',
