@@ -124,3 +124,52 @@ def test_legacy_start_ignores_inactive_lifecycle_state_but_bit11_refuses_corrupt
             await enabled.start('127.0.0.1', 0)
         assert not enabled.lifecycle.loaded and enabled.close_result.settled
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('fault', ['malformed', 'schema', 'usage', 'directory_sync'])
+def test_failed_construction_closes_the_actual_connection(tmp_path, monkeypatch, fault):
+    opened = []
+    failure = OSError('injected journal construction failure')
+    connect = sqlite3.connect
+
+    class Connection(sqlite3.Connection):
+        def execute(self, sql, *args):
+            result = super().execute(sql, *args)
+            if fault == 'schema' and sql.startswith('CREATE UNIQUE INDEX'):
+                raise failure
+            return result
+
+    def tracked_connect(*args, **kwargs):
+        connection = connect(*args, factory=Connection, **kwargs)
+        opened.append(connection)
+        return connection
+
+    if fault == 'malformed':
+        (tmp_path / 'lifecycle.sqlite').write_bytes(b'invalid explicit lifecycle journal')
+    elif fault == 'usage':
+        check = ResetJournal.check_usage
+        calls = 0
+
+        def fail_usage(self):
+            nonlocal calls
+            check(self)
+            calls += 1
+            if calls == 2:
+                raise failure
+        monkeypatch.setattr(ResetJournal, 'check_usage', fail_usage)
+    elif fault == 'directory_sync':
+        sync = ResetJournal.sync_directory
+
+        def fail_sync(self):
+            sync(self)
+            raise failure
+        monkeypatch.setattr(ResetJournal, 'sync_directory', fail_sync)
+
+    monkeypatch.setattr(sqlite3, 'connect', tracked_connect)
+    with pytest.raises(sqlite3.DatabaseError if fault == 'malformed' else OSError) as caught:
+        ResetJournal(tmp_path, 512 * 1024)
+    if fault != 'malformed':
+        assert caught.value is failure
+    assert len(opened) == 1
+    with pytest.raises(sqlite3.ProgrammingError, match='closed database'):
+        opened[0].execute('SELECT 1')
