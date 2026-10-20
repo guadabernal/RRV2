@@ -41,7 +41,6 @@ class SharedWorker:
             if kind == "recover":
                 self.recovery_workspace = workspace_read(value["workspace"])
                 directory = self.recovery_workspace.directory
-                (Path(directory) / ".shared-build.sqlite").unlink(missing_ok=True)
                 self.recovery = deque()
                 self.recovery_serial = 0
                 if (Path(directory) / "capture.sqlite").exists():
@@ -80,25 +79,32 @@ class SharedWorker:
                     self.build.close()
                     self.build = None
                 (Path(self.recovery_workspace.directory) / ".shared-build.sqlite").unlink(missing_ok=True)
-            elif kind == "begin":
-                if self.build is not None:
-                    self.build.close()
+            elif kind == "validate":
+                if self.eligibility is not None:
+                    self.eligibility.close()
+                    self.eligibility = None
+                self.validation_workspace = workspace_read(value["workspace"])
                 self.revisions = OrderedDict((number, revision) for number, revision in self.revisions.items()
                                              if number in value["retained"])
-                self.build = Build(workspace_read(value["workspace"]), value["number"], self.limits,
-                                   scratch_bytes=value["scratch_bytes"])
                 self.validation = deque(revision for revision in self.revisions.values() if revision.graph)
-            elif kind == "advance":
+            elif kind == "validate_advance":
                 if self.eligibility is None and self.validation:
-                    self.eligibility = Eligibility(self.build.workspace, self.validation.popleft())
+                    self.eligibility = Eligibility(self.validation_workspace, self.validation.popleft())
                 if self.eligibility is not None:
                     eligible = self.eligibility.advance()
                     if eligible is not None:
                         self.eligibility.close()
                         self.eligibility = None
                         if not eligible:
-                            raise GraphRejected("ineligible_publication")
+                            return encode(dict(status="graph_rejected", reason="ineligible_publication"))
                     return encode(dict(status="ok", value=None, work_phase="eligibility"))
+                result = True
+            elif kind == "begin":
+                if self.build is not None:
+                    self.build.close()
+                self.build = Build(workspace_read(value["workspace"]), value["number"], self.limits,
+                                   scratch_bytes=value["scratch_bytes"])
+            elif kind == "advance":
                 revision = self.build.advance()
                 if type(revision) is tuple:
                     result = dict(members=revision)
@@ -351,7 +357,7 @@ class SharedMaps:
             self.pending_page = None
             self.phase, self.error = "aborting", "durability_failed"
             self.failures += 1
-        if self.phase in ("building", "staging", "recovering") and now - self.build_started > self.limits.build_timeout:
+        if self.phase in ("building", "staging", "recovering", "validating") and now - self.build_started > self.limits.build_timeout:
             self.worker.retire()
             self.worker.process.terminate()
             self.error = "build_timeout"
@@ -365,24 +371,26 @@ class SharedMaps:
             self.serial += 1
             self.dirty = False
             self.build_started = now
-            self.phase = "preparing"
+            self.phase = "validating"
+            self._submit("validate", workspace=asdict(self.workspace),
+                         retained=tuple(r.number for r in (self.published, self.previous) if r is not None))
+        elif self.phase in ("preparing", "recovered"):
             self._submit("discard")
         elif self.phase == "aborting":
             self._submit("abort")
         elif self.phase == "begin":
             self.phase = "building"
             self._submit("begin", workspace=asdict(self.workspace), number=self.serial,
-                         scratch_bytes=self.scratch_bytes,
-                         retained=tuple(r.number for r in (self.published, self.previous) if r is not None))
-        elif self.queries and (self.build_turns >= 4 or self.phase != "building"):
+                         scratch_bytes=self.scratch_bytes)
+        elif self.queries and (self.build_turns >= 4 or self.phase not in ("building", "validating")):
             cache_key = next(iter(self.queries))
             kind, request = cache_key
             q = request.query if kind == "cost" else request
             self._submit("query", number=q.revision, query_kind=kind, request=asdict(request),
                          cache_key=cache_key)
             self.build_turns = 0
-        elif self.phase == "building":
-            self._submit("advance")
+        elif self.phase in ("building", "validating"):
+            self._submit("advance" if self.phase == "building" else "validate_advance")
             self.build_turns += 1
 
     def _submit(self, kind, *, cache_key=None, **value):
@@ -435,7 +443,7 @@ class SharedMaps:
             self.phase = "recovering"
         elif kind == "recover_advance":
             if result["value"] is not None:
-                self.phase = "idle"
+                self.phase = "recovered"
                 self.serial = max(self.serial, result["value"]["serial"])
                 recovered = result["value"]["revision"]
                 if self.published is not None:
@@ -463,7 +471,12 @@ class SharedMaps:
                                 or evidence["plan"] != hashlib.sha256(self.workspace.graph_plan).digest())
         elif kind == "abort":
             self.phase = "idle"
+        elif kind == "validate_advance" and result["value"] is not None:
+            self.phase = "preparing"
         elif kind == "discard":
+            if self.phase == "recovered":
+                self.phase = "idle"
+                return
             self.phase = "budget"
             self.commit_started = time.monotonic()
             receipt = self.recorder.submit(dict(kind="shared_budget", directory=self.workspace.directory,
