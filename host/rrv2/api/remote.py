@@ -27,6 +27,9 @@ class Client:
         self.lock = asyncio.Lock()
         self.events = OrderedDict()
         self.event_bytes = self.dropped = 0
+        self.sensor_loss = OrderedDict()
+        self.archived_sensor_loss = OrderedDict()
+        self.unattributed_sensor_loss = dict(replaced=0, evicted=0, rejected=0)
         self.wake = asyncio.Event()
         self.reader_task = asyncio.create_task(self._read())
         self.heartbeat_task = asyncio.create_task(self._heartbeat(heartbeat_s/3))
@@ -36,15 +39,28 @@ class Client:
             while not self.closed:
                 result = await read(self.reader, MAX_RESPONSE)
                 if 'event' in result:
-                    key = (result['event'], result['snapshot']['topic'])
+                    snapshot = result['snapshot']
+                    data = snapshot['data']
+                    key = ((result['event'], data['generation'], data['stream'])
+                           if isinstance(data, dict) and data.get('schema') == 'rrv2.observation.v1'
+                           else (result['event'], snapshot['topic']))
                     size = len(encode(result))
                     previous = self.events.pop(key, None)
                     if previous:
                         self.event_bytes -= previous[1]; self.dropped += 1
+                        if len(key) == 3:
+                            counts = self._sensor_counts(key)
+                            counts['replaced'] = min(2**64-1, counts['replaced']+1)
                     while self.events and (len(self.events)>=64 or self.event_bytes+size>262144):
-                        _, removed=self.events.popitem(last=False);self.event_bytes-=removed[1];self.dropped+=1
+                        old_key, removed=self.events.popitem(last=False);self.event_bytes-=removed[1];self.dropped+=1
+                        if len(old_key) == 3:
+                            counts = self._sensor_counts(old_key)
+                            counts['evicted'] = min(2**64-1, counts['evicted']+1)
                     if size<=262144:
                         self.events[key]=(result,size);self.event_bytes+=size;self.wake.set()
+                    elif len(key) == 3:
+                        counts = self._sensor_counts(key)
+                        counts['rejected'] = min(2**64-1, counts['rejected']+1)
                 else:
                     future = self.pending.pop(result['id'], None)
                     self.operations.pop(result['id'], None)
@@ -54,6 +70,27 @@ class Client:
             pass
         finally:
             self._shutdown()
+
+    def _sensor_counts(self, key):
+        counts = self.sensor_loss.get(key)
+        if counts is None:
+            if len(self.sensor_loss) >= 128:
+                old_key, old_counts = self.sensor_loss.popitem(last=False)
+                archived = self.archived_sensor_loss.get(old_key[0])
+                if archived is None:
+                    if len(self.archived_sensor_loss) >= 128:
+                        _, oldest = self.archived_sensor_loss.popitem(last=False)
+                        for name, value in oldest.items():
+                            self.unattributed_sensor_loss[name] = min(
+                                2**64-1, self.unattributed_sensor_loss[name]+value)
+                    archived = self.archived_sensor_loss[old_key[0]] = dict(
+                        replaced=0, evicted=0, rejected=0)
+                for name, value in old_counts.items():
+                    archived[name] = min(2**64-1, archived[name]+value)
+                self.archived_sensor_loss.move_to_end(old_key[0])
+            counts = self.sensor_loss[key] = dict(replaced=0, evicted=0, rejected=0)
+        self.sensor_loss.move_to_end(key)
+        return counts
 
     def _shutdown(self):
         self.closed = True;self.writer.close();self.wake.set()
@@ -91,12 +128,43 @@ class Client:
 
     async def list_robots(self):return await self.request('list_robots')
     async def subscribe(self,robot_id,topics):return await self.request('subscribe',robot_id=robot_id,topics=list(topics))
-    async def unsubscribe(self,subscription):return await self.request('unsubscribe',subscription=subscription)
+    async def unsubscribe(self,subscription):
+        result = await self.request('unsubscribe',subscription=subscription)
+        if isinstance(result,Ok):
+            for key in tuple(self.events):
+                if str(key[0]) == str(subscription):
+                    _, size = self.events.pop(key)
+                    self.event_bytes -= size
+                    if len(key) == 3:
+                        counts = self._sensor_counts(key)
+                        counts['evicted'] = min(2**64-1, counts['evicted']+1)
+            local = {f'{generation}:{stream}': {name: str(count) for name, count in counts.items()}
+                     for (sid, generation, stream), counts in self.sensor_loss.items()
+                     if str(sid) == str(subscription)}
+            archived = self.archived_sensor_loss.pop(str(subscription), None)
+            if archived is not None:
+                local['archived'] = {name: str(count) for name, count in archived.items()}
+            if any(self.unattributed_sensor_loss.values()):
+                local['unattributed'] = {name: str(count) for name, count in
+                                         self.unattributed_sensor_loss.items()}
+            for key in tuple(self.sensor_loss):
+                if str(key[0]) == str(subscription):
+                    self.sensor_loss.pop(key)
+            value = result.value or dict(loss={})
+            value.setdefault('loss', {})['client'] = local
+            return Ok(value)
+        return result
     async def next_event(self):
         while not self.events and not self.closed:
             self.wake.clear();await self.wake.wait()
         if not self.events:return Error(Code.CLOSED)
-        _,(event,size)=self.events.popitem(last=False);self.event_bytes-=size
+        key,(event,size)=self.events.popitem(last=False);self.event_bytes-=size
+        if len(key) == 3:
+            counts = self.sensor_loss.get(key, dict(replaced=0, evicted=0, rejected=0))
+            return Ok(dict(event,client_dropped=str(self.dropped),
+                           client_loss={name: str(count) for name, count in counts.items()},
+                           client_archived={name: str(count) for name, count in
+                                            self.archived_sensor_loss.get(key[0], {}).items()}))
         return Ok(dict(event,client_dropped=self.dropped))
     async def acquire(self,robot_id,mode='manual',lease_ms=300,*,takeover=False):
         if mode!='manual':return Error(Code.UNSUPPORTED)

@@ -783,6 +783,7 @@ class ConnectionServer:
 
     async def dispatch(self, s: TransportSession, packet: wire.Packet, *, received_ns=None):
         now = time.monotonic() if received_ns is None else received_ns / 1e9
+        s._consumer_receipt = (packet.kind, packet.seq, received_ns)
         handler = self.hooks.packet_handlers.get(packet.kind)
         if handler is None:
             raise wire.WireError("unexpected device packet type")

@@ -14,9 +14,11 @@ from dataclasses import asdict, replace
 from pathlib import Path
 import inspect
 import hashlib
+import json
 import weakref
 import re
 import time
+import uuid
 
 import fleet_protocol as wire
 from rrv2.registry import RobotRegistry
@@ -50,12 +52,14 @@ from rrv2.protocol.features import (FeatureHooks, Sample, CommandResult, ConfigR
                                     Event, WireReservation, Estimate, Record)
 from rrv2.runtime.paths import ROOT, DEMO_TOKEN
 from rrv2.api.client import ClientAPI, ClientProfile, ClientRobot, MapReader, ServiceEvent
+from rrv2.api.observations import from_sample, from_legacy
 
 
 class _ConsumerDelivery:
     """Fixed metadata/weakrefs only; all frame/event/pose bytes stay in the envelope."""
     __slots__ = ('runtime', 'session', 'owner', 'config', 'had_config', 'epoch',
-                 'generation', 'kind', 'subscription', 'digest', 'armed', 'used')
+                 'generation', 'kind', 'subscription', 'digest', 'armed', 'used',
+                 'stream', 'robot_key', 'discarded')
 
     def __init__(self, runtime, session, owner, value, generation, subscription):
         self.runtime, self.session, self.owner = weakref.ref(runtime), weakref.ref(session), weakref.ref(owner)
@@ -65,6 +69,22 @@ class _ConsumerDelivery:
         self.generation, self.kind, self.subscription = generation, value[0], subscription
         self.digest = hashlib.sha256(value[1]).digest()
         self.armed = self.used = False
+        self.stream = self.robot_key = None
+        self.discarded = False
+        if value[0] == 'service':
+            body = json.loads(value[1])
+            if type(body['data']) is dict and body['data'].get('schema') == 'rrv2.observation.v1':
+                self.stream = body['data']['stream']
+                self.robot_key = body['robot_key']
+
+    def discard(self, reason):
+        if self.discarded or self.stream is None:
+            return
+        self.discarded = True
+        runtime = self.runtime()
+        if runtime is not None:
+            runtime._services.note_discard(self.subscription, self.generation,
+                                           self.robot_key, self.stream, reason)
 
     def current(self):
         runtime, session, owner = self.runtime(), self.session(), self.owner()
@@ -114,6 +134,7 @@ class FleetServer:
         if protocol_options is not None and type(protocol_options) is not PolicyOptions:
             raise ValueError('invalid protocol options')
         self._protocol_options = protocol_options
+        self._observation_source = uuid.uuid4().hex
         self._config_publication = False
         self.consumer_dropped = 0
         self.profiles = profiles or {}
@@ -277,6 +298,7 @@ class FleetServer:
     def _submit_consumer(self, s, *, topic, received_ns, value, subscription=0):
         # There is deliberately no queue in this provider. T09b owns bounded
         # queued+in-flight storage and cooperative owner-loop scheduling.
+        deliver = None
         try:
             consumer_bytes(value)
             uint(received_ns, 64)
@@ -301,20 +323,48 @@ class FleetServer:
                 raise ValueError('invalid consumer admission')
             deliver.armed = result.accepted
             if not result.accepted:
+                deliver.discard('stale' if result.reason in (Code.STALE, Code.CLOSED)
+                                else 'rejected')
                 self._consumer_loss()
             return result
         except Exception:
+            if deliver is not None:
+                deliver.discard('rejected')
             self._consumer_loss()
             return Submit(False, 0, 1, Code.FAILED)
 
-    def _publish_optional(self, s, topic, data, *, received_ns=None):
+    def _publish_optional(self, s, topic, data, *, received_ns=None, stream=None,
+                          audience='all', preserve_missing=False):
         if getattr(self.transport, 'submit_consumer', None) is None:
-            return self._services.publish(topic, s.key, lambda: data)
+            return self._services.publish(topic, s.key, lambda: data,
+                                          audience=audience,
+                                          received_ns=received_ns,
+                                          preserve_missing=preserve_missing)
         receipt = time.monotonic_ns() if received_ns is None else received_ns
         # Transient composition closure is never retained or given to networking.
-        return self._services.publish(topic, s.key, lambda: data, received_ns=receipt,
-            submit=lambda value, ident: self._submit_consumer(s, topic=topic,
+        return self._services.publish(topic, s.key, lambda: data,
+            received_ns=received_ns if preserve_missing else receipt,
+            audience=audience,
+            preserve_missing=preserve_missing,
+            submit=lambda value, ident: self._submit_consumer(s, topic=stream or topic,
                 received_ns=receipt, value=value, subscription=ident))
+
+    @staticmethod
+    def _observation_ordinal(s, stream):
+        ordinals = getattr(s, '_observation_ordinals', None)
+        if ordinals is None:
+            ordinals = s._observation_ordinals = {}
+        ordinal = ordinals.get(stream, 0) + 1
+        uint(ordinal, 64)
+        ordinals[stream] = ordinal
+        return ordinal
+
+    def _publish_observation(self, s, observation):
+        self._publish_optional(s, observation.topic, observation.public(),
+                               received_ns=observation.provenance['received_ns'] and
+                               int(observation.provenance['received_ns']),
+                               stream='imu:0' if observation.topic == 'imu' else observation.stream,
+                               audience='public', preserve_missing=True)
 
     async def _accept(self, reader, writer):
         await self.transport.accept(reader, writer)
@@ -581,17 +631,22 @@ class FleetServer:
 
     async def _receive_feature(self, s, event):
         if isinstance(event, Sample):
+            identity = event.stamp.identity
+            generation_result = self.transport.connection_generation(s)
+            if type(identity) is not Identity or type(generation_result) is not Ok:
+                return Error(Code.STALE)
+            generation = generation_result.value
+            def current():
+                return (self.transport.current(s, identity)
+                        and self.transport.negotiated_identity(s) == identity
+                        and self.transport.connection_generation(s) == Ok(generation))
+            if not current():
+                return Error(Code.STALE)
             def receipt(result):
                 # Missing estimation/history is a domain outcome, not peer death.
                 return Ok(None) if type(result) is Error and result.code == Code.NOT_READY else result
             control_admitted = False
             if event.kind == 'state':
-                identity = event.stamp.identity
-                def current():
-                    return (type(identity) is Identity and self.transport.current(s, identity)
-                            and self.transport.negotiated_identity(s) == identity)
-                if not current():
-                    return Error(Code.STALE)
                 try:
                     admission = await self.control.receive_feature(event)
                 except Exception:
@@ -609,15 +664,23 @@ class FleetServer:
                 estimate = s.estimation.snapshot_estimate()
                 if estimate is not None and type(estimate) is not Estimate:
                     raise ValueError('invalid detached estimate')
-                return receipt(s.mapping.receive_feature(event, estimate))
-            estimate = s.estimation.receive_feature(event)
-            if not isinstance(estimate, (Ok, Error)) or isinstance(estimate, Ok) and type(estimate.value) is not Estimate:
-                raise ValueError('invalid feature estimate')
-            if event.kind == 'state' and isinstance(estimate, Ok):
-                return receipt(s.mapping.receive_feature(event, estimate.value))
-            if control_admitted and isinstance(estimate, Error) and estimate.code == Code.UNSUPPORTED:
-                return Ok(None)  # raw control admission is not a calibrated estimate
-            return receipt(estimate) if isinstance(estimate, Error) else Ok(None)
+                result = receipt(s.mapping.receive_feature(event, estimate))
+            else:
+                estimate = s.estimation.receive_feature(event)
+                if not isinstance(estimate, (Ok, Error)) or isinstance(estimate, Ok) and type(estimate.value) is not Estimate:
+                    raise ValueError('invalid feature estimate')
+                if event.kind == 'state' and isinstance(estimate, Ok):
+                    result = receipt(s.mapping.receive_feature(event, estimate.value))
+                elif control_admitted and isinstance(estimate, Error) and estimate.code == Code.UNSUPPORTED:
+                    result = Ok(None)  # raw control admission is not a calibrated estimate
+                else:
+                    result = receipt(estimate) if isinstance(estimate, Error) else Ok(None)
+            if not current():
+                return Error(Code.STALE)
+            observation = from_sample(event, self._observation_source, generation,
+                                      self._observation_ordinal(s, event.stamp.stream))
+            self._publish_observation(s, observation)
+            return result
         if isinstance(event, (CommandResult, ConfigResult)):
             return await self.control.receive_feature(event)
         if isinstance(event, WireReservation):
@@ -678,7 +741,7 @@ class FleetServer:
     async def _receive_state(self, s: Session, packet: wire.Packet, now: float):
         if not s.ready and not getattr(s, '_protocol_welcomed', False):
             raise wire.WireError("state before welcome ACK")
-        s._consumer_receipt = (packet.kind, packet.seq, int(now*1e9))
+        self._legacy_receipt(s, packet, now)
         data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
         self.control.observe_encoders(self._control_handle(s), data, now)
         observe = getattr(s.estimation, 'observe_legacy_state', None)
@@ -709,8 +772,8 @@ class FleetServer:
     async def _receive_tof(self, s: Session, packet: wire.Packet, now: float):
         if not s.ready or not s.capabilities & wire.TOF_SENSOR:
             raise wire.WireError("unadvertised ToF stream")
+        self._legacy_receipt(s, packet, now)
         data = wire.unpack_tof(packet.payload)
-        s._consumer_receipt = (packet.kind, packet.seq, int(now*1e9))
         anchored = s.odom.previous is not None and not self._legacy_motion_unknown(s)
         admit, apply = getattr(s.mapping, 'admit_frame', None), getattr(s.mapping, 'apply_frame', None)
         if getattr(self.transport, 'submit_consumer', None) is not None and callable(admit) and callable(apply):
@@ -727,7 +790,7 @@ class FleetServer:
     async def _receive_imu(self, s: Session, packet: wire.Packet, now: float):
         if not s.ready or not s.capabilities & wire.IMU_SENSOR:
             raise wire.WireError("unadvertised IMU stream")
-        s._consumer_receipt = (packet.kind, packet.seq, int(now*1e9))
+        self._legacy_receipt(s, packet, now)
         data = wire.unpack_imu(packet.payload)
         s.estimation.receive_imu(s.profile, data, now)
         return data
@@ -758,6 +821,12 @@ class FleetServer:
         self.events.append(f"{s.key}: {data['text']}")
         return data
 
+    @staticmethod
+    def _legacy_receipt(s, packet, now):
+        receipt = getattr(s, '_consumer_receipt', None)
+        if receipt is None or receipt[:2] != (packet.kind, packet.seq):
+            s._consumer_receipt = (packet.kind, packet.seq, int(now*1e9))
+
     def _record_received(self, s: Session, packet: wire.Packet, data: dict):
         unknown = self._legacy_motion_unknown(s)
         quality = dict(odometry_status='unknown-displacement') if unknown else {}
@@ -769,7 +838,17 @@ class FleetServer:
         if topic:
             receipt = getattr(s, '_consumer_receipt', None)
             received_ns = receipt[2] if receipt and receipt[:2] == (packet.kind, packet.seq) else None
-            self._publish_optional(s, topic, data, received_ns=received_ns)
+            self._publish_optional(s, topic, data, received_ns=received_ns,
+                                   audience='internal')
+            generation = self.transport.connection_generation(s)
+            if type(generation) is Ok and s.connected:
+                identity = LegacyIdentity(s.robot_id, s.session_id)
+                if self.transport.current(s, identity):
+                    stream = f'tof:{packet.payload[0]}' if topic == 'tof' else topic
+                    observation = from_legacy(identity, packet, received_ns,
+                                              self._observation_source, generation.value,
+                                              self._observation_ordinal(s, stream))
+                    self._publish_observation(s, observation)
 
     def _can_move(self, s: Session):
         return self.control._can_move(self._control_handle(s))

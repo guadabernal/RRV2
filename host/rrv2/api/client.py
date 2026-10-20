@@ -58,13 +58,14 @@ SERVICE_TOPICS = frozenset(('registry', 'state', 'imu', 'tof', 'health', 'map_re
 class ServiceEvent:
     topic: str
     robot_key: str | None
-    received_ns: int
+    received_ns: int | None
     data: ReadOnlyJSON
 
     def __post_init__(self):
         if self.topic not in SERVICE_TOPICS:
             raise ValueError('invalid service topic')
-        uint(self.received_ns, 64)
+        if self.received_ns is not None:
+            uint(self.received_ns, 64)
         if self.robot_key is not None and (type(self.robot_key) is not str or
                 not 12 <= len(self.robot_key) <= 16 or any(c not in '0123456789abcdef' for c in self.robot_key)):
             raise ValueError('invalid robot key')
@@ -109,6 +110,7 @@ class RuntimePorts:
     subscribe: Callable[[tuple[str, ...], Callable[[ServiceEvent], None]], Callable[[], None]]
     map_query: MapQueryPort | None = None  # four/five-argument construction remains valid
     reads: ClientReads | None = None
+    loss: Callable | None = None
 
 
 class RuntimeService(Protocol):

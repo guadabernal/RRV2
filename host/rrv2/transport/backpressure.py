@@ -39,7 +39,7 @@ class Message:
             raise ValueError('invalid immutable queue message')
         if self.acquisition_id is not None:
             uint(self.acquisition_id, 64)
-        allowed = {Traffic.LATEST: ('state', 'health'),
+        allowed = {Traffic.LATEST: ('state', 'health', 'imu:0', 'tof:0', 'tof:1', 'tof:2'),
                    Traffic.SAMPLE: ('imu', 'tof', 'tof:0', 'tof:1', 'tof:2', 'camera'),
                    Traffic.BEST_EFFORT: ('log', 'replay')}
         if self.traffic in allowed and self.topic not in allowed[self.traffic]:

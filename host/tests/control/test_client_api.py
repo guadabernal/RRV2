@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import replace
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 import struct
 import sys
@@ -18,7 +19,7 @@ ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'host/tests/contracts'))
 sys.path.insert(0,str(ROOT/'host/tests/control'))
 sys.path.insert(0,str(ROOT/'host/tests/network'))
-from test_negotiated_runtime import FleetServer,DEMO_TOKEN,PolicyOptions,connect as robot_connect,finish_upgrade,V,until
+from test_negotiated_runtime import FleetServer,DEMO_TOKEN,PolicyOptions,connect as robot_connect,finish_upgrade,P,V,until
 from test_config_activation import candidate_for
 from rrv2.api import service
 from rrv2.api.remote import connect,Endpoint
@@ -29,8 +30,140 @@ from rrv2.config import runtime as config_runtime
 from rrv2.protocol import feature_wire,config_transaction
 from rrv2.protocol.features import SampleStamp,ConfigResult,RequestMeta,Event,Metric,CommandResult
 from rrv2.protocol.types import Ok,Error,Code,Revision,Velocity
+from rrv2.protocol.types import Identity,Stamp
+from rrv2.protocol.features import Sample
+from rrv2.api.observations import from_sample
+from rrv2.runtime.services import Services
+from rrv2.simulation.robot import SimRobot
+import fleet_protocol as wire
 
 TOKEN='client-test-credential-not-operational'
+
+
+def test_public_v2_sensor_observations_keep_identity_and_tof_streams(tmp_path,configured_env):
+    async def run():
+        rig=await Rig(tmp_path).start()
+        try:
+            rig.tasks[1].cancel()
+            await asyncio.gather(rig.tasks[1],return_exceptions=True)
+            client=await rig.client()
+            subscription=await client.subscribe(1,['state','imu','tof'])
+            assert isinstance(subscription,Ok)
+            acquisition=2**53+1
+            rig.feed(2,feature_wire.encode_measurement(2,bytes(20),
+                     SampleStamp(acquisition,2**53+6,rig.revision)))
+            imu=wire.IMU_DATA.pack(7,0.,0.,0.,1.,1.,2.,3.,4.,5.,6.,3)
+            rig.feed(7,feature_wire.encode_measurement(7,imu,SampleStamp(acquisition,2**53+7,rig.revision)))
+            simulator=SimRobot(1,rig.session.profile,DEMO_TOKEN)
+            expected_tof={}
+            for sensor in range(3):
+                payload=bytes([sensor])+simulator._tof(sensor)
+                expected_tof[sensor]=wire.unpack_tof(payload)
+                rig.feed(3,feature_wire.encode_measurement(3,payload,
+                         SampleStamp(acquisition,2**53+sensor+8,rig.revision)))
+            observed={}
+            for _ in range(5):
+                result=await asyncio.wait_for(client.next_event(),2)
+                assert isinstance(result,Ok)
+                data=result.value['snapshot']['data']
+                observed[data['stream']]=data
+                assert data['schema']=='rrv2.observation.v1'
+                assert data['provenance']['source']=='v2'
+                assert data['provenance']['robot_id']=='1'
+                assert data['provenance']['boot_id']==str(V.boot_id)
+                assert data['provenance']['received_ns'].isdigit()
+                assert result.value['snapshot']['received_ns']==data['provenance']['received_ns']
+            assert set(observed)=={'state','imu','tof:0','tof:1','tof:2'}
+            assert observed['state']['provenance']['acquisition_id']==str(2**53+1)
+            assert observed['state']['measurement']==wire.unpack_state(bytes(20))
+            assert observed['imu']['provenance']['acquired_us']==str(2**53+7)
+            assert observed['imu']['measurement']==wire.unpack_imu(imu)
+            for sensor in range(3):
+                assert observed[f'tof:{sensor}']['sensor_id']==sensor
+                assert observed[f'tof:{sensor}']['measurement']==expected_tof[sensor]
+        finally:
+            await rig.close()
+    asyncio.run(run())
+
+
+def test_public_legacy_observation_keeps_exact_receipt_and_unknown_acquisition(tmp_path,configured_env):
+    async def once(path):
+        server=FleetServer(DEMO_TOKEN,capture_dir=path,protocol_options=PolicyOptions('legacy'))
+        await server.start('127.0.0.1',0)
+        api=next(s for s in server._services._started if isinstance(s,service.RuntimeService))
+        reader,writer,task=await robot_connect(server,upgrade=False)
+        client=None
+        try:
+            reader.feed_data(P.ack(2,1).encode())
+            await until(lambda:server.sessions[wire.robot_key(1)].ready)
+            client=(await connect(api.endpoint,TOKEN)).value
+            assert isinstance(await client.subscribe(1,['state']),Ok)
+            receipts=[]
+            original=server.transport.dispatch
+            async def observed(session,packet,*,received_ns=None):
+                if packet.kind==wire.STATE:
+                    receipts.append(received_ns)
+                return await original(session,packet,received_ns=received_ns)
+            server.transport.dispatch=observed
+            reader.feed_data(P.frame(wire.STATE,3,wire.STATE_DATA.pack(1,2,0,0,-30,3,12000,4)).encode())
+            event=(await asyncio.wait_for(client.next_event(),2)).value
+            data=event['snapshot']['data']
+            assert data['provenance']['source']=='legacy'
+            assert data['provenance']['legacy_wire_seq']==3
+            assert data['provenance']['received_ns']==str(receipts[0])
+            assert event['snapshot']['received_ns']==str(receipts[0])
+            assert data['provenance']['boot_id'] is None
+            assert data['provenance']['acquisition_id'] is None
+            assert data['provenance']['acquired_us'] is None
+            assert data['provenance']['config_epoch'] is None
+            assert data['measurement']['encoder_left']==1
+            return data
+        finally:
+            if client is not None:
+                await client.close()
+            reader.feed_eof();await task;await server.close()
+    async def run():
+        first=await once(tmp_path/'first')
+        second=await once(tmp_path/'second')
+        assert first['generation']==second['generation']
+        assert first['provenance']['session_id']==second['provenance']['session_id']
+        assert first['host_scope']!=second['host_scope']
+    asyncio.run(run())
+
+
+def test_upstream_loss_is_counted_once_and_returned_without_following_sample(tmp_path,configured_env):
+    class Handle:
+        def cancel(self):pass
+    async def run():
+        rig=await Rig(tmp_path).start()
+        try:
+            rig.tasks[1].cancel()
+            await asyncio.gather(rig.tasks[1],return_exceptions=True)
+            client=await rig.client()
+            subscription=(await client.subscribe(1,['state','imu'])).value
+            await until(lambda:not rig.server.transport.consumers._contexts)
+            scheduled=[]
+            queue=rig.server.transport.consumers
+            queue.max_items=1
+            queue._schedule=lambda callback,*args: scheduled.append((callback,args)) or Handle()
+            for acquisition in (100,101):
+                rig.feed(2,feature_wire.encode_measurement(2,bytes(20),
+                         SampleStamp(acquisition,10_000_000+acquisition*1000,rig.revision)))
+            imu=wire.IMU_DATA.pack(1,0.,0.,0.,1.,0.,0.,0.,0.,0.,0.,3)
+            rig.feed(7,feature_wire.encode_measurement(7,imu,
+                     SampleStamp(100,100000,rig.revision)))
+            await until(lambda:len(rig.server._services._sensor_loss)>=2)
+            queue.retire(rig.session)
+            result=await client.unsubscribe(subscription)
+            assert isinstance(result,Ok)
+            upstream=result.value['loss']['upstream']
+            assert upstream[next(k for k in upstream if k.endswith(':state'))]['replaced']=='1'
+            assert upstream[next(k for k in upstream if k.endswith(':state'))]['retired']=='1'
+            assert upstream[next(k for k in upstream if k.endswith(':imu'))]['rejected']=='1'
+            assert not client.events
+        finally:
+            await rig.close()
+    asyncio.run(run())
 
 
 class Rig:
@@ -185,7 +318,7 @@ def test_actual_client_lifecycle_reads_and_bounds(tmp_path,configured_env,mode):
                 assert await a.configure(1,rig.candidate.canonical,b'1'*32)==Error(Code.INVALID)
                 assert await a.request('acquire',robot_id=True,lease_ms=300,takeover=False)==Error(Code.INVALID)
                 assert await a.request('subscribe',robot_id=1,topics=['camera'])==Error(Code.INVALID)
-                assert await a.subscribe(1,['state'])==Error(Code.UNSUPPORTED)
+                assert isinstance(await a.subscribe(1,['state']),Ok)
                 assert await a.request('waypoint',robot_id=1)==Error(Code.UNSUPPORTED)
             elif mode=='diagnostics':
                 epochs=await a.diagnostic_epochs();assert isinstance(epochs,Ok) and epochs.value
@@ -393,15 +526,15 @@ def test_fanout_bounded_slow_writer_and_reserved_replies():
     async def run():
         api=service.RuntimeService(RuntimePorts(None,None,None,None),service.Settings(TOKEN,telemetry_bytes=4096))
         slow=service.Peer(api,None,Writer());fast=service.Peer(api,None,Writer());fast.writer.gate.set()
-        for peer in (slow,fast):peer.authenticated=True;peer.subscriptions[1]=('000000000001',('state','health'))
+        for peer in (slow,fast):peer.authenticated=True;peer.subscriptions[1]=('000000000001',('config','health'))
         api.clients.update((slow,fast))
         tasks=[asyncio.create_task(p.output()) for p in (slow,fast)]
         try:
-            api.publish(ServiceEvent('state','000000000001',1,{'sequence':1}))
+            api.publish(ServiceEvent('config','000000000001',1,{'sequence':1}))
             await until(lambda:len(slow.writer.frames)==1)
             active=slow.writer.frames[0]
             for i in range(2,200):
-                api.publish(ServiceEvent('state','000000000001',i,{'sequence':i,'payload':'x'*1500}))
+                api.publish(ServiceEvent('config','000000000001',i,{'sequence':i,'payload':'x'*1500}))
                 api.publish(ServiceEvent('health','000000000001',i,{'sequence':i,'payload':'x'*1500}))
             slow.reply(2,Ok(None));fast.reply(2,Ok(None))
             await until(lambda:len(fast.writer.frames)>=2)
@@ -414,6 +547,122 @@ def test_fanout_bounded_slow_writer_and_reserved_replies():
             for peer in (slow,fast):peer.shutdown()
             await asyncio.gather(*tasks)
     asyncio.run(run())
+
+
+def test_sensor_peer_byte_eviction_is_in_terminal_loss():
+    async def run():
+        upstream=dict(replaced=0, evicted=0, rejected=0, stale=0, failed=0, retired=0)
+        ports=RuntimePorts(None,None,None,None,loss=lambda:(('000000000001',1,'tof:2',upstream),))
+        api=service.RuntimeService(ports,
+                                   service.Settings(TOKEN,telemetry_bytes=2048))
+        peer=service.Peer(api,None,None)
+        peer.authenticated=True
+        peer.subscriptions[1]=('000000000001',('tof',))
+        for sensor in range(3):
+            event=ServiceEvent('tof','000000000001',sensor+1,
+                               dict(schema='rrv2.observation.v1',generation='1',
+                                    stream=f'tof:{sensor}',measurement={'payload':'x'*300}))
+            peer.publish(event)
+        assert len(peer.telemetry)<=2 and peer.telemetry_size<=2048
+        upstream['rejected']=1
+        pending=next(value for value in peer.telemetry.values()
+                     if type(value) is service.SensorPending)
+        packet=peer._sensor_packet(pending)
+        assert len(packet)<=pending.charge
+        assert json.loads(packet[4:])['loss']['upstream']['rejected']=='1'
+        result=await peer.dispatch('unsubscribe',{'subscription':1},0)
+        assert isinstance(result,Ok)
+        losses=result.value['loss']['peer']
+        assert losses['1:tof:0']['evicted']=='1'
+        assert not peer.telemetry
+    asyncio.run(run())
+
+
+def test_remote_sensor_queue_coalesces_by_generation_and_stream():
+    from rrv2.api.remote import Client
+    class Writer:
+        def write(self,_):pass
+        async def drain(self):pass
+        def close(self):pass
+        async def wait_closed(self):pass
+    async def run():
+        reader=asyncio.StreamReader()
+        client=Client(reader,Writer(),100)
+        try:
+            def event(stream,ordinal):
+                return dict(event='1',snapshot=dict(topic='tof',robot_key='000000000001',
+                    received_ns=str(ordinal),data=dict(schema='rrv2.observation.v1',
+                    generation='1',stream=stream,ordinal=str(ordinal))),
+                    loss=dict(upstream={},peer={}))
+            reader.feed_data(encode(event('tof:0',1))+encode(event('tof:1',1))+
+                             encode(event('tof:0',2)))
+            await until(lambda:len(client.events)==2 and
+                        client.sensor_loss.get(('1','1','tof:0'),{}).get('replaced')==1)
+            first=(await client.next_event()).value
+            second=(await client.next_event()).value
+            assert {first['snapshot']['data']['stream'],second['snapshot']['data']['stream']}=={'tof:0','tof:1'}
+            replaced=first if first['snapshot']['data']['stream']=='tof:0' else second
+            assert replaced['client_loss']['replaced']=='1'
+            assert replaced['snapshot']['data']['ordinal']=='2'
+            reader.feed_data(encode(event('tof:2',1)))
+            await until(lambda:len(client.events)==1)
+            unsubscribe=asyncio.create_task(client.unsubscribe(1))
+            await until(lambda:client.serial==1)
+            reader.feed_data(encode(dict(id=1,ok=True,value=None,code=None)))
+            result=await unsubscribe
+            assert result.value['loss']['client']['1:tof:2']['evicted']=='1'
+            assert not client.events
+        finally:
+            await client.close()
+    asyncio.run(run())
+
+
+def test_sensor_json_uint64s_survive_node_parse():
+    high=2**53+123
+    identity=Identity(high,high+1,10)
+    stamp=Stamp(identity,'state',high+2,high+3,100,high+4,None,None,
+                Revision(1,2,bytes(32)))
+    observation=from_sample(Sample(stamp,0,'state',bytes(20)),'a'*32,high+5,high+6)
+    event=ServiceEvent('state',observation.robot_key,high+4,observation.public())
+    api=service.RuntimeService(RuntimePorts(None,None,None,None),service.Settings(TOKEN))
+    peer=service.Peer(api,None,None)
+    packet=peer._sensor_packet(service.SensorPending(high+7,event,0))
+    script=('const v=JSON.parse(require("fs").readFileSync(0,"utf8"));'
+            'const p=v.snapshot.data.provenance;'
+            'if(typeof v.event!=="string"||typeof v.snapshot.received_ns!=="string"'
+            '||p.robot_id!==process.argv[1]||p.boot_id!==process.argv[2]'
+            '||p.acquisition_id!==process.argv[3]||p.acquired_us!==process.argv[4]'
+            '||v.snapshot.data.generation!==process.argv[5]'
+            '||v.snapshot.data.ordinal!==process.argv[6])process.exit(1)')
+    result=subprocess.run(['node','-e',script,str(high),str(high+1),str(high+2),
+                           str(high+3),str(high+5),str(high+6)],
+                          input=packet[4:],capture_output=True)
+    assert result.returncode==0,result.stderr.decode()
+    missing=from_sample(Sample(replace(stamp,received_ns=None),0,'state',bytes(20)),
+                        'a'*32,high+5,high+7)
+    missing_event=ServiceEvent('state',missing.robot_key,None,missing.public())
+    missing_packet=peer._sensor_packet(service.SensorPending(high+7,missing_event,0))
+    missing_json=json.loads(missing_packet[4:])
+    assert missing_json['snapshot']['received_ns'] is None
+    assert missing_json['snapshot']['data']['provenance']['received_ns'] is None
+
+
+def test_service_loss_archive_bounds_robot_identity_churn():
+    services=Services(lambda _:None)
+    owner=object()
+    unsubscribe=services.subscribe(owner,('state',),lambda _:None)
+    subscription=services._subscription_id
+    for robot in range(260):
+        services.note_discard(subscription,1,f'{robot+1:012x}','state','rejected')
+    assert len(services._sensor_loss)<=128
+    assert len(services._archived_loss)<=128
+    assert len(services._archive_overflow)==1
+    rows=services.loss_snapshot(owner)
+    assert sum(counts['rejected'] for _,_,_,counts in rows)==260
+    assert any(robot is None for robot,_,_,_ in rows)
+    unsubscribe()
+    assert not services.loss_snapshot(owner)
+    assert not services._archive_overflow
 
 
 def test_client_capacity_partial_start_and_shutdown(tmp_path,monkeypatch):

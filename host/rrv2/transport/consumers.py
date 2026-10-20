@@ -77,18 +77,19 @@ class ConsumerQueues:
         if value[0] == 'mapping' and topic == 'mapping:tof':
             # Owner-issued mapping work stays opaque: no pose/ordinal invention.
             return 'mapping', 'tof', Traffic.SAMPLE
-        match = re.fullmatch(r'service:([1-9][0-9]{0,19}):(state|imu|tof|health|map_revision)', topic)
+        match = re.fullmatch(r'service:([1-9][0-9]{0,19}):(state|imu(?::0)?|tof(?::[0-2])?|health|map_revision)', topic)
         if value[0] != 'service' or match is None:
             raise ValueError('invalid consumer grouping')
         subscription, stream = int(match[1]), match[2]
         if (subscription >= 2**64 or type(body) is not dict
                 or set(body) != {'subscription','topic','robot_key','received_ns','data'}
                 or type(body['subscription']) is not int or body['subscription'] != subscription
-                or type(body['received_ns']) is not int or body['received_ns'] != received_ns
-                or body['topic'] != stream or body['robot_key'] != key):
+                or body['received_ns'] is not None and
+                    (type(body['received_ns']) is not int or body['received_ns'] != received_ns)
+                or body['topic'] != stream.split(':')[0] or body['robot_key'] != key):
             raise ValueError('consumer grouping mismatch')
-        traffic = (Traffic.LATEST if stream in ('state','health') else
-                   Traffic.SAMPLE if stream in ('tof','imu') else Traffic.CONTROL)
+        traffic = (Traffic.LATEST if stream in ('state','health','imu:0','tof:0','tof:1','tof:2') else
+                   Traffic.SAMPLE if stream in ('imu','tof') else Traffic.CONTROL)
         return subscription, stream, traffic
 
     def submit(self, session, generation, topic, received_ns, value, deliver):
@@ -118,6 +119,8 @@ class ConsumerQueues:
                 Mailbox(self.max_items, self.max_bytes, control_first=False))
             self._contexts[key] = context
         message = Message(stream, traffic, value[1])
+        previous = dict(context.callbacks)
+        previous_streams = {id(m): m.topic for m in context.mailbox.retained_messages()}
         result = context.mailbox.offer(message, charged_bytes=2048+len(value[1]), received_ns=received_ns)
         totals[0] += int(result.accepted)
         totals[1] += result.replaced
@@ -125,11 +128,17 @@ class ConsumerQueues:
         totals[3] += int(not result.accepted)
         if result.accepted:
             retained = {id(m) for m in context.mailbox.retained_messages()}
+            for message_id, (_, old_delivery) in previous.items():
+                if message_id not in retained and callable(getattr(old_delivery, 'discard', None)):
+                    old_delivery.discard('coalesced' if traffic == Traffic.LATEST and
+                                         previous_streams[message_id] == stream else 'overflow')
             context.callbacks = {k: v for k, v in context.callbacks.items() if k in retained}
             context.callbacks[id(message)] = (value[0], deliver)
             self._arm(key, context)
         elif not context.mailbox.snapshot().queued and context.task is None:
             self._contexts.pop(key, None)
+        if not result.accepted and callable(getattr(deliver, 'discard', None)):
+            deliver.discard('rejected')
         return result
 
     def _arm(self, key, context):
@@ -164,8 +173,15 @@ class ConsumerQueues:
                     if inspect.iscoroutine(outcome): outcome.close()
                     outcome = Error(Code.FAILED)
             if type(outcome) is not Ok or outcome.value is not None:
+                delivery = context.callbacks.get(id(q.message))
+                if delivery is not None and callable(getattr(delivery[1], 'discard', None)):
+                    delivery[1].discard('stale' if type(outcome) is Error and
+                                        outcome.code in (Code.STALE, Code.CLOSED) else 'failed')
                 self._failed(key)
         except Exception:
+            delivery = context.callbacks.get(id(q.message))
+            if delivery is not None and callable(getattr(delivery[1], 'discard', None)):
+                delivery[1].discard('failed')
             self._failed(key)  # fixed counters, no recursive consumer logging
         finally:
             context.callbacks.pop(id(q.message), None)
@@ -185,6 +201,9 @@ class ConsumerQueues:
             self._arm(key, context)
 
     def _discard(self, key, context):
+        for _, delivery in context.callbacks.values():
+            if callable(getattr(delivery, 'discard', None)):
+                delivery.discard('retired')
         context.mailbox.close()
         context.callbacks.clear()
         if self._contexts.get(key) is context:
@@ -207,6 +226,9 @@ class ConsumerQueues:
             # Release dropped guards with their queue charges. A running
             # callback remains charged/retained until its exact completion.
             retained = {id(m) for m in context.mailbox.retained_messages()}
+            for _, delivery in context.callbacks.values():
+                if callable(getattr(delivery, 'discard', None)):
+                    delivery.discard('retired')
             context.callbacks = {k: v for k, v in context.callbacks.items() if k in retained}
             if context.handle is not None:
                 context.handle.cancel(); context.handle = None

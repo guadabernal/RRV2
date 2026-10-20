@@ -135,6 +135,8 @@ def test_suspended_state_owner_is_refenced_before_estimation_or_success(tmp_path
         async with current_server(tmp_path) as (server, s, _, writer):
             handle = server._control_handle(s); event = state(); entered = asyncio.Event(); release = asyncio.Event()
             calls = []; old_state = dict(s.state)
+            published = []
+            server._publish_observation = lambda *args: published.append(args)
             async def receive(value):
                 assert value is event and handle.read('protocol_identity') == V.identity
                 entered.set(); await release.wait()
@@ -154,7 +156,7 @@ def test_suspended_state_owner_is_refenced_before_estimation_or_success(tmp_path
             else: writer.close()
             release.set()
             assert await task == Error(Code.STALE)
-            assert calls == [] and s.state == old_state
+            assert calls == [] and not published and s.state == old_state
             if replacement is not None:
                 assert replacement.state == {} and replacement.estimation.snapshot_estimate() is None
                 assert not replacement.ready

@@ -5,6 +5,7 @@ robot socket is created here. Slow clients cannot stall owner callbacks.
 """
 import asyncio
 from collections import OrderedDict, deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 import hmac
 import os
@@ -18,7 +19,20 @@ from rrv2.protocol.types import Code, Error, Ok, uint
 from .framing import encode, read, write
 from .grants import ClientGrant, decode as decode_grant
 
-PUBLIC_TOPICS = frozenset(('registry', 'health', 'config'))
+PUBLIC_TOPICS = frozenset(('registry', 'health', 'config', 'state', 'imu', 'tof'))
+MAX_U64 = 2**64-1
+UPSTREAM_LOSS_NAMES = ('replaced', 'evicted', 'rejected', 'stale', 'failed', 'retired')
+
+
+@dataclass(frozen=True, slots=True)
+class SensorPending:
+    subscription: int
+    event: object
+    charge: int
+
+
+def queued_size(value):
+    return value.charge if type(value) is SensorPending else len(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +137,8 @@ class Peer:
         self.replies = deque()
         self.telemetry = OrderedDict()
         self.telemetry_size = self.loss = 0
+        self.sensor_loss = OrderedDict()
+        self.archived_sensor_loss = {}
         self.wake = asyncio.Event()
         self.subscriptions = {}
         self.grants, self.demands, self.tickets = {}, {}, {}
@@ -152,8 +168,15 @@ class Peer:
     def publish(self, event):
         if not self.authenticated or self.closed:
             return
+        sensor = event.topic in ('state', 'imu', 'tof')
+        if sensor and (not isinstance(event.data, Mapping)
+                       or event.data.get('schema') != 'rrv2.observation.v1'):
+            return
         for sid, (key, topics) in self.subscriptions.items():
             if event.robot_key != key or event.topic not in topics:
+                continue
+            if sensor:
+                self._publish_sensor(sid, event)
                 continue
             group = (sid, event.topic)
             previous = self.telemetry.pop(group, None)
@@ -167,12 +190,89 @@ class Peer:
                 continue
             while self.telemetry and self.telemetry_size+len(packet) > self.service.settings.telemetry_bytes:
                 _, dropped = self.telemetry.popitem(last=False)
-                self.telemetry_size -= len(dropped); self.loss = min(2**64-1, self.loss+1)
+                self.telemetry_size -= queued_size(dropped)
+                if type(dropped) is SensorPending:
+                    old_group = (dropped.subscription, dropped.event.data['generation'],
+                                 dropped.event.data['stream'])
+                    counts = self._sensor_counts(old_group)
+                    counts['evicted'] = min(MAX_U64, counts['evicted']+1)
+                else:
+                    self.loss = min(MAX_U64, self.loss+1)
             if self.telemetry_size+len(packet) > self.service.settings.telemetry_bytes:
                 self.loss = min(2**64-1, self.loss+1)
                 continue
             self.telemetry[group] = packet; self.telemetry_size += len(packet)
             self.wake.set()
+
+    def _sensor_counts(self, group):
+        counts = self.sensor_loss.get(group)
+        if counts is None:
+            if len(self.sensor_loss) >= 128:
+                old_group, old_counts = self.sensor_loss.popitem(last=False)
+                archived = self.archived_sensor_loss.setdefault(old_group[0],
+                    dict(replaced=0, evicted=0, rejected=0))
+                for name, value in old_counts.items():
+                    archived[name] = min(MAX_U64, archived[name]+value)
+            counts = self.sensor_loss[group] = dict(replaced=0, evicted=0, rejected=0)
+        self.sensor_loss.move_to_end(group)
+        return counts
+
+    def _sensor_packet(self, pending, *, reserved=False):
+        event = pending.event
+        group = (pending.subscription, event.data['generation'], event.data['stream'])
+        counts = self._sensor_counts(group)
+        peer_loss = {name: str(MAX_U64 if reserved else count) for name, count in counts.items()}
+        peer_archived = ({name: str(MAX_U64) for name in counts} if reserved else
+                         {name: str(value) for name, value in
+                          self.archived_sensor_loss.get(pending.subscription, {}).items()})
+        data = dict(event.data)
+        upstream_loss = data.pop('upstream_loss', {})
+        upstream_archived = {}
+        if reserved:
+            upstream_loss = {name: str(MAX_U64) for name in UPSTREAM_LOSS_NAMES}
+            upstream_archived = dict(upstream_loss)
+        elif self.service.ports.loss is not None:
+            for robot, generation, stream, values in self.service.ports.loss():
+                if robot != event.robot_key:
+                    continue
+                if generation is None:
+                    upstream_archived = {name: str(value) for name, value in values.items()}
+                elif str(generation) == event.data['generation'] and stream == event.data['stream']:
+                    upstream_loss = {name: str(value) for name, value in values.items()}
+        snapshot = dict(topic=event.topic, robot_key=event.robot_key,
+                        received_ns=None if event.received_ns is None else str(event.received_ns), data=data)
+        return encode(dict(event=str(pending.subscription), snapshot=snapshot,
+                           loss=dict(upstream=upstream_loss, upstream_archived=upstream_archived,
+                                     peer=peer_loss, peer_archived=peer_archived)), limit=65536)
+
+    def _publish_sensor(self, sid, event):
+        group = (sid, event.data['generation'], event.data['stream'])
+        counts = self._sensor_counts(group)
+        try:
+            pending = SensorPending(sid, event, 0)
+            charge = len(self._sensor_packet(pending, reserved=True))
+            pending = SensorPending(sid, event, charge)
+        except (ValueError, TypeError):
+            counts['rejected'] = min(MAX_U64, counts['rejected']+1)
+            return
+        previous = self.telemetry.pop(group, None)
+        if previous is not None:
+            self.telemetry_size -= queued_size(previous)
+            counts['replaced'] = min(MAX_U64, counts['replaced']+1)
+        while self.telemetry and self.telemetry_size+charge > self.service.settings.telemetry_bytes:
+            old_group, dropped = self.telemetry.popitem(last=False)
+            self.telemetry_size -= queued_size(dropped)
+            if type(dropped) is SensorPending:
+                old_counts = self._sensor_counts(old_group)
+                old_counts['evicted'] = min(MAX_U64, old_counts['evicted']+1)
+            else:
+                self.loss = min(MAX_U64, self.loss+1)
+        if self.telemetry_size+charge > self.service.settings.telemetry_bytes:
+            counts['rejected'] = min(MAX_U64, counts['rejected']+1)
+            return
+        self.telemetry[group] = pending
+        self.telemetry_size += charge
+        self.wake.set()
 
     async def output(self):
         try:
@@ -182,7 +282,9 @@ class Peer:
                     packet = self.replies.popleft()
                 elif self.telemetry:
                     _, packet = self.telemetry.popitem(last=False)
-                    self.telemetry_size -= len(packet)
+                    self.telemetry_size -= queued_size(packet)
+                    if type(packet) is SensorPending:
+                        packet = self._sensor_packet(packet)
                 else:
                     self.wake.clear(); continue
                 # One immutable active frame, accounted separately (<=262148).
@@ -296,10 +398,33 @@ class Peer:
         if op == 'unsubscribe' and set(a) == {'subscription'}:
             sid = a['subscription']; uint(sid,64)
             if sid not in self.subscriptions:return Error(Code.STALE)
+            robot_key, topics = self.subscriptions[sid]
             self.subscriptions.pop(sid)
             for key in tuple(self.telemetry):
-                if key[0] == sid:self.telemetry_size -= len(self.telemetry.pop(key))
-            return Ok(None)
+                if key[0] == sid:
+                    dropped = self.telemetry.pop(key)
+                    self.telemetry_size -= queued_size(dropped)
+                    if type(dropped) is SensorPending:
+                        counts = self._sensor_counts(key)
+                        counts['evicted'] = min(MAX_U64, counts['evicted']+1)
+            losses = {f'{generation}:{stream}': {name: str(count) for name, count in counts.items()}
+                      for (subscription, generation, stream), counts in self.sensor_loss.items()
+                      if subscription == sid}
+            archived = self.archived_sensor_loss.pop(sid, None)
+            if archived is not None:
+                losses['archived'] = {name: str(count) for name, count in archived.items()}
+            upstream = {}
+            if self.service.ports.loss is not None:
+                for robot, generation, stream, counts in self.service.ports.loss():
+                    if robot is None:
+                        upstream['unattributed'] = {name: str(count) for name, count in counts.items()}
+                    elif robot == robot_key and (stream is None or stream.split(':')[0] in topics):
+                        upstream[f'{generation}:{stream}' if stream else 'archived'] = {
+                            name: str(count) for name, count in counts.items()}
+            for key in tuple(self.sensor_loss):
+                if key[0] == sid:
+                    self.sensor_loss.pop(key)
+            return Ok(dict(loss=dict(peer=losses, upstream=upstream))) if losses or upstream else Ok(None)
         if op in ('reset','waypoint','reserve','occupancy','tile'):
             return Error(Code.UNSUPPORTED)
         if op == 'configuration_result' and set(a) == {'ticket'}:

@@ -1,6 +1,7 @@
 """Bounded inline service lifecycle composition; no queues or background work."""
 import inspect
 import json
+from collections import OrderedDict
 from collections.abc import Mapping
 import re
 import time
@@ -64,6 +65,45 @@ class Services:
         self._navigation = None
         self._subscription_id = 0
         self.delivery_dropped = 0
+        self._sensor_loss = OrderedDict()
+        self._archived_loss = OrderedDict()
+        self._archive_overflow = {}
+        self._public_owner = None
+
+    def note_discard(self, subscription, generation, robot_key, stream, reason):
+        category = {'coalesced': 'replaced', 'overflow': 'evicted',
+                    'rejected': 'rejected', 'stale': 'stale',
+                    'failed': 'failed', 'retired': 'retired'}[reason]
+        key = (subscription, generation, robot_key, stream)
+        counts = self._sensor_loss.setdefault(key, dict(replaced=0, evicted=0,
+                                                        rejected=0, stale=0, failed=0, retired=0))
+        counts[category] = min(2**64-1, counts[category]+1)
+        self._sensor_loss.move_to_end(key)
+        if len(self._sensor_loss) > 128:
+            (old_subscription, _, old_robot, _), old_counts = self._sensor_loss.popitem(last=False)
+            archived = self._archived_loss.setdefault((old_subscription, old_robot), dict(replaced=0, evicted=0,
+                                                                       rejected=0, stale=0, failed=0, retired=0))
+            for name, value in old_counts.items():
+                archived[name] = min(2**64-1, archived[name]+value)
+            self._archived_loss.move_to_end((old_subscription, old_robot))
+            if len(self._archived_loss) > 128:
+                (old_subscription, _), discarded = self._archived_loss.popitem(last=False)
+                overflow = self._archive_overflow.setdefault(old_subscription,
+                    dict(replaced=0, evicted=0, rejected=0, stale=0, failed=0, retired=0))
+                for name, value in discarded.items():
+                    overflow[name] = min(2**64-1, overflow[name]+value)
+
+    def loss_snapshot(self, owner):
+        subscriptions = self._listeners.get(owner, {})
+        return (tuple((robot, generation, stream, dict(counts))
+                      for (subscription, generation, robot, stream), counts in self._sensor_loss.items()
+                      if subscription in subscriptions)
+                + tuple((robot, None, None, dict(counts))
+                        for (subscription, robot), counts in self._archived_loss.items()
+                        if subscription in subscriptions)
+                + tuple((None, None, None, dict(counts))
+                        for subscription, counts in self._archive_overflow.items()
+                        if subscription in subscriptions))
 
     def subscribe(self, owner, topics, callback):
         if self._closed or self._publishing:
@@ -78,20 +118,35 @@ class Services:
         self._subscription_id += 1
         key = self._subscription_id
         listeners[key] = (topics, callback)
-        return lambda: listeners.pop(key, None)
+        def unsubscribe():
+            listeners.pop(key, None)
+            for loss_key in tuple(self._sensor_loss):
+                if loss_key[0] == key:
+                    self._sensor_loss.pop(loss_key)
+            for loss_key in tuple(self._archived_loss):
+                if loss_key[0] == key:
+                    self._archived_loss.pop(loss_key)
+            self._archive_overflow.pop(key, None)
+        return unsubscribe
 
-    def publish(self, topic, key, data, *, received_ns=None, submit=None):
+    def publish(self, topic, key, data, *, received_ns=None, submit=None,
+                audience='all', preserve_missing=False):
         # Production publishers supply allowlisted numeric/identity records only;
         # raw LOG, exception text, credentials and mutable domain objects never enter.
 
-        targets = [(listeners, ident, callback) for listeners in self._listeners.values()
+        if audience not in ('all', 'public', 'internal'):
+            raise ValueError('invalid service audience')
+        targets = [(listeners, ident, callback) for owner, listeners in self._listeners.items()
+                   if audience == 'all' or (owner is self._public_owner) == (audience == 'public')
                    for ident, (topics, callback) in listeners.items() if topic in topics]
         if not targets or self._closed:
             return
         if self._publishing:
             raise RuntimeError('reentrant service publication')
         try:
-            event = ServiceEvent(topic, key, time.monotonic_ns() if received_ns is None else received_ns, data())
+            event = ServiceEvent(topic, key,
+                                 received_ns if preserve_missing or received_ns is not None
+                                 else time.monotonic_ns(), data())
         except (ValueError, TypeError):
             self._failure('service event rejected')
             return
@@ -135,6 +190,15 @@ class Services:
             event = ServiceEvent(body['topic'], body['robot_key'], body['received_ns'], body['data'])
             if service_value(event, subscription) != value:
                 return Error(Code.INVALID)
+            if isinstance(event.data, Mapping) and event.data.get('schema') == 'rrv2.observation.v1':
+                generation = int(event.data['generation'])
+                stream = event.data['stream']
+                counts = self._sensor_loss.get((subscription, generation, event.robot_key, stream))
+                data = dict(event.data)
+                data['upstream_loss'] = {name: str(count) for name, count in
+                                         (counts or dict(replaced=0, evicted=0, rejected=0, stale=0,
+                                                         failed=0, retired=0)).items()}
+                event = ServiceEvent(event.topic, event.robot_key, event.received_ns, data)
             for listeners in self._listeners.values():
                 entry = listeners.get(subscription)
                 if entry is None:
@@ -164,10 +228,11 @@ class Services:
         from rrv2.navigation import service as navigation
         from rrv2.camera import service as camera
         from rrv2.api import service as api
+        self._public_owner = api
         for owner in (navigation, camera, api):
             ports = RuntimePorts(client, config, command,
                                  lambda topics, callback, owner=owner: self.subscribe(owner, topics, callback),
-                                 map_query, reads)
+                                 map_query, reads, lambda owner=owner: self.loss_snapshot(owner))
             service = owner.create_runtime_service(ports)
             if owner is navigation:
                 self._navigation = service

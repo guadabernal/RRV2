@@ -176,18 +176,42 @@ transaction was rolled back simply because the client disappeared.
 - Discovery: ≤16 detached robots, including actual identity, connection generation,
   factual readiness and confirmed committed Revision. Display presence/readiness
   alone is not permission to move.
-- Subscriptions: `subscribe(robot_id, ('health','config','registry'))` returns an ID;
-  `next_event()` returns the next event with original receipt timestamp;
-  `unsubscribe(id)` removes it. ≤8 subscriptions/client. Latest event per
-  subscription/topic, bounded262144 queued bytes/client, plus one bounded active
-  frame. Coalesced/dropped delivery counts are explicit and cumulative. One
-  service subscription fans out; a slow client never runs in a critical callback.
-- Typed STATE/IMU/ToF are not presently published through the runtime subscription
-  port; the API returns UNSUPPORTED for these subscriptions. It does not synthesize
-  samples, pose or acquisition freshness. Existing sensor estimation, mapping and
-  recording continue independently. Camera subscription is unavailable; use the
-  separate existing camera viewer. Reset/navigation/map-query operations explicitly
-  return UNSUPPORTED; a reset barrier is not claimed as completed map reset.
+- Subscriptions: `subscribe(robot_id, ('state','imu','tof'))` returns an ID;
+  `next_event()` returns the next observation; `unsubscribe(id)` clears queued
+  events and returns the final available loss summary. Health, config and registry
+  subscriptions retain their existing shapes. There are at most8 subscriptions
+  per client and262144 queued bytes per client, plus one immutable active frame.
+  STATE uses its latest value; IMU and ToF keep the latest value per sensor stream.
+  A frame already active can finish before the unsubscribe reply. Closing one
+  client leaves other subscriptions and robot connections intact.
+- Sensor `snapshot.data` has `schema='rrv2.observation.v1'`, `topic`, `stream`,
+  `robot_key`, `host_scope`, `generation`, `ordinal`, optional `sensor_id`,
+  `provenance` and `measurement`. The measurement retains raw decoded state, IMU
+  or ToF fields. A v2 provenance record has authenticated robot, boot and session
+  IDs, acquisition ID and device time, serialized uptime, configuration revision
+  and original host receipt nanoseconds. A legacy record says `source='legacy'`
+  and has its original wire sequence and receipt; boot, acquisition, revision,
+  reset and authority facts remain null. An observation does not imply a
+  calibrated pose or motion permission. `host_scope` distinguishes service
+  restarts; `generation` changes on connection replacement; `ordinal` is a host
+  publication sequence per connection stream, separate from the acquisition ID.
+- Sensor U64 identity, time, generation, ordinal, subscription and loss fields are
+  decimal strings in JSON. The Python client retains them as strings; JavaScript
+  can parse this sensor schema with ordinary `JSON.parse` and convert selected
+  fields with `BigInt`. Existing non-sensor API v1 numbers retain their old format.
+  Sensor events carry separate cumulative `loss.upstream`, `loss.peer` and
+  `client_loss` counts. Upstream counts belong to the shared API service
+  subscription; peer and client counts belong to one client. Older generation
+  counts move into labelled `upstream_archived`, `peer_archived` and
+  `client_archived` totals when their bounded ledgers fill. If robot attribution
+  also ages out, the terminal summary labels that total `unattributed`.
+  The unsubscribe result includes final available counts,
+  including a drop with no later sample. A disconnected client cannot receive a
+  terminal response. The queues are bounded and cooperative; they do not isolate
+  blocking CPU or disk work.
+- Camera subscription is unavailable; use the separate camera viewer.
+  Reset/navigation/map-query operations return UNSUPPORTED. A reset barrier is
+  not claimed as completed map reset.
 - `diagnostic_epochs()`, `diagnostic_snapshot(epoch_generation)`,
   `diagnostic_replay(epoch_generation, after_id=0, limit=128)` and
   `diagnostic_usage()` preserve original historical epoch identity, event IDs,
@@ -208,8 +232,8 @@ transaction was rolled back simply because the client disappeared.
 Wire API v1 is a four-byte big-endian byte length followed by finite UTF-8 JSON.
 Authenticate first with `{id:0, op:'auth', args:{credential:...}}`; subsequent
 request IDs are strictly increasing nonzero U64. Heartbeat uses ID0, empty args,
-no response. Replies carry `id`, `ok`, `value`, `code`; events carry `event`,
-`snapshot`, `dropped`. Byte values/hashes use lowercase hexadecimal; U64 numbers
-are exact integers in the supported Python client. JavaScript consumers would
-need lossless integer parsing, not ordinary Number conversion. No external client
+no response. Replies carry `id`, `ok`, `value`, `code`; non-sensor events carry
+`event`, `snapshot`, `dropped`. Sensor events carry `event`, `snapshot`, `loss`.
+Byte values and hashes use lowercase hexadecimal. Existing non-sensor U64 numbers
+are exact in the Python client but need lossless parsing in JavaScript. No external client
 can provide an owner or consumer ID; those are allocated by the endpoint.
