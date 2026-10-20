@@ -212,6 +212,8 @@ configuration revision. Poll `reset_status(robot_id, operation_id)` for
 `pending`, `complete`, `failed` or `ambiguous`. Completion includes the proved
 native reset epoch and the newly published host odometry epoch. Neither field
 is a native pose or host-to-native transform.
+`list_robots().ready` is false while lifecycle admission is closed, including
+mapper retirement. This detached availability flag never grants motion permission.
 
 Keep the operation ID after a timeout or client disconnect. With the same
 configured capture directory, a restarted host loads unresolved intent and an

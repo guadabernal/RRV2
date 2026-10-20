@@ -35,8 +35,11 @@ Explicit nonlegacy host modes now offer bit 11 with a loaded source-bound
 timing/origin owner and durable public reset/status transactions. Native completion
 has no pose or encoder reset anchor; host completion also requires prepared
 estimator/map publication. A missing physical timing policy leaves Planner
-freshness NOT_READY. First-boot pre-origin STATE and full native composition
-qualification are the remaining integration checks for this increment.
+freshness NOT_READY. Actual native fake-SDK cases now pass public first
+configuration, reset, retained STATE timing and exact reconciliation across
+same-child host restart for both IMUs. Pre-origin STATE remains raw control
+evidence only. Combined independent host review and physical qualification
+remain pending.
 
 ## Host publication increment
 
