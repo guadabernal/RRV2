@@ -27,49 +27,96 @@ class Eligibility:
         self.revision = revision
         self.readers = []
         self.members = (row for page in read_membership(workspace.directory, revision) for row in page)
+        self.result = None
+        self.unavailable = self.missing_source = False
         try:
             for source, saved in zip(workspace.sources, revision.sources):
-                reader = HistoryReader(source.directory)
-                self.readers.append((reader, saved[2], min(reader.watermark, source.watermark)))
-                identity = reader.db.execute("SELECT source FROM capture_identity").fetchone()
-                if identity != (source.capture,) or min(reader.watermark, source.watermark) < saved[2]:
-                    raise ValueError("source identity or watermark unavailable")
+                reader = None
+                try:
+                    reader = HistoryReader(source.directory)
+                    identity = reader.db.execute("SELECT source FROM capture_identity").fetchone()
+                    if identity != (source.capture,) or min(reader.watermark, source.watermark) < saved[2]:
+                        raise ValueError("source identity or watermark unavailable")
+                except (ValueError, TypeError, KeyError, OSError, sqlite3.Error):
+                    self.unavailable = self.missing_source = True
+                    if reader is not None:
+                        try:
+                            reader.close()
+                        except (ValueError, OSError, sqlite3.Error):
+                            pass
+                else:
+                    self.readers.append((reader, saved[2], min(reader.watermark, source.watermark)))
         except Exception:
             self.close()
             raise
 
     def close(self):
-        self.members.close()
-        for reader, _, _ in self.readers:
-            reader.close()
-        self.readers.clear()
+        readers, self.readers = self.readers, []
+        error = None
+        for resource in (self.members, *(reader for reader, _, _ in readers)):
+            try:
+                resource.close()
+            except (ValueError, OSError, sqlite3.Error) as caught:
+                error = caught
+        if error is not None:
+            raise error
 
     def advance(self):
+        self.result = self._advance()
+        return self.result
+
+    def _advance(self):
         for _ in range(8):
             member = next(self.members, None)
             if member is None:
+                if self.unavailable:
+                    raise ValueError("source evidence unavailable")
                 return True
-            digest = projection = None
-            outcome = None
+            digest = None
             found = False
+            conflict = False
+            missing = self.missing_source
+            rows = []
             for reader, contribution_watermark, conflict_watermark in self.readers:
-                row = reader.db.execute(
-                    "SELECT e.digest,c.hash,c.path,c.bytes,coalesce(f.count,0),e.ordinal "
-                    "FROM events e JOIN chunks c ON c.hash=e.chunk "
-                    "LEFT JOIN conflicts f ON f.key=e.key WHERE e.key=? AND e.ordinal<=?",
-                    (member[0], conflict_watermark)).fetchone()
+                try:
+                    row = reader.db.execute(
+                        "SELECT e.digest,c.hash,c.path,c.bytes,coalesce(f.count,0),e.ordinal "
+                        "FROM events e JOIN chunks c ON c.hash=e.chunk "
+                        "LEFT JOIN conflicts f ON f.key=e.key WHERE e.key=? AND e.ordinal<=?",
+                        (member[0], conflict_watermark)).fetchone()
+                except sqlite3.Error:
+                    self.unavailable = missing = True
+                    continue
                 if row is None:
                     continue
                 found |= row[5] <= contribution_watermark
-                value = reader._read(*row[1:4])
-                candidate = projection_hash(Observation.read(value["observation"]), value["geometry"])
-                if row[4] or digest is not None and digest != row[0]:
-                    outcome = "conflict"
-                elif projection is not None and projection != candidate and outcome != "conflict":
+                conflict |= bool(row[4]) or digest is not None and digest != row[0]
+                if conflict and member[2] != "conflict":
+                    return False
+                digest = row[0]
+                rows.append((reader, row))
+            if not found and not missing:
+                return False
+            if conflict:
+                continue
+            if digest is not None and digest != member[1] and member[2] not in ("conflict", "projection_conflict"):
+                return False
+            projection = None
+            outcome = None
+            unreadable = missing
+            for reader, row in rows:
+                try:
+                    value = reader._read(*row[1:4])
+                    candidate = projection_hash(Observation.read(value["observation"]), value["geometry"])
+                except (ValueError, TypeError, KeyError, OSError, sqlite3.Error):
+                    self.unavailable = unreadable = True
+                    continue
+                if projection is not None and projection != candidate:
                     outcome = "projection_conflict"
-                digest, projection = row[0], candidate
-            if (not found or outcome is not None and member[2] != outcome
-                    or outcome is None and digest != member[1]):
+                    if member[2] != outcome and not (missing and member[2] == "conflict"):
+                        return False
+                projection = candidate
+            if not unreadable and outcome is None and digest != member[1]:
                 return False
         return None
 

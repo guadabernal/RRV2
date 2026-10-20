@@ -32,13 +32,18 @@ class SharedWorker:
         self.build = None
         self.eligibility = None
         self.validation = deque()
+        self.eligibility_unavailable = False
 
     def __call__(self, raw):
         value = decode(raw, STATE_BYTES, 32768)
         try:
             kind = value["kind"]
             result = None
+            if self.eligibility is not None and self.eligibility.result is False:
+                rejected, self.eligibility = self.eligibility, None
+                rejected.close()
             if kind == "recover":
+                self.eligibility_unavailable = False
                 self.recovery_workspace = workspace_read(value["workspace"])
                 directory = self.recovery_workspace.directory
                 self.recovery = deque()
@@ -60,16 +65,21 @@ class SharedWorker:
                 if self.eligibility is None and self.recovery:
                     self.eligibility = Eligibility(self.recovery_workspace, self.recovery.popleft())
                 if self.eligibility is None:
+                    if self.eligibility_unavailable:
+                        return encode(dict(status="failed"))
                     result = dict(revision=None, serial=self.recovery_serial)
                 else:
                     eligible = self.eligibility.advance()
                     if eligible is not None:
                         revision = self.eligibility.revision
-                        self.eligibility.close()
-                        self.eligibility = None
                         if eligible:
-                            self.revisions[revision.number] = revision
-                            result = dict(revision=asdict(revision), serial=self.recovery_serial)
+                            self.eligibility.close()
+                            self.eligibility = None
+                            if not self.eligibility_unavailable:
+                                self.revisions[revision.number] = revision
+                                result = dict(revision=asdict(revision), serial=self.recovery_serial)
+                        else:
+                            result = dict(rejected=revision.number)
             elif kind in ("discard", "abort"):
                 self.validation.clear()
                 if self.eligibility is not None:
@@ -80,6 +90,7 @@ class SharedWorker:
                     self.build = None
                 (Path(self.recovery_workspace.directory) / ".shared-build.sqlite").unlink(missing_ok=True)
             elif kind == "validate":
+                self.eligibility_unavailable = False
                 if self.eligibility is not None:
                     self.eligibility.close()
                     self.eligibility = None
@@ -93,11 +104,13 @@ class SharedWorker:
                 if self.eligibility is not None:
                     eligible = self.eligibility.advance()
                     if eligible is not None:
-                        self.eligibility.close()
-                        self.eligibility = None
                         if not eligible:
                             return encode(dict(status="graph_rejected", reason="ineligible_publication"))
+                        self.eligibility.close()
+                        self.eligibility = None
                     return encode(dict(status="ok", value=None, work_phase="eligibility"))
+                if self.eligibility_unavailable:
+                    return encode(dict(status="failed"))
                 result = True
             elif kind == "begin":
                 if self.build is not None:
@@ -150,8 +163,15 @@ class SharedWorker:
                     self.build.close()
                     self.build = None
                 if self.eligibility is not None:
-                    self.eligibility.close()
-                    self.eligibility = None
+                    unavailable, self.eligibility = self.eligibility, None
+                    try:
+                        unavailable.close()
+                    except (ValueError, OSError, sqlite3.Error):
+                        if kind not in ("validate_advance", "recover_advance"):
+                            raise
+            if kind in ("validate_advance", "recover_advance"):
+                self.eligibility_unavailable = True
+                return encode(dict(status="ok", value=None, work_phase="eligibility"))
             return encode(dict(status="failed"))
 
 
@@ -443,6 +463,13 @@ class SharedMaps:
             self.phase = "recovering"
         elif kind == "recover_advance":
             if result["value"] is not None:
+                if "rejected" in result["value"]:
+                    if any(r is not None and r.number == result["value"]["rejected"]
+                           for r in (self.published, self.previous)):
+                        allowed = self.restore_allowed
+                        self._retract()
+                        self.restore_allowed = allowed
+                    return
                 self.phase = "recovered"
                 self.serial = max(self.serial, result["value"]["serial"])
                 recovered = result["value"]["revision"]

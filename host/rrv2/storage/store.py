@@ -383,13 +383,17 @@ class HistoryReader:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.db = sqlite3.connect(f"file:{self.directory / 'capture.sqlite'}?mode=ro", uri=True)
-        self.db.execute("BEGIN")
-        self.watermark = self.db.execute("SELECT coalesce(max(ordinal),0) FROM events").fetchone()[0]
-        self.losses = []
-        self.loss_count = 0
-        state, admitted, failed = self.db.execute(
-            "SELECT state,admission_loss,writer_loss FROM capture_status WHERE id=1").fetchone()
-        self.completeness = dict(state=state, admission_loss=admitted, writer_loss=failed)
+        try:
+            self.db.execute("BEGIN")
+            self.watermark = self.db.execute("SELECT coalesce(max(ordinal),0) FROM events").fetchone()[0]
+            self.losses = []
+            self.loss_count = 0
+            state, admitted, failed = self.db.execute(
+                "SELECT state,admission_loss,writer_loss FROM capture_status WHERE id=1").fetchone()
+            self.completeness = dict(state=state, admission_loss=admitted, writer_loss=failed)
+        except Exception:
+            self.db.close()
+            raise
 
     def _loss(self, ordinal, reason):
         self.loss_count += 1
