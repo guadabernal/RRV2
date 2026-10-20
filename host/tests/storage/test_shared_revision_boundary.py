@@ -1,4 +1,5 @@
 from dataclasses import asdict, replace
+import asyncio
 import sqlite3
 
 import pytest
@@ -205,5 +206,46 @@ def test_recovery_closes_reader_on_success_and_failure(tmp_path, monkeypatch, fa
         with pytest.raises(sqlite3.ProgrammingError, match="closed"):
             readers[0].db.execute("SELECT 1")
         assert store.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("failure", [asyncio.CancelledError, SystemExit, sqlite3.OperationalError,
+                                   TypeError, KeyError])
+def test_reader_lifecycle_failures_propagate(tmp_path, monkeypatch, failure):
+    store = SharedStore(tmp_path, 1024**3)
+    try:
+        first = revision(commit_page(store, members())["digest"])
+        commit_revision(store, asdict(first))
+
+        def fail(*args):
+            raise failure("reader interrupted")
+
+        monkeypatch.setattr(HistoryReader, "_read", fail)
+        with pytest.raises(failure, match="reader interrupted"):
+            read_revisions(tmp_path, "study")
+        assert store.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("graph", [False, True])
+def test_valid_revision_formats_round_trip(tmp_path, graph):
+    store = SharedStore(tmp_path, 1024**3)
+    try:
+        value = revision(commit_page(store, members())["digest"])
+        if graph:
+            node = Node("n", b"r" * 32, (0., 0., 0.), 1, "odom/r1")
+            snapshot = Snapshot(b"s" * 32, 1, (node,))
+            value = replace(value, nodes=(tuple(asdict(node).values()),), graph=encode(dict(
+                snapshot=asdict(snapshot), result=dict(status="ok", digest=snapshot.digest,
+                poses=((node.key, value.frame, node.initial),)))))
+        commit_revision(store, asdict(value))
+        payload = record(value)
+        if not graph:
+            payload["revision"].pop("nodes")
+            payload["revision"].pop("graph")
+        redirect(store, value.number, payload)
+        assert read_revisions(tmp_path, "study") == (value,)
     finally:
         store.close()

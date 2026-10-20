@@ -181,6 +181,19 @@ def commit_revision(store, value):
     return dict(status="ok", ordinal=revision.number, inserted=inserted, digest=revision.digest)
 
 
+def checked_revision(value, workspace, number, expected):
+    if value.get("kind") != "shared_revision":
+        raise ValueError("invalid shared revision kind")
+    try:
+        revision = SharedRevision(**value["revision"])
+    except (KeyError, TypeError, IndexError) as error:
+        raise ValueError("invalid shared revision record") from error
+    if (revision.workspace != workspace or revision.number.to_bytes(8, "big") != number
+            or revision.digest != expected):
+        raise ValueError("shared revision identity mismatch")
+    return revision
+
+
 def read_revisions(directory, workspace):
     with HistoryReader(directory) as reader:
         try:
@@ -190,20 +203,18 @@ def read_revisions(directory, workspace):
             if head[0] != workspace:
                 raise ValueError("workspace identity mismatch")
             rows = reader.db.execute(
-                "SELECT r.digest,c.hash,c.path,c.bytes FROM shared_revisions r "
-                "JOIN chunks c ON c.hash=r.chunk WHERE r.number<=? ORDER BY r.number DESC LIMIT 2",
+                "SELECT r.number,r.digest,c.hash,c.path,c.bytes FROM shared_revisions r "
+                "LEFT JOIN chunks c ON c.hash=r.chunk WHERE r.number<=? ORDER BY r.number DESC LIMIT 2",
                 (head[1],))
         except sqlite3.OperationalError as error:
             if "no such table" in str(error):
                 return ()
             raise
         result = []
-        for expected, digest, path, size in rows:
+        for number, expected, digest, path, size in rows:
             try:
                 value = reader._read(digest, path, size)
-                revision = SharedRevision(**value["revision"])
-                if revision.digest != expected:
-                    raise ValueError("shared revision digest mismatch")
+                revision = checked_revision(value, workspace, number, expected)
                 for _ in membership_pages(reader, revision):
                     pass
                 result.append(revision)

@@ -66,7 +66,10 @@ page references, capture completeness and loss counts, and diagnostics with one
 head transaction. The service publishes
 only after its durable receipt. `storage.shared.read_membership(directory,
 revision)` yields validated pages. Explicit workspace startup checks the newest
-two stored revisions. Before publishing either, it rechecks eight physical
+two stored revisions, including candidates with unavailable chunks. Each candidate
+must contain a typed shared revision whose workspace, number, and digest match
+the retained index. Malformed records are skipped within that same two-candidate
+limit. Before publishing either, it rechecks eight physical
 memberships per worker turn against the registered sources. Stored watermarks
 prove original contribution membership. Current selected watermarks bound
 same-key conflict checks, including records appended to another selected capture

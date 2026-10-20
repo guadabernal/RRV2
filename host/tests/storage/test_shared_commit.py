@@ -265,7 +265,8 @@ def crash_revision_retry(directory, value, fault):
 
 @pytest.mark.parametrize("fault,committed", [
     ("manifest", False), ("index", False), ("commit", True), ("receipt", True)])
-def test_revision_repair_interruption_preserves_newer_head(tmp_path, fault, committed):
+@pytest.mark.parametrize("replacement", ["revision", "membership"])
+def test_revision_repair_interruption_preserves_newer_head(tmp_path, fault, committed, replacement):
     store = SharedStore(tmp_path, 1024**3)
     try:
         first = revision(commit_page(store, members())["digest"])
@@ -276,9 +277,13 @@ def test_revision_repair_interruption_preserves_newer_head(tmp_path, fault, comm
         with store.db:
             store.db.execute("UPDATE chunks SET path='unavailable.chunk' WHERE hash="
                              "(SELECT chunk FROM shared_revisions WHERE number=?)", (first_number,))
-            store.db.execute("UPDATE shared_revisions SET chunk="
-                             "(SELECT chunk FROM shared_revisions WHERE number=?) WHERE number=?",
-                             (second.number.to_bytes(8, "big"), first_number))
+            if replacement == "membership":
+                store.db.execute("UPDATE shared_revisions SET chunk="
+                                 "(SELECT chunk FROM shared_membership) WHERE number=?", (first_number,))
+            else:
+                store.db.execute("UPDATE shared_revisions SET chunk="
+                                 "(SELECT chunk FROM shared_revisions WHERE number=?) WHERE number=?",
+                                 (second.number.to_bytes(8, "big"), first_number))
     finally:
         store.close()
     process = multiprocessing.get_context("spawn").Process(
