@@ -37,6 +37,15 @@ Put a `physical.json` report and redacted original evidence files in one new
 directory under ignored `data/qualification/`. Keep the source files read-only.
 Supply relative evidence paths and SHA-256 digests. Do not place tokens, private
 configuration files, JPEG bodies, or credentials in the evidence directory.
+Validation requires the report inside its selected bundle, a strict child of
+this checkout's `data/qualification/`. The filesystem, home, project, and
+`data/qualification/` directories themselves cannot be evidence roots.
+The tool rejects traversal, symlink components, known credential directories
+such as `.ssh`, `.aws`, and `.gnupg`, and known private names such as
+`robot_local.h`, `fleet.local.json`, `.env`, and private-key filenames before
+opening those files. Review every supplied file for redaction yourself.
+An arbitrary renamed file can still contain secrets. Path checks and hashes
+cannot authenticate its contents or prove that it is redacted.
 
 Use `schema: "rrv2.qualification.v1"` and `kind: "physical"`. The root object
 contains `run_id`, `source_sha`, `operator`, `created_utc`, and ordered `stages`.
@@ -94,6 +103,15 @@ For each stationary report, add `imu_acquisition_stack_high_water` and
 conditional metrics use bytes and minimum limits. Do not add camera task metrics
 for the driver-disabled `rrv2_cam_nocam` image. For group trials, document the
 worst participant value in the method and retain each participant's raw results.
+Stack high-water cannot exceed the corresponding provisioned stack, and minimum
+heap cannot exceed current free heap. All these resource values use bytes.
+Radio loss and its declared limit use percent in the range 0 through 100.
+For each relationship, the tool checks the intervals defined by value plus or
+minus uncertainty. Entirely contradictory intervals are invalid. Overlapping
+intervals that cannot establish the relationship, or loss uncertainty extending
+outside its domain, leave evidence incomplete. A relationship is established
+when the lower metric's upper bound is at most the upper metric's lower bound.
+These are consistency checks, not safe operating thresholds.
 
 The stationary records come first, one per robot. Each one-robot record cites
 that robot's eligible stationary ID. A two-robot record cites each participant's
@@ -105,6 +123,10 @@ and the report time follows every completed trial. Repeating a failed stage requ
 measurements with new raw hashes after the failure. A pending or incomplete
 replacement does not resolve a failure. A later failure revokes affected stages
 at its level and above. Changed identity revokes all affected stages. Retain
+every exact predecessor ID. Revocation also reaches stages that depend on a
+revoked record, even when their participants omit the changed or failed robot.
+New repair or identity evidence cannot revive those historical descendants.
+Supply new trials citing the new eligible predecessor IDs. Retain
 the failed record. The last recorded fleet state still
 requires new robot 2 IMU mount evidence, robot 3 right encoder and IMU mount
 evidence, and robot 4 signs, counts, and camera evidence. Do not infer repairs

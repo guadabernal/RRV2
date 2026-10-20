@@ -23,7 +23,7 @@ WHEN = "2026-10-20T12:00:00Z"
 
 
 def fixture(tmp_path):
-    root = tmp_path / "evidence"
+    root = tmp_path
     root.mkdir(exist_ok=True)
     raw = root / "synthetic.txt"
     raw.write_text("SYNTHETIC TEST FIXTURE. NO HARDWARE OBSERVATION.\n")
@@ -57,6 +57,8 @@ def fixture(tmp_path):
         measurements = {}
         for name, (unit, direction) in specs.items():
             value = 10 if direction == "max" else 100
+            if name == "free_heap" or name.endswith("_provisioned"):
+                value = 200
             bound = 20 if direction == "max" else 80
             measurements[name] = {
                 "measurement": {"value": value, "unit": unit, "uncertainty": 1,
@@ -112,7 +114,7 @@ def test_pending_plan_exclusive_and_offline(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(os, "fork", forbidden)
     isolated = importlib.util.module_from_spec(SPEC)
     SPEC.loader.exec_module(isolated)
-    monkeypatch.setattr(isolated, "OUTPUT_ROOT", tmp_path)
+    monkeypatch.setattr(isolated, "OUTPUT_ROOT", tmp_path.parent)
     output = tmp_path / "plan"
     args = ["plan", "--output", str(output), "--source-sha", SOURCE, "--robot", ROBOTS[0]]
     assert isolated.main(args) == 0
@@ -232,7 +234,7 @@ def test_repaired_failure_needs_new_attributed_evidence(tmp_path):
         metric["measurement"]["observed_utc"] = "2026-10-20T12:00:50Z"
     assert qualify.validate(write(tmp_path, report), root) == ("evidence_complete_for_human_review", [])
     failed["reported_outcome"] = "pass"
-    failed["measurements"]["free_heap"]["measurement"]["value"] = 1
+    failed["measurements"]["supply_voltage"]["measurement"]["value"] = 1
     assert qualify.validate(write(tmp_path, report), root) == ("evidence_complete_for_human_review", [])
     replacement["reported_outcome"] = "pending"
     assert qualify.validate(write(tmp_path, {**report, "stages": report["stages"][:5]}), root)[0] == "incomplete"
@@ -430,7 +432,7 @@ def test_extended_study_needs_explicit_duration_and_attributed_authorization(tmp
 
 
 def test_plan_rejects_symlink_parent_and_keeps_source_evidence(tmp_path, monkeypatch):
-    monkeypatch.setattr(qualify, "OUTPUT_ROOT", tmp_path)
+    monkeypatch.setattr(qualify, "OUTPUT_ROOT", tmp_path.parent)
     outside = tmp_path / "outside"
     outside.mkdir()
     (tmp_path / "linked").symlink_to(outside, target_is_directory=True)
@@ -441,3 +443,152 @@ def test_plan_rejects_symlink_parent_and_keeps_source_evidence(tmp_path, monkeyp
     before = (root / "synthetic.txt").read_bytes()
     qualify.validate(write(tmp_path, report), root)
     assert (root / "synthetic.txt").read_bytes() == before
+
+
+@pytest.mark.parametrize("mode", ["identity", "failure"])
+def test_revocation_follows_exact_predecessor_edges_across_overlapping_groups(tmp_path, mode):
+    report, root = fixture(tmp_path)
+    templates = {row["stage"]: row for row in report["stages"]}
+    stationary_templates = {row["participants"][0]: row for row in report["stages"] if row["stage"] == "stationary"}
+    robots = list(ROBOTS) + [f"{i:012x}" for i in range(5, 9)]
+    identities = {row["participants"][0]: row["identities"][row["participants"][0]]
+                  for row in report["stages"] if row["stage"] == "stationary"}
+    for robot in robots[4:]:
+        identities[robot] = {**copy.deepcopy(identities[ROBOTS[0]]), "robot_id": robot}
+    report["stages"] = []
+
+    def add(stage, participants, predecessors):
+        template = templates[stage]
+        if stage == "stationary":
+            template = stationary_templates.get(participants[0], stationary_templates[ROBOTS[0]])
+        row = copy.deepcopy(template)
+        start = datetime(2026, 10, 20, 12, tzinfo=timezone.utc) + timedelta(minutes=len(report["stages"]))
+        row.update(id=f"{stage}-{len(report['stages'])}", participants=list(participants),
+                   predecessors=list(predecessors), identities={r: copy.deepcopy(identities[r]) for r in participants},
+                   started_utc=start.isoformat(), ended_utc=(start + timedelta(seconds=30)).isoformat())
+        for metric in row["measurements"].values():
+            metric["measurement"]["observed_utc"] = (start + timedelta(seconds=10)).isoformat()
+        report["stages"].append(row)
+        return row
+
+    stationary = {r: add("stationary", [r], [])["id"] for r in robots}
+    single = {r: add("one_robot", [r], [stationary[r]])["id"] for r in robots}
+    pairs = [add("two_robots", robots[i:i + 2], [single[r] for r in robots[i:i + 2]])["id"]
+             for i in range(0, 8, 2)]
+    add("four_robots", robots[::2], pairs)
+    add("four_robots", robots[1::2], pairs)
+    assert qualify.validate(write(tmp_path, report), root)[0] == "evidence_complete_for_human_review"
+    fresh = root / "replacement.txt"
+    fresh.write_text("SYNTHETIC REPLACEMENT AND REPAIR\n")
+    ref = {"path": fresh.name, "sha256": hashlib.sha256(fresh.read_bytes()).hexdigest()}
+    if mode == "identity":
+        identities[robots[0]]["firmware_image"] = ref
+        replacement = add("stationary", robots[:1], [])
+    else:
+        failed = add("stationary", robots[:1], [])
+        failed["reported_outcome"] = "fail"
+        replacement = add("stationary", robots[:1], [])
+        replacement.update(supersedes=failed["id"], repair=ref)
+        for metric in replacement["measurements"].values():
+            metric["measurement"]["raw"] = ref
+    single[robots[0]] = add("one_robot", robots[:1], [replacement["id"]])["id"]
+    pairs[0] = add("two_robots", robots[:2], [single[r] for r in robots[:2]])["id"]
+    add("four_robots", robots[::2], pairs)
+    status, reasons = qualify.validate(write(tmp_path, report), root)
+    assert status == "incomplete"
+    assert any("four_robots: missing eligible coverage" in reason for reason in reasons)
+    add("four_robots", robots[1::2], pairs)
+    assert qualify.validate(write(tmp_path, report), root)[0] == "evidence_complete_for_human_review"
+
+
+@pytest.mark.parametrize("left,right", [
+    ("main_loop_stack_high_water", "main_loop_stack_provisioned"),
+    ("tof_task_stack_high_water", "tof_task_stack_provisioned"),
+    ("imu_acquisition_stack_high_water", "imu_acquisition_stack_provisioned"),
+    ("camera_task_stack_high_water", "camera_task_stack_provisioned"),
+    ("minimum_heap", "free_heap"),
+])
+def test_impossible_resource_relationships_and_uncertainty(tmp_path, left, right):
+    report, root = fixture(tmp_path)
+    metrics = report["stages"][3 if left.startswith("camera_") else 0]["measurements"]
+    for name, value in [(left, 200), (right, 100)]:
+        metrics[name]["measurement"].update(value=value, uncertainty=1)
+    with pytest.raises(qualify.Invalid, match="inconsistent"):
+        qualify.validate(write(tmp_path, report), root)
+    metrics[left]["measurement"].update(value=100)
+    assert qualify.validate(write(tmp_path, {**report, "stages": report["stages"][:4]}), root)[0] == "incomplete"
+    metrics[left]["measurement"].update(value=102)
+    assert qualify.validate(write(tmp_path, {**report, "stages": report["stages"][:4]}), root)[0] == "incomplete"
+    metrics[left]["measurement"].update(value=98)
+    assert qualify.validate(write(tmp_path, report), root)[0] == "evidence_complete_for_human_review"
+    metrics[left]["measurement"].update(value=100)
+    metrics[left]["measurement"]["uncertainty"] = 0
+    metrics[right]["measurement"]["uncertainty"] = 0
+    assert qualify.validate(write(tmp_path, report), root)[0] == "evidence_complete_for_human_review"
+
+
+def test_loss_percentage_domain_and_uncertainty(tmp_path):
+    report, root = fixture(tmp_path)
+    metric = report["stages"][-1]["measurements"]["radio_loss_percent"]
+    metric["measurement"].update(value=150)
+    metric["limit"]["value"] = 100
+    with pytest.raises(qualify.Invalid, match="percent"):
+        qualify.validate(write(tmp_path, report), root)
+    metric["measurement"].update(value=100)
+    assert qualify.validate(write(tmp_path, report), root)[0] == "incomplete"
+    metric["measurement"]["uncertainty"] = 0
+    assert qualify.validate(write(tmp_path, report), root)[0] == "evidence_complete_for_human_review"
+    metric["measurement"].update(value=0, uncertainty=1)
+    assert qualify.validate(write(tmp_path, report), root)[0] == "incomplete"
+    metric["measurement"]["uncertainty"] = 0
+    assert qualify.validate(write(tmp_path, report), root)[0] == "evidence_complete_for_human_review"
+    metric["limit"]["value"] = 101
+    with pytest.raises(qualify.Invalid, match="percent domain"):
+        qualify.validate(write(tmp_path, report), root)
+
+
+@pytest.mark.parametrize("root", [Path("/"), Path.home(), SCRIPT.parents[2], qualify.OUTPUT_ROOT])
+def test_broad_evidence_roots_reject_before_any_file_open(tmp_path, monkeypatch, root):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("file opened before bundle admission")
+
+    monkeypatch.setattr(qualify.os, "open", forbidden)
+    with pytest.raises(qualify.Invalid, match="dedicated bundle"):
+        qualify.validate(tmp_path / "report.json", root)
+
+
+@pytest.mark.parametrize("private", ["synthetic-home/.ssh/id_ed25519", "nested/fleet.local.json",
+                                    "nested/robot_local.h", ".aws/config", "nested/.env.production",
+                                    "nested/credentials.json", ".gnupg/key", "nested/ID_RSA"])
+def test_private_paths_reject_before_open(tmp_path, monkeypatch, private):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("private path opened")
+
+    monkeypatch.setattr(qualify.os, "open", forbidden)
+    with pytest.raises(qualify.Invalid, match="private"):
+        qualify.validate(tmp_path / private, tmp_path)
+    with pytest.raises(qualify.Invalid, match="private"):
+        qualify.evidence({"path": private, "sha256": "a" * 64}, tmp_path, {})
+
+
+def test_report_containment_and_traversal_before_read(tmp_path, monkeypatch):
+    root = tmp_path / "bundle"
+    root.mkdir()
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("report read before admission")
+
+    monkeypatch.setattr(qualify, "bounded_json", forbidden)
+    with pytest.raises(qualify.Invalid, match="inside its evidence bundle"):
+        qualify.validate(tmp_path / "report.json", root)
+    with pytest.raises(qualify.Invalid, match="traversal"):
+        qualify.validate(root / "../report.json", root)
+
+
+def test_missing_resource_measurement_stays_incomplete(tmp_path):
+    report, root = fixture(tmp_path)
+    metric = report["stages"][0]["measurements"]["minimum_heap"]
+    metric.update(measurement=None, missing_reason="not measured")
+    status, reasons = qualify.validate(write(tmp_path, {**report, "stages": report["stages"][:4]}), root)
+    assert status == "incomplete"
+    assert any("measurement missing" in reason for reason in reasons)

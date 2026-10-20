@@ -93,10 +93,39 @@ BUILD_VARIANTS = {
     "rrv2_cam": ("cam", "none", "2"),
     "rrv2_cam_nocam": ("cam", "none", "2"),
 }
+PRIVATE_NAMES = {"robot_local.h", "fleet.local.json", ".ssh", ".gnupg", ".aws", ".azure",
+                 ".kube", ".docker", ".config", ".git", ".netrc", ".npmrc", ".pypirc",
+                 "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials", "credentials.json"}
 
 
 class Invalid(ValueError):
     pass
+
+
+def reject_private_path(parts):
+    if any(part.lower() in PRIVATE_NAMES or part.lower() == ".env" or part.lower().startswith(".env.")
+           for part in parts):
+        raise Invalid("private input or evidence path is prohibited")
+
+
+def admit_bundle(path, root):
+    for candidate in (path, root):
+        if ".." in Path(candidate).parts:
+            raise Invalid("bundle paths cannot contain traversal")
+        reject_private_path(Path(candidate).parts)
+    root = Path(os.path.abspath(root))
+    path = Path(os.path.abspath(path))
+    allowed = Path(os.path.abspath(OUTPUT_ROOT))
+    if root == allowed or not root.is_relative_to(allowed):
+        raise Invalid("evidence root must be a dedicated bundle under data/qualification")
+    try:
+        fd = directory_fd(root)
+    except OSError as exc:
+        raise Invalid("evidence bundle has a symlink or unavailable directory") from exc
+    os.close(fd)
+    if not path.is_relative_to(root) or path == root:
+        raise Invalid("report must be inside its evidence bundle")
+    return path, root
 
 
 def pairs(items):
@@ -150,9 +179,8 @@ def file_fd_at(parent_fd, name):
 
 
 def regular_fd(path):
+    reject_private_path(Path(path).parts)
     path = Path(os.path.abspath(path))
-    if path.name in ("robot_local.h", "fleet.local.json"):
-        raise Invalid("private input is prohibited")
     parent_fd = directory_fd(path.parent)
     try:
         return file_fd_at(parent_fd, path.name)
@@ -268,14 +296,13 @@ def evidence(ref, root, seen):
             any(ord(char) < 32 for char in name)):
         raise Invalid("evidence path escapes root")
     require_text(ref["sha256"], "evidence SHA", SHA)
+    reject_private_path(parts)
     if name in seen:
         if seen[name][0] != ref["sha256"]:
             raise Invalid("one evidence file has conflicting hashes")
         return
     if len(seen) >= MAX_FILES:
         raise Invalid("evidence file count exceeds 128")
-    if parts[-1] in ("robot_local.h", "fleet.local.json"):
-        raise Invalid("private evidence is prohibited")
     remaining = MAX_EVIDENCE_BYTES - sum(seen_size for _, seen_size in seen.values())
     try:
         fd = directory_fd(Path(os.path.abspath(root)))
@@ -457,6 +484,11 @@ def validate_metric(metric_name, metric, expected_unit, direction, root, seen, m
         uncertainty = number(measurement["uncertainty"], "measurement uncertainty")
         if uncertainty < 0 or measurement["unit"] != expected_unit:
             raise Invalid("measurement uncertainty or unit invalid")
+        if expected_unit == "percent":
+            if value - uncertainty > 100:
+                raise Invalid(f"{metric_name} is outside the percent domain")
+            if value - uncertainty < 0 or value + uncertainty > 100:
+                missing.append(f"{metric_name}: uncertainty crosses percent domain")
         for field in ("instrument", "method", "operator"):
             require_text(measurement[field], field)
         utc(measurement["observed_utc"], "measurement time")
@@ -472,6 +504,8 @@ def validate_metric(metric_name, metric, expected_unit, direction, root, seen, m
         bound = number(limit["value"], "limit value")
         if expected_unit not in ("dBm", "degC") and bound < 0:
             raise Invalid("limit value cannot be negative for this unit")
+        if expected_unit == "percent" and bound > 100:
+            raise Invalid(f"{metric_name} limit is outside the percent domain")
         if limit["unit"] != expected_unit:
             raise Invalid("limit unit mismatch")
         require_text(limit["approved_by"], "limit approver")
@@ -480,6 +514,30 @@ def validate_metric(metric_name, metric, expected_unit, direction, root, seen, m
             worst = value + uncertainty if direction == "max" else value - uncertainty
             if (direction == "max" and worst > bound) or (direction == "min" and worst < bound):
                 missing.append("measured value including uncertainty violates limit")
+
+
+def validate_resource_consistency(measurements, missing):
+    ordered = [("minimum_heap", "free_heap")]
+    ordered.extend((name, name.removesuffix("_high_water") + "_provisioned")
+                   for name in measurements if name.endswith("_stack_high_water"))
+    for lower, upper in ordered:
+        if lower not in measurements or upper not in measurements:
+            continue
+        left = measurements[lower]["measurement"]
+        right = measurements[upper]["measurement"]
+        if left is None or right is None:
+            continue
+        if left["value"] - left["uncertainty"] > right["value"] + right["uncertainty"]:
+            raise Invalid(f"inconsistent {lower} exceeds {upper} including uncertainty")
+        if left["value"] + left["uncertainty"] > right["value"] - right["uncertainty"]:
+            missing.append(f"{lower} <= {upper} is unresolved within uncertainty")
+
+
+def revoke_eligibility(eligible, by_id, revoked):
+    eligible.difference_update(revoked)
+    for prior_id, prior in by_id.items():
+        if prior_id in eligible and any(predecessor not in eligible for predecessor in prior["predecessors"]):
+            eligible.remove(prior_id)
 
 
 def validate_physical(data, root):
@@ -527,7 +585,8 @@ def validate_physical(data, root):
             if identities[robot]["source_sha"] != data["source_sha"]:
                 raise Invalid("robot source SHA mismatch")
             if robot in current_identities and current_identities[robot] != identities[robot]:
-                eligible.difference_update(prior_id for prior_id, prior in by_id.items() if robot in prior["participants"])
+                revoke_eligibility(eligible, by_id,
+                                   [prior_id for prior_id, prior in by_id.items() if robot in prior["participants"]])
             current_identities[robot] = identities[robot]
         outcome = record["reported_outcome"]
         if outcome not in ("pending", "pass", "fail"):
@@ -636,6 +695,7 @@ def validate_physical(data, root):
             measurement = measurements[metric_name]["measurement"]
             if outcome != "pending" and measurement is not None and not start <= utc(measurement["observed_utc"], "measurement time") <= end:
                 raise Invalid("measurement time must be within stage interval")
+        validate_resource_consistency(measurements, missing)
         if record["supersedes"] is not None and outcome == "pass":
             if start <= utc(failed["ended_utc"], "failed stage end"):
                 raise Invalid("replacement must follow failed stage")
@@ -657,9 +717,10 @@ def validate_physical(data, root):
                 incomplete.pop(record["supersedes"], None)
         if outcome == "fail" or "measured value including uncertainty violates limit" in missing:
             unresolved[record_id] = record
-            eligible.difference_update(prior_id for prior_id, prior in by_id.items()
-                                       if set(prior["participants"]) & set(participants)
-                                       and STAGES.index(prior["stage"]) >= STAGES.index(stage))
+            revoke_eligibility(eligible, by_id,
+                               [prior_id for prior_id, prior in by_id.items()
+                                if set(prior["participants"]) & set(participants)
+                                and STAGES.index(prior["stage"]) >= STAGES.index(stage)])
             eligible.discard(record_id)
         by_id[record_id] = record
     pending = list(incomplete.values())
@@ -682,6 +743,7 @@ def validate_physical(data, root):
 
 
 def validate(path, root):
+    path, root = admit_bundle(path, root)
     data = bounded_json(path)
     require_dict(data, "root")
     if data.get("schema") != SCHEMA or data.get("kind") not in ("plan", "physical"):
