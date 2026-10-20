@@ -221,15 +221,20 @@ bool readPolicyConfig(protocol::PolicyConfig &out) {
   out={snapshot->robot_id,snapshot->revision,protocol::ConfigReadiness::active,snapshot->values.connect_timeout_ms,
        {true,snapshot->values.radio}};return true;
 }
+bool preOriginAvailable() {
+  return engine&&recovered&&engine->unconfigured()&&lifecycle::owner().preOrigin();
+}
 bool captureState(protocol::StateSample &out) {
   if(!engine || !recovered || acquisition==UINT64_MAX)return false;
   protocol::StateSample sample={};
   if(!captureMotorState(sample,[](protocol::StateSample &value){
     const auto *snapshot=activeConfiguration();const int64_t at=esp_timer_get_time();
     if(at<=0||uint64_t(at)<lastStateUs||acquisition==UINT64_MAX)return false;
+    const bool preOrigin=preOriginAvailable();
+    if(!snapshot&&!lifecycle::owner().epoch()&&lifecycle::owner().bound()&&!preOrigin)return false;
     lastStateUs=uint64_t(at);
     value.stamp={++acquisition,lastStateUs,snapshot?snapshot->revision:protocol::Revision{},lifecycle::owner().epoch()};
-    authorityObserve(value.stamp.acquisition_id,value.stamp.acquired_us);return true;
+    if(!preOrigin)authorityObserve(value.stamp.acquisition_id,value.stamp.acquired_us);return true;
   }))return false;
   out=sample;return true;
 }

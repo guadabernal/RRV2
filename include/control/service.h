@@ -23,6 +23,7 @@ bool readRevision(protocol::Revision &);
 // point, not a promise that the revision remains active after this call.
 bool configurationMatches(const protocol::Revision &);
 bool readPolicyConfig(protocol::PolicyConfig &);
+bool preOriginAvailable();
 bool captureState(protocol::StateSample &);
 protocol::Result beginReset(protocol::ResetBarrier &);
 protocol::Result validateReset(const protocol::ResetBarrier &);

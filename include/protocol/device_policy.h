@@ -122,6 +122,15 @@ class NegotiatedState {
   Result encode_event(const FeatureEvent&e,fleet_contract::Frame&out){used_=0;return event(e,out);}
   Result encode_measurement(uint8_t kind,Bytes payload,const SampleStamp&stamp,fleet_contract::Frame&out){
     if(phase_!=Phase::active||!(selected_.supported&1))return {Code::unsupported};
+    if((selected_.supported&fleet_contract::LIFECYCLE_FEATURE)&&kind==fleet::STATE&&!stamp.native_epoch&&unconfigured(stamp.revision)){
+      PreOriginState state={identity_,stamp.acquisition_id,stamp.acquired_us,0,{},payload};
+      if(!features_.lifecycle||!valid(*features_.lifecycle)||!features_.lifecycle->pre_origin||
+         !features_.lifecycle->pre_origin(state))return {Code::not_ready};
+      if(stamp.acquisition_id<=sample_ids_[0])return {Code::stale};
+      size_t n=0;if(!feature_wire::encodePreOriginState(state,bytes_,sizeof(bytes_),n))return {Code::invalid};
+      sample_ids_[0]=stamp.acquisition_id;
+      auto f=base(kind,2);f.payload=bytes_;f.size=n;out=f;return {Code::ok};
+    }
     if((selected_.supported&fleet_contract::LIFECYCLE_FEATURE)&&(!features_.lifecycle||!valid(*features_.lifecycle)||!features_.lifecycle->ready(stamp)))return {Code::not_ready};
     if(!valid(stamp)||!feature_wire::measurement(kind,payload))return {Code::invalid};
     unsigned slot=kind==2?0:kind==7?4:1+payload.data[0];
@@ -173,6 +182,7 @@ class NegotiatedState {
   }
   Result event(const FeatureEvent&e,fleet_contract::Frame&out){
     if(phase_!=Phase::active)return {Code::not_ready};
+    if(e.kind==FeatureKind::pre_origin_state)return {Code::unsupported};
     if(e.kind==FeatureKind::sample&&((selected_.supported&fleet_contract::LIFECYCLE_FEATURE)||e.sample.stamp.native_epoch.present))return {Code::unsupported};
     Identity id={};uint64_t bit=0;
     switch(e.kind){case FeatureKind::lifecycle:id=e.lifecycle.identity;bit=fleet_contract::LIFECYCLE_FEATURE;break;case FeatureKind::command:id=e.command.meta.identity;break;case FeatureKind::config:id=e.config.meta.identity;bit=2;break;
