@@ -57,6 +57,10 @@ results and fence in-flight publication. `select(workspace)` also fences changed
 selection, transforms, and decreasing watermarks.
 
 Membership streams in checked pages through the existing sole durable writer.
+Repeated page commits repair derived indexes from verified canonical bytes.
+Corrupt canonical files still fail the write. Revision commits authenticate
+every page, its order, and the total membership count before advancing the head.
+Exact revision retries verify durable support without moving a newer head backward.
 The writer commits all transforms, grid bytes, source watermarks, membership
 page references, capture completeness and loss counts, and diagnostics with one
 head transaction. The service publishes

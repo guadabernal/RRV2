@@ -68,14 +68,21 @@ def commit_page(store, members):
                      "(digest BLOB PRIMARY KEY,chunk BLOB NOT NULL REFERENCES chunks(hash),"
                      "first_key BLOB NOT NULL,last_key BLOB NOT NULL,count INTEGER NOT NULL)")
     raw = encode(dict(kind="shared_membership", members=members), PAGE_BYTES + 128)
+    store.boundary("before_file")
     chunk, path, size = store._write(raw)
     with store.db:
-        store.db.execute("INSERT OR IGNORE INTO chunks VALUES (?,?,?)", (chunk, path, size))
-        store.db.execute("INSERT OR IGNORE INTO shared_membership VALUES (?,?,?,?,?)",
+        store.db.execute("INSERT INTO chunks VALUES (?,?,?) ON CONFLICT(hash) "
+                         "DO UPDATE SET path=excluded.path,bytes=excluded.bytes", (chunk, path, size))
+        store.db.execute("INSERT INTO shared_membership VALUES (?,?,?,?,?) ON CONFLICT(digest) "
+                         "DO UPDATE SET chunk=excluded.chunk,first_key=excluded.first_key,"
+                         "last_key=excluded.last_key,count=excluded.count",
                          (digest, chunk, members[0][0], members[-1][0], len(members)))
+        store.boundary("index")
         if usage(store.directory) > store.quota:
             raise OverflowError("workspace quota")
+    store.boundary("commit")
     store.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    store.boundary("receipt")
     return dict(status="ok", ordinal=0, inserted=False, digest=digest)
 
 
@@ -130,15 +137,9 @@ def read_membership_evidence(directory, revision):
 def commit_revision(store, value):
     revision = SharedRevision(**value)
     admit(store)
-    last, count = b"", 0
-    for page in revision.membership_pages:
-        row = store.db.execute("SELECT first_key,last_key,count FROM shared_membership "
-                               "WHERE digest=?", (page,)).fetchone()
-        if row is None or row[0] <= last:
-            raise ValueError("missing or unordered membership")
-        last, count = row[1], count + row[2]
-    if count != revision.membership_count:
-        raise ValueError("incomplete membership")
+    with HistoryReader(store.directory) as reader:
+        for _ in membership_pages(reader, revision):
+            pass
     store.db.executescript("""
         CREATE TABLE IF NOT EXISTS shared_revisions (
             number BLOB PRIMARY KEY, digest BLOB UNIQUE NOT NULL,
@@ -148,30 +149,36 @@ def commit_revision(store, value):
     """)
     number = revision.number.to_bytes(8, "big")
     previous = store.db.execute("SELECT workspace,number FROM shared_head").fetchone()
+    inserted = True
     if previous and (previous[0] != revision.workspace or previous[1] >= number):
         retained = store.db.execute("SELECT digest FROM shared_revisions WHERE number=?", (number,)).fetchone()
-        if retained and retained[0] == revision.digest:
-            return dict(status="ok", ordinal=revision.number, inserted=False, digest=revision.digest)
-        return dict(status="conflict", ordinal=0, inserted=False)
+        if not retained or retained[0] != revision.digest:
+            return dict(status="conflict", ordinal=0, inserted=False)
+        inserted = False
     raw = encode(dict(kind="shared_revision", revision=asdict(revision)), STATE_BYTES, 32768)
     if usage(store.directory) + len(raw) + RESERVE > store.quota:
         raise OverflowError("workspace quota")
     store.boundary("before_file")
     digest, path, size = store._write(raw)
     with store.db:
-        store.db.execute("INSERT OR IGNORE INTO chunks VALUES (?,?,?)", (digest, path, size))
-        store.db.execute("INSERT INTO shared_revisions VALUES (?,?,?)", (number, revision.digest, digest))
+        store.db.execute("INSERT INTO chunks VALUES (?,?,?) ON CONFLICT(hash) "
+                         "DO UPDATE SET path=excluded.path,bytes=excluded.bytes", (digest, path, size))
+        if inserted:
+            store.db.execute("INSERT INTO shared_revisions VALUES (?,?,?)", (number, revision.digest, digest))
+        else:
+            store.db.execute("UPDATE shared_revisions SET chunk=? WHERE number=?", (digest, number))
         store.boundary("manifest")
-        store.db.execute("INSERT INTO shared_head VALUES (1,?,?) ON CONFLICT(id) "
-                         "DO UPDATE SET workspace=excluded.workspace,number=excluded.number",
-                         (revision.workspace, number))
+        if inserted:
+            store.db.execute("INSERT INTO shared_head VALUES (1,?,?) ON CONFLICT(id) "
+                             "DO UPDATE SET workspace=excluded.workspace,number=excluded.number",
+                             (revision.workspace, number))
         store.boundary("index")
         if usage(store.directory) > store.quota:
             raise OverflowError("workspace quota")
     store.boundary("commit")
     store.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     store.boundary("receipt")
-    return dict(status="ok", ordinal=revision.number, inserted=True, digest=revision.digest)
+    return dict(status="ok", ordinal=revision.number, inserted=inserted, digest=revision.digest)
 
 
 def read_revisions(directory, workspace):
