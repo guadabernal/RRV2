@@ -617,6 +617,47 @@ def test_remote_sensor_queue_coalesces_by_generation_and_stream():
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('disconnect',[False,True])
+def test_remote_shutdown_releases_queued_sensor_state(disconnect):
+    from rrv2.api.remote import Client
+    class Writer:
+        def write(self,_):pass
+        async def drain(self):pass
+        def close(self):pass
+        async def wait_closed(self):pass
+    async def run():
+        reader=asyncio.StreamReader()
+        client=Client(reader,Writer(),100)
+        event=dict(event='1',snapshot=dict(topic='state',data=dict(
+            schema='rrv2.observation.v1',generation='1',stream='state')))
+        reader.feed_data(encode(event)+encode(event))
+        await until(lambda:len(client.events)==1 and bool(client.sensor_loss))
+        if disconnect:
+            reader.feed_eof()
+            await asyncio.wait_for(client.reader_task,1)
+        else:
+            await client.close()
+        assert client.closed
+        assert not client.events and client.event_bytes==0
+        assert not client.sensor_loss and not client.archived_sensor_loss
+        assert not any(client.unattributed_sensor_loss.values())
+        assert await client.next_event()==Error(Code.CLOSED)
+        await client.close()
+
+        reader=asyncio.StreamReader()
+        waiting=Client(reader,Writer(),100)
+        blocked=asyncio.create_task(waiting.next_event())
+        await asyncio.sleep(0)
+        if disconnect:
+            reader.feed_eof()
+            await asyncio.wait_for(waiting.reader_task,1)
+        else:
+            await waiting.close()
+        assert await asyncio.wait_for(blocked,1)==Error(Code.CLOSED)
+        await waiting.close()
+    asyncio.run(run())
+
+
 def test_sensor_json_uint64s_survive_node_parse():
     high=2**53+123
     identity=Identity(high,high+1,10)
@@ -663,6 +704,57 @@ def test_service_loss_archive_bounds_robot_identity_churn():
     unsubscribe()
     assert not services.loss_snapshot(owner)
     assert not services._archive_overflow
+
+
+def test_late_consumer_discard_does_not_revive_retired_subscriptions():
+    from rrv2.runtime.server import _ConsumerDelivery
+    from rrv2.runtime.services import service_value
+    from rrv2.transport.consumers import ConsumerQueues
+    class Box:pass
+    class Handle:
+        def cancel(self):pass
+    services=Services(lambda _:None)
+    runtime=Box();runtime._services=services
+    session=Box();session.config_snapshot=None;session.key='000000000001'
+    owner=object()
+    queue=ConsumerQueues(lambda _session,_generation:True,
+                         schedule=lambda *_args:Handle())
+    for generation in range(300):
+        unsubscribe=services.subscribe(owner,('state',),lambda _:None)
+        sid=services._subscription_id
+        event=ServiceEvent('state',session.key,1,dict(
+            schema='rrv2.observation.v1',stream='state',generation=str(generation)))
+        value=service_value(event,sid)
+        delivery=_ConsumerDelivery(runtime,session,services,value,generation,sid)
+        assert queue.submit(session,generation,f'service:{sid}:state',1,value,delivery).accepted
+        unsubscribe()
+        queue.retire(session)
+        delivery.discard('stale')
+        assert not services.loss_snapshot(owner)
+    assert not services._listeners[owner]
+    assert not services._sensor_loss
+    assert not services._archived_loss
+    assert not services._archive_overflow
+
+
+def test_remote_nonsensor_unsubscribe_keeps_none_result():
+    from rrv2.api.remote import Client
+    class Writer:
+        def write(self,_):pass
+        async def drain(self):pass
+        def close(self):pass
+        async def wait_closed(self):pass
+    async def run():
+        reader=asyncio.StreamReader()
+        client=Client(reader,Writer(),100)
+        try:
+            task=asyncio.create_task(client.unsubscribe(7))
+            await until(lambda:client.serial==1)
+            reader.feed_data(encode(dict(id=1,ok=True,value=None,code=None)))
+            assert await task==Ok(None)
+        finally:
+            await client.close()
+    asyncio.run(run())
 
 
 def test_client_capacity_partial_start_and_shutdown(tmp_path,monkeypatch):
