@@ -293,7 +293,7 @@ def test_sensor_demand_caller_uses_actual_strict_source_selection(tmp_path, mark
         return
     assert invoke() == build/'caller'
     assert len(calls) == 1
-    old = ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp']
+    old = ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp', 'build_facts.cpp']
     expected = [str(ROOT/'src/control'/name) for name in old]
     if marker == '1':
         expected += [str(ROOT/'src/control'/name) for name in ('local.cpp','local_safety.cpp','explorer.cpp')]

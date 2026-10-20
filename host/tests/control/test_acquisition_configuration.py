@@ -54,7 +54,7 @@ int main(int argc,char **argv){
  assert(actual.tof[0].rotation_xyzw[2]==0.21643961393810288&&actual.tof[0].rows==8);
  LocalConfig repeated;assert(control::readLocalConfig(repeated).ok()&&equal(actual,repeated));
  // Production project validates full document plus its digest, failure unchanged.
- Snapshot copy=*control::activeConfiguration();DocumentValidation validation(control::build());
+ Snapshot copy=*control::activeConfiguration();DocumentValidation validation(control::configuration::buildFacts());
  LocalConfig sentinel;sentinel.robot_id=456;
  copy.revision.active_hash.bytes[0]^=1;assert(validation.project(copy,sentinel).code==Code::invalid&&sentinel.robot_id==456);
  copy=*control::activeConfiguration();copy.canonical[0]='[';
@@ -69,7 +69,7 @@ int main(int argc,char **argv){
                '-Wno-deprecated-declarations', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
                '-DRRV2_CONFIG_SDK_TEST', '-I', str(build), '-I', str(ROOT / 'include')]
     command += [str(ROOT / 'src/control' / s) for s in
-                ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'arbiter.cpp']]
+                ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'arbiter.cpp', 'build_facts.cpp']]
     target = build / 'projection'
     command += [str(source), str(build / 'network_stub.cpp')]
     if sys.platform != 'darwin':
@@ -338,7 +338,7 @@ extern Esp ESP;
     source = source.replace('std::cout<<scenario<<" passed\\n";', 'std::cout<<scenario<<" passed\\n";return 0;')
     source += INTEGRATED_MAIN
     extra = [str(ROOT / 'src/control' / s) for s in ['configuration.cpp', 'config_validation.cpp',
-                                                    'config_storage.cpp', 'motors.cpp', 'service.cpp', 'arbiter.cpp']]
+                                                    'config_storage.cpp', 'motors.cpp', 'service.cpp', 'arbiter.cpp', 'build_facts.cpp']]
     if sys.platform != 'darwin':
         extra += ['-lcrypto']
     # Both namespaces consume the same declared board facts and public APIs.

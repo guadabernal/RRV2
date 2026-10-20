@@ -101,7 +101,7 @@ extern void driverObservation();
     else:
         driver += 'void suspendDriverPoll(){}void exhaustDriver(){imu::nextAcquisition=0;}void driverObservation(){imu::isOnline=true;uint8_t ch=0;auto before=sensors::capture::begin();size_t n=imu::exchange(nullptr,ch);imu::parseInputReports(imu::rx,n,before);}\n'
     (build / 'driver.cpp').write_text(driver)
-    sources = [ROOT / 'src/control' / n for n in ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp']]
+    sources = [ROOT / 'src/control' / n for n in ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','service.cpp','arbiter.cpp', 'build_facts.cpp']]
     sensor_source=build/'sensor.cpp'
     sensor_source.write_text('#include "'+str(ROOT/'src/sensors/service.cpp')+'"\nvoid seedWrap(){sensors::wireSeq[0]=UINT32_MAX;}void exhaustTof(){sensors::acquisitionIds[0]=UINT64_MAX;}\n')
     sources += [sensor_source, ROOT / 'src/network/diagnostics.cpp', build / 'driver.cpp', build / 'composed.cpp']

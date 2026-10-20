@@ -49,7 +49,7 @@ void print(const char *tag,const PolicyConfig &p){
  std::cout<<" "<<unsigned(r.fallback)<<"\n";
 }
 PolicyConfig read(){PolicyConfig p{};assert(control::readPolicyConfig(p));return p;}
-Revision revision(const std::string &raw,uint32_t epoch){DocumentValidation v(control::build());Values values{};Hash hash{};
+Revision revision(const std::string &raw,uint32_t epoch){DocumentValidation v(control::configuration::buildFacts());Values values{};Hash hash{};
  assert(v.validate(1,reinterpret_cast<const uint8_t*>(raw.data()),raw.size(),values)==durable_active);
  assert(v.digest(reinterpret_cast<const uint8_t*>(raw.data()),raw.size(),hash));return {epoch,values.calibration_revision,hash};}
 int main(int argc,char **argv){
@@ -57,7 +57,7 @@ int main(int argc,char **argv){
  PolicyConfig empty{};assert(empty.robot_id==0&&empty.connect_timeout_ms==0&&!empty.radio.present);
  PolicyConfig legacy={1,{},ConfigReadiness::unconfigured,1000};assert(valid(legacy)&&!legacy.radio.present);
  if(mode=="validate"){
-  DocumentValidation validator(control::build());Values values{};values.min_pwm=99;
+  DocumentValidation validator(control::configuration::buildFacts());Values values{};values.min_pwm=99;
   unsigned char before[sizeof(values)];memcpy(before,&values,sizeof(values));
   const auto result=validator.validate(1,reinterpret_cast<const uint8_t*>(raw[0].data()),raw[0].size(),values);std::cout<<unsigned(result)<<"\n";
   if(result!=durable_active)assert(!memcmp(before,&values,sizeof(values)));
@@ -108,7 +108,7 @@ def radio_binary(tmp_path_factory):
     args=[shutil.which('clang++') or 'g++','-std=c++11','-Wall','-Wextra','-Werror','-Wmissing-field-initializers',
           '-Wno-deprecated-declarations','-fsanitize=address,undefined','-fno-omit-frame-pointer','-DRRV2_CONFIG_SDK_TEST',
           '-I',str(build),'-I',str(ROOT/'include'),'-I',str(ROOT),str(source),str(build/'network_stub.cpp'),
-          *(str(ROOT/'src/control'/p) for p in ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','arbiter.cpp'])]
+          *(str(ROOT/'src/control'/p) for p in ['configuration.cpp','config_validation.cpp','config_storage.cpp','motors.cpp','arbiter.cpp', 'build_facts.cpp'])]
     if baseline.sys.platform!='darwin':args.append('-lcrypto')
     result=subprocess.run([*args,'-o',str(binary)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr

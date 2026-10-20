@@ -84,7 +84,7 @@ struct Commands {
   }
 };
 Revision revision(const std::string &raw,uint32_t epoch) {
-  DocumentValidation validation(control::build());Values values{};Hash hash{};
+  DocumentValidation validation(control::configuration::buildFacts());Values values{};Hash hash{};
   assert(validation.validate(1,reinterpret_cast<const uint8_t*>(raw.data()),raw.size(),values)==durable_active);
   assert(validation.digest(reinterpret_cast<const uint8_t*>(raw.data()),raw.size(),hash));
   return {epoch,values.calibration_revision,hash};
@@ -214,7 +214,7 @@ def revision_binaries(tmp_path_factory):
         command=[shutil.which('clang++') or shutil.which('g++'),'-std=c++11','-Wall','-Wextra','-Werror','-Wno-deprecated-declarations',
                  '-pthread',f'-fsanitize={sanitizer}','-fno-omit-frame-pointer','-fstack-usage','-DRRV2_CONFIG_SDK_TEST',
                  '-I',str(build),'-I',str(ROOT/'include'),'-I',str(ROOT),str(harness),str(motors),
-                 *(str(ROOT/'src/control'/s) for s in ('configuration.cpp','config_validation.cpp','config_storage.cpp','arbiter.cpp')),
+                 *(str(ROOT/'src/control'/s) for s in ('configuration.cpp','config_validation.cpp','config_storage.cpp','arbiter.cpp', 'build_facts.cpp')),
                  '-o',str(binary)]
         if existing.sys.platform!='darwin':command.append('-lcrypto')
         result=subprocess.run(command,text=True,capture_output=True)

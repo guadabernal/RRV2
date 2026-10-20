@@ -224,7 +224,7 @@ extern Esp ESP;
     network_stub.write_text('#include "protocol/types.h"\n'
         'bool fleetCurrentSession(protocol::Identity &, uint64_t &) { return false; }\n')
     binary = build / 'sdk'
-    sources = ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'service.cpp', 'arbiter.cpp']
+    sources = ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'service.cpp', 'arbiter.cpp', 'build_facts.cpp']
     result = subprocess.run([shutil.which('clang++') or shutil.which('g++'), '-std=c++11',
         '-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations',
         '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-DRRV2_CONFIG_SDK_TEST',
@@ -816,7 +816,7 @@ def local_api_version(build):
 
 def local_caller_sources(version):
     assert type(version) is int and version in (0, 1)
-    names = ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'service.cpp', 'arbiter.cpp']
+    names = ['configuration.cpp', 'config_validation.cpp', 'config_storage.cpp', 'motors.cpp', 'service.cpp', 'arbiter.cpp', 'build_facts.cpp']
     if version == 1:
         names += ['local.cpp', 'local_safety.cpp', 'explorer.cpp']
     return [str(ROOT/'src/control'/name) for name in names] + (
