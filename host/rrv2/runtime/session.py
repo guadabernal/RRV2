@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, InitVar
 from functools import wraps
 import inspect
 import time
@@ -58,8 +58,11 @@ class Session(TransportSession[Profile]):
     trajectory: deque = field(default_factory=lambda: deque(maxlen=300))
     samples: deque = field(default_factory=lambda: deque(maxlen=40))
     controller: asyncio.Task | None = None
+    mapping_runtime: InitVar[tuple | None] = None
 
-    def __post_init__(self):
+    def __post_init__(self, mapping_runtime=None):
+        if mapping_runtime is not None:
+            self.mapping.configure_runtime(*mapping_runtime)
         self.bind_config(config_runtime.snapshot_for(self.profile))
         self.odom = Odometry(self.profile)
         self.mapping.initialize(self.profile.calibrated)

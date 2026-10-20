@@ -42,6 +42,7 @@ async def run(args, publish=None, ready=None, shutdown=None):
     from rrv2.simulation.robot import SimRobot, demo_profiles
     profiles = demo_profiles(args.robots) if args.demo else load_profiles(args.config)
     extra = {} if options is None else {"protocol_options": options}
+    extra["capture_quota_bytes"] = getattr(args, "capture_quota_mib", 1024) * 1024**2
     server = FleetServer(DEMO_TOKEN if args.demo else args.token, profiles, args.capture_dir, args.max_robots, **extra)
     tasks = []
     result = 0
@@ -106,6 +107,8 @@ def main():
     parser.add_argument("--config", type=Path)
     parser.add_argument("--token", default=os.getenv("RRV2_FLEET_TOKEN", ""), help="prefer the RRV2_FLEET_TOKEN environment variable")
     parser.add_argument("--capture-dir", type=Path, default=ROOT / "data")
+    parser.add_argument("--capture-quota-mib", type=int, default=1024,
+                        help="capture quota including chunks, SQLite and temporary files")
     parser.add_argument("--web", type=int, help="serve the live map page (map, camera, Explore/Stop) on this HTTP port")
     parser.add_argument("--sensors", action="store_true", help="keep every robot's sensors running while connected (default: idle until Start/forward)")
     args = parser.parse_args()

@@ -4,6 +4,17 @@ The delivered software reaches standalone teleop. See [STATUS.md](STATUS.md) for
 capabilities and unresolved limits, and [architecture](docs/architecture.md) for code locations.
 No physical robot was operated during this host publication increment.
 
+## Offline storage correction, 2026-10-20
+
+Capture interchange version 2 preserves source-scoped delivery aggregates and
+retained conflict evidence. Exact import retries do not add arrivals. Changed
+aggregates under one capture identity reject because copied captures can diverge.
+The focused storage and mapping seam suite passed 146 tests; the supplied
+independent probe passed after reproducing the original failure. A fresh
+independent review remains required. See the
+[interchange contract](contracts/interfaces/mapping-runtime.md#offline-interchange)
+for source overlap, upgrade, and partial-import limits.
+
 ## Host publication increment
 
 Commits `8de66c7` through `9307bf4` preserve exact ingress receipt nanoseconds

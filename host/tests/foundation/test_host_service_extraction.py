@@ -14,6 +14,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
+from capture_support import exported_text, capture_text
 
 HOST = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HOST))
@@ -118,7 +119,7 @@ def test_map_frame_failure_preserves_legacy_partial_update_order():
     assert state.tof is new and state.last_tof_at == 6 and state.tofs[1] is frame_b
 
 
-def test_state_ingestion_map_before_arrival_path_and_control(fleet):
+def test_unbound_mapping_has_no_synchronous_fallback_and_control_receives_state(fleet):
     s = robot(fleet)
     calls = []
 
@@ -132,25 +133,29 @@ def test_state_ingestion_map_before_arrival_path_and_control(fleet):
     fleet.control.state_received = state_received
     data = wire.STATE_DATA.pack(0, 0, 0, 0, -42, 3, 180000, 0)
     asyncio.run(fleet._receive_state(s, wire.Packet(wire.STATE, 1, 7, 2, 150, data), 20))
-    assert calls == [("map", 150, {}, 100, 0, []), ("control", 150, 20, [(0.0, 0.0)])]
+    assert calls == [("control", 150, 20, [])]
 
 
-def test_recorder_flush_format_finite_values_and_error_count(tmp_path, monkeypatch):
+def test_recorder_receipts_export_finite_values_and_error_count(tmp_path, monkeypatch):
     import rrv2.storage.recorder as module
+    from rrv2.protocol.types import Ok, Error
     monkeypatch.setattr(module.time, "time", lambda: 123.5)
-    rec = Recorder(tmp_path / "new")
-    try:
-        rec.write("000000000001", "rx", session_id=7, pose={"x_m": 0.0}, values=[1, 2])
-        assert rec.path.read_bytes() == (b'{"host_time":123.5,"robot_id":"000000000001","event":"rx",'
-                                         b'"session_id":7,"pose":{"x_m":0.0},"values":[1,2]}\n')
-        assert rec.count == 1
-        with pytest.raises(ValueError):
-            rec.write("one", "invalid", value=float("nan"))
-        assert rec.count == 1
-        assert len(rec.path.read_text().splitlines()) == 1
-    finally:
-        rec.close()
-    assert rec.file.closed
+    async def run():
+        rec = Recorder(tmp_path / "new")
+        try:
+            assert type(await rec.astart()) is Ok
+            assert type(rec.write("000000000001", "rx", session_id=7, pose={"x_m": 0.0}, values=[1, 2])) is Ok
+            row = json.loads(await capture_text(rec))
+            assert row == dict(host_time=123.5, robot_id="000000000001", event="rx",
+                               session_id=7, pose={"x_m":0.0}, values=[1,2])
+            assert rec.count == rec.durable_count == 1
+            assert type(rec.write("one", "invalid", value=float("nan"))) is Error
+            assert rec.count == 1 and rec.dropped == 1
+            assert len(exported_text(rec).splitlines()) == 1
+        finally:
+            result = await rec.aclose()
+        assert rec.file.closed and result.settled
+    asyncio.run(run())
 
 
 def test_client_adapter_hides_domain_mutation_and_preserves_snapshot_shape(fleet):
@@ -166,7 +171,7 @@ def test_client_adapter_hides_domain_mutation_and_preserves_snapshot_shape(fleet
     with pytest.raises(FrozenInstanceError):
         view.map = None
     snap = api.snapshot()
-    assert set(snap) == {"address", "capture", "records", "robots", "events"}
+    assert set(snap) == {"address", "capture", "records", "durable_records", "recording_loss", "robots", "events"}
     assert set(snap["robots"][0]) == {
         "robot_id", "session_id", "name", "peer", "firmware", "connected", "ready", "calibrated", "capabilities",
         "age_s", "tof_age_s", "status", "state", "tof", "tofs", "tof_ages_s", "imu", "imu_age_s", "imu_count",
@@ -267,11 +272,11 @@ def test_headless_launcher_real_simulator_capture_and_cleanup(tmp_path):
     asyncio.run(scenario())
     server = servers[0]
     assert snapshots and server.recorder.file.closed and not server.listener.is_serving()
-    records = [json.loads(line) for line in server.recorder.path.read_text().splitlines()]
+    records = [json.loads(line) for line in exported_text(server.recorder).splitlines()]
     assert records[0]["event"] == "hello"
-    assert {r["kind"] for r in records if r["event"] == "rx"} >= {wire.STATE, wire.TOF, wire.ACK}
-    assert all(set(r["pose"]) == {"x_m", "y_m", "heading_rad"} for r in records if r["event"] == "rx")
-    assert DEMO_TOKEN not in server.recorder.path.read_text()
+    assert {r["kind"] for r in records if r.get("event") == "rx"} >= {wire.STATE, wire.TOF, wire.ACK}
+    assert all(set(r["pose"]) == {"x_m", "y_m", "heading_rad"} for r in records if r.get("event") == "rx")
+    assert DEMO_TOKEN not in exported_text(server.recorder)
 
 
 @pytest.mark.parametrize("args,message", [

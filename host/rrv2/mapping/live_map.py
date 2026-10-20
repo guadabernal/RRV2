@@ -77,7 +77,7 @@ def frame_points(frame: dict, cfg: MapConfig):
         if vertical >= n - cfg.floor_zones:
             continue
         d, st = dist[z], status[z]
-        d, st = (d[0], st[0]) if isinstance(d, list) else (d, st)
+        d, st = (d[0], st[0]) if isinstance(d, (list, tuple)) else (d, st)
         if st not in VALID_WEIGHT or d <= 0:
             continue
         r = d / 1000.0
@@ -455,9 +455,9 @@ def replay(records, cfg: MapConfig | None = None, robot: str | None = None, phas
     for r in records:
         if robot and r.get("robot_id") != robot:
             continue
-        if r["event"] == "tx" and r.get("op") == 3:
+        if r.get("event") == "tx" and r.get("op") == 3:
             phase = r.get("purpose")
-        if r["event"] != "rx" or not r.get("pose"):
+        if r.get("event") != "rx" or not r.get("pose"):
             continue
         if r["kind"] == 2:
             p = r["pose"]

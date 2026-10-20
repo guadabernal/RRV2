@@ -37,10 +37,15 @@ def frame_names(robot, epoch):
     return dict(world='world', map=f'map/{key}', odom=f'odom/{key}/{epoch}', base=f'base/{key}')
 
 
-def observation_record(sample, estimate, event, details):
+def observation_record(sample, estimate, event, details, *, structured=False):
     payload = dict(source_namespace=_namespace, namespace_scope='host-process; capture continuity unproven',
                    frames=frame_names(sample.stamp.identity.robot_id, estimate.odom_epoch),
                    pose=asdict(estimate.pose), status=estimate.status, **details)
+    if structured:
+        from rrv2.storage.codec import encode
+        from rrv2.mapping.values import StructuredRecord
+        return StructuredRecord(Record(sample.stamp.identity, sample.stamp, event,
+            encode(payload), sample.stamp.revision, estimate.odom_epoch))
     return Record(sample.stamp.identity, sample.stamp, event,
                   json.dumps(payload, sort_keys=True, separators=(',', ':'), allow_nan=False).encode(),
                   sample.stamp.revision, estimate.odom_epoch)
@@ -200,7 +205,8 @@ class Estimator:
             record = observation_record(sample, estimate, 'estimate', dict(reason=reason,
                 unknown_motion=self._unknown_motion, world_alignment='unknown', acquisition_loss=missing, retention_loss=dropped,
                 time_domain='device-acquisition-us' if typed else 'legacy-serialization-ms; acquisition unknown',
-                extended_time_us=tick, velocity=asdict(estimate.velocity), covariance=estimate.covariance))
+                extended_time_us=tick, velocity=asdict(estimate.velocity), covariance=estimate.covariance),
+                structured=getattr(self._sink, 'structured_record', False))
             try:
                 written = self._sink(record)
                 self.record_result = written if type(written) in (Ok, Error) else Error(Code.FAILED)
