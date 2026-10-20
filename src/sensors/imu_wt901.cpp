@@ -74,6 +74,7 @@ void poll(TwoWire &bus, uint32_t restoreHz) {
   lastPollMs = now;
   bus.setClock(BUS_HZ);
   if (!configured) {
+    sensors::capture::retire();
     uint8_t b[2];
     bool ok = readRegs(bus, REG_AX, b, 2);
     if (!ok) { repeatedStart = !repeatedStart; ok = readRegs(bus, REG_AX, b, 2); }
@@ -92,6 +93,7 @@ void poll(TwoWire &bus, uint32_t restoreHz) {
         repeatedStart ? "repeated start" : "stop before read", w ? "set" : "NOT accepted, defaults stay");
   }
   uint8_t d[24];
+  const auto before=sensors::capture::begin();
   bool ok = readRegs(bus, REG_AX, d, sizeof(d));
   bus.setClock(restoreHz);
   ++st.exchanges;
@@ -102,7 +104,7 @@ void poll(TwoWire &bus, uint32_t restoreHz) {
   }
   const int64_t acquired=esp_timer_get_time();
   if(!nextAcquisition||acquired<=0||uint64_t(acquired)<lastAcquired)return;
-  Sample s;s.acquisition_id=nextAcquisition;s.acquired_us=uint64_t(acquired);lastAcquired=s.acquired_us;
+  Sample s;s.ticket=sensors::capture::complete(before);s.acquisition_id=nextAcquisition;s.acquired_us=uint64_t(acquired);lastAcquired=s.acquired_us;
   nextAcquisition=nextAcquisition==UINT64_MAX?0:nextAcquisition+1;
   s.seq = sample.seq + 1; s.ms = now;
   for (int k = 0; k < 3; ++k) {

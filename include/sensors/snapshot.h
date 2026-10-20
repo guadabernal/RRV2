@@ -1,5 +1,6 @@
 #pragma once
 #include "protocol/types.h"
+#include "sensors/capture.h"
 #include "control/configuration.h"
 namespace sensors {
 constexpr size_t kSnapshotSlots = 4;
@@ -12,6 +13,7 @@ struct SensorSample {
   uint8_t sensor_id = 0;
   uint64_t acquisition_id = 0, acquired_us = 0;
   protocol::Optional<protocol::Stamp> stamp = {};
+  capture::Ticket ticket;
   protocol::Bytes payload = {};
   // Saturating overwritten-publication/contended-publication count; readers
   // are independent, so this is not a per-reader transport loss count.

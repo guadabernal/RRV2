@@ -77,6 +77,7 @@ static Application application;
 static uint64_t nextApplication=1;
 static std::atomic<uint32_t> mutationSerial(0);
 static void invalidateApplication(){
+  capture::retire();
   const uint32_t old=mutationSerial.load();if(old!=UINT32_MAX)mutationSerial.store(old+1);
 } // loop-only admission serial; saturates, never aliases an old request
 
@@ -247,6 +248,7 @@ static void copyMirror(const Config &value){
   reported=value;reported.led_on=on;reported.led_blink=blink;reported.led_duty_cmd=duty;
 }
 static void markBoundary(){
+  capture::retire();
   const int64_t at=esp_timer_get_time();
   generationStartedUs=at>0?uint64_t(at):UINT64_MAX;
 }
@@ -403,7 +405,7 @@ static void processCommand(){
   Command &c=commands[active];
   if(!executed){
     currentReply=&c.reply;commandTouched=false;char *args=c.hasArgs?c.args:nullptr;
-    invalidPublication.store(true,std::memory_order_release);
+    invalidPublication.store(true,std::memory_order_release);capture::retire();
     if(generation==UINT64_MAX)ack("ERR sensor configuration generation exhausted");
     else if(!strcmp(c.verb,"SHARP"))cmdSharp(args);
     else if(!strcmp(c.verb,"ORDER"))cmdOrder(args);
@@ -434,7 +436,7 @@ static void failSample(unsigned i){
   increment(failures[i]);TryGuard guard(publicationLock);if(!guard.held)return;
   slots[i].health.state=SensorState::failed;slots[i].health.failures=failures[i];
 }
-static bool publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t seq,uint64_t at,uint64_t driverId=0){
+static bool publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t seq,uint64_t at,uint64_t driverId=0,capture::Ticket ticket={}){
   if(!at||at<lastSampleUs[i]||size>kFrameRawMax||acquisitionIds[i]==UINT64_MAX||(driverId&&driverId<=acquisitionIds[i])){failSample(i);return false;}
   // ID belongs to actual acquisition, even if a busy reader forces coalescing.
   const uint64_t id=driverId?driverId:acquisitionIds[i]+1;acquisitionIds[i]=id;lastSampleUs[i]=at;
@@ -442,7 +444,7 @@ static bool publishSample(unsigned i,const uint8_t *bytes,size_t size,uint32_t s
   if(invalidPublication.load()||publishedGeneration!=generation){increment(losses[i]);return false;}
   Slot &s=slots[i];if(s.size)increment(losses[i]);memcpy(s.bytes,bytes,size);s.size=size;s.seq=seq;
   s.sample.kind=i==3?SampleKind::imu:SampleKind::tof;s.sample.sensor_id=i==3?0:uint8_t(i);
-  s.sample.acquisition_id=id;s.sample.acquired_us=at;s.sample.coalesced=losses[i];
+  s.sample.ticket=ticket;s.sample.acquisition_id=id;s.sample.acquired_us=at;s.sample.coalesced=losses[i];
   s.health.state=SensorState::ready;s.health.last_good_us={true,at};s.health.failures=failures[i];return true;
 }
 static Config tofConfig[tofm::N];
@@ -460,7 +462,7 @@ static void processApplication(){
   if(!awaitingPublication){
     bool ok=generation!=UINT64_MAX;
     if(ok){
-      invalidPublication.store(true,std::memory_order_release);
+      invalidPublication.store(true,std::memory_order_release);capture::retire();
       for(unsigned i=0;i<application.config.local.tof_count;++i){
         auto &sensor=tofFleet.sensor[i];const auto &wanted=application.config.local.tof[i];
         Config applied=i==0?cfg:tofConfig[i];bool good=tofFleet.present[i]&&application.mutation==mutationSerial.load();
@@ -487,7 +489,7 @@ static void processApplication(){
   application.state=3;awaitingPublication=false;
 }
 static void initializeTof(uint32_t timeout){
-  invalidPublication.store(true);onlineCache.store(false);appliedRate.store(0);
+  invalidPublication.store(true);capture::retire();onlineCache.store(false);appliedRate.store(0);
   if(generation==UINT64_MAX){tofOk=false;return;}
   for(auto &rate:configuredRates)rate=0;
   tofFleet.bus[0]->setClock(I2C_HZ_FALLBACK);
@@ -535,7 +537,9 @@ static void acquireTof(){
   static uint8_t bytes[kFrameRawMax];
   for(int n=1;n<=tofm::N;++n){const int i=n%tofm::N;
     if(!ranging[i]||!tofFleet.sensor[i].isDataReady())continue;
+    const auto before=capture::begin();
     if(!tofFleet.sensor[i].getRangingData(&results)){failSample(i);continue;}
+    const auto ticket=capture::complete(before);
     const int64_t at=esp_timer_get_time();uint8_t state=0,transition=0,duty=0;
     if(i==0)usb::captureFrameLed(state,transition,duty);
     else duty=usb::commandedLedDuty();
@@ -544,7 +548,7 @@ static void acquireTof(){
     captured.tag_len=cfg.tag_len;memcpy(captured.tag,cfg.tag,sizeof(captured.tag));
     if(i!=0){state=0;transition=0;}
     uint32_t seq=wireSeq[i]++;size_t length=buildPayload(captured,bytes,results,seq,state,transition);
-    publishSample(i,bytes,length,seq,at<0?0:uint64_t(at));
+    publishSample(i,bytes,length,seq,at<0?0:uint64_t(at),0,ticket);
     if(i==0)sequenceCache.store(wireSeq[0]);
   }
 }
@@ -570,7 +574,7 @@ static void ownerImu(){
   if(!last.acquired_us||!last.acquisition_id){failSample(3);return;}
   uint8_t bytes[45];size_t o=0;putU32(bytes,o,last.seq);
   memcpy(bytes+o,last.q,16);o+=16;memcpy(bytes+o,last.gyro,12);o+=12;memcpy(bytes+o,last.accel,12);o+=12;bytes[o++]=last.accuracy;
-  if(publishSample(3,bytes,o,last.seq,last.acquired_us,last.acquisition_id)){
+  if(publishSample(3,bytes,o,last.seq,last.acquired_us,last.acquisition_id,last.ticket)){
     TryGuard guard(publicationLock);if(guard.held){imuPublished=last;imuPending.store(true);}
   }
 }
@@ -633,15 +637,16 @@ void pollImu(){
   publishInput();static bool wasOnline=false;bool on=imuOnlineCache.load();
   if(on!=wasOnline){wasOnline=on;fleetSetCapability(FLEET_CAP_IMU,on);}
   bool send=false;{TryGuard guard(publicationLock);if(guard.held&&imuPending.exchange(false)){imuLast=imuPublished;send=true;}}
-  if(on&&send)fleetSendImu(imuLast.seq,imuLast.q,imuLast.gyro,imuLast.accel,imuLast.accuracy);
+  if(on&&send){if(hooks.imuDelivery)hooks.imuDelivery(imuLast);else fleetSendImu(imuLast.seq,imuLast.q,imuLast.gyro,imuLast.accel,imuLast.accuracy);}
 }
 void acquire(uint32_t &profile){
   const uint32_t started=micros();publishInput(true);
   static uint8_t bytes[kFrameRawMax];
-  for(int n=1;n<=tofm::N;++n){const int i=n%tofm::N;size_t size=0;
+  for(int n=1;n<=tofm::N;++n){const int i=n%tofm::N;size_t size=0;capture::Observation observation;
     {TryGuard guard(publicationLock);if(guard.held&&!invalidPublication.load()&&slots[i].size&&sentIds[i]!=slots[i].sample.acquisition_id){
-      size=slots[i].size;memcpy(bytes,slots[i].bytes,size);sentIds[i]=slots[i].sample.acquisition_id;}}
-    if(!size)continue;if(i==0&&Serial)hooks.usbFrame(bytes,size);fleetSendTof(uint8_t(i),bytes,size);
+      size=slots[i].size;memcpy(bytes,slots[i].bytes,size);sentIds[i]=slots[i].sample.acquisition_id;
+      observation.id=slots[i].sample.acquisition_id;observation.acquired_us=slots[i].sample.acquired_us;observation.ticket=slots[i].sample.ticket;}}
+    if(!size)continue;if(i==0&&Serial)hooks.usbFrame(bytes,size);if(hooks.tofDelivery)hooks.tofDelivery(uint8_t(i),bytes,size,observation);else fleetSendTof(uint8_t(i),bytes,size);
   }
   profile+=micros()-started;
 }
@@ -656,8 +661,9 @@ uint32_t busHz(){return busCache.load();}
 uint32_t sequence(){return sequenceCache.load();}
 const imu::Sample &lastImu(){return imuLast;}
 size_t buildRangingPayload(uint8_t *p,const VL53L5CX_ResultsData &d,uint32_t seq,uint8_t state,uint8_t transition){return buildPayload(reported,p,d,seq,state,transition);}
-// Local applied calibration does not supply a captured fleet binding for a
-// delayed legacy delivery. Never manufacture a typed stamp from its wrapping
-// sequence or attach the session that happens to exist at serialization.
-bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp &){return false;}
+bool captureConfiguration(protocol::Revision &revision,uint64_t &value){
+  TryGuard guard(publicationLock);
+  if(!guard.held||invalidPublication.load()||!calibratedRevision.present||!publishedGeneration)return false;
+  revision=calibratedRevision.value;value=publishedGeneration;return true;
+}
 } // namespace sensors

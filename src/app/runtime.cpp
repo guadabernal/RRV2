@@ -6,6 +6,7 @@
 #include "fleet_network.h"
 #include "control/motors.h"
 #include "control/service.h"
+#include "control/local_safety.h"
 #include "sensors/service.h"
 #include "estimation/service.h"
 #include "navigation/service.h"
@@ -75,8 +76,33 @@ static protocol::FeatureHooks featureHooks() {
   hooks.read_revision = control::readRevision;
   hooks.read_config = control::readPolicyConfig;
   hooks.capture_state = captureState;
-  hooks.sample_stamp = sensors::sampleStamp;
   return hooks;
+}
+static bool captureProof(sensors::capture::Context &out) {
+  protocol::Revision applied;
+  return fleetCurrentSession(out.identity,out.connection) && control::readRevision(out.revision) &&
+    control::configurationMatches(out.revision) && control::local::safetyEpoch(out.reset).ok() &&
+    sensors::captureConfiguration(applied,out.generation) &&
+    applied.config_epoch==out.revision.config_epoch && applied.calibration_revision==out.revision.calibration_revision &&
+    protocol::equal(applied.active_hash,out.revision.active_hash);
+}
+static void refreshCapture(){
+  auto &broker=sensors::capture::broker();const auto observed=broker.proof();sensors::capture::Context current;
+  if(captureProof(current))broker.publish(observed,current);
+}
+static bool resolveCapture(const sensors::capture::Observation &sample,protocol::SampleStamp &out){
+  sensors::capture::Context current;
+  if(!sample.id || !sample.acquired_us || !captureProof(current) || !sensors::capture::broker().resolve(sample.ticket,current))return false;
+  out={sample.id,sample.acquired_us,current.revision};return true;
+}
+static void deliverTof(uint8_t sensor,const uint8_t *data,size_t size,const sensors::capture::Observation &sample){
+  protocol::SampleStamp stamp={};const bool valid=resolveCapture(sample,stamp);
+  fleetSendStampedTof(sensor,data,size,valid?&stamp:nullptr,sample.ticket.serial);
+}
+static void deliverImu(const imu::Sample &sample){
+  sensors::capture::Observation observation;observation.id=sample.acquisition_id;observation.acquired_us=sample.acquired_us;observation.ticket=sample.ticket;
+  protocol::SampleStamp stamp={};const bool valid=resolveCapture(observation,stamp);
+  fleetSendStampedImu(sample.seq,sample.q,sample.gyro,sample.accel,sample.accuracy,valid?&stamp:nullptr,sample.ticket.serial);
 }
 void setup() {
   control::createMotorMutex();
@@ -103,7 +129,8 @@ void setup() {
 
   usb::logf("boot: RRV2 fw (VL53L5CX + interface), protocol v%d", 1);
 
-  sensors::bind({usb::logf, usb::ack, usb::printBanner, usb::sendFrame, usb::captureFrameLed});
+  sensors::Hooks sensorHooks={usb::logf, usb::ack, usb::printBanner, usb::sendFrame, usb::captureFrameLed};
+  sensorHooks.tofDelivery=deliverTof;sensorHooks.imuDelivery=deliverImu;sensors::bind(sensorHooks);
 #if defined(RRV2_SENSOR_COMMAND_QUEUE_API) && RRV2_SENSOR_COMMAND_QUEUE_API == 1
   usb::bindSensorCommands({sensors::submitUsbCommand, sensors::takeUsbReply});
 #endif
@@ -163,7 +190,6 @@ void loop() {
   sensors::serviceTofBringUp();
   sensors::retryTofIfAbsent();
   sensors::serviceSensorPower();
-  sensors::pollImu();
   profReport();
   {
     uint32_t t0 = micros();
@@ -173,6 +199,8 @@ void loop() {
   }
   struct PassEnd { uint32_t start; ~PassEnd() { uint32_t d = micros() - start; if (d > profWorstUs) profWorstUs = d; } } passEnd{passStart};
 
+  refreshCapture();
+  sensors::pollImu();
   sensors::acquire(profTofUs);
   uint32_t stageStart=micros();
   estimation::service();

@@ -90,19 +90,22 @@ size_t exchange(const TxPacket *tx, uint8_t &channel) {
 
 inline int16_t s16(const uint8_t *p) { return (int16_t)(p[0] | (p[1] << 8)); }
 
-void parseInputReports(const uint8_t *b, size_t n) {
+void parseInputReports(const uint8_t *b, size_t n, sensors::capture::Ticket before={}) {
   size_t i = 0;
   // Component reports may precede RV; only a fully admitted RV publishes them.
   static Sample local;
+  static sensors::capture::Ticket accelTicket,gyroTicket;
   while (i < n) {
     uint8_t id = b[i];
     if (id == 0xFB || id == 0xFA) { i += 5; continue; }              // timestamp base / rebase
     if (id == 0x01 && i + 10 <= n) {                                   // accelerometer, Q8 m/s^2
       for (int k = 0; k < 3; ++k) local.accel[k] = s16(b + i + 4 + 2 * k) / 256.0f;
+      accelTicket=sensors::capture::complete(before);
       i += 10; ++st.reports; continue;
     }
     if (id == 0x02 && i + 10 <= n) {                                   // gyro calibrated, Q9 rad/s
       for (int k = 0; k < 3; ++k) local.gyro[k] = s16(b + i + 4 + 2 * k) / 512.0f;
+      gyroTicket=sensors::capture::complete(before);
       i += 10; ++st.reports; continue;
     }
     if ((id == 0x05 && i + 14 <= n) || (id == 0x08 && i + 12 <= n)) {
@@ -114,6 +117,8 @@ void parseInputReports(const uint8_t *b, size_t n) {
       if(!nextAcquisition||acquired<=0||uint64_t(acquired)<lastAcquired){i+=id==0x05?14:12;continue;}
       for (int k = 0; k < 4; ++k) local.q[k] = s16(b + i + 4 + 2 * k) / 16384.0f;
       local.accuracy = b[i + 2] & 0x03;
+      local.ticket=sensors::capture::complete(before);
+      if(local.ticket.serial!=accelTicket.serial||local.ticket.serial!=gyroTicket.serial)local.ticket={};
       local.acquisition_id=nextAcquisition;local.acquired_us=uint64_t(acquired);lastAcquired=local.acquired_us;
       nextAcquisition=nextAcquisition==UINT64_MAX?0:nextAcquisition+1;
       local.seq++; local.ms = millis();
@@ -130,6 +135,7 @@ void parseInputReports(const uint8_t *b, size_t n) {
 }
 
 bool resetAndWaitInt() {
+  sensors::capture::retire();
   digitalWrite(IMU_CS_PIN, HIGH);
   digitalWrite(IMU_RST_PIN, LOW); delay(15); digitalWrite(IMU_RST_PIN, HIGH);
   uint32_t t0 = millis();
@@ -179,6 +185,7 @@ void task(void *) {
     lastInt = millis();
     TxPacket tx; bool haveTx = xQueueReceive(txQueue, &tx, 0) == pdTRUE;
     uint8_t ch = 0;
+    const auto before=sensors::capture::begin();
     size_t n = exchange(haveTx ? &tx : nullptr, ch);
     if (n == 0) {
       // INT low but nothing readable: chip absent, in reset, or wrong mode. Back
@@ -215,7 +222,7 @@ void task(void *) {
         }
         break;
       case 3:
-        parseInputReports(rx, n);
+        parseInputReports(rx, n, before);
         if (phase == ENABLING && uxQueueMessagesWaiting(txQueue) == 0) { phase = RUNNING; isOnline = true; say("reports streaming"); }
         break;
       default: break;

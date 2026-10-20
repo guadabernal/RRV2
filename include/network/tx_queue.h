@@ -8,10 +8,13 @@ constexpr size_t kBytes = 8192, kRecords = 64;
 constexpr size_t kControlBytes = fleet::MAX_PAYLOAD + 34, kControlRecords = 32;
 struct Record {
   fleet_contract::Frame frame;
-  size_t offset = 0;
+  uint16_t offset = 0;
   uint8_t priority = 0, stream = 0;
+  uint32_t capture = 0;
   uint64_t replay_to = 0;
 };
+static_assert(kBytes<=UINT16_MAX,"record offsets cover the bounded arena");
+static_assert(sizeof(Record)<=72,"fixed transmit record budget");
 class Queue {
  public:
   explicit Queue(uint8_t (&arena)[kBytes]) : arena_(arena) {}
@@ -35,12 +38,18 @@ class Queue {
     for (auto &row : rows_) row = {};
     count_=used_=pending_bytes_=active_size=sent=0; replay_to=0; noncontrol_=0;
   }
+  // Selected bytes remain immutable. Only complete pending observations retire.
+  size_t discardRetired(uint32_t current) {
+    size_t dropped=0;
+    for(size_t i=count_;i>0;--i)if(rows_[i-1].capture && rows_[i-1].capture!=current){remove(i-1);++dropped;}
+    return dropped;
+  }
   size_t coalesced = 0, evicted = 0;
   // Returns whole records discarded. Ordinary LOG never evicts a measurement;
   // replay pressure is silent so its own loss cannot generate another event.
-  bool push(const fleet_contract::Frame &frame, uint64_t replay, size_t &dropped) {
+  bool push(const fleet_contract::Frame &frame, uint64_t replay, size_t &dropped, uint32_t capture=0) {
     dropped=0; coalesced=evicted=0;
-    Record row; row.frame=frame; row.frame.payload=nullptr; row.replay_to=replay;
+    Record row; row.frame=frame; row.frame.payload=nullptr; row.replay_to=replay;row.capture=capture;
     row.priority = replay ? 4 : frame.kind==fleet::STATE ? 1 :
       (frame.kind==fleet::TOF || frame.kind==fleet::IMU) ? 2 : frame.kind==fleet::LOG ? 3 : 0;
     const size_t prefix = frame.version==1 ? 0 : 56 /* public feature_wire measurement prefix */;

@@ -244,6 +244,7 @@ struct FeatureHooks {
   Result (*received)(const FeatureEvent &) = unsupported;
   bool (*read_revision)(Revision &) = absent;
   Result (*capture_state)(StateSample &) = unsupported;
+  // Deprecated compatibility field. Native senders never consult sequence-based proof.
   bool (*sample_stamp)(uint8_t, uint8_t, uint32_t, SampleStamp &) = absent;
   bool (*read_config)(PolicyConfig &) = absent;
 };

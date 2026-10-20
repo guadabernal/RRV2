@@ -267,9 +267,10 @@ constexpr uint32_t sendDeadlineMs = 5000, handshakeDeadlineMs = 4567;
     feed(typed(9,11,false));poll();assert(sock<0 && fake::controls==3 && fake::navigations==1);
   } else if(scenario=="samples") {
     upgrade();float q[4]={1,2,3,4},v[3]={5,6,7};fleetSetCapability(FLEET_CAP_IMU,true);
-    fleetSendImu(55,q,v,v,2);assert(fake::lastSampleKind==fleet::IMU && fake::lastSampleSeq==55 && fake::lastSensor==0);
-    uint8_t tof[8]={1,1,77,0,0,0,8,9};fleetSendTof(2,tof,8);
-    assert(fake::lastSampleKind==fleet::TOF && fake::lastSampleSeq==77 && fake::lastSensor==2);
+    auto &broker=sensors::capture::broker();assert(broker.publish(broker.proof(),{}));const auto ticket=broker.begin().serial;
+    protocol::SampleStamp imuStamp={1055,5500,{7,8,{}}};fleetSendStampedImu(55,q,v,v,2,&imuStamp,ticket);
+    uint8_t tof[8]={1,1,77,0,0,0,8,9};protocol::SampleStamp tofStamp={1077,7700,{7,8,{}}};fleetSendStampedTof(2,tof,8,&tofStamp,ticket);
+    assert(fake::stampReads==0);
     memset(tof,0,sizeof(tof));nowMs+=50;poll();
     bool sawTof=false,sawImu=false,sawState=false;
     for(auto &f:frames())if(f.version==2) {

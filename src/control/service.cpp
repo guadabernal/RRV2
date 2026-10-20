@@ -1,4 +1,5 @@
 #include "control/service.h"
+#include "sensors/capture.h"
 #include "sensors/demand.h"
 #include "control/arbiter.h"
 #include "control/config_validation.h"
@@ -44,7 +45,7 @@ struct MotorPublication : Publication {
     committedRevision.release();
     return false; // Failed entry preserves the previous committed proof.
   }
-  bool publish(const Snapshot *snapshot) override { return publishConfiguration(snapshot); }
+  bool publish(const Snapshot *snapshot) override { sensors::capture::retire();return publishConfiguration(snapshot); }
   void leave() override {
     // publish(candidate) precedes durable selection. Only the final Engine
     // state after commit/recovery/rollback may become a reader-visible proof.
@@ -271,7 +272,7 @@ protocol::Result beginReset(protocol::ResetBarrier &barrier) {
   return withStoppedMotorProof([](bool stopped,void *value){
     if(safetyResetEpoch==UINT64_MAX)return protocol::Result{protocol::Code::full};
     auto result=arbiter.begin_reset(stopped,*static_cast<protocol::ResetBarrier*>(value));
-    if(result.ok()) {++safetyResetEpoch;safetyPermit={};commandActive=false;
+    if(result.ok()) {sensors::capture::retire();++safetyResetEpoch;safetyPermit={};commandActive=false;
       rejectedGeneration=lastSafetyGeneration;rejectedOdom=lastSafetyOdom;}
     return result;
   },&barrier);

@@ -39,10 +39,15 @@ struct Hooks {
   void (*banner)();
   void (*usbFrame)(const uint8_t *, size_t);
   void (*frameLed)(uint8_t &state, uint8_t &transition);
+  Hooks(void (*l)(const char *,...)=nullptr,void (*a)(const char *)=nullptr,void (*b)()=nullptr,
+        void (*u)(const uint8_t *,size_t)=nullptr,void (*f)(uint8_t &,uint8_t &)=nullptr)
+    :log(l),ack(a),banner(b),usbFrame(u),frameLed(f){}
+  void (*tofDelivery)(uint8_t,const uint8_t *,size_t,const capture::Observation &)=nullptr;
+  void (*imuDelivery)(const imu::Sample &)=nullptr;
 };
 protocol::Result submitUsbCommand(const char *verb, const char *args);
 bool takeUsbReply(usb::SensorCommandReply &out);
-bool sampleStamp(uint8_t kind, uint8_t sensor, uint32_t seq, protocol::SampleStamp &);
+bool captureConfiguration(protocol::Revision &,uint64_t &);
 void bind(const Hooks &hooks);
 void begin();
 void serviceTofBringUp();

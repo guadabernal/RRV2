@@ -1,3 +1,4 @@
+#include "sensors/capture.h"
 #include "fleet_network.h"
 #include "network/diagnostics.h"
 #include "network/reconnect.h"
@@ -210,6 +211,15 @@ void noteDrop(bool report = true, DropReason reason = DropReason::capacity) {
   diagnostics::queue(uint32_t(txSize - txSent), diagnosticDroppedFrames, report && reason==DropReason::capacity);
 }
 
+void pruneCaptured() {
+  static uint32_t checked=0;
+  const auto current=sensors::capture::begin().serial;
+  if(current==checked)return;
+  checked=current;
+  const auto dropped=outgoing.discardRetired(current);
+  syncQueue();
+  for(size_t i=0;i<dropped;++i)noteDrop(false,DropReason::invalid_metadata);
+}
 void applyStop() { if (stopMotors) stopMotors(); stopped = true; }
 protocol::Result dispatchControl(const protocol::FeatureRequest &request, protocol::FeatureReplyBuffer &out) {
   const auto result = controlFeature(request, out);
@@ -219,6 +229,7 @@ protocol::Result dispatchControl(const protocol::FeatureRequest &request, protoc
 void disconnect(diagnostics::Detail detail = diagnostics::Detail::disconnected,
                 uint8_t source = 0, uint8_t reason = 5, int32_t code = 0, bool ordinary = false) {
   const bool hadTransport = sock >= 0 || guard.welcomed;
+  sensors::capture::retire();
   connectionGeneration = 0; // retire before callbacks can query a captured peer
   if (sock >= 0 || guard.welcomed) diagnostics::record(detail, source, reason, code);
   flushNow = false;
@@ -261,16 +272,18 @@ bool sessionDeadlines() {
   return true;
 }
 
-bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0) {
+bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0, uint32_t capture = 0) {
   if (sock < 0 || connecting) return false;
   if (frame.robot_id != guard.id || frame.session_id != guard.session ||
       frame.boot_id != (policy.version() == 1 ? 0 : bootId) || frame.version != policy.version() ||
       frame.size > fleet::MAX_PAYLOAD || (frame.size && !frame.payload)) {
     disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false;
   }
+  pruneCaptured();
+  if(capture && capture!=sensors::capture::begin().serial){noteDrop(false,DropReason::invalid_metadata);return false;}
   const bool empty = !outgoing.bytes();
   size_t dropped = 0;
-  const bool admitted = outgoing.push(frame, replay, dropped);
+  const bool admitted = outgoing.push(frame, replay, dropped, capture);
   syncQueue();
   // Replay retries silently. It must not recursively record a drop event while
   // trying to deliver a prior drop event; its cursor advances only on completion.
@@ -423,12 +436,14 @@ void executeActions() {
 void admit(const protocol::Disposition &d) {
   // The default empty disposition needs no 9KB clear/copy on every poll.
   if (!d.count && !d.used_bytes && d.mode <= protocol::Mode::closed) {
+    if(sessionMode!=d.mode)sensors::capture::retire();
     sessionMode = d.mode;
     if (d.mode == protocol::Mode::closed) disconnect(diagnostics::Detail::policy_rejected, 0, 4);
     else finishLegacy(d.dispatch_legacy);
     return;
   }
   if (actionsPending || !actions.admit(d)) { disconnect(diagnostics::Detail::policy_rejected, 0, 4); return; }
+  if(sessionMode!=d.mode)sensors::capture::retire();
   sessionMode = d.mode; actionsPending = true; actionAt = 0; executeActions();
 }
 bool tickPolicy() {
@@ -441,16 +456,17 @@ bool tickPolicy() {
     if (update.mode >= protocol::Mode::closed || update.count || update.used_bytes) {
       disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false;
     }
+    if(sessionMode!=update.mode)sensors::capture::retire();
     sessionMode = update.mode;
   } else admit(update);
   return sock >= 0;
 }
 
-void measurement(uint8_t kind, const uint8_t *data, size_t size, const protocol::SampleStamp *stamp) {
+void measurement(uint8_t kind, const uint8_t *data, size_t size, const protocol::SampleStamp *stamp, uint32_t capture=0) {
   if (policy.version() == 1) { queue(fleet::Type(kind), data, size); return; }
   fleet_contract::Frame frame;
-  if (!stamp || !protocol::valid(*stamp) || !policy.encode_measurement(kind, {data, size}, *stamp, frame).ok()) { noteDrop(false, DropReason::invalid_metadata); return; }
-  queueFrame(frame); // copy the complete stamp/payload before owner storage is reused
+  if (((kind==fleet::TOF || kind==fleet::IMU) && !capture) || !stamp || !protocol::valid(*stamp) || !policy.encode_measurement(kind, {data, size}, *stamp, frame).ok()) { noteDrop(false, DropReason::invalid_metadata); return; }
+  queueFrame(frame,0,capture); // copy the complete stamp/payload before owner storage is reused
 }
 
 wifi_power_t txPowerFor(int dbm) {   // the largest driver step that does not exceed the requested power
@@ -467,6 +483,7 @@ void connected() {
   if (connectionSerial == UINT64_MAX) {
     disconnect(diagnostics::Detail::policy_rejected, 0, 4); return;
   }
+  sensors::capture::retire();
   connectionGeneration = ++connectionSerial;
   connecting = false;
   handshakeAt = lastPeerAt = millis(); observedRx = false;
@@ -725,6 +742,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
   }
   if (sock < 0) return;
   replayDiagnostics();
+  pruneCaptured();
   if (txSize > txSent) {
     now = millis();
     // Check even when coalescing suppresses a send; appending frames, ACKs or
@@ -736,6 +754,8 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     // Bounded work: at most the fixed record budget per poll. A partial frame
     // pins its bytes and sequence; only whole unsent records can be coalesced.
     for (size_t work=0; work<fleet_tx::kRecords && outgoing.bytes(); ++work) {
+      pruneCaptured();
+      if(!outgoing.bytes())break;
       const bool selecting = !outgoing.active_size;
       if (!outgoing.activateFrame(policy, txSeq + 1, millis())) {
         protocol::detail::erase(sealedPayload, sealedSize); sealedSize = 0;
@@ -764,27 +784,25 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
   proveTcp();
 }
 
-void fleetSendTof(uint8_t sensor, const uint8_t *p, size_t n) {
+void fleetSendTof(uint8_t sensor,const uint8_t *p,size_t n){fleetSendStampedTof(sensor,p,n,nullptr,0);}
+void fleetSendStampedTof(uint8_t sensor, const uint8_t *p, size_t n,const protocol::SampleStamp *stamp,uint32_t capture) {
   static uint8_t buf[fleet::MAX_PAYLOAD];
   if (!guard.welcomed || actionsPending || deferred || n + 1 > sizeof(buf)) return;
   buf[0] = sensor;
   memcpy(buf + 1, p, n);
-  protocol::SampleStamp stamp = {};
-  const bool found = policy.version() != 1 && n >= 6 && features.sample_stamp(fleet::TOF, sensor, fleet::get(p + 2, 4), stamp);
-  measurement(fleet::TOF, buf, n + 1, found ? &stamp : nullptr);
+  measurement(fleet::TOF, buf, n + 1, stamp,capture);
 }
 void fleetSendLog(const char *s) { if (guard.welcomed && !actionsPending && !deferred) queue(fleet::LOG, reinterpret_cast<const uint8_t *>(s), strlen(s)); }
 fleet_radio::Status fleetRadioSettings() { return radioStatus; }
-void fleetSendImu(uint32_t seq, const float q[4], const float gyro[3], const float accel[3], uint8_t accuracy) {
+void fleetSendImu(uint32_t seq,const float q[4],const float gyro[3],const float accel[3],uint8_t accuracy){fleetSendStampedImu(seq,q,gyro,accel,accuracy,nullptr,0);}
+void fleetSendStampedImu(uint32_t seq, const float q[4], const float gyro[3], const float accel[3], uint8_t accuracy,const protocol::SampleStamp *stamp,uint32_t capture) {
   if (!guard.welcomed || actionsPending || deferred || !(extraCaps & fleet::IMU_SENSOR)) return;
   uint8_t p[45];
   fleet::put(p, seq, 4);
   const float v[10] = {q[0], q[1], q[2], q[3], gyro[0], gyro[1], gyro[2], accel[0], accel[1], accel[2]};
   memcpy(p + 4, v, 40);   // little-endian float32 on this MCU
   p[44] = accuracy;
-  protocol::SampleStamp stamp = {};
-  const bool found = policy.version() != 1 && features.sample_stamp(fleet::IMU, 0, seq, stamp);
-  measurement(fleet::IMU, p, sizeof(p), found ? &stamp : nullptr);
+  measurement(fleet::IMU, p, sizeof(p), stamp,capture);
 }
 void fleetSetCapability(uint32_t bit, bool on) { if (on) extraCaps |= bit; else extraCaps &= ~bit; }
 bool fleetOwnsMotors() { return guard.welcomed; }

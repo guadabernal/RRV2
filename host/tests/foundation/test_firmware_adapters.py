@@ -136,9 +136,7 @@ namespace sensors {
 protocol::Result submitUsbCommand(const char *,const char *) { return {protocol::Code::unsupported}; }
 bool takeUsbReply(usb::SensorCommandReply &) { return false; }
 #endif
-bool sampleStamp(uint8_t kind, uint8_t sensor, uint32_t seq, protocol::SampleStamp &out) {
- assert(kind == 7 && sensor == 0 && seq == 987); out.acquisition_id = 876; return true;
-}
+bool captureConfiguration(protocol::Revision &,uint64_t &){return false;}
 Config &configuration() { return config; }
 SparkFun_VL53L5CX &primary() { return sensor; }
 void bind(const Hooks &h) {
@@ -184,6 +182,8 @@ protocol::Result transportRetired() { return {protocol::Code::unsupported}; }
 void bindFeatureEmitter(FeatureEmitter emit) { assert(emit == fleetEmitFeature); }
 protocol::Result dispatchFeature(const protocol::FeatureRequest &, protocol::FeatureReplyBuffer &) { return {protocol::Code::unsupported}; }
 bool readRevision(protocol::Revision &out) { out.config_epoch = 42; return true; }
+bool configurationMatches(const protocol::Revision&){return false;}
+namespace local {protocol::Result safetyEpoch(uint64_t&){return {protocol::Code::not_ready};}}
 bool readPolicyConfig(protocol::PolicyConfig &out) { out.robot_id = 99; return true; }
 bool captureState(protocol::StateSample &out) { out.encoder_left = 1234; return true; }
 void createMotorMutex() { events.push_back("mutex"); }
@@ -216,11 +216,11 @@ void fleetBegin(void (*drive)(int,int,uint16_t), void (*stop)(),
  const protocol::FeatureHooks &hooks) {
  assert(hooks.control == control::dispatchFeature && hooks.navigation == navigation::dispatchFeature);
  assert(hooks.read_revision == control::readRevision && hooks.read_config == control::readPolicyConfig);
- assert(hooks.sample_stamp == sensors::sampleStamp);
+ assert(hooks.sample_stamp == static_cast<bool(*)(uint8_t,uint8_t,uint32_t,protocol::SampleStamp&)>(protocol::absent));
  protocol::Revision revision = {}; assert(hooks.read_revision(revision) && revision.config_epoch == 42);
  protocol::PolicyConfig cfg = {}; assert(hooks.read_config(cfg) && cfg.robot_id == 99);
  protocol::StateSample state = {}; assert(hooks.capture_state(state).ok() && state.encoder_left == 1234);
- protocol::SampleStamp stamp = {}; assert(hooks.sample_stamp(7, 0, 987, stamp) && stamp.acquisition_id == 876);
+ protocol::SampleStamp stamp = {}; assert(!hooks.sample_stamp(7, 0, 987, stamp));
  fleetBegin(drive, stop, driveSpeed, configure);
 }
 #if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1 && !defined(RRV2_LOCAL_CUSTOM_OWNER)
@@ -234,6 +234,9 @@ void fleetPoll(int32_t l, int32_t r, int8_t pl, int8_t pr, bool online, bool str
  assert(online == sensorOk && stream == config.streaming && seq == 42);
  events.push_back("fleet-poll");
 }
+bool fleetCurrentSession(protocol::Identity &,uint64_t &){return false;}
+void fleetSendStampedTof(uint8_t,const uint8_t*,size_t,const protocol::SampleStamp*,uint32_t){}
+void fleetSendStampedImu(uint32_t,const float*,const float*,const float*,uint8_t,const protocol::SampleStamp*,uint32_t){}
 void fleetSendLog(const char *s) { events.push_back(std::string("log:")+s); }
 bool fleetOwnsMotors() { return owns; }
 bool fleetUpdating() { return updating; }
@@ -428,7 +431,7 @@ def test_loop_order_even_when_sensors_offline_and_stream_stopped(adapter_binary)
     expected = ["fault-right", "fault-left"]
     if adapter_binary[1]:
         expected += ["camera-service"]
-    assert events[5:] == expected + ["bringup", "retry", "power", "imu-poll", "fleet-poll", "acquire",
+    assert events[5:] == expected + ["bringup", "retry", "power", "fleet-poll", "imu-poll", "acquire",
                                        "estimation-service", "navigation-service"]
 
 

@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "protocol/session.h"
-namespace protocol { struct FeatureHooks; struct FeatureEvent; struct Submit; }
+namespace protocol { struct SampleStamp; struct FeatureHooks; struct FeatureEvent; struct Submit; }
 
 // Versioned behavior marker for shared legacy/new deadline characterizations.
 #define RRV2_NETWORK_DEADLINES_VERSION 1
@@ -51,6 +51,9 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
                bool sensorOnline, bool streaming, uint32_t tofSeq);
 // TOF packet payload = [sensor index 0..2][legacy v1 ranging payload].
 void fleetSendTof(uint8_t sensor, const uint8_t *payload, size_t length);
+// V2 observations require both a resolved stamp and its still-current capture ticket.
+void fleetSendStampedTof(uint8_t,const uint8_t *,size_t,const protocol::SampleStamp *,uint32_t capture);
+void fleetSendStampedImu(uint32_t,const float *,const float *,const float *,uint8_t,const protocol::SampleStamp *,uint32_t capture);
 void fleetSendLog(const char *text);
 // IMU packet: seq u32, quaternion i j k real, gyro xyz rad/s, accel xyz m/s^2
 // (10 float32), accuracy u8 (0..3). Sent only when the IMU capability is set.

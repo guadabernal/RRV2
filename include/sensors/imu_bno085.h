@@ -7,6 +7,7 @@
 // WT901 on I2C line 2, polled by the acquisition owner via imu::poll).
 #include <stdint.h>
 #include <stddef.h>
+#include "sensors/capture.h"
 class TwoWire;
 
 namespace imu {
@@ -16,8 +17,10 @@ struct Sample {
   float q[4] = {0, 0, 0, 1};     // rotation vector i j k real
   float gyro[3] = {0, 0, 0};     // rad/s, calibrated
   float accel[3] = {0, 0, 0};    // m/s^2
+  sensors::capture::Ticket ticket;
   uint8_t accuracy = 0;          // 0..3 from the rotation vector status
 };
+static_assert(sizeof(Sample)<=72,"bounded IMU sample and ring stride");
 struct Stats {
   uint32_t resets = 0, exchanges = 0, reports = 0, badHeaders = 0, stalls = 0, intWaitMs = 0, advertBytes = 0;
   uint8_t swMajor = 0, swMinor = 0; uint32_t swPart = 0;

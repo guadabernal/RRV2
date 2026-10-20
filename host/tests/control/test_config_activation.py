@@ -852,13 +852,14 @@ void persistent(bool)''')
         'camera_stream.h': '#pragma once\nnamespace camera {inline bool boot(){return false;} inline const char*sensorName(){return "fake";} inline void service(){}}\n',
         'sensors/service.h': '''#pragma once
 #include "protocol/features.h"
+#include "sensors/imu_bno085.h"
 namespace sensors {
 struct Config {bool streaming=true;};inline Config& configuration(){static Config c;return c;}
-struct Hooks {void(*log)(const char*,...);void(*ack)(const char*);void(*banner)();void(*usbFrame)(const uint8_t*,size_t);void(*frameLed)(uint8_t&,uint8_t&);};
+struct Hooks {void(*log)(const char*,...);void(*ack)(const char*);void(*banner)();void(*usbFrame)(const uint8_t*,size_t);void(*frameLed)(uint8_t&,uint8_t&); void (*tofDelivery)(uint8_t,const uint8_t*,size_t,const capture::Observation&);void (*imuDelivery)(const imu::Sample&); Hooks(void(*l)(const char*,...),void(*a)(const char*),void(*b)(),void(*u)(const uint8_t*,size_t),void(*f)(uint8_t&,uint8_t&)):log(l),ack(a),banner(b),usbFrame(u),frameLed(f),tofDelivery(nullptr),imuDelivery(nullptr){}};
 inline void bind(Hooks){} inline void begin(){} inline void serviceTofBringUp(){}
 inline void retryTofIfAbsent(){} inline void serviceSensorPower(){} inline void pollImu(){}
 inline void acquire(uint32_t&){} inline bool online(){return true;} inline uint32_t sequence(){return 1;}
-inline bool sampleStamp(uint8_t,uint8_t,uint32_t,protocol::SampleStamp&){return false;}
+inline bool captureConfiguration(protocol::Revision &,uint64_t &){return false;}
 }
 '''}
     for name, content in files.items():
