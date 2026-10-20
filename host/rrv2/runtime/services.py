@@ -71,6 +71,8 @@ class Services:
         self._public_owner = None
 
     def note_discard(self, subscription, generation, robot_key, stream, reason):
+        if not any(subscription in listeners for listeners in self._listeners.values()):
+            return
         category = {'coalesced': 'replaced', 'overflow': 'evicted',
                     'rejected': 'rejected', 'stale': 'stale',
                     'failed': 'failed', 'retired': 'retired'}[reason]
@@ -105,6 +107,16 @@ class Services:
                         for subscription, counts in self._archive_overflow.items()
                         if subscription in subscriptions))
 
+    def _remove_subscription(self, listeners, key):
+        listeners.pop(key, None)
+        for loss_key in tuple(self._sensor_loss):
+            if loss_key[0] == key:
+                self._sensor_loss.pop(loss_key)
+        for loss_key in tuple(self._archived_loss):
+            if loss_key[0] == key:
+                self._archived_loss.pop(loss_key)
+        self._archive_overflow.pop(key, None)
+
     def subscribe(self, owner, topics, callback):
         if self._closed or self._publishing:
             raise RuntimeError('subscriptions closed or delivery in progress')
@@ -119,14 +131,7 @@ class Services:
         key = self._subscription_id
         listeners[key] = (topics, callback)
         def unsubscribe():
-            listeners.pop(key, None)
-            for loss_key in tuple(self._sensor_loss):
-                if loss_key[0] == key:
-                    self._sensor_loss.pop(loss_key)
-            for loss_key in tuple(self._archived_loss):
-                if loss_key[0] == key:
-                    self._archived_loss.pop(loss_key)
-            self._archive_overflow.pop(key, None)
+            self._remove_subscription(listeners, key)
         return unsubscribe
 
     def publish(self, topic, key, data, *, received_ns=None, submit=None,
@@ -171,7 +176,7 @@ class Services:
                             result.close()
                         raise TypeError('service listener must be synchronous')
                 except Exception:
-                    listeners.pop(ident, None)
+                    self._remove_subscription(listeners, ident)
                     self._failure('service subscriber failed; subscription cancelled')
         finally:
             self._publishing = False
@@ -215,7 +220,7 @@ class Services:
                         raise TypeError('service listener must be synchronous')
                     return Ok(None)
                 except Exception:
-                    listeners.pop(subscription, None)
+                    self._remove_subscription(listeners, subscription)
                     self._failure('service subscriber failed; subscription cancelled')
                     return Error(Code.FAILED)
                 finally:

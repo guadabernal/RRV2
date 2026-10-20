@@ -94,6 +94,9 @@ class Client:
 
     def _shutdown(self):
         self.closed = True;self.writer.close();self.wake.set()
+        self.events.clear();self.event_bytes=0
+        self.sensor_loss.clear();self.archived_sensor_loss.clear()
+        self.unattributed_sensor_loss=dict(replaced=0, evicted=0, rejected=0)
         for future in self.pending.values():
             if not future.done():future.set_result(Error(Code.CLOSED))
         self.pending.clear();self.operations.clear()
@@ -150,6 +153,8 @@ class Client:
             for key in tuple(self.sensor_loss):
                 if str(key[0]) == str(subscription):
                     self.sensor_loss.pop(key)
+            if result.value is None and not local:
+                return result
             value = result.value or dict(loss={})
             value.setdefault('loss', {})['client'] = local
             return Ok(value)
@@ -157,7 +162,7 @@ class Client:
     async def next_event(self):
         while not self.events and not self.closed:
             self.wake.clear();await self.wake.wait()
-        if not self.events:return Error(Code.CLOSED)
+        if self.closed:return Error(Code.CLOSED)
         key,(event,size)=self.events.popitem(last=False);self.event_bytes-=size
         if len(key) == 3:
             counts = self.sensor_loss.get(key, dict(replaced=0, evicted=0, rejected=0))

@@ -183,7 +183,10 @@ transaction was rolled back simply because the client disappeared.
   per client and262144 queued bytes per client, plus one immutable active frame.
   STATE uses its latest value; IMU and ToF keep the latest value per sensor stream.
   A frame already active can finish before the unsubscribe reply. Closing one
-  client leaves other subscriptions and robot connections intact.
+  client releases its queued events and loss ledgers, wakes blocked `next_event()`
+  calls with CLOSED, and leaves other subscriptions and robot connections intact.
+  Connection loss has the same local cleanup; a disconnected client cannot drain
+  buffered observations. A non-sensor unsubscribe with no loss keeps `Ok(None)`.
 - Sensor `snapshot.data` has `schema='rrv2.observation.v1'`, `topic`, `stream`,
   `robot_key`, `host_scope`, `generation`, `ordinal`, optional `sensor_id`,
   `provenance` and `measurement`. The measurement retains raw decoded state, IMU

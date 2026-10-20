@@ -630,8 +630,13 @@ def test_remote_shutdown_releases_queued_sensor_state(disconnect):
         client=Client(reader,Writer(),100)
         event=dict(event='1',snapshot=dict(topic='state',data=dict(
             schema='rrv2.observation.v1',generation='1',stream='state')))
-        reader.feed_data(encode(event)+encode(event))
-        await until(lambda:len(client.events)==1 and bool(client.sensor_loss))
+        reader.feed_data(encode(event)+encode(event)+b''.join(
+            encode(dict(event=str(index),snapshot=dict(topic='state',data=dict(
+                schema='rrv2.observation.v1',generation=str(index),stream='state'))))
+            for index in range(2,402)))
+        await until(lambda:any(client.unattributed_sensor_loss.values()))
+        assert client.events and client.event_bytes>0
+        assert client.sensor_loss and client.archived_sensor_loss
         if disconnect:
             reader.feed_eof()
             await asyncio.wait_for(client.reader_task,1)
@@ -726,15 +731,31 @@ def test_late_consumer_discard_does_not_revive_retired_subscriptions():
             schema='rrv2.observation.v1',stream='state',generation=str(generation)))
         value=service_value(event,sid)
         delivery=_ConsumerDelivery(runtime,session,services,value,generation,sid)
+        stale_delivery=_ConsumerDelivery(runtime,session,services,value,generation,sid)
         assert queue.submit(session,generation,f'service:{sid}:state',1,value,delivery).accepted
         unsubscribe()
         queue.retire(session)
-        delivery.discard('stale')
+        stale_delivery.discard('stale')
         assert not services.loss_snapshot(owner)
     assert not services._listeners[owner]
     assert not services._sensor_loss
     assert not services._archived_loss
     assert not services._archive_overflow
+
+
+def test_failed_service_listener_retires_its_loss():
+    services=Services(lambda _:None)
+    owner=object()
+    def fail(_event):
+        raise RuntimeError('listener failed')
+    services.subscribe(owner,('state',),fail)
+    sid=services._subscription_id
+    services.note_discard(sid,1,'000000000001','state','rejected')
+    services.publish('state','000000000001',lambda:{},received_ns=1)
+    assert not services._listeners[owner]
+    assert not services._sensor_loss
+    services.note_discard(sid,1,'000000000001','state','retired')
+    assert not services._sensor_loss
 
 
 def test_remote_nonsensor_unsubscribe_keeps_none_result():
