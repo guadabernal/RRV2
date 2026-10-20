@@ -10,10 +10,30 @@ Capture interchange version 2 preserves source-scoped delivery aggregates and
 retained conflict evidence. Exact import retries do not add arrivals. Changed
 aggregates under one capture identity reject because copied captures can diverge.
 The focused storage and mapping seam suite passed 146 tests; the supplied
-independent probe passed after reproducing the original failure. A fresh
-independent review remains required. See the
+independent probe passed after reproducing the original failure. Independent
+gpt-6-sol review passed at `d074fc0`, including 146 tests and a reviewer-owned
+interchange and numerical replay probe. See the
 [interchange contract](contracts/interfaces/mapping-runtime.md#offline-interchange)
 for source overlap, upgrade, and partial-import limits.
+
+## Native lifecycle exchange, 2026-10-20
+
+Opt-in v2 kind 14 / bit 11 now carries authenticated timing, reset, status, and
+native epoch evidence. Reset completion follows the prepared native grid/odometry
+swap. Capture epochs fence queued measurements across reset and reconnect;
+v1 defaults remain unchanged. See [the wire reference](contracts/protocol/lifecycle.md)
+and [native provenance](docs/control/native-provenance.md).
+
+The affected regression recorded 2,799 passed, 39 skipped, and one obsolete
+kind-boundary assertion. After correcting that assertion and adding reserved
+kind/bit rejection checks, the focused lifecycle and wire suites passed 103 tests.
+Four firmware builds passed: Plus and WT901 defaults, Plus mode 1, and CAM mode 2.
+Independent gpt-6.1-sol review passed at `244dc92` with 401 tests, 38 expected
+skips, seven cross-codec layouts, and a CAM mode 2 build. Hardware qualification
+and fresh review of the combined integration remain pending.
+Production host bit 11 stays disabled until its timing/origin
+owner and reset transaction are implemented. Native completion has no pose or
+encoder reset anchor and cannot establish host reset completion.
 
 ## Host publication increment
 
@@ -62,10 +82,10 @@ describe the hardware comparison still needed.
 
 ## Continue here
 
-1. Implement genuine native acquisition stamps before claiming end-to-end v2
-   ToF/IMU delivery. Preserve original acquisition time and fence boot/session,
-   configuration revision and reset generation. Test delayed delivery across
-   reconnect/reset; never replace missing evidence with current receipt time.
+1. Bind the host timing/origin owner and reset transaction to native lifecycle
+   evidence before enabling bit 11. Preserve original acquisition and receipt
+   times, reconcile exact operation IDs after reconnect, and complete prepared
+   host estimator/mapper swaps before publishing reset success.
 2. Build remaining reset, navigation and map-query API operations when their
    domain owners are implemented. Sensor publication is now available. Preserve
    its bounded delivery, original provenance and control priority.

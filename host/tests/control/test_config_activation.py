@@ -913,7 +913,7 @@ void bindFeatureEmitter(protocol::Submit(*)(const protocol::FeatureEvent&)){}
 protocol::Result dispatchFeature(const protocol::WireReservation&,protocol::FeatureReplyBuffer&){return {protocol::Code::unsupported};}
 void begin(){}void service(){}
 }
-namespace estimation {void begin(){}void service(){}}
+namespace estimation {void begin(){}void service(){}protocol::Result requestReset(){return {protocol::Code::unsupported};}}
 namespace usb {
 void initializeLed(){}void pollCommands(){}void sendFrame(const uint8_t*,size_t){}
 void logf(const char*,...){}void ack(const char*){}void printBanner(){}void captureFrameLed(uint8_t&,uint8_t&){}

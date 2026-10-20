@@ -294,12 +294,13 @@ bool publishConfiguration(const configuration::Snapshot *snapshot) {
   return true;
 }
 void leaveConfiguration() { configurationBarrier = false; xSemaphoreGive(motorMutex); }
-bool captureMotorState(protocol::StateSample &sample) {
+bool captureMotorState(protocol::StateSample &sample,bool (*stamp)(protocol::StateSample &)) {
   if (!motorMutex) return false;
   xSemaphoreTake(motorMutex, portMAX_DELAY);
   sample.encoder_left = readEnc(encL); sample.encoder_right = readEnc(encR);
   sample.pwm_left = motorPct[1]; sample.pwm_right = motorPct[0];
-  xSemaphoreGive(motorMutex); return true;
+  const bool valid=!stamp||stamp(sample);
+  xSemaphoreGive(motorMutex); return valid;
 }
 void inhibitConfigurationMotion() {
   xSemaphoreTake(motorMutex, portMAX_DELAY);

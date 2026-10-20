@@ -3,6 +3,8 @@ import math
 import struct
 import fleet_protocol as legacy
 from . import config_transaction as config
+from . import lifecycle_wire
+from .lifecycle import LifecycleRequest, LifecycleEvent
 from .contracts import ContractError, Frame
 from .features import (RequestMeta, MotionRequest, AuthorityRequest, WireReservation,
     ConfigRequest, ConfigResult, CommandResult, Event, Metric, Sample, SampleStamp,
@@ -55,6 +57,8 @@ def motion_valid(value):
 
 @checked
 def encode_request(value):
+    if type(value) is LifecycleRequest:
+        return 14, lifecycle_wire.encode_request(value)
     if type(value) is ConfigRequest:
         return 9, config.encode_request(value)
     if type(value) is MotionRequest:
@@ -82,6 +86,10 @@ def encode_request(value):
 def decode_request(frame, identity, auth):
     m = meta(frame, identity)
     raw = frame.payload
+    if frame.kind == 14:
+        value = lifecycle_wire.decode_request(raw, identity)
+        authenticate(frame, auth)
+        return value
     if frame.kind == 9:
         return config.decode_request(frame, identity, auth)
     if frame.kind == 5:
@@ -138,18 +146,24 @@ def validate_measurement(kind, payload):
 
 
 @checked
-def encode_measurement(kind, payload, stamp):
+def encode_measurement(kind, payload, stamp, *, lifecycle=False):
     require(type(stamp) is SampleStamp)
     validate_measurement(kind, payload)
     require(len(payload) <= 4040)
     r = stamp.revision
-    return MEASUREMENT.pack(stamp.acquisition_id, stamp.acquired_us, r.config_epoch,
-                            r.calibration_revision, r.active_hash) + payload
+    require(not lifecycle or stamp.native_epoch is not None)
+    prefix = MEASUREMENT.pack(stamp.acquisition_id, stamp.acquired_us, r.config_epoch, r.calibration_revision, r.active_hash)
+    if lifecycle:
+        prefix += struct.pack("<Q", stamp.native_epoch)
+    require(len(prefix) + len(payload) <= 4096)
+    return prefix + payload
 
 
 @checked
 def encode_event(value):
     event_size(value)
+    if type(value) is LifecycleEvent:
+        return 14, lifecycle_wire.encode_event(value)
     if type(value) is ConfigResult:
         return 9, config.encode_result(value)
     if type(value) is CommandResult:
@@ -160,7 +174,8 @@ def encode_event(value):
     if type(value) is Sample:
         stamp = value.stamp
         return KINDS[value.kind], encode_measurement(KINDS[value.kind], value.payload,
-            SampleStamp(stamp.acquisition_id, stamp.acquired_us, stamp.revision))
+            SampleStamp(stamp.acquisition_id, stamp.acquired_us, stamp.revision, stamp.native_epoch),
+            lifecycle=stamp.native_epoch is not None)
     require(type(value) is Event)
     body = bytes([len(value.metrics)])
     for metric in value.metrics:
@@ -170,9 +185,11 @@ def encode_event(value):
 
 
 @checked
-def decode_event(frame, identity, received_ns=None):
+def decode_event(frame, identity, received_ns=None, *, lifecycle=False):
     m = meta(frame, identity)
     raw = frame.payload
+    if frame.kind == 14:
+        return lifecycle_wire.decode_event(raw, identity)
     if frame.kind == 9:
         return config.decode_result(frame, identity)
     if frame.kind == 4:
@@ -182,14 +199,17 @@ def decode_event(frame, identity, received_ns=None):
     if frame.kind == 12:
         return decode_request(frame, identity, lambda _: True)
     if frame.kind in (2, 3, 7):
-        require(len(raw) >= 56)
+        prefix = 64 if lifecycle else 56
+        require(len(raw) >= prefix)
+        native_epoch = struct.unpack_from("<Q", raw, 56)[0] if lifecycle else None
+        require(not lifecycle or native_epoch != 0)
         acquisition, acquired, epoch, calibration, digest = MEASUREMENT.unpack_from(raw)
-        payload = validate_measurement(frame.kind, raw[56:])
+        payload = validate_measurement(frame.kind, raw[prefix:])
         kind = next(k for k, n in KINDS.items() if n == frame.kind)
         sensor = payload[0] if frame.kind == 3 else 0
         stream = f'tof:{sensor}' if frame.kind == 3 else kind
         return Sample(Stamp(identity, stream, acquisition, acquired, frame.uptime_ms,
-            received_ns, None, None, Revision(epoch, calibration, digest)), sensor, kind, payload)
+            received_ns, None, None, Revision(epoch, calibration, digest), native_epoch), sensor, kind, payload)
     require(frame.kind == 11 and len(raw) >= 29)
     category, reason, flags, sdk, event, occurred, size = HEALTH.unpack_from(raw)
     count = raw[28]

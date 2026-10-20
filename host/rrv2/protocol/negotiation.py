@@ -9,9 +9,9 @@ from .features import (Action, Disposition, CommandResult, ConfigRequest, Config
 from .session import SessionPolicy, credential_field
 from . import feature_wire
 
-# Path transport is explicitly unassigned; bit7 depends on that absent bit6.
-IMPLEMENTED_FEATURES = KNOWN_FEATURES & ~((1 << 6) | (1 << 7))
-DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1, 9: 0}
+# Path transport and the host lifecycle owner are not implemented.
+IMPLEMENTED_FEATURES = KNOWN_FEATURES & ~((1 << 6) | (1 << 7) | (1 << 11))
+DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1, 9: 0, 11: 15}
 
 
 def dependencies(mask):
@@ -132,7 +132,7 @@ class NegotiatedPolicy(SessionPolicy):
             require(type(prefix) is bytes and len(prefix) == 26)
             magic, version, kind, size, robot, session, _, _ = HEADER.unpack(prefix)
             expected = 2 if self.phase == 'offer_v2' else self.version
-            require(magic == b'RR' and version == expected and 1 <= kind <= (7 if version == 1 else 12))
+            require(magic == b'RR' and version == expected and 1 <= kind <= (7 if version == 1 else 14))
             require(size <= 4096 and robot and session)
             if self.phase == 'offer_v2': require(kind == 8 and size == 20)
             return Ok(34 if version == 2 else 26)

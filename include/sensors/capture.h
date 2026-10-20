@@ -8,13 +8,13 @@ struct Context {
   protocol::Identity identity={};
   uint64_t connection=0;
   protocol::Revision revision={};
-  uint64_t reset=0, generation=0;
+  uint64_t reset=0, generation=0, native_epoch=0;
 };
 inline bool equal(const Context &a,const Context &b) {
   return a.identity.robot_id==b.identity.robot_id && a.identity.boot_id==b.identity.boot_id &&
     a.identity.session_id==b.identity.session_id && a.connection==b.connection &&
     a.revision.config_epoch==b.revision.config_epoch && a.revision.calibration_revision==b.revision.calibration_revision &&
-    protocol::equal(a.revision.active_hash,b.revision.active_hash) && a.reset==b.reset && a.generation==b.generation;
+    protocol::equal(a.revision.active_hash,b.revision.active_hash) && a.reset==b.reset && a.generation==b.generation && a.native_epoch==b.native_epoch;
 }
 class Broker {
 private:
@@ -47,14 +47,15 @@ public:
     }
     lock.store(0,std::memory_order_release);return ok;
   }
-  bool resolve(Ticket ticket,const Context &current) {
+  bool resolve(Ticket ticket,const Context &current,Context *captured=nullptr) {
     if(!ticket.serial || !acquire())return false;
     const bool ok=proof()==ticket.serial && !(ticket.serial&disabled) && equal(context,current);
+    if(ok&&captured)*captured=context;
     lock.store(0,std::memory_order_release);return ok;
   }
 };
 static_assert(__atomic_always_lock_free(sizeof(uint32_t),nullptr),"capture fence must be lock-free");
-static_assert(sizeof(Ticket)==4 && sizeof(Observation)<=24 && sizeof(Context)<=88 && sizeof(Broker)<=96,"bounded live capture broker");
+static_assert(sizeof(Ticket)==4 && sizeof(Observation)<=24 && sizeof(Context)<=96 && sizeof(Broker)<=104,"bounded live capture broker");
 inline Broker &broker(){static Broker value;return value;}
 inline Ticket begin(){return broker().begin();}
 inline Ticket complete(Ticket before){return broker().complete(before);}

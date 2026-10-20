@@ -272,7 +272,7 @@ bool sessionDeadlines() {
   return true;
 }
 
-bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0, uint32_t capture = 0) {
+bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0, uint32_t capture = 0, uint8_t stream=255) {
   if (sock < 0 || connecting) return false;
   if (frame.robot_id != guard.id || frame.session_id != guard.session ||
       frame.boot_id != (policy.version() == 1 ? 0 : bootId) || frame.version != policy.version() ||
@@ -283,7 +283,17 @@ bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0, uint32_
   if(capture && capture!=sensors::capture::begin().serial){noteDrop(false,DropReason::invalid_metadata);return false;}
   const bool empty = !outgoing.bytes();
   size_t dropped = 0;
-  const bool admitted = outgoing.push(frame, replay, dropped, capture);
+  fleet_contract::Frame queued=frame;uint8_t timeReply[41];
+  if(frame.kind==14&&frame.size==41&&frame.payload[0]==128){
+    memcpy(timeReply,frame.payload,41);const int64_t now=esp_timer_get_time();
+    if(now<=0||uint64_t(now)<fleet::get(timeReply+17,8))return false;
+    fleet::put(timeReply+25,uint64_t(now),8);queued.payload=timeReply;
+  }
+  const bool admitted = outgoing.push(queued, replay, dropped, capture, stream);
+  if(admitted&&frame.kind==14&&features.lifecycle&&protocol::valid(*features.lifecycle)){
+    protocol::LifecycleEvent event={};
+    if(protocol::lifecycle_wire::decodeEvent({queued.payload,queued.size},{guard.id,bootId,guard.session},event))features.lifecycle->admitted(event);
+  }
   syncQueue();
   // Replay retries silently. It must not recursively record a drop event while
   // trying to deliver a prior drop event; its cursor advances only on completion.
@@ -294,7 +304,7 @@ bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0, uint32_
     disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false;
   }
   if (admitted && empty) sendProgressAt = millis();
-  if (admitted && frame.kind == fleet::ACK) flushNow = true;
+  if (admitted && (frame.kind == fleet::ACK||frame.kind==14)) flushNow = true;
   return admitted;
 }
 bool queue(fleet::Type type, const uint8_t *data, size_t size, uint64_t replay = 0) {
@@ -385,6 +395,7 @@ void finishLegacy(bool dispatch) {
 bool current(const protocol::FeatureEvent &event) {
   protocol::Identity id = {};
   switch (event.kind) {
+    case protocol::FeatureKind::lifecycle: id=event.lifecycle.identity;break;
     case protocol::FeatureKind::command: id = event.command.meta.identity; break;
     case protocol::FeatureKind::config: id = event.config.meta.identity; break;
     case protocol::FeatureKind::reservation: id = event.reservation.meta.identity; break;
@@ -466,7 +477,7 @@ void measurement(uint8_t kind, const uint8_t *data, size_t size, const protocol:
   if (policy.version() == 1) { queue(fleet::Type(kind), data, size); return; }
   fleet_contract::Frame frame;
   if (((kind==fleet::TOF || kind==fleet::IMU) && !capture) || !stamp || !protocol::valid(*stamp) || !policy.encode_measurement(kind, {data, size}, *stamp, frame).ok()) { noteDrop(false, DropReason::invalid_metadata); return; }
-  queueFrame(frame,0,capture);
+  queueFrame(frame,0,capture,kind==fleet::TOF?data[0]:255);
 }
 
 wifi_power_t txPowerFor(int dbm) {   // the largest driver step that does not exceed the requested power
@@ -729,14 +740,16 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     fleet::put(state + 12, ESP.getFreeHeap(), 4); fleet::put(state + 16, tofSeq, 4);
     protocol::StateSample sample = {};
     if (policy.version() != 1) {
+      const auto before=sensors::capture::begin();
       const auto result = features.capture_state(sample);
+      const auto capture=sensors::capture::complete(before);
       if (!protocol::valid(result) || !result.ok() || !protocol::valid(sample) ||
           sample.pwm_left < -100 || sample.pwm_left > 100 || sample.pwm_right < -100 || sample.pwm_right > 100) {
         noteDrop(false, DropReason::invalid_metadata);
       } else {
         fleet::put(state, uint32_t(sample.encoder_left), 4); fleet::put(state + 4, uint32_t(sample.encoder_right), 4);
         state[8] = int8_t(sample.pwm_left); state[9] = int8_t(sample.pwm_right);
-        measurement(fleet::STATE, state, sizeof(state), &sample.stamp);
+        measurement(fleet::STATE, state, sizeof(state), &sample.stamp,capture.serial);
       }
     } else measurement(fleet::STATE, state, sizeof(state), nullptr);
   }

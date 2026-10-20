@@ -106,6 +106,7 @@ def usb_build(build, marker):
         'Wire.h': adapters._fakes.WIRE.replace('struct TwoWire {','class TwoWire { public:'),
         'SparkFun_VL53L5CX_Library.h': adapters._fakes.SPARK,
         'board_config.h': adapters.BOARD, 'esp_system.h': adapters.RESET,
+        'esp_timer.h':'#pragma once\n#include "Arduino.h"\ninline int64_t esp_timer_get_time(){return int64_t(nowMs)*1000;}\n',
         'esp_arduino_version.h': '#define ESP_ARDUINO_VERSION_MAJOR 2\n',
         'fleet_config.h': '#pragma once\n#define RRV2_OTA_PASSWORD ""\n',
         'control/service.h': '#pragma once\n'+header,

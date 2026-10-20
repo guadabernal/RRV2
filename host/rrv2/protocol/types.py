@@ -187,6 +187,7 @@ class Stamp:
     identity: Identity | LegacyIdentity; stream: str; acquisition_id: int
     acquired_us: int | None; serialized_ms: int; received_ns: int | None
     utc_ns: int | None; uncertainty_us: int | None; revision: Revision | None
+    native_epoch: int | None = None
     def __post_init__(self):
         require(type(self.identity) in (Identity, LegacyIdentity)); identifier(self.stream)
         uint(self.acquisition_id, 64); uint(self.serialized_ms, 32)
@@ -194,6 +195,8 @@ class Stamp:
         for value, bits in ((self.acquired_us, 64), (self.received_ns, 64), (self.utc_ns, 64), (self.uncertainty_us, 32)):
             if value is not None: uint(value, bits)
         require(self.revision is None or type(self.revision) is Revision)
+        if self.native_epoch is not None:
+            uint(self.native_epoch, 64); require(self.native_epoch != 0)
 
 
 @dataclass(frozen=True, slots=True)

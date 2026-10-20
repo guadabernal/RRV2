@@ -166,6 +166,7 @@ const imu::Sample &lastImu() { return sample; }
 namespace estimation {
 void begin() { events.push_back("estimation-begin"); }
 void service() { events.push_back("estimation-service"); if(profileExercise)nowMs+=17; }
+protocol::Result requestReset() { return {protocol::Code::unsupported}; }
 }
 namespace navigation {
 void bindFeatureEmitter(protocol::Submit (*emit)(const protocol::FeatureEvent &)) { assert(emit == fleetEmitFeature); }
@@ -323,6 +324,7 @@ def adapter_binary(tmp_path_factory, request):
     files = {"Arduino.h": ARDUINO, "Wire.h": _fakes.WIRE.replace("struct TwoWire {", "class TwoWire { public:"),
              "SparkFun_VL53L5CX_Library.h": spark, "WiFi.h": WIFI,
              "board_config.h": BOARD, "esp_system.h": RESET,
+             "esp_timer.h": '#pragma once\n#include "Arduino.h"\ninline int64_t esp_timer_get_time(){return int64_t(nowMs)*1000;}\n',
              "esp_arduino_version.h": "#define ESP_ARDUINO_VERSION_MAJOR 2\n",
              "fleet_config.h": '#pragma once\n#define RRV2_OTA_PASSWORD ""\n',
              "harness.cpp": HARNESS}

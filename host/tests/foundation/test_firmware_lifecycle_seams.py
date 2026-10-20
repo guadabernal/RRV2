@@ -219,6 +219,7 @@ bool captureState(protocol::StateSample &) { return false; }
 protocol::Result beginReset(protocol::ResetBarrier &) { abort(); }
 protocol::Result validateReset(const protocol::ResetBarrier &) { return {protocol::Code::not_ready}; }
 protocol::Result finishReset(const protocol::ResetBarrier &,const protocol::Revision &) { abort(); }
+protocol::Result finishPreparedReset(const protocol::ResetBarrier &,const protocol::Revision &) { abort(); }
 void driveBoth(int,int,uint16_t) { abort(); }
 void driveSpeed(int16_t,int16_t,uint16_t) { abort(); }
 void stopAllMotors() { abort(); }
