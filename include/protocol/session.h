@@ -231,6 +231,8 @@ struct Backing {
     if (out.kind == FeatureKind::sample) {
       out.sample.stamp.stream = copy(source.sample.stamp.stream);
       out.sample.payload.data = copy(source.sample.payload.data, source.sample.payload.size);
+    } else if (out.kind == FeatureKind::pre_origin_state) {
+      out.pre_origin_state.payload.data = copy(source.pre_origin_state.payload.data, source.pre_origin_state.payload.size);
     } else if (out.kind == FeatureKind::reservation) {
       auto &r = out.reservation;
       r.path_id = copy(source.reservation.path_id);
@@ -248,6 +250,8 @@ inline bool external(const FeatureEvent &e, const void *owner, size_t extent) {
   if (e.kind == FeatureKind::sample)
     return !overlaps(e.sample.stamp.stream.data, e.sample.stamp.stream.size, owner, extent) &&
       !overlaps(e.sample.payload.data, e.sample.payload.size, owner, extent);
+  if(e.kind==FeatureKind::pre_origin_state)
+    return !overlaps(e.pre_origin_state.payload.data,e.pre_origin_state.payload.size,owner,extent);
   if (e.kind == FeatureKind::diagnostic)
     return !overlaps(e.diagnostic.metrics, e.diagnostic.metric_count * sizeof(Metric), owner, extent);
   if (e.kind == FeatureKind::reservation) {

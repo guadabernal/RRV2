@@ -120,10 +120,17 @@ inline bool encodeMeasurement(uint8_t kind, Bytes payload, const SampleStamp &st
   fleet::put(out+16,stamp.revision.config_epoch,4);fleet::put(out+20,stamp.revision.calibration_revision,4);
   memcpy(out+24,stamp.revision.active_hash.bytes,32);if(lifecycle)fleet::put(out+56,stamp.native_epoch,8);memcpy(out+prefix,payload.data,payload.size);written=prefix+payload.size;return true;
 }
+inline bool encodePreOriginState(const PreOriginState &v,uint8_t *out,size_t cap,size_t &written){
+  written=0;
+  if(!valid(v)||!measurement(fleet::STATE,v.payload)||!out||cap<84)return false;
+  fleet::put(out,v.acquisition_id,8);fleet::put(out+8,v.acquired_us,8);
+  memset(out+16,0,48);memcpy(out+64,v.payload.data,20);written=84;return true;
+}
 inline bool encodeEvent(const FeatureEvent &v,uint8_t &kind,uint8_t*out,size_t cap,size_t&written) {
   written=0;size_t n=0;if(!encodedSize(v,n)||!out||cap<n-34) return false;
   uint8_t k=0;
   switch(v.kind) {
+    case FeatureKind::pre_origin_state: if(!encodePreOriginState(v.pre_origin_state,out,cap,written))return false;k=fleet::STATE;break;
     case FeatureKind::lifecycle: if(!lifecycle_wire::encodeEvent(v.lifecycle,out,cap,written))return false;k=14;break;
     case FeatureKind::config: if(!config_wire::encodeResult(v.config,out,cap,written)) return false;k=9;break;
     case FeatureKind::command: if(v.command.result>4) return false;k=4;fleet::put(out,v.command.meta.command_seq,4);out[4]=v.command.result;written=5;break;
@@ -149,7 +156,14 @@ inline Code decodeEvent(const fleet_contract::Frame&f,Identity current,Scratch&s
   else if(f.kind==12) {FeatureRequest r={};auto c=decodeRequest(f,current,yes,scratch,r);if(c!=Code::ok)return c;v.kind=FeatureKind::reservation;v.reservation=r.reservation;}
   else if(f.kind==2||f.kind==3||f.kind==7) {
     const size_t prefix=lifecycle?64:56;
-    if(n<prefix||(lifecycle&&!fleet::get(p+56,8))||!measurement(f.kind,{p+prefix,n-prefix}))return Code::invalid;
+    if(n<prefix||!measurement(f.kind,{p+prefix,n-prefix}))return Code::invalid;
+    if(lifecycle&&!fleet::get(p+56,8)){
+      if(f.kind!=fleet::STATE)return Code::invalid;
+      for(size_t i=16;i<56;++i)if(p[i])return Code::invalid;
+      v.kind=FeatureKind::pre_origin_state;
+      v.pre_origin_state={current,fleet::get(p,8),fleet::get(p+8,8),f.uptime_ms,{}, {p+64,n-64}};
+      size_t size=0;if(!encodedSize(v,size))return Code::invalid;out=v;return Code::ok;
+    }
     v.kind=FeatureKind::sample;auto&s=v.sample;s.kind=f.kind==2?SampleKind::state:f.kind==3?SampleKind::tof:SampleKind::imu;
     s.sensor_id=f.kind==3?p[prefix]:0;s.payload={p+prefix,n-prefix};auto&t=s.stamp;t.identity.kind=IdentityKind::connected;t.identity.connected=current;
     const char*names[]={"tof:0","tof:1","tof:2"};t.stream=f.kind==2?Id{"state",5}:f.kind==7?Id{"imu",3}:Id{names[s.sensor_id],5};

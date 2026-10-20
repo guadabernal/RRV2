@@ -27,6 +27,19 @@ struct LifecycleEvent {
   LifecycleKind kind;
   ResetPhase phase;
 };
+struct PreOriginState {
+  Identity identity;
+  uint64_t acquisition_id, acquired_us;
+  uint32_t serialized_ms;
+  Optional<uint64_t> received_ns;
+  Bytes payload;
+};
+inline bool valid(const PreOriginState &v){
+  return valid(v.identity)&&v.acquisition_id&&valid(v.payload,20)&&v.payload.size==20;
+}
+inline bool unconfigured(const Revision &v){
+  return !v.config_epoch&&!v.calibration_revision&&zero(v.active_hash);
+}
 inline bool valid(const LifecycleRequest &v){
   if(!valid(v.identity)||v.action>LifecycleAction::status||zero(v.id))return false;
   if(v.action==LifecycleAction::status)return !equal(v.id,v.lookup)&&!v.expected_epoch&&
