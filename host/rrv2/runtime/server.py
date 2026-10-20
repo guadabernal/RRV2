@@ -268,8 +268,10 @@ class FleetServer:
                     revision = snapshot.revision
             name = redact(session.profile.name, self.token.decode('ascii'))
             name = name.encode('utf-8', errors='replace')[:128].decode('utf-8', errors='ignore')
+            peer = self.lifecycle.peer(session)
+            origin_ready = peer is None or peer.current() and peer.open
             values.append(RobotSummary(session.robot_id, name, identity, generation,
-                bool(connected), bool(connected and self._control_handle(session).ready),
+                bool(connected), bool(connected and origin_ready and self._control_handle(session).ready),
                 revision, session.capabilities, configuration))
         return Ok(tuple(values))
 
