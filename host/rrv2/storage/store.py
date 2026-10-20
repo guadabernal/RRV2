@@ -42,7 +42,10 @@ def usage(directory):
     with os.scandir(directory) as entries:
         for entry in entries:
             if entry.is_file(follow_symlinks=False):
-                total += entry.stat(follow_symlinks=False).st_size
+                try:
+                    total += entry.stat(follow_symlinks=False).st_size
+                except FileNotFoundError:
+                    continue
     return total
 
 
@@ -343,23 +346,28 @@ class StoreWorker:
                 value["state"] = encode(state, STATE_BYTES, 32768)
                 value["checksum"] = hashlib.sha256(value["state"]).digest()
                 value["watermark"] = source
-            if value["kind"] in ("shared_revision", "shared_membership"):
-                from .shared import commit_page, commit_revision
+            if value["kind"] in ("shared_revision", "shared_membership", "shared_budget"):
+                from .shared import SharedStore, commit_page, commit_revision
                 directory = value["directory"]
                 if self.shared is None:
-                    self.shared = DurableStore(directory, self.store.quota)
+                    self.shared = SharedStore(directory, self.store.quota)
                 if str(self.shared.directory) != directory:
                     raise ValueError("one shared workspace per writer")
-                result = (commit_revision(self.shared, value["revision"])
-                          if value["kind"] == "shared_revision" else commit_page(self.shared, value["members"]))
-                result["shared"] = True
+                if value["kind"] == "shared_budget":
+                    result = self.shared.reserve_scratch(value["scratch_bytes"])
+                elif value["kind"] == "shared_revision":
+                    result = commit_revision(self.shared, value["revision"])
+                else:
+                    result = commit_page(self.shared, value["members"])
             else:
                 result = self.store.commit(value)
         except OverflowError:
             result = dict(status="full", ordinal=0, inserted=False)
+        except sqlite3.OperationalError as error:
+            result = dict(status="full" if "full" in str(error) else "failed", ordinal=0, inserted=False)
         except (OSError, sqlite3.Error, ValueError):
             result = dict(status="failed", ordinal=0, inserted=False)
-        result["shared"] = value["kind"] in ("shared_revision", "shared_membership")
+        result["shared"] = value["kind"] in ("shared_revision", "shared_membership", "shared_budget")
         if result["status"] == "ok":
             if not result.get("shared", False):
                 self.tickets[value["ticket"]] = result["ordinal"]

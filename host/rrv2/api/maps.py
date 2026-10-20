@@ -1,4 +1,3 @@
-"""Lossless map-only API values and bounded complete response envelopes."""
 from dataclasses import asdict
 
 from rrv2.protocol.map_query import Cost, CostQuery, Occupancy, Query, Readiness, Tile, TileRequest, robot_key

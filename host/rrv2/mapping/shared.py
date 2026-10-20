@@ -1,4 +1,3 @@
-"""One killable shared-map child, durable publication, and cache-only query ports."""
 import asyncio
 from collections import OrderedDict, deque
 from dataclasses import asdict, replace
@@ -14,7 +13,7 @@ from rrv2.storage.codec import decode, encode
 from rrv2.storage.shared import read_revisions
 from rrv2.storage.store import HistoryReader
 from rrv2.workers import Worker
-from .fusion import Build, materialize
+from .fusion import Build, Eligibility, materialize
 from .shared_values import Alignment, Limits, PAGE_BYTES, SharedRevision, Source, Workspace
 from .values import STATE_BYTES
 
@@ -29,6 +28,7 @@ class SharedWorker:
         self.limits = Limits(**options["limits"])
         self.revisions = OrderedDict()
         self.build = None
+        self.eligibility = None
 
     def __call__(self, raw):
         value = decode(raw, STATE_BYTES, 32768)
@@ -36,20 +36,53 @@ class SharedWorker:
             kind = value["kind"]
             result = None
             if kind == "recover":
-                if (Path(value["directory"]) / "capture.sqlite").exists():
-                    revisions = read_revisions(value["directory"], value["workspace"])
-                    for revision in reversed(revisions):
-                        self.revisions[revision.number] = revision
-                    if revisions:
-                        with HistoryReader(value["directory"]) as history:
+                self.recovery_workspace = workspace_read(value["workspace"])
+                directory = self.recovery_workspace.directory
+                (Path(directory) / ".shared-build.sqlite").unlink(missing_ok=True)
+                self.recovery = deque()
+                self.recovery_serial = 0
+                if (Path(directory) / "capture.sqlite").exists():
+                    revisions = read_revisions(directory, self.recovery_workspace.name)
+                    with HistoryReader(directory) as history:
+                        try:
                             serial = history.db.execute("SELECT max(number) FROM shared_revisions").fetchone()[0]
-                        result = dict(revision=asdict(revisions[0]), serial=int.from_bytes(serial, "big"))
+                            self.recovery_serial = int.from_bytes(serial, "big") if serial else 0
+                        except sqlite3.OperationalError as error:
+                            if "no such table" not in str(error):
+                                raise
+                    self.recovery.extend(r for r in revisions
+                        if r.selection == self.recovery_workspace.selection
+                        and all(source.watermark >= saved[2] for source, saved
+                                in zip(self.recovery_workspace.sources, r.sources)))
+            elif kind == "recover_advance":
+                if self.eligibility is None and self.recovery:
+                    self.eligibility = Eligibility(self.recovery_workspace, self.recovery.popleft())
+                if self.eligibility is None:
+                    result = dict(revision=None, serial=self.recovery_serial)
+                else:
+                    eligible = self.eligibility.advance()
+                    if eligible is not None:
+                        revision = self.eligibility.revision
+                        self.eligibility.close()
+                        self.eligibility = None
+                        if eligible:
+                            self.revisions[revision.number] = revision
+                            result = dict(revision=asdict(revision), serial=self.recovery_serial)
+            elif kind in ("discard", "abort"):
+                if self.eligibility is not None:
+                    self.eligibility.close()
+                    self.eligibility = None
+                if self.build is not None:
+                    self.build.close()
+                    self.build = None
+                (Path(self.recovery_workspace.directory) / ".shared-build.sqlite").unlink(missing_ok=True)
             elif kind == "begin":
                 if self.build is not None:
                     self.build.close()
                 self.revisions = OrderedDict((number, revision) for number, revision in self.revisions.items()
                                              if number in value["retained"])
-                self.build = Build(workspace_read(value["workspace"]), value["number"], self.limits)
+                self.build = Build(workspace_read(value["workspace"]), value["number"], self.limits,
+                                   scratch_bytes=value["scratch_bytes"])
             elif kind == "advance":
                 revision = self.build.advance()
                 if type(revision) is tuple:
@@ -85,9 +118,13 @@ class SharedWorker:
                 self.build = None
             return encode(dict(status="full"))
         except (ValueError, TypeError, KeyError, OSError, sqlite3.Error):
-            if kind != "query" and self.build is not None:
-                self.build.close()
-                self.build = None
+            if kind != "query":
+                if self.build is not None:
+                    self.build.close()
+                    self.build = None
+                if self.eligibility is not None:
+                    self.eligibility.close()
+                    self.eligibility = None
             return encode(dict(status="failed"))
 
 
@@ -241,6 +278,9 @@ class SharedMaps:
             self.job = self.candidate = None
             self.pending_page = None
             self.queries.clear()
+            self.published = self.previous = None
+            self.cache.clear()
+            self.cache_bytes = 0
             self.phase, self.dirty = "recover", True
             self.failures += 1
             self.restarts.append(now)
@@ -255,25 +295,34 @@ class SharedMaps:
                                  entries=1, byte_limit=STATE_BYTES + 4, timeout=self.limits.slice_timeout)
         if self.job is not None or not self.worker.ready:
             return
-        if self.phase in ("committing", "staging") and (self.recorder.worker.failed
+        if self.phase in ("committing", "staging", "budget") and (self.recorder.worker.failed
                 or now - self.commit_started > 30):
             self.candidate = None
             self.pending_page = None
-            self.phase, self.error = "idle", "durability_failed"
+            self.phase, self.error = "aborting", "durability_failed"
             self.failures += 1
-        if self.phase in ("building", "staging") and now - self.build_started > self.limits.build_timeout:
+        if self.phase in ("building", "staging", "recovering") and now - self.build_started > self.limits.build_timeout:
             self.worker.retire()
             self.worker.process.terminate()
             self.error = "build_timeout"
             return
         if self.phase == "recover":
-            self._submit("recover", directory=self.workspace.directory, workspace=self.workspace.name)
+            self.build_started = now
+            self._submit("recover", workspace=asdict(self.workspace))
+        elif self.phase == "recovering":
+            self._submit("recover_advance")
         elif self.phase == "idle" and self.dirty:
             self.serial += 1
             self.dirty = False
             self.build_started = now
+            self.phase = "preparing"
+            self._submit("discard")
+        elif self.phase == "aborting":
+            self._submit("abort")
+        elif self.phase == "begin":
             self.phase = "building"
             self._submit("begin", workspace=asdict(self.workspace), number=self.serial,
+                         scratch_bytes=self.scratch_bytes,
                          retained=tuple(r.number for r in (self.published, self.previous) if r is not None))
         elif self.queries and (self.build_turns >= 4 or self.phase != "building"):
             cache_key = next(iter(self.queries))
@@ -296,7 +345,7 @@ class SharedMaps:
         self.job = None
         result = decode(raw, STATE_BYTES, 32768)
         if generation != self.generation:
-            if self.phase not in ("committing", "staging"):
+            if self.phase not in ("committing", "staging", "budget"):
                 self.phase, self.dirty = "idle", True
             return
         if result["status"] != "ok":
@@ -321,14 +370,28 @@ class SharedMaps:
                 answer = Tile(request, "image/png", raw)
             self._cache(cache_key, Ok(answer), len(raw) + 1024)
         elif kind == "recover":
-            self.phase = "idle"
+            self.phase = "recovering"
+        elif kind == "recover_advance":
             if result["value"] is not None:
-                revision = SharedRevision(**result["value"]["revision"])
+                self.phase = "idle"
                 self.serial = max(self.serial, result["value"]["serial"])
-                if self.restore_allowed and revision.selection == self.workspace.selection:
-                    self._publish(revision)
-                    self.dirty = any((s.name, s.capture, s.watermark) != saved[:3]
-                                     for s, saved in zip(self.workspace.sources, revision.sources))
+                if result["value"]["revision"] is not None:
+                    revision = SharedRevision(**result["value"]["revision"])
+                    if self.restore_allowed and revision.selection == self.workspace.selection:
+                        self._publish(revision)
+                        self.dirty = any((s.name, s.capture, s.watermark) != saved[:3]
+                                         for s, saved in zip(self.workspace.sources, revision.sources))
+        elif kind == "abort":
+            self.phase = "idle"
+        elif kind == "discard":
+            self.phase = "budget"
+            self.commit_started = time.monotonic()
+            receipt = self.recorder.submit(dict(kind="shared_budget", directory=self.workspace.directory,
+                scratch_bytes=self.limits.scratch_bytes),
+                lambda value, serial=self.serial: self._budget(value, generation, serial))
+            if type(receipt) is Error:
+                self.phase, self.error = "idle", receipt.code.value
+                self.failures += 1
         elif kind == "advance" and result["value"] is not None:
             if "members" in result["value"]:
                 members = result["value"]["members"]
@@ -341,7 +404,7 @@ class SharedMaps:
                     lambda value: self._staged(value, generation, page), limit=PAGE_BYTES + 512)
                 if type(receipt) is Error:
                     self.pending_page = None
-                    self.phase, self.error = "idle", receipt.code.value
+                    self.phase, self.error = "aborting", receipt.code.value
                     self.failures += 1
                 return
             revision = SharedRevision(**result["value"]["revision"])
@@ -356,6 +419,18 @@ class SharedMaps:
                 self.error = receipt.code.value
                 self.failures += 1
 
+    def _budget(self, value, generation, serial):
+        if self.closed or self.phase != "budget" or serial != self.serial:
+            return
+        if generation != self.generation:
+            self.phase, self.dirty = "idle", True
+        elif value["status"] != "ok":
+            self.phase, self.error = "idle", value["status"]
+            self.failures += 1
+        else:
+            self.scratch_bytes = value["scratch_bytes"]
+            self.phase = "begin"
+
     def _staged(self, value, generation, page):
         if self.pending_page != page:
             return
@@ -363,7 +438,7 @@ class SharedMaps:
         if self.closed:
             return
         if value["status"] != "ok" or value.get("digest") != page[1]:
-            self.phase, self.error = "idle", "durability_failed"
+            self.phase, self.error = "aborting", "full" if value["status"] == "full" else "durability_failed"
             self.failures += 1
         elif generation != self.generation:
             self.phase, self.dirty = "idle", True
@@ -378,7 +453,7 @@ class SharedMaps:
         if self.closed or revision is None:
             return
         if value["status"] != "ok" or value.get("digest") != revision.digest:
-            self.error = "durability_failed"
+            self.error = "full" if value["status"] == "full" else "durability_failed"
             self.failures += 1
             return
         if generation == self.generation:

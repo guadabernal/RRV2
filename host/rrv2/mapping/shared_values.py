@@ -1,4 +1,3 @@
-"""Explicit historical workspace selection and immutable complete revisions."""
 from dataclasses import asdict, dataclass
 import hashlib
 from pathlib import Path

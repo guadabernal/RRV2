@@ -532,7 +532,7 @@ def test_writer_delay_fences_retracted_candidate_and_restart_limit(tmp_path):
             first = await until(lambda: shared.published)
             os.kill(recorder.worker.process.pid, signal.SIGSTOP)
             shared.notice(source.name, source.watermark, retracted=True)
-            await until(lambda: shared.phase == "staging")
+            await until(lambda: shared.phase == "budget")
             assert shared.published is None
             moved = replace(selection, alignments=(replace(selection.alignments[0], pose=(0., 1., 0.)),))
             shared.select(moved)

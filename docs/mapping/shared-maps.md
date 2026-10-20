@@ -34,7 +34,7 @@ time never makes historical data fresh.
 The worker reads every selected observation through the frozen watermarks.
 A physical observation ID contributes at most once across captures. Different
 immutable content quarantines that ID as `conflict`. Different recorded pose,
-frame, or geometry with equal immutable content quarantines it as
+frame, gap metadata, or geometry with equal immutable content quarantines it as
 `projection_conflict`. Neither case silently chooses one source.
 
 Canonical replay records actual mapper integration and pending replacement,
@@ -59,7 +59,11 @@ page references, capture completeness and loss counts, and diagnostics with one
 head transaction. The service publishes
 only after its durable receipt. `storage.shared.read_membership(directory,
 revision)` yields validated pages. Explicit workspace startup checks the newest
-two stored revisions and can restore the last valid historical revision.
+two stored revisions. Before publishing either, it rechecks eight physical
+memberships per worker turn against the registered sources at the stored
+watermarks. Conflict evidence is checked even when its arrival did not advance
+an observation watermark. An invalid head cannot become a fallback. Recovery
+remains unavailable until an eligible complete revision is checked or rebuilt.
 It restores no live origin or motion permission.
 
 ## Bounds and failure behavior
@@ -81,8 +85,15 @@ The child retains two published revisions and one candidate. The parent keeps
 two revisions, at most 16 query misses, and at most 64 cached results totaling
 16 MiB. IPC uses the existing 4 MiB frame bound and one shared child job.
 The writer keeps its existing 256-job and 4 MiB queue. Workspace history,
-staged pages, and orphan files count against the recorder's configured disk
-quota. Failed scratch, page, or disk admission reports an error through
+staged pages, orphan files, and active scratch count against the recorder's
+configured disk quota. The sole writer grants scratch capacity before the child
+opens its ledger. The grant is at most half the remaining capacity after a
+256 KiB reserve and existing files, rounded down to 4 KiB pages. The independent
+64 MiB scratch ceiling still applies. Durable writes charge the full grant until
+the child has closed its old build and requests the next grant. Admission also
+reserves SQLite main-file, WAL, and shared-memory growth. A pinned WAL prevents
+further workspace writes until it can be checkpointed. Failed scratch, page, or
+disk admission reports an error through
 `shared_maps.inventory` and preserves the last published revision. It never
 publishes a truncated prefix. History is not automatically deleted.
 

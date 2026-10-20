@@ -1,4 +1,3 @@
-"""Canonical recorded-pose reconstruction and bounded historical query materialization."""
 from dataclasses import asdict, astuple
 import hashlib
 import math
@@ -11,19 +10,79 @@ import numpy as np
 
 from rrv2.storage.codec import decode, encode
 from rrv2.storage.store import HistoryReader
+from rrv2.storage.shared import read_membership
 from .shared_values import MAX_PAGES, PAGE_BYTES, PAGE_ROWS, SharedRevision, validate_membership
 from .submaps import Submaps
 from .values import Observation
 
 
+def projection_hash(observation, geometry):
+    return hashlib.sha256(encode((observation.pose, observation.frame,
+                                 observation.gap, geometry))).digest()
+
+
+class Eligibility:
+    def __init__(self, workspace, revision):
+        self.revision = revision
+        self.readers = []
+        self.members = (row for page in read_membership(workspace.directory, revision) for row in page)
+        try:
+            for source, saved in zip(workspace.sources, revision.sources):
+                reader = HistoryReader(source.directory)
+                self.readers.append((reader, saved[2]))
+                identity = reader.db.execute("SELECT source FROM capture_identity").fetchone()
+                if identity != (source.capture,) or min(reader.watermark, source.watermark) < saved[2]:
+                    raise ValueError("source identity or watermark unavailable")
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        self.members.close()
+        for reader, _ in self.readers:
+            reader.close()
+        self.readers.clear()
+
+    def advance(self):
+        for _ in range(8):
+            member = next(self.members, None)
+            if member is None:
+                return True
+            digest = projection = None
+            outcome = None
+            found = False
+            for reader, watermark in self.readers:
+                row = reader.db.execute(
+                    "SELECT e.digest,c.hash,c.path,c.bytes,coalesce(f.count,0) "
+                    "FROM events e JOIN chunks c ON c.hash=e.chunk "
+                    "LEFT JOIN conflicts f ON f.key=e.key WHERE e.key=? AND e.ordinal<=?",
+                    (member[0], watermark)).fetchone()
+                if row is None:
+                    continue
+                found = True
+                value = reader._read(*row[1:4])
+                candidate = projection_hash(Observation.read(value["observation"]), value["geometry"])
+                if row[4] or digest is not None and digest != row[0]:
+                    outcome = "conflict"
+                elif projection is not None and projection != candidate and outcome != "conflict":
+                    outcome = "projection_conflict"
+                digest, projection = row[0], candidate
+            if (not found or outcome is not None and member[2] != outcome
+                    or outcome is None and digest != member[1]):
+                return False
+        return None
+
+
 class Build:
-    def __init__(self, workspace, number, limits):
+    def __init__(self, workspace, number, limits, *, scratch_bytes=None):
         self.workspace, self.number, self.limits = workspace, number, limits
         directory = Path(workspace.directory)
         directory.mkdir(parents=True, exist_ok=True)
         self.scratch = directory / ".shared-build.sqlite"
         self.scratch.unlink(missing_ok=True)
         self.db = sqlite3.connect(self.scratch)
+        capacity = limits.scratch_bytes if scratch_bytes is None else min(limits.scratch_bytes, scratch_bytes)
+        self.db.execute(f"PRAGMA max_page_count={max(1, capacity // 4096)}")
         self.db.executescript("""
             PRAGMA journal_mode=OFF;
             PRAGMA synchronous=OFF;
@@ -36,7 +95,6 @@ class Build:
                 member BLOB NOT NULL, rays BLOB);
             CREATE INDEX canonical ON records(segment,acquired,kind,stream,sequence,key);
         """)
-        self.db.execute(f"PRAGMA max_page_count={max(1, limits.scratch_bytes // 4096)}")
         self.source_index = self.cursor = self.count = 0
         self.reader = self.maps = self.segment = None
         self.phase = "sources"
@@ -155,7 +213,7 @@ class Build:
                     or any(type(sensor.get("rows")) is not int or not 1 <= sensor["rows"] <= 8
                            for sensor in geometry)):
                 raise ValueError("unbounded source geometry")
-            projection = hashlib.sha256(encode((observation.pose, observation.frame, geometry))).digest()
+            projection = projection_hash(observation, geometry)
             digest = observation.content_hash
             geometry_hash = hashlib.sha256(encode(geometry)).digest()
             old = self.db.execute("SELECT digest,projection,member FROM records WHERE key=?", (key,)).fetchone()
@@ -165,6 +223,10 @@ class Build:
                     member[1] = "conflict"
                 elif old[1] != projection and member[1] != "conflict":
                     member[1] = "projection_conflict"
+                if member[1] in ("conflict", "projection_conflict"):
+                    retained = (member[0], member[2], member[5])
+                    candidate = (digest, observation.segment, geometry_hash)
+                    member[0], member[2], member[5] = min(retained, candidate)
                 self.db.execute("UPDATE records SET member=? WHERE key=?", (encode(tuple(member)), key))
             else:
                 member = (digest, "conflict" if conflicts else "unprojected",
