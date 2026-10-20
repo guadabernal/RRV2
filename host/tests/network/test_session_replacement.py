@@ -62,14 +62,26 @@ def test_actual_authenticated_replacement_fresh_owners_and_no_redrive(tmp_path, 
         server = FleetServer(DEMO_TOKEN, profiles={wire.robot_key(1): Profile(calibrated=True)},
                              capture_dir=tmp_path, protocol_options=PolicyOptions('prefer_v2'))
         first, old = await active(server)
-        old.odom.pose.x_m = 4
-        old.map.rays = 12
-        old.trajectory.append((4, 0))
-        old.uptime_ms = 2**32 - 1
-        generation = server.transport.connection_generation(old).value
-        peer = Peer(boot_id=boot, session_id=session)
-        new = await connect(server, peer, uptime=uptime)
+        new = None
         try:
+            from rrv2.simulation.robot import SimRobot
+            assert type(await server.recorder.astart()) is Ok
+            assert server._bind_mapping(old) == Ok(None)
+            assert type(old.mapping.observe_legacy_pose(50, old.odom.pose, 1)) is Ok
+            assert type(old.mapping.observe_legacy_pose(150, old.odom.pose, 2)) is Ok
+            sim = SimRobot(1, old.profile, DEMO_TOKEN)
+            sim.uptime = lambda: 100
+            frame = wire.unpack_tof(bytes([0]) + sim._tof())
+            assert type(old.mapping.admit_legacy_frame(frame, 100, 3, True)) is Ok
+            await until(lambda: type(old.mapping.revision()) is Ok)
+            assert old.map.frames == 1 and old.map.rays > 0
+            old.odom.pose.x_m = 4
+            old.trajectory.clear()
+            old.trajectory.append((4, 0))
+            old.uptime_ms = 2**32 - 1
+            generation = server.transport.connection_generation(old).value
+            peer = Peer(boot_id=boot, session_id=session)
+            new = await connect(server, peer, uptime=uptime)
             assert server.sessions[old.key] is old and old.connected
             before_proof = time.monotonic_ns()
             await prove(new, peer)
@@ -81,8 +93,10 @@ def test_actual_authenticated_replacement_fresh_owners_and_no_redrive(tmp_path, 
             assert freshness.last_rx_ns >= before_proof and freshness.last_state_ns is None
             assert server.transport.connection_generation(old) == Error(Code.STALE)
             assert not old.connected and first[1].closed
-            assert current.odom is not old.odom and current.map is not old.map
-            assert current.odom.pose.x_m == 0 and current.map.rays == 0 and not current.trajectory
+            assert current.estimation is not old.estimation and current.mapping is not old.mapping
+            assert current.odom is not old.odom and current.map is None and old.map.frames == 1
+            assert current.mapping.revision() == Error(Code.NOT_READY)
+            assert current.odom.pose.x_m == 0 and not current.trajectory
             assert current.controller is None and not current.ready and not current.speed_mode
             assert current.goal is current.explorer is current.resume_explore is None
             assert not current.resume_sensors and current.config_snapshot is None
@@ -91,7 +105,10 @@ def test_actual_authenticated_replacement_fresh_owners_and_no_redrive(tmp_path, 
             assert event['previous_identity']['boot_id'] == 99
             assert [frame.payload[0] for frame in new[1].frames if frame.kind == wire.COMMAND] == [wire.WELCOME, wire.STOP, 6]
         finally:
-            await finish(server, first, new)
+            await finish(server, first, *([new] if new else []))
+        assert server.close_result.settled
+        assert all(worker.process.exitcode is not None and worker.task.done()
+                   for worker in server._mapper_slots.workers)
     asyncio.run(run())
 
 
@@ -490,8 +507,10 @@ def test_reconnect_preserves_actual_negative_displacement_quality(tmp_path):
                              capture_dir=tmp_path, protocol_options=PolicyOptions('prefer_v2'))
         first, old = await active(server)
         data = dict(encoder_left=0, encoder_right=0, pwm_left=0, pwm_right=0)
-        assert old.estimation.observe_legacy_state(old.profile, True, data, 2201,
-            old.last_state_at + 2.101) == Error(Code.NOT_READY)
+        assert old.odom.previous is None
+        assert server.transport.freshness(old).value.last_state_ns is None
+        assert old.estimation.observe_legacy_state(old.profile, True, data, 100, 1) == Ok(None)
+        assert old.estimation.observe_legacy_state(old.profile, True, data, 2201, 3.101) == Error(Code.NOT_READY)
         assert old.estimation.legacy_motion_unknown
         new = await connect(server)
         try:

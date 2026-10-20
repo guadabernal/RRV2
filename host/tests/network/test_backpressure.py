@@ -427,6 +427,8 @@ from test_host_liveness import legacy, finish, Peer, Writer, until, STATE
 import fleet_protocol as wire
 from rrv2.runtime.server import FleetServer, DEMO_TOKEN
 from rrv2.transport.consumers import ConsumerQueues
+from rrv2.storage.codec import encode, decode
+from rrv2.mapping.values import Observation, STATE_BYTES
 
 
 class DeliverySchedule:
@@ -455,6 +457,29 @@ def pause_consumers(server, **kwargs):
     server.transport.consumers = ConsumerQueues(server.transport._consumer_current,
         max_connections=server.registry.max_robots, schedule=schedule, **kwargs)
     return schedule
+
+
+def pause_mapper(server):
+    submitted, published = [], []
+    slots = server._mapper_slots
+    slots.grants.maximum = 0
+    create = slots.create
+    def observe_create(factory, options, callback):
+        def receive(raw):
+            value = decode(raw, STATE_BYTES, 32768)
+            if 'submap' in value:
+                published.append(value)
+            callback(raw)
+        worker = create(factory, options, receive)
+        submit = worker.submit
+        def observe_submit(raw):
+            result = submit(raw)
+            submitted.append((decode(raw), result))
+            return result
+        worker.submit = observe_submit
+        return worker
+    slots.create = observe_create
+    return submitted, published
 
 
 @pytest.mark.parametrize('capacity', [4,8,16])
@@ -564,32 +589,64 @@ def test_runtime_subscriber_queues_coalesce_per_consumer_and_cancel_without_cros
 
 def test_actual_deferred_mapping_keeps_safety_inline_and_original_pose(tmp_path):
     async def scenario():
-        from rrv2.mapping.live_map import LiveMap,MapConfig
         from rrv2.simulation.robot import SimRobot
         from rrv2.config import Profile
-        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path)
-        schedule=pause_consumers(server)
-        a=await legacy(server); b=await legacy(server,2);r,w,t,s=a
-        s.capabilities|=wire.TOF_SENSOR
-        s.mapping.map=LiveMap(MapConfig(match=False))
-        s.map.add_pose(50,0,0,0);s.map.add_pose(150,.1,0,0)
-        s.odom.previous=(0,0,0)
-        sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
+        server=FleetServer(DEMO_TOKEN,profiles={wire.robot_key(1):Profile(calibrated=True)},capture_dir=tmp_path)
+        peers=[]
         try:
+            assert type(await server.recorder.astart()) is Ok
+            submitted,published=pause_mapper(server)
+            a=await legacy(server,caps=wire.ENCODERS|wire.TOF_SENSOR);peers.append(a)
+            b=await legacy(server,2);peers.append(b);r,w,t,s=a
+            sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
+            assert server._bind_mapping(s)==Ok(None)
+            assert type(s.mapping.observe_legacy_pose(50,s.odom.pose,1)) is Ok
+            s.odom.pose.x_m=.1
+            assert type(s.mapping.observe_legacy_pose(150,s.odom.pose,2)) is Ok
+            s.odom.previous=(0,0,150)
             packet=wire.Packet(wire.TOF,1,s.session_id,3,100,bytes([0])+sim._tof())
             data=await server._receive_tof(s,packet,1)
             server._record_received(s,packet,data)
-            assert s.tofs[0]==data and s.last_tof_at==1 and s.map.frames==0
-            assert server.transport.consumers.snapshot(s).queued==1
+            assert s.tofs[0]==data and s.last_tof_at==1 and s.map is None
+            body,result=submitted[-1]
+            observation=Observation.read(body['observation'])
+            assert result==Ok(None) and observation.pose==pytest.approx((.05,0,0))
+            assert observation.id.robot==1 and observation.id.boot is None
+            assert observation.id.stream=='tof:0' and len(observation.id.legacy_source)==32
+            assert observation.serialized_ms==100 and observation.received_ns==10**9
+            assert observation.acquired_us is None and observation.origin_session is None
+            assert observation.payload==encode(data)
+            assert not published and s.mapping.revision()==Error(Code.NOT_READY)
+            assert server._mapper_slots.workers[0].inventory['entries']==3
             b[0].feed_data(Peer(robot_id=2).frame(wire.STATE,3,STATE).encode())
             await until(lambda:bool(b[3].state))
             await server._send(s,wire.STOP)
             r.feed_data(Peer().ack(3,s.tx_seq).encode())
             await until(lambda:not s.pending)
-            s.map.add_pose(200,10,10,1)
-            await schedule.flush('mapping')
+            r.feed_data(replace(Peer().frame(wire.STATE,4,STATE),uptime_ms=200).encode())
+            await until(lambda:bool(s.state))
+            assert s.last_state_at>0 and s.map is None and not published
+            s.odom.pose.x_m=10;s.odom.pose.y_m=10;s.odom.pose.heading_rad=1
+            assert type(s.mapping.observe_legacy_pose(250,s.odom.pose,2*10**9)) is Ok
+            data['dist'][0][0]=9999
+            assert Observation.read(body['observation'])==observation
+            assert decode(observation.payload)['dist'][0][0]!=9999 and s.tofs[0]['dist'][0][0]!=9999
+            server._mapper_slots.grants.maximum=1
+            await until(lambda:type(s.mapping.revision()) is Ok)
             assert s.map.frames==1 and s.last_tof_at==1 and s.connected and b[3].connected
-        finally:await finish(server,a,b)
+            assert s.map.rays>0 and len(published)==1
+            assert type(await server.recorder.flush()) is Ok
+            from rrv2.storage.store import HistoryReader
+            with HistoryReader(server.recorder.path) as history:
+                stored=[value for _,value in history.events() if value['kind']=='observation'
+                        and value['observation']['kind']=='tof']
+            assert len(stored)==1 and Observation.read(stored[0]['observation'])==observation
+            assert stored[0]['delivery']==dict(session=s.session_id,
+                generation=server.transport.connection_generation(s).value,arrival_ns=10**9,historical=False)
+        finally:await finish(server,*peers)
+        assert server.close_result.settled
+        assert all(worker.process.exitcode is not None and worker.task.done()
+                   for worker in server._mapper_slots.workers)
     run(scenario())
 
 
@@ -859,30 +916,46 @@ def test_runtime_subscription_preserves_cross_topic_fifo_after_coalescing(tmp_pa
 
 def test_actual_mapping_all_sensor_slots_share_original_fifo(tmp_path):
     async def scenario():
-        import json
-        from rrv2.mapping.live_map import LiveMap,MapConfig
         from rrv2.simulation.robot import SimRobot
         from rrv2.config import Profile
-        server=FleetServer(DEMO_TOKEN,capture_dir=tmp_path);schedule=pause_consumers(server)
-        peer=await legacy(server);r,w,t,s=peer
-        s.capabilities|=wire.TOF_SENSOR;s.mapping.map=LiveMap(MapConfig(match=False))
-        s.map.add_pose(50,0,0,0);s.map.add_pose(150,.1,0,0);s.odom.previous=(0,0,0)
-        sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
-        observed=[];apply=s.mapping.apply_frame
-        def observe(work):
-            body=json.loads(work.payload)['body']
-            observed.append((body['ordinal'],body['frame']['sensor'],body['received_ns']))
-            return apply(work)
-        s.mapping.apply_frame=observe
+        server=FleetServer(DEMO_TOKEN,profiles={wire.robot_key(1):Profile(calibrated=True)},capture_dir=tmp_path)
+        peers=[]
         try:
-            for slot in range(3):
-                packet=wire.Packet(wire.TOF,1,s.session_id,slot+3,100,bytes([slot])+sim._tof())
-                await server._receive_tof(s,packet,slot+1)
-            snap=server.transport.consumers.snapshot(s)
-            assert snap.contexts==1 and snap.queued==3 and not observed and s.map.frames==0
-            assert set(s.tofs)=={0,1,2} and s.last_tof_at==3
-            await schedule.flush()
-            assert observed==[(1,0,10**9),(2,1,2*10**9),(3,2,3*10**9)]
-            assert s.map.frames==3 and server.transport.consumers.snapshot(s).failed==0
-        finally:await finish(server,peer)
+            assert type(await server.recorder.astart()) is Ok
+            submitted,published=pause_mapper(server)
+            peer=await legacy(server,caps=wire.ENCODERS|wire.TOF_SENSOR);peers.append(peer);r,w,t,s=peer
+            sim=SimRobot(1,Profile(),DEMO_TOKEN);sim.uptime=lambda:100
+            assert server._bind_mapping(s)==Ok(None)
+            assert type(s.mapping.observe_legacy_pose(50,s.odom.pose,1)) is Ok
+            s.odom.pose.x_m=.1
+            assert type(s.mapping.observe_legacy_pose(150,s.odom.pose,2)) is Ok
+            s.odom.previous=(0,0,150)
+            losses=server.consumer_dropped
+            for index in range(7):
+                slot=index%3
+                packet=wire.Packet(wire.TOF,1,s.session_id,index+3,100,bytes([slot])+sim._tof())
+                await server._receive_tof(s,packet,index+1)
+            admitted=[Observation.read(body['observation']) for body,result in submitted if result==Ok(None)]
+            rejected=[body for body,result in submitted if result==Error(Code.FULL)]
+            assert len(admitted)==8 and len(rejected)==1 and server.consumer_dropped==losses+1
+            frames=[value for value in admitted if value.kind=='tof']
+            assert [(value.id.sequence,value.id.stream,value.received_ns) for value in frames]==[
+                (i+3,f'tof:{i%3}',(i+1)*10**9) for i in range(6)]
+            assert len({value.id.legacy_source for value in admitted})==1
+            assert all(value.id.robot==1 and value.id.boot is None and value.acquired_us is None
+                       and value.pose==pytest.approx((.05,0,0)) and value.serialized_ms==100 for value in frames)
+            assert [decode(value.payload)['sensor'] for value in frames]==[0,1,2,0,1,2]
+            worker=server._mapper_slots.workers[0]
+            assert worker.inventory['entries']==8 and worker.inventory['bytes']<=131072
+            assert worker.dropped==1 and not published and s.map is None
+            assert set(s.tofs)=={0,1,2} and s.last_tof_at==7 and s.tof_at=={0:7,1:5,2:6}
+            server._mapper_slots.grants.maximum=1
+            await until(lambda:len(published)==6)
+            assert [decode(value['summary'])['frames'] for value in published]==list(range(1,7))
+            assert s.map.frames==6 and s.map.rays>0 and s.connected
+            assert type(await server.recorder.flush()) is Ok
+        finally:await finish(server,*peers)
+        assert server.close_result.settled
+        assert all(worker.process.exitcode is not None and worker.task.done()
+                   for worker in server._mapper_slots.workers)
     run(scenario())
