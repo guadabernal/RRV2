@@ -60,9 +60,14 @@ head transaction. The service publishes
 only after its durable receipt. `storage.shared.read_membership(directory,
 revision)` yields validated pages. Explicit workspace startup checks the newest
 two stored revisions. Before publishing either, it rechecks eight physical
-memberships per worker turn against the registered sources at the stored
-watermarks. Conflict evidence is checked even when its arrival did not advance
-an observation watermark. An invalid head cannot become a fallback. Recovery
+memberships per worker turn against the registered sources. Stored watermarks
+prove original contribution membership. Current selected watermarks bound
+same-key conflict checks, including records appended to another selected capture
+after the stored watermark. Identical and unrelated additions preserve eligible
+historical revisions. Explicit older selection bounds exclude later event rows,
+but retained conflicts on included rows remain authoritative even when their
+arrival did not advance an observation watermark.
+An invalid head cannot become a fallback. Recovery
 remains unavailable until an eligible complete revision is checked or rebuilt.
 It restores no live origin or motion permission.
 

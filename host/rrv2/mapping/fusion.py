@@ -29,7 +29,7 @@ class Eligibility:
         try:
             for source, saved in zip(workspace.sources, revision.sources):
                 reader = HistoryReader(source.directory)
-                self.readers.append((reader, saved[2]))
+                self.readers.append((reader, saved[2], min(reader.watermark, source.watermark)))
                 identity = reader.db.execute("SELECT source FROM capture_identity").fetchone()
                 if identity != (source.capture,) or min(reader.watermark, source.watermark) < saved[2]:
                     raise ValueError("source identity or watermark unavailable")
@@ -39,7 +39,7 @@ class Eligibility:
 
     def close(self):
         self.members.close()
-        for reader, _ in self.readers:
+        for reader, _, _ in self.readers:
             reader.close()
         self.readers.clear()
 
@@ -51,15 +51,15 @@ class Eligibility:
             digest = projection = None
             outcome = None
             found = False
-            for reader, watermark in self.readers:
+            for reader, contribution_watermark, conflict_watermark in self.readers:
                 row = reader.db.execute(
-                    "SELECT e.digest,c.hash,c.path,c.bytes,coalesce(f.count,0) "
+                    "SELECT e.digest,c.hash,c.path,c.bytes,coalesce(f.count,0),e.ordinal "
                     "FROM events e JOIN chunks c ON c.hash=e.chunk "
                     "LEFT JOIN conflicts f ON f.key=e.key WHERE e.key=? AND e.ordinal<=?",
-                    (member[0], watermark)).fetchone()
+                    (member[0], conflict_watermark)).fetchone()
                 if row is None:
                     continue
-                found = True
+                found |= row[5] <= contribution_watermark
                 value = reader._read(*row[1:4])
                 candidate = projection_hash(Observation.read(value["observation"]), value["geometry"])
                 if row[4] or digest is not None and digest != row[0]:
