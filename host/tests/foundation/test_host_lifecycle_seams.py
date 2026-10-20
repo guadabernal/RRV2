@@ -203,7 +203,8 @@ def install_factories(monkeypatch, trace, fail=None, close_fail=None):
     for name, module in [('nav', navigation), ('cam', camera), ('api', api)]:
         def factory(port, name=name):
             assert isinstance(port, RuntimePorts)
-            assert set(port.__dataclass_fields__) == {'client', 'config', 'command', 'subscribe', 'map_query', 'reads'}
+            assert set(port.__dataclass_fields__) == {'client', 'config', 'command', 'subscribe', 'map_query', 'reads', 'loss'}
+            assert callable(port.loss)
             from rrv2.api.client import ClientReads
             assert type(port.reads) is ClientReads
             from rrv2.protocol.map_query import MapQueryPort
@@ -237,6 +238,7 @@ def test_factories_reachable_after_listener_reverse_close_before_awaited_recorde
             await original(*args)
             trace.append('listener')
         monkeypatch.setattr(server.transport, 'start', start)
+        await server.start('127.0.0.1', 0)
         release, draining = asyncio.Event(), asyncio.Event()
         async def drain():
             trace.append('drain')
@@ -244,7 +246,6 @@ def test_factories_reachable_after_listener_reverse_close_before_awaited_recorde
             await release.wait()
             server.recorder.close()
         monkeypatch.setattr(server.recorder, 'aclose', drain)
-        await server.start('127.0.0.1', 0)
         assert trace[:3] == ['listener', 'factory-nav', 'start-nav']
         assert len(ports) == 3
         assert await ports[0].client.stop() == Error(Code.INVALID)
@@ -311,7 +312,7 @@ def test_successful_dispatch_and_reset_feed_factories_without_raw_credentials(tm
             await server.reset_map(s.key)
             await server._receive(s, wire.Packet(wire.LOG, 1, 10, 3, 102, DEMO_TOKEN.encode()))
             events = [e for e in trace if isinstance(e, ServiceEvent)]
-            assert [e.topic for e in events] == ['registry']*3 + ['state']*3 + ['reset']*3
+            assert [e.topic for e in events] == ['registry']*3 + ['state']*2 + ['reset']*3
             assert all(DEMO_TOKEN not in str(e.data) for e in events)
             s.state['encoder_left'] = 999
             assert next(e for e in events if e.topic == 'state').data['encoder_left'] == 0
