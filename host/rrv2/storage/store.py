@@ -401,14 +401,22 @@ class HistoryReader:
             self.losses.append((ordinal, reason))
 
     def _read(self, digest, name, size):
-        if size > STATE_BYTES + HEADER.size + 4096:
-            raise ValueError("oversize chunk")
+        if type(size) is not int or not HEADER.size <= size <= STATE_BYTES + HEADER.size + 4096:
+            raise ValueError("invalid chunk size")
+        if type(name) is not str:
+            raise ValueError("invalid chunk path")
         path = self.directory / name
         with path.open("rb") as stream:
             raw = stream.read(size + 1)
         if len(raw) != size or hashlib.sha256(raw).digest() != digest:
             raise ValueError("corrupt chunk file")
-        return decode(unchunk(raw), STATE_BYTES, 32768)
+        try:
+            value = decode(unchunk(raw), STATE_BYTES, 32768)
+        except zlib.error as error:
+            raise ValueError("corrupt compressed chunk") from error
+        if type(value) is not dict:
+            raise ValueError("invalid chunk value")
+        return value
 
     def events(self, *, after=0, through=None, canonical=False, robot=None):
         through = self.watermark if through is None else min(through, self.watermark)

@@ -24,12 +24,15 @@ def stored_chunk(directory, raw):
         store.close()
 
 
-@pytest.mark.parametrize("size", [-2, -1, 0, HEADER.size - 1,
-                                  STATE_BYTES + HEADER.size + 4097, 1.5, "invalid", b"invalid"])
-def test_invalid_stored_size_fails_before_open(tmp_path, monkeypatch, size):
+@pytest.mark.parametrize("field,value", [
+    *(("bytes", size) for size in (-2, -1, 0, HEADER.size - 1,
+                                  STATE_BYTES + HEADER.size + 4097, 1.5, "invalid", b"invalid")),
+    ("path", b"invalid"),
+])
+def test_invalid_stored_metadata_fails_before_open(tmp_path, monkeypatch, field, value):
     stored_chunk(tmp_path, chunk(encode({})))
     with sqlite3.connect(tmp_path / "capture.sqlite") as db:
-        db.execute("UPDATE chunks SET bytes=?", (size,))
+        db.execute(f"UPDATE chunks SET {field}=?", (value,))
     with HistoryReader(tmp_path) as reader:
         opened = []
         open_file = Path.open
@@ -82,10 +85,11 @@ def test_smallest_dictionary_and_maximum_payload_round_trip(tmp_path, value):
 
 @pytest.mark.parametrize("raw", [
     HEADER.pack(MAGIC, 1, 1, 12, hashlib.sha256(b"x").digest()) + b"invalid-zlib",
+    chunk(b"x")[:-1] + b"\x00",
     chunk(encode(None)),
     chunk(encode(())),
     chunk(b"s\x00\x00\x00\x01\xff"),
-], ids=["zlib", "null", "tuple", "utf8"])
+], ids=["zlib_header", "zlib_checksum", "null", "tuple", "utf8"])
 def test_invalid_chunk_is_one_value_error_and_recorded_loss(tmp_path, raw):
     row = stored_chunk(tmp_path, raw)
     with HistoryReader(tmp_path) as reader:

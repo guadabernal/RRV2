@@ -85,7 +85,7 @@ def membership_page(reader, expected):
         "JOIN chunks c ON c.hash=m.chunk WHERE m.digest=?", (expected,)).fetchone()
     if row is None:
         raise ValueError("missing membership page")
-    members = reader._read(*row)["members"]
+    members = reader._read(*row).get("members")
     validate_membership(members)
     if hashlib.sha256(encode(members, PAGE_BYTES)).digest() != expected:
         raise ValueError("invalid membership page")

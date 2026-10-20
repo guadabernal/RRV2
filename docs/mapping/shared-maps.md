@@ -70,6 +70,10 @@ after the stored watermark. Identical and unrelated additions preserve eligible
 historical revisions. Explicit older selection bounds exclude later event rows,
 but retained conflicts on included rows remain authoritative even when their
 arrival did not advance an observation watermark.
+Chunk reads reject invalid stored lengths before opening a file. Decompression
+and decoded-container failures make a page unavailable. Retained validation
+continues to later authenticated pages for contradictions, while strict recovery
+still requires complete membership.
 An invalid head cannot become a fallback. Recovery
 remains unavailable until an eligible complete revision is checked or rebuilt.
 It restores no live origin or motion permission.
