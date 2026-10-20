@@ -129,7 +129,7 @@ class _ConsumerDelivery:
 class FleetServer:
     def __init__(self, token: str, profiles: dict[str, Profile] | None = None,
                  capture_dir: Path = ROOT / "data", max_robots: int = 4, *, protocol_options=None,
-                 capture_quota_bytes=1024**3, shared_workspace=None):
+                 capture_quota_bytes=1024**3, shared_workspace=None, timing_policy=None):
         if not re.fullmatch(r"[0-9a-fA-F]{32}", token):
             raise ValueError("RRV2_FLEET_TOKEN must be exactly 32 hex characters")
         if type(max_robots) is not int or not 1 <= max_robots <= 16:
@@ -151,6 +151,8 @@ class FleetServer:
         self.events = deque(maxlen=40)
         self._services = Services(self.events.append)
         self._map_queries = None
+        from rrv2.runtime.lifecycle import Lifecycle
+        self.lifecycle = Lifecycle(self, timing_policy)
         self.control = MissionControl(
             lambda: {key: self._control_handle(s) for key, s in self.sessions.items()},
             lambda: self.closing)
@@ -172,6 +174,9 @@ class FleetServer:
         try:
             if type(await self.recorder.astart()) is not Ok:
                 raise RuntimeError("capture writer did not open")
+            if self._protocol_options is not None and self._protocol_options.supported & (1 << 11):
+                if type(await self.lifecycle.start()) is not Ok:
+                    raise RuntimeError("reset journal did not open")
             if self.shared_maps is not None:
                 self.shared_maps.start()
             await self.transport.start(bind, port, self._accept)
@@ -188,8 +193,9 @@ class FleetServer:
             # Legacy embedded GUI commands are not authority ports for new services.
             client = replace(client, **{name: self.control.service_command for name in
                 ('explore', 'stop', 'reset_map', 'reset_maps', 'forward', 'waypoint', 'sensors')})
-            await self._services.start(client, self._config_for, self.control.service_command, self._map_queries,
-                                       self._client_read_ports())
+            from rrv2.api.resets import ResetPorts
+            await self._services.start(client, self._config_for, self._service_command, self._map_queries,
+                                       self._client_read_ports(), ResetPorts(self.lifecycle.begin, self.lifecycle.status))
         except BaseException:
             try:
                 await self.close()
@@ -201,6 +207,15 @@ class FleetServer:
                 except BaseException:
                     self.events.append('service cleanup failed')
             raise
+
+    async def _service_command(self, command=None, *args, **kwargs):
+        key = getattr(command, 'key', getattr(command, 'robot_key', None))
+        session = self.sessions.get(key)
+        peer = self.lifecycle.peer(session) if session is not None else None
+        if peer is not None and not peer.open and getattr(command, 'kind', None) in (
+                'acquire', 'renew', 'drive', 'velocity', 'waypoint', 'reserve'):
+            return Error(Code.NOT_READY)
+        return await self.control.service_command(command, *args, **kwargs)
 
     def _client_read_ports(self):
         # Bound to this runtime, not a key that can resolve to another runtime.
@@ -278,6 +293,7 @@ class FleetServer:
         return s.config_snapshot if s else None
 
     async def _closed(self):
+        await self.lifecycle.close()
         self._mapper_slots.retire()
         try:
             await self._services.close()
@@ -620,6 +636,13 @@ class FleetServer:
                 s.resume_sensors = False
                 s.ready = False
                 s._protocol_deferred = False
+                if not self.transport.negotiated_features(s) & (1 << 11):
+                    raw = getattr(s, '_protocol_state', None)
+                    if raw is not None:
+                        s.state, s.last_state_at = raw
+                s._protocol_state = None
+                if self.transport.negotiated_features(s) & (1 << 11):
+                    self.lifecycle.bind(s)
                 return
             if self._protocol_options is not None and self._protocol_options.mode != 'legacy':
                 return  # preference/obsolete callbacks are not completion evidence
@@ -639,11 +662,22 @@ class FleetServer:
         return send
 
     def _feature_hooks(self, s):
-        return FeatureHooks(control=self.control.dispatch_feature,
+        return FeatureHooks(lifecycle_ready=lambda: self.lifecycle.loaded and not self.lifecycle.closed,
+                            control=self.control.dispatch_feature,
                             navigation=self._services.dispatch_feature,
                             received=lambda event: self._receive_feature(s, event))
 
     async def _receive_feature(self, s, event):
+        from rrv2.protocol.lifecycle import LifecycleEvent, PreOriginState
+        if type(event) is PreOriginState:
+            peer = self.lifecycle.peer(s)
+            if peer is None or not peer.accepts_pre_origin(event):
+                return Ok(None)
+            bound = self.control._bind_config(event.identity)
+            return bound if type(bound) is Error else self.control.configurations.observe_pre_origin(event)
+        if type(event) is LifecycleEvent:
+            peer = self.lifecycle.peer(s)
+            return peer.receive(event) if peer is not None else Error(Code.UNSUPPORTED)
         if isinstance(event, Sample):
             identity = event.stamp.identity
             generation_result = self.transport.connection_generation(s)
@@ -659,7 +693,15 @@ class FleetServer:
             def receipt(result):
                 # Missing estimation/history is a domain outcome, not peer death.
                 return Ok(None) if type(result) is Error and result.code in (Code.NOT_READY, Code.BUSY, Code.FULL, Code.CLOSED) else result
-            s.mapping.bind_runtime(identity, generation, current)
+            peer = self.lifecycle.peer(s)
+            if peer is not None and not peer.accepts(event.stamp):
+                if event.kind == 'state' and peer.raw_state(event.stamp):
+                    result = await self.control.receive_feature(event)
+                    return result if type(result) is Ok else Ok(None)
+                return Ok(None)
+            origin = peer.origin if peer is not None else None
+            s.mapping.bind_runtime(identity, generation, lambda: current() and
+                (peer is None or peer.open and peer.origin is origin))
             control_admitted = False
             if event.kind == 'state':
                 try:
@@ -668,6 +710,8 @@ class FleetServer:
                     admission = Error(Code.FAILED)
                 if not current():
                     return Error(Code.STALE)
+                if peer is not None and (peer.origin is not origin or not peer.accepts(event.stamp)):
+                    return Ok(None)
                 if type(admission) is Ok and admission.value is None:
                     control_admitted = True
                 elif type(admission) is Error:
@@ -685,6 +729,8 @@ class FleetServer:
                 if not isinstance(estimate, (Ok, Error)) or isinstance(estimate, Ok) and type(estimate.value) is not Estimate:
                     raise ValueError('invalid feature estimate')
                 if event.kind == 'state' and isinstance(estimate, Ok):
+                    if peer is not None and peer.origin is not None:
+                        peer.observe_state(s.estimation.snapshot_estimate())
                     result = receipt(s.mapping.receive_feature(event, estimate.value))
                 elif control_admitted and isinstance(estimate, Error) and estimate.code == Code.UNSUPPORTED:
                     result = Ok(None)  # raw control admission is not a calibrated estimate
@@ -724,6 +770,7 @@ class FleetServer:
             self.events.append(f"Connection rejected: {str(exc) or type(exc).__name__}")
 
     async def _disconnect(self, s):
+        self.lifecycle.retire(s)
         s.mapping.retire_runtime()
         generation = self.transport.connection_generation(s)
         await self.control.disconnect(self._control_handle(s))
@@ -758,9 +805,12 @@ class FleetServer:
     async def _receive_state(self, s: Session, packet: wire.Packet, now: float):
         if not s.ready and not getattr(s, '_protocol_welcomed', False):
             raise wire.WireError("state before welcome ACK")
+        data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
+        if getattr(s, '_protocol_deferred', False):
+            s._protocol_state = (data, now)
+            return data
         self._legacy_receipt(s, packet, now)
         mapping_bound = self._bind_mapping(s)
-        data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
         self.control.observe_encoders(self._control_handle(s), data, now)
         observe = getattr(s.estimation, 'observe_legacy_state', None)
         if not hasattr(s.estimation, 'observe_legacy_state'):
@@ -786,10 +836,14 @@ class FleetServer:
         return data
 
     async def _receive_tof(self, s: Session, packet: wire.Packet, now: float):
-        if not s.ready or not s.capabilities & wire.TOF_SENSOR:
+        if not s.capabilities & wire.TOF_SENSOR:
             raise wire.WireError("unadvertised ToF stream")
-        self._legacy_receipt(s, packet, now)
         data = wire.unpack_tof(packet.payload)
+        if not s.ready:
+            if getattr(s, '_protocol_deferred', False):
+                return data
+            raise wire.WireError("ToF before ready")
+        self._legacy_receipt(s, packet, now)
         anchored = s.odom.previous is not None and not self._legacy_motion_unknown(s)
         bound = self._bind_mapping(s)
         if type(bound) is Ok:
@@ -816,10 +870,14 @@ class FleetServer:
         return s.mapping.receive_replay(observation, delivery) if type(bound) is Ok else bound
 
     async def _receive_imu(self, s: Session, packet: wire.Packet, now: float):
-        if not s.ready or not s.capabilities & wire.IMU_SENSOR:
+        if not s.capabilities & wire.IMU_SENSOR:
             raise wire.WireError("unadvertised IMU stream")
-        self._legacy_receipt(s, packet, now)
         data = wire.unpack_imu(packet.payload)
+        if not s.ready:
+            if getattr(s, '_protocol_deferred', False):
+                return data
+            raise wire.WireError("IMU before ready")
+        self._legacy_receipt(s, packet, now)
         s.estimation.receive_imu(s.profile, data, now)
         return data
 
@@ -861,6 +919,8 @@ class FleetServer:
         self.recorder.write(s.key, "rx", session_id=s.session_id, seq=packet.seq,
                             uptime_ms=packet.uptime_ms, kind=packet.kind, data=data,
                             pose=asdict(s.odom.pose) if s.profile.calibrated and not unknown else None, **quality)
+        if packet.kind in (wire.STATE, wire.IMU, wire.TOF) and not s.ready and getattr(s, '_protocol_deferred', False):
+            return
 
         topic = {wire.STATE: 'state', wire.TOF: 'tof', wire.IMU: 'imu'}.get(packet.kind)
         if topic:
@@ -932,8 +992,10 @@ class FleetServer:
             "ready": lambda: s.ready and not getattr(s, '_protocol_deferred', False),
             "capabilities": lambda: s.capabilities,
             "pending": lambda: MappingProxyType(dict(s.pending)),
-            "last_state_at": lambda: s.last_state_at,
-            "state": lambda: MappingProxyType(dict(s.state)),
+            "last_state_at": lambda: (s._protocol_state[1] if getattr(s, '_protocol_deferred', False)
+                and getattr(s, '_protocol_state', None) else s.last_state_at),
+            "state": lambda: MappingProxyType(dict(s._protocol_state[0] if getattr(s, '_protocol_deferred', False)
+                and getattr(s, '_protocol_state', None) else s.state)),
             "pose": lambda: PoseReader(s.odom.pose),
             "imu_yaw": lambda: s.imu_yaw, "yaw_rate": lambda: s.yaw_rate,
             "last_imu_at": lambda: s.last_imu_at,
@@ -1008,6 +1070,9 @@ class FleetServer:
             self._config_publication = True
             try:
                 try:
+                    peer = self.lifecycle.peer(s)
+                    if peer is not None:
+                        peer.close_admission()
                     s.bind_config(snapshot)  # both owner preparations precede any commit
                 except Exception:
                     if active:
@@ -1079,6 +1144,7 @@ class FleetServer:
                     recording_loss=self.recorder.dropped, robots=robots, events=list(self.events))
 
     async def close(self):
+        await self.lifecycle.close()
         self._mapper_slots.retire()
         if self.shared_maps is not None:
             self.shared_maps.retire()

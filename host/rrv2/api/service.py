@@ -428,7 +428,16 @@ class Peer:
         if op in ('map_readiness', 'occupancy', 'cost', 'tile'):
             from .maps import dispatch
             return dispatch(self.service.ports.map_query, op, a)
-        if op in ('reset','waypoint','reserve'):
+        if op in ('reset', 'reset_status'):
+            ports = self.service.ports.resets
+            if ports is None: return Error(Code.UNSUPPORTED)
+            expected = {'robot_id'} if op == 'reset' else {'robot_id', 'operation_id'}
+            if set(a) != expected: return Error(Code.INVALID)
+            uint(a['robot_id'], 64)
+            if not a['robot_id']: return Error(Code.INVALID)
+            return await (ports.begin(a['robot_id']) if op == 'reset' else
+                          ports.status(a['robot_id'], a['operation_id']))
+        if op in ('waypoint','reserve'):
             return Error(Code.UNSUPPORTED)
         if op == 'configuration_result' and set(a) == {'ticket'}:
             uint(a['ticket'],64)

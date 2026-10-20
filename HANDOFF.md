@@ -31,9 +31,12 @@ Four firmware builds passed: Plus and WT901 defaults, Plus mode 1, and CAM mode 
 Independent gpt-6.1-sol review passed at `244dc92` with 401 tests, 38 expected
 skips, seven cross-codec layouts, and a CAM mode 2 build. Hardware qualification
 and fresh review of the combined integration remain pending.
-Production host bit 11 stays disabled until its timing/origin
-owner and reset transaction are implemented. Native completion has no pose or
-encoder reset anchor and cannot establish host reset completion.
+Explicit nonlegacy host modes now offer bit 11 with a loaded source-bound
+timing/origin owner and durable public reset/status transactions. Native completion
+has no pose or encoder reset anchor; host completion also requires prepared
+estimator/map publication. A missing physical timing policy leaves Planner
+freshness NOT_READY. First-boot pre-origin STATE and full native composition
+qualification are the remaining integration checks for this increment.
 
 ## Host publication increment
 
@@ -82,11 +85,10 @@ describe the hardware comparison still needed.
 
 ## Continue here
 
-1. Bind the host timing/origin owner and reset transaction to native lifecycle
-   evidence before enabling bit 11. Preserve original acquisition and receipt
-   times, reconcile exact operation IDs after reconnect, and complete prepared
-   host estimator/mapper swaps before publishing reset success.
-2. Build remaining reset, navigation and map-query API operations when their
+1. Complete independent host/native lifecycle composition review. Preserve exact
+   operation reconciliation, source-bound timing and control priority as the
+   native first-configuration path is integrated.
+2. Build remaining navigation and map-query API operations when their
    domain owners are implemented. Sensor publication is now available. Preserve
    its bounded delivery, original provenance and control priority.
 3. Isolate expensive mapping and recording from the host loop before expanding

@@ -186,10 +186,21 @@ def test_epoch_prefix_and_feature_off_bytes():
         encode_measurement(2, body, replace(stamp, native_epoch=None), lifecycle=True)
 
 
-def test_host_owner_is_not_yet_bound():
-    assert not IMPLEMENTED_FEATURES & LIFECYCLE_FEATURE
+def test_host_owner_requires_bound_runtime():
+    assert IMPLEMENTED_FEATURES & LIFECYCLE_FEATURE
     assert dependencies(15 | LIFECYCLE_FEATURE)
     for bit in range(4):
         assert not dependencies((15 | LIFECYCLE_FEATURE) & ~(1 << bit))
     with pytest.raises(ValueError):
-        PolicyOptions('require-v2', 15 | LIFECYCLE_FEATURE)
+        PolicyOptions('require_v2', 7 | LIFECYCLE_FEATURE)
+    from rrv2.protocol.negotiation import NegotiatedPolicy
+    from rrv2.protocol.session import Credentials, ProtocolContext
+    from rrv2.protocol.types import LegacyIdentity, Ok
+    from rrv2.protocol.features import FeatureHooks
+    policy = NegotiatedPolicy(Credentials(lambda _: True, lambda f: Ok(f)),
+                              PolicyOptions('require_v2', 15 | LIFECYCLE_FEATURE))
+    context = ProtocolContext(LegacyIdentity(1, 3), True, True, 100, 5000, None, (1 << 31) | 3)
+    assert policy.begin(context).mode == 'closed'
+    policy.close()
+    policy.bind_features(FeatureHooks(lifecycle_ready=lambda: True))
+    assert policy.begin(context).mode == 'negotiating'

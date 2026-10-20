@@ -111,6 +111,7 @@ class RuntimePorts:
     map_query: MapQueryPort | None = None  # four/five-argument construction remains valid
     reads: ClientReads | None = None
     loss: Callable | None = None
+    resets: object | None = None
 
 
 class RuntimeService(Protocol):

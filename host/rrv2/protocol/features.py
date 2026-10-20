@@ -9,7 +9,7 @@ from typing import Awaitable, Callable
 from .types import (Identity, BootIdentity, Revision, Stamp, Pose2, Velocity, Result,
                     Code, Error, uint, sint, finite, require, identifier, octets, collection, LegacyIdentity)
 from .contracts import Frame, decode_offer
-from .lifecycle import LifecycleRequest, LifecycleEvent, EVENT_SIZES
+from .lifecycle import LifecycleRequest, LifecycleEvent, PreOriginState, EVENT_SIZES
 
 ZERO_HASH = bytes(32)
 
@@ -198,11 +198,12 @@ class Event:
 
 
 FeatureRequest = ConfigRequest | AuthorityRequest | MotionRequest | WireReservation | LifecycleRequest
-FeatureEvent = CommandResult | ConfigResult | Event | Sample | WireReservation | LifecycleEvent
+FeatureEvent = CommandResult | ConfigResult | Event | Sample | WireReservation | LifecycleEvent | PreOriginState
 
 
 def event_size(event):
     """Exact v2 frame size, or invalid if not a wire-representable event."""
+    if type(event) is PreOriginState: return 118
     if type(event) is LifecycleEvent: return 34 + EVENT_SIZES[("time", "reset", "status", "epoch").index(event.kind)]
     if type(event) is CommandResult: return 39
     if type(event) is ConfigResult: return 116
@@ -267,6 +268,7 @@ class FeatureHooks:
     read_revision: Callable[[], Revision | None] = absent
     capture_state: Callable[[], Result[StateSample]] = unsupported
     sample_stamp: Callable[[int, int, int], SampleStamp | None] = absent
+    lifecycle_ready: Callable[[], bool] = lambda: False
     def __post_init__(self):
         require(all(callable(getattr(self, name)) for name in self.__dataclass_fields__))
 

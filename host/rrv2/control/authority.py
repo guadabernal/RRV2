@@ -291,6 +291,16 @@ class Authority:
                 or raw.acquired_us<peer.stop_us or not 0<=self._now()-raw.received_ns<=peer.freshness_ms*1_000_000):return Error(Code.NOT_READY)
         return Ok(None)
 
+    def prepare_reset_finish(self, identity, barrier):
+        result = self.validate_reset(identity, barrier)
+        if isinstance(result, Error):
+            return result
+        peer = self._peers[identity.robot_id]
+        def commit():
+            if self._peers.get(identity.robot_id) is peer and peer.barrier is barrier:
+                peer.barrier = None
+        return Ok(commit)
+
     def finish_reset(self, identity, barrier):
         result=self.validate_reset(identity,barrier)
         if isinstance(result,Ok):self._peers[identity.robot_id].barrier=None

@@ -140,6 +140,8 @@ class MappingState(RuntimeMapping):
         generation = getattr(self, '_typed_generation', None)
         floor = max(getattr(self, '_retired_epoch', 0), generation[2] if generation else 0)
         observations = {}
+        from .time_frames import PoseHistory
+        runtime_history = PoseHistory()
         def commit():
             self._frames = None
             self._history = None
@@ -148,13 +150,12 @@ class MappingState(RuntimeMapping):
             self._alignment_lost = False
             self._retired_epoch = floor
             if hasattr(self, '_slots'):
-                from .time_frames import PoseHistory
                 self._fence += 1
                 if self._runtime_generation is not None:
                     self._runtime_epoch_floor = max(self._runtime_epoch_floor, self._runtime_generation[2])
                 self._runtime_generation = None
                 self._runtime_latest.clear()
-                self._runtime_history = PoseHistory()
+                self._runtime_history = runtime_history
                 self._legacy_poses.clear()
                 self._revision = None
         return commit
@@ -235,11 +236,12 @@ class MappingState(RuntimeMapping):
     def prepare_reset(self, calibrated):
         if hasattr(self, '_slots'):
             clear_typed = self._prepare_typed_clear()
+            tofs, tof_at = {}, {}
             def commit_runtime():
                 clear_typed()
                 self.map = None
                 self.trajectory.clear()
-                self.tofs, self.tof_at, self.tof = {}, {}, None
+                self.tofs, self.tof_at, self.tof = tofs, tof_at, None
                 self.last_tof_at = 0
             return commit_runtime
         if getattr(self, '_configured_mode', False):

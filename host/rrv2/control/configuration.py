@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from rrv2.config.snapshot import ConfigSnapshot
 from rrv2.protocol.config_transaction import MAX_CHUNK, DURABLE_ACTIVE
 from rrv2.protocol.features import ConfigRequest, ConfigResult, RequestMeta, Sample, ZERO_HASH
+from rrv2.protocol.lifecycle import LifecycleEvent, PreOriginState, ZERO_ID, ZERO_REVISION
 from rrv2.protocol.types import Code, Error, Identity, Ok, Revision, uint
 
 MAX_DOCUMENT = 4608
@@ -63,6 +64,7 @@ class _Peer:
     charge: int = 4096
     publishing: bool = False
     history: dict[int, bytes] = field(default_factory=dict)
+    recovered: ConfigSnapshot | None = None
 
 
 class ConfigTransactions:
@@ -108,6 +110,7 @@ class ConfigTransactions:
         if peer is None or peer.identity != identity:
             return
         peer.invalidated = True
+        peer.recovered = None
         txn = peer.transaction
         if txn is not None:
             if txn.send_task is not None:
@@ -137,7 +140,7 @@ class ConfigTransactions:
         self._expire(peer)
         txn = peer.transaction
         if txn is None:
-            return Error(Code.NOT_READY)
+            return Ok(peer.recovered) if transaction_id is None and peer.recovered is not None else Error(Code.NOT_READY)
         if transaction_id is not None and txn.transaction_id != transaction_id:
             return Error(Code.CONFLICT)
         return txn.failure or Ok(txn.active)
@@ -159,8 +162,53 @@ class ConfigTransactions:
                 or snapshot.robot_id != identity.robot_id or not self.stopped(identity)):
             return False
         txn = peer.transaction
-        return (txn is not None and txn.phase == 'active' and txn.active == snapshot
+        return ((peer.recovered == snapshot or txn is not None and txn.phase == 'active' and txn.active == snapshot)
                 and peer.evidence.revision == snapshot.revision)
+
+    def recover(self, identity, snapshot, current):
+        """Restore persisted configuration evidence for explicit reset reconciliation."""
+        if (type(snapshot) is not ConfigSnapshot or snapshot.readiness != 'active'
+                or snapshot.robot_id != identity.robot_id or len(snapshot.canonical) > MAX_DOCUMENT
+                or type(current) is not LifecycleEvent or current.identity != identity
+                or current.kind != 'status' or current.lookup != ZERO_ID
+                or current.phase != 'complete' or current.result.code is not None
+                or current.result.epoch != current.current_epoch or not current.result.completed_us
+                or current.result.revision != snapshot.revision or current.received_ns is None):
+            return Error(Code.INVALID)
+        try:
+            charge = self._charge(snapshot)
+        except ValueError:
+            return Error(Code.INVALID)
+        peer = self._peer(identity)
+        if peer is None:
+            return Error(Code.STALE)
+        if peer.transaction is not None or peer.publishing:
+            return Error(Code.BUSY)
+        if self.retained_charge - peer.charge + charge > MAX_RETAINED_CHARGE:
+            return Error(Code.FULL)
+        raw = self.raw_state(identity)
+        if (not self.stopped(identity) or raw.revision != snapshot.revision
+                or raw.acquired_us <= current.result.completed_us
+                or raw.received_ns < current.received_ns
+                or not 0 <= self._now() - current.received_ns <= FRESH_NS):
+            return Error(Code.NOT_READY)
+        peer.publishing = True
+        try:
+            result = self._publish(snapshot, identity)
+            if inspect.isawaitable(result):
+                if inspect.iscoroutine(result):
+                    result.close()
+                return Error(Code.FAILED)
+            if not self._live(peer):
+                return Error(Code.STALE)
+            if type(result) is not Ok or result.value is not None:
+                return result if type(result) is Error else Error(Code.FAILED)
+            peer.recovered, peer.charge = snapshot, charge
+            return Ok(None)
+        except Exception:
+            return Error(Code.FAILED)
+        finally:
+            peer.publishing = False
 
     def observe(self, sample):
         if type(sample) is not Sample or sample.kind != 'state':
@@ -169,16 +217,23 @@ class ConfigTransactions:
         if (type(stamp.identity) is not Identity or stamp.acquisition_id is None
                 or stamp.acquired_us is None or stamp.received_ns is None or stamp.revision is None):
             return Error(Code.INVALID)
+        return self._observe(stamp, stamp.revision, sample.payload)
+
+    def observe_pre_origin(self, state):
+        if type(state) is not PreOriginState or state.received_ns is None:
+            return Error(Code.INVALID)
+        return self._observe(state, ZERO_REVISION, state.payload)
+
+    def _observe(self, stamp, revision, payload):
         now = self._now()
         if not 0 <= now - stamp.received_ns <= FRESH_NS:
             return Error(Code.STALE)
         try:
-            _, _, left, right, _, flags, _, _ = _STATE.unpack(sample.payload)
+            _, _, left, right, _, flags, _, _ = _STATE.unpack(payload)
         except (struct.error, TypeError):
             return Error(Code.INVALID)
         if not -100 <= left <= 100 or not -100 <= right <= 100 or flags & ~3:
             return Error(Code.INVALID)
-        revision = stamp.revision
         if ((revision.active_hash == ZERO_HASH and (revision.config_epoch or revision.calibration_revision))
                 or (revision.active_hash != ZERO_HASH and (not revision.config_epoch or not revision.calibration_revision))):
             return Error(Code.INVALID)
@@ -261,6 +316,7 @@ class ConfigTransactions:
         txn.failure = None
         txn.expires_ns = self._now() + int(self._timeout_s * 1_000_000_000)
         peer.transaction, peer.charge = txn, charge
+        peer.recovered = None
         peer.history[transaction_id] = candidate.revision.active_hash
         meta = RequestMeta(identity, 0)  # the transport writer assigns frame sequence
         requests = [ConfigRequest(meta, 'begin', transaction_id, len(candidate.canonical), 1,

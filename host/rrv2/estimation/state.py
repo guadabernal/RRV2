@@ -102,6 +102,15 @@ class EstimationState:
         estimator = getattr(self, '_estimator', None)
         return estimator.snapshot() if estimator is not None else None
 
+    def prepare_origin(self):
+        current = getattr(self, '_estimator', None)
+        if current is None:
+            raise ValueError('configured estimator unavailable')
+        replacement = current.prepare_origin()
+        def commit():
+            self._estimator = replacement
+        return replacement, commit
+
     def prepare_config(self, snapshot):
         # Prepare allocation before composition publishes any owner pointers.
         from rrv2.config.snapshot import check_snapshot
