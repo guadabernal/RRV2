@@ -186,10 +186,22 @@ class NegotiatedPolicy(SessionPolicy):
             require(self.rx_seq is None or wire.newer(frame.seq, self.rx_seq))
             self.rx_seq = frame.seq
             if frame.kind == 2: self.last_uptime = frame.uptime_ms
+            if (self.phase in ('welcome', 'stop_ack', 'stopped', 'offer_ack', 'offer_v2')
+                    and frame.version == 1 and frame.kind in (wire.STATE, wire.TOF, wire.LOG, wire.IMU)):
+                if frame.kind == wire.STATE:
+                    require(self.phase != 'welcome')
+                    wire.unpack_state(frame.payload)
+                elif frame.kind == wire.TOF:
+                    require(context.capabilities & wire.TOF_SENSOR)
+                    wire.unpack_tof(frame.payload)
+                elif frame.kind == wire.IMU:
+                    require(context.capabilities & wire.IMU_SENSOR)
+                    wire.unpack_imu(frame.payload)
+                else:
+                    frame.payload.decode('utf-8')
+                return self._result(legacy=True)
             if self.phase in ('welcome', 'stop_ack', 'stopped', 'offer_ack'):
                 require(frame.version == 1)
-                if frame.kind in (2, 3, 7, 6):
-                    return self._result(legacy=True)  # stopped evidence before switching only
                 require(frame.kind == 4 and len(frame.payload) == 5)
                 sequence, status = wire.ACK_DATA.unpack(frame.payload)
                 require(sequence == self.expected and status == 0)
@@ -203,9 +215,6 @@ class NegotiatedPolicy(SessionPolicy):
                 self.phase = 'offer_v2'
                 return self._result()
             if self.phase == 'offer_v2':
-                if frame.version == 1:
-                    require(frame.kind in (2, 3, 6, 7))
-                    return self._result(legacy=True)
                 require(frame.version == 2 and frame.kind == 8 and frame.boot_id)
                 peer = decode_offer(frame.payload)
                 require(peer == select_offer(self.options, peer, context.capabilities))

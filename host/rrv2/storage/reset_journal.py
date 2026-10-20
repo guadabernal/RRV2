@@ -1,4 +1,5 @@
 """Bounded explicit service-state journal, called only by the capture child."""
+from contextlib import suppress
 import os
 import sqlite3
 from pathlib import Path
@@ -15,20 +16,24 @@ class ResetJournal:
             raise ValueError('reset journal budget')
         self.check_usage()
         self.db = sqlite3.connect(self.path)
-        self.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
-        self.db.execute('PRAGMA journal_mode=DELETE')
-        self.db.execute('PRAGMA synchronous=FULL')
-        page_size = self.db.execute('PRAGMA page_size').fetchone()[0]
-        pages = self.db.execute('PRAGMA page_count').fetchone()[0]
-        if pages * page_size > self.main_limit:
-            self.db.close()
-            raise OverflowError('reset journal main capacity')
-        self.db.execute(f'PRAGMA max_page_count={self.main_limit // page_size}')
-        self.db.execute('CREATE TABLE IF NOT EXISTS resets (operation TEXT PRIMARY KEY, robot TEXT NOT NULL, unresolved INTEGER NOT NULL, body BLOB NOT NULL)')
-        self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS unresolved_robot ON resets(robot) WHERE unresolved=1')
-        self.db.commit()
-        self.check_usage()
-        self.sync_directory()
+        try:
+            self.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+            self.db.execute('PRAGMA journal_mode=DELETE')
+            self.db.execute('PRAGMA synchronous=FULL')
+            page_size = self.db.execute('PRAGMA page_size').fetchone()[0]
+            pages = self.db.execute('PRAGMA page_count').fetchone()[0]
+            if pages * page_size > self.main_limit:
+                raise OverflowError('reset journal main capacity')
+            self.db.execute(f'PRAGMA max_page_count={self.main_limit // page_size}')
+            self.db.execute('CREATE TABLE IF NOT EXISTS resets (operation TEXT PRIMARY KEY, robot TEXT NOT NULL, unresolved INTEGER NOT NULL, body BLOB NOT NULL)')
+            self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS unresolved_robot ON resets(robot) WHERE unresolved=1')
+            self.db.commit()
+            self.check_usage()
+            self.sync_directory()
+        except BaseException:
+            with suppress(Exception):
+                self.db.close()
+            raise
 
     def check_usage(self):
         total = sum(path.stat().st_size for suffix in ('', '-journal', '-wal', '-shm')

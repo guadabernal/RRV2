@@ -130,15 +130,15 @@ async def exchange(tmp_path, replacement, stream, phase, fault=None):
         assert not current.ready and current.controller is None
         assert current.estimation.imu_count == 0 and not current.estimation.samples
         assert current.estimation.snapshot_estimate() is None and current.odom.previous is None
-        assert current.map.rays == 0 and not current.trajectory
+        assert current.map is None and not current.trajectory
         assert not {'state', 'imu', 'tof'} & set(published)
         freshness = server.transport.freshness(current).value
         assert freshness.last_state_ns is freshness.last_imu_ns is None
         assert freshness.last_tof_ns == (None, None, None)
     finally:
+        await finish(server, *links)
         if replacement:
             assert callbacks == []
-        await finish(server, *links)
         assert not server.transport.handlers and not server.transport._retiring
 
 
