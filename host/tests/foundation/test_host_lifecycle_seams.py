@@ -376,8 +376,20 @@ def test_service_close_releases_listener_even_when_cancel_handle_is_retained():
     listener = Listener()
     reference = weakref.ref(listener)
     cancel = services.subscribe('owner', ('state',), listener)
+    subscription = services._subscription_id
+    for robot in range(260):
+        services.note_discard(subscription, 1, f'{robot + 1:012x}', 'state', 'rejected')
+    assert len(services._sensor_loss) == len(services._archived_loss) == 128
+    assert len(services._archive_overflow) == 1
     del listener
     assert reference() is not None
     asyncio.run(services.close())
     assert reference() is None
+    assert not services._sensor_loss
+    assert not services._archived_loss
+    assert not services._archive_overflow
+    services.note_discard(subscription, 1, '000000000001', 'state', 'retired')
+    assert not services._sensor_loss
+    assert not services._archived_loss
+    assert not services._archive_overflow
     cancel(); cancel()
