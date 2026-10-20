@@ -588,6 +588,12 @@ class ConnectionServer:
             return None
         return identity
 
+    def negotiated_features(self, s):
+        if self.negotiated_identity(s) is None:
+            return 0
+        selected = getattr(self._policies[id(s)][0], 'selected', None)
+        return selected.supported if selected is not None else 0
+
     @staticmethod
     def _feature_identity(value):
         return (getattr(getattr(value, 'meta', None), 'identity', None)

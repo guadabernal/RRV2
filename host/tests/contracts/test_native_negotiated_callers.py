@@ -42,6 +42,7 @@ void bindFeatureEmitter(FeatureEmitter);
 protocol::Result dispatchFeature(const protocol::FeatureRequest &, protocol::FeatureReplyBuffer &);
 bool readRevision(protocol::Revision &); bool readPolicyConfig(protocol::PolicyConfig &);
 bool captureState(protocol::StateSample &);
+inline bool preOriginAvailable(){return false;}
 inline bool configurationMatches(const protocol::Revision&){return false;}
 namespace local {inline protocol::Result safetyEpoch(uint64_t&){return {protocol::Code::not_ready};}}
 }

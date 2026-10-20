@@ -282,6 +282,19 @@ class RuntimeMapping:
         value = self._history_revision if historical else self._revision
         return Ok(value) if value is not None else Error(Code.NOT_READY)
 
+    async def retire_origin(self):
+        if not hasattr(self, "_slots"):
+            return CloseResult(True)
+        self._fence += 1
+        worker = self._worker
+        if worker is None:
+            return CloseResult(True)
+        worker.retire()
+        result = await worker.settle(time.monotonic() + 1)
+        if result.settled:
+            self._worker = None
+        return result
+
     def retire_runtime(self):
         if not hasattr(self, "_slots"):
             return

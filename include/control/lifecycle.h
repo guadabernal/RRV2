@@ -46,6 +46,14 @@ class Owner {
   bool ready(const SampleStamp &stamp)const{
     return known_&&admitted_&&phase_==ResetPhase::complete&&stamp.native_epoch==current_.epoch&&stamp.acquired_us>current_.completed_us;
   }
+  bool preOrigin()const{
+    return bound()&&!current_.epoch&&phase_==ResetPhase::failed&&current_.code==Code::not_ready&&
+      !current_.began_us&&!current_.completed_us&&unconfigured(current_.revision);
+  }
+  bool readyPreOrigin(const PreOriginState &state)const{
+    return valid(state)&&same(state.identity,session_)&&preOriginAdmitted();
+  }
+  bool preOriginAdmitted()const{return known_&&admitted_&&preOrigin();}
   bool capture(uint64_t &epoch,uint64_t &cutoff)const{
     if(phase_!=ResetPhase::complete)return false;
     epoch=current_.epoch;cutoff=current_.completed_us;return epoch!=0;
@@ -125,6 +133,8 @@ class Owner {
        v.current_epoch==current_.epoch&&v.phase==phase_){
       if(v.kind==LifecycleKind::epoch)dirty_=false;
       admitted_=phase_==ResetPhase::complete;
+      if(v.kind==LifecycleKind::status&&zero(v.lookup)&&preOrigin()&&v.result.code==Code::not_ready&&
+         !v.result.epoch&&!v.result.began_us&&!v.result.completed_us&&unconfigured(v.result.revision))admitted_=true;
     }
     if(v.kind==LifecycleKind::reset&&replyIndex_>=0&&equal(v.id,recent_[replyIndex_].request.id)&&v.result.code==recent_[replyIndex_].result.code){reply_=false;replyIndex_=-1;}
   }

@@ -206,6 +206,24 @@ repeat after replacement.
 
 ## Reads, subscriptions and limits
 
+`reset(robot_id)` closes origin-sensitive admission and starts a stopped reset.
+It returns a pending result with an opaque `operation_id`, captured source and
+configuration revision. Poll `reset_status(robot_id, operation_id)` for
+`pending`, `complete`, `failed` or `ambiguous`. Completion includes the proved
+native reset epoch and the newly published host odometry epoch. Neither field
+is a native pose or host-to-native transform.
+`list_robots().ready` is false while lifecycle admission is closed, including
+mapper retirement. This detached availability flag never grants motion permission.
+
+Keep the operation ID after a timeout or client disconnect. With the same
+configured capture directory, a restarted host loads unresolved intent and an
+explicit status call queries its exact native result. It never retries reset,
+reconfigures the device or restores authority. A changed boot, expired native
+result cache or later unrelated reset can leave the result ambiguous. A missing
+qualified timing policy does not prevent reset; acquisition-age consumers remain
+NOT_READY. See [lifecycle](../../contracts/protocol/lifecycle.md) for persistence,
+source fencing and bounds.
+
 - Discovery: ≤16 detached robots, including actual identity, connection generation,
   factual readiness and confirmed committed Revision. Display presence/readiness
   alone is not permission to move.
@@ -246,8 +264,9 @@ repeat after replacement.
   terminal response. The queues are bounded and cooperative; they do not isolate
   blocking CPU or disk work.
 - Camera subscription is unavailable; use the separate camera viewer.
-  Reset/navigation/map-query operations return UNSUPPORTED. A reset barrier is
-  not claimed as completed map reset.
+  Navigation operations remain UNSUPPORTED. Reset requires negotiated lifecycle
+  support and current confirmed configuration; historical map reads remain
+  separate from live readiness.
 - `diagnostic_epochs()`, `diagnostic_snapshot(epoch_generation)`,
   `diagnostic_replay(epoch_generation, after_id=0, limit=128)` and
   `diagnostic_usage()` preserve original historical epoch identity, event IDs,

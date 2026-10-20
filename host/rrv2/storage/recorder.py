@@ -20,7 +20,7 @@ class Recorder:
             raise ValueError("capture quota must be at least 512 KiB")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         self.path = Path(directory) / f"fleet_{stamp}_{uuid.uuid4().hex[:8]}"
-        self.options = dict(directory=str(self.path), quota=quota_bytes, fault=fault)
+        self.options = dict(directory=str(self.path), quota=quota_bytes, fault=fault, state_directory=str(Path(directory)))
         self.count = self.durable_count = self.watermark = self.dropped = 0
         self.admission_loss = 0
         self.closed = False
@@ -63,19 +63,20 @@ class Recorder:
         return result
 
     def _received(self, raw):
-        value = decode(raw)
+        value = decode(raw, 1024*1024, 32768)
         ticket = value["ticket"]
         callback = self.pending.pop(ticket, None)
         if value["status"] == "ok":
-            if not value.get("shared", False):
+            if not value.get("shared", False) and not value.get("journal", False):
                 self.durable_count += int(value["inserted"])
                 self.watermark = max(self.watermark, value["ordinal"])
-        elif not value.get("shared", False):
+        elif not value.get("shared", False) and not value.get("journal", False):
             self.last_error = value["status"]
             self.dropped += 1
-        self.results[ticket] = value
-        while len(self.results) > 256:
-            del self.results[next(iter(self.results))]
+        if not value.get("journal", False):
+            self.results[ticket] = value
+            while len(self.results) > 256:
+                del self.results[next(iter(self.results))]
         if callback is not None:
             callback(value)
 
@@ -102,6 +103,25 @@ class Recorder:
         self.dropped += 1
         self.admission_loss += 1
         return result
+
+    async def reset_journal(self, action, record=None, timeout=2):
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+        def received(value):
+            if not future.done():
+                future.set_result(value)
+        request = dict(kind="reset_journal", action=action)
+        if record is not None:
+            request["record"] = record
+        result = self.submit(request, received)
+        if type(result) is Error:
+            return result
+        try:
+            value = await asyncio.wait_for(future, timeout)
+            return (Ok(value.get("rows")) if value["status"] == "ok" else
+                    Error(Code.FULL if value["status"] == "full" else Code.FAILED))
+        except TimeoutError:
+            return Error(Code.TIMEOUT)
 
     def write(self, robot_id: str, event: str, **data):
         record = data.get("record")

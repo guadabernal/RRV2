@@ -15,6 +15,22 @@ ZERO_REVISION = Revision(0, 0, bytes(32))
 
 
 @dataclass(frozen=True, slots=True)
+class PreOriginState:
+    identity: Identity
+    acquisition_id: int
+    acquired_us: int
+    serialized_ms: int
+    received_ns: int | None
+    payload: bytes
+    def __post_init__(self):
+        require(type(self.identity) is Identity)
+        uint(self.acquisition_id, 64); require(self.acquisition_id != 0)
+        uint(self.acquired_us, 64); uint(self.serialized_ms, 32)
+        if self.received_ns is not None: uint(self.received_ns, 64)
+        require(type(self.payload) is bytes and len(self.payload) == 20)
+
+
+@dataclass(frozen=True, slots=True)
 class LifecycleRequest:
     identity: Identity
     action: str
@@ -58,11 +74,13 @@ class LifecycleEvent:
     received_us: int = 0
     admitted_us: int = 0
     phase: str = 'pending'
+    received_ns: int | None = None
     def __post_init__(self):
         require(type(self.identity) is Identity and type(self.id) is RequestId and type(self.lookup) is RequestId)
         require(type(self.result) is ResetEvidence and self.kind in ('time', 'reset', 'status', 'epoch'))
         require(self.phase in ('pending', 'complete', 'failed'))
         for value in (self.current_epoch, self.received_us, self.admitted_us): uint(value, 64)
+        if self.received_ns is not None: uint(self.received_ns, 64)
         if self.kind != 'epoch': require(self.id != ZERO_ID)
         if self.kind == 'time': require(0 < self.received_us <= self.admitted_us)
         if self.kind == 'status': require(self.id != self.lookup)

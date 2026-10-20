@@ -176,12 +176,13 @@ inline bool valid(const Event &v) {
     for (size_t j = 0; j < i; ++j) if (m.id == v.metrics[j].id) return false; }
   return true;
 }
-enum class FeatureKind : uint8_t { invalid, command, config, diagnostic, sample, reservation, lifecycle };
-struct FeatureEvent { FeatureKind kind; union { CommandResult command; ConfigResult config; Event diagnostic; Sample sample; WireReservation reservation; LifecycleEvent lifecycle; }; };
+enum class FeatureKind : uint8_t { invalid, command, config, diagnostic, sample, reservation, lifecycle, pre_origin_state };
+struct FeatureEvent { FeatureKind kind; union { CommandResult command; ConfigResult config; Event diagnostic; Sample sample; WireReservation reservation; LifecycleEvent lifecycle; PreOriginState pre_origin_state; }; };
 // Output size is untouched on failure. Counts include v2 header and fixed prefixes.
 inline bool encodedSize(const FeatureEvent &v, size_t &out) {
   size_t n = 0;
   switch (v.kind) {
+    case FeatureKind::pre_origin_state: if(!valid(v.pre_origin_state))return false; n=118; break;
     case FeatureKind::lifecycle: if(!valid(v.lifecycle))return false; n=34+lifecycleSize(v.lifecycle.kind); break;
     case FeatureKind::command: if (!valid(v.command)) return false; n = 39; break;
     case FeatureKind::config: if (!valid(v.config)) return false; n = 116; break;
@@ -247,6 +248,11 @@ struct LifecycleHooks {
   Result (*request)(const LifecycleRequest &, FeatureReplyBuffer &);
   bool (*ready)(const SampleStamp &);
   void (*admitted)(const LifecycleEvent &);
+  bool (*pre_origin)(const PreOriginState &);
+  LifecycleHooks(Result (*request_)(const LifecycleRequest &,FeatureReplyBuffer &)=nullptr,
+                 bool (*ready_)(const SampleStamp &)=nullptr,void (*admitted_)(const LifecycleEvent &)=nullptr,
+                 bool (*pre_origin_)(const PreOriginState &)=nullptr)
+    :request(request_),ready(ready_),admitted(admitted_),pre_origin(pre_origin_){}
 };
 inline bool valid(const LifecycleHooks &v){return v.request&&v.ready&&v.admitted;}
 struct FeatureHooks {

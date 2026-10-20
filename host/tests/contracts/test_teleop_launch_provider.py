@@ -20,7 +20,7 @@ from rrv2.runtime import launcher
 from rrv2.runtime.paths import DEMO_TOKEN
 
 P, V = Peer(), Peer(version=2)
-FEATURES = sum(1 << bit for bit in (0, 1, 2, 3, 8, 9))
+FEATURES = sum(1 << bit for bit in (0, 1, 2, 3, 8, 9, 11))
 
 
 def args(tmp_path, **extra):
@@ -33,7 +33,7 @@ def args(tmp_path, **extra):
 def test_exact_optional_preset(mode, tmp_path):
     option = launcher._protocol_options(args(tmp_path, protocol=mode))
     assert option == PolicyOptions(mode.replace('-', '_'), FEATURES, 0)
-    assert dependencies(option.supported) and option.supported == 783
+    assert dependencies(option.supported) and option.supported == 2831
     assert not option.supported & sum(1 << bit for bit in (4, 5, 6, 7))
 
 
@@ -41,7 +41,8 @@ def test_exact_optional_preset(mode, tmp_path):
 def test_old_four_positional_constructor_and_namespace(monkeypatch, tmp_path, explicit):
     calls = []
     class LegacyServer:
-        def __init__(self, token, profiles, capture_dir, max_robots):
+        def __init__(self, token, profiles, capture_dir, max_robots, *, capture_quota_bytes):
+            assert capture_quota_bytes == 1024**3
             calls.append((token, profiles, capture_dir, max_robots))
             self.address = 'fake'; self.recorder = SimpleNamespace(path=capture_dir)
         async def start(self, bind, port): calls.append(('start', bind, port))
@@ -111,7 +112,10 @@ def test_actual_launcher_loopback_negotiates_without_grant_or_motion(tmp_path, m
             assert isinstance(server.control.configurations.status(V.identity), Error)
             assert server.control._authority_binding(session.key) == Error(Code.NOT_READY)
             assert [f.payload[0] for f in frames if f.kind == wire.COMMAND] == [wire.WELCOME, wire.STOP, 6]
-            # No automatic CONFIG/authority/SENSORS/nonzero DRIVE after confirmation.
+            if features & (1 << 11):
+                status = await packet(reader)
+                assert status.kind == 14 and status.payload[0] == 2
+            # Origin discovery is the only automatic request.
             with pytest.raises(TimeoutError):
                 async with asyncio.timeout(.15): await packet(reader)
         finally:
@@ -153,6 +157,8 @@ def test_actual_headless_entrypoint_delivers_protocol_option(tmp_path, entry):
             assert match, line
             reader, writer = await asyncio.open_connection('127.0.0.1', int(match[1]))
             await exchange(reader, writer, FEATURES)
+            status = await packet(reader)
+            assert status.kind == 14 and status.payload[0] == 2
             with pytest.raises(TimeoutError):
                 async with asyncio.timeout(.15): await packet(reader)
         finally:

@@ -216,6 +216,7 @@ protocol::Result readLocalConfig(configuration::LocalConfig &) { return {protoco
 bool readRevision(protocol::Revision &) { return false; }
 bool configurationMatches(const protocol::Revision &) { return false; }
 bool captureState(protocol::StateSample &) { return false; }
+bool preOriginAvailable() { return false; }
 protocol::Result beginReset(protocol::ResetBarrier &) { abort(); }
 protocol::Result validateReset(const protocol::ResetBarrier &) { return {protocol::Code::not_ready}; }
 protocol::Result finishReset(const protocol::ResetBarrier &,const protocol::Revision &) { abort(); }

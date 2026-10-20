@@ -98,6 +98,7 @@ class Engine {
   protocol::Result request(const protocol::ConfigRequest &, protocol::FeatureReplyBuffer &);
   void stop(); // STOP/reset/disconnect fence: abort staging, preserve active config
   const Snapshot *active() const { return blocked_ || active_ < 0 ? nullptr : &images_[active_]; }
+  bool unconfigured() const { return !blocked_ && active_ < 0; }
   size_t admitted() const { return history_size_; }
  private:
   struct History {

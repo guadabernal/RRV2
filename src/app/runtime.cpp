@@ -86,7 +86,11 @@ static protocol::FeatureHooks featureHooks() {
       const int64_t at=esp_timer_get_time();return control::lifecycle::owner().request(request,at>0?uint64_t(at):0,out);
     },
     [](const protocol::SampleStamp &stamp){return lifecycleSession()&&sensors::capture::begin().serial&&control::lifecycle::owner().ready(stamp);},
-    [](const protocol::LifecycleEvent &event){if(lifecycleSession())control::lifecycle::owner().admitted(event);}
+    [](const protocol::LifecycleEvent &event){if(lifecycleSession())control::lifecycle::owner().admitted(event);},
+    [](const protocol::PreOriginState &state){
+      return lifecycleSession()&&sensors::capture::begin().serial&&control::preOriginAvailable()&&
+        control::lifecycle::owner().readyPreOrigin(state);
+    }
   };
   hooks.lifecycle=&lifecycle;
   hooks.navigation = navigation::dispatchFeature;
@@ -97,7 +101,9 @@ static protocol::FeatureHooks featureHooks() {
 }
 static bool captureProof(sensors::capture::Context &out) {
   protocol::Revision applied;out.native_epoch=control::lifecycle::owner().epoch();
-  return fleetCurrentSession(out.identity,out.connection) && control::readRevision(out.revision) &&
+  if(!fleetCurrentSession(out.identity,out.connection))return false;
+  if(control::preOriginAvailable()&&control::lifecycle::owner().preOriginAdmitted())return true;
+  return control::readRevision(out.revision) &&
     control::configurationMatches(out.revision) && control::local::safetyEpoch(out.reset).ok() &&
     sensors::captureConfiguration(applied,out.generation) &&
     applied.config_epoch==out.revision.config_epoch && applied.calibration_revision==out.revision.calibration_revision &&
@@ -109,7 +115,8 @@ static void refreshCapture(){
 }
 static bool resolveCapture(const sensors::capture::Observation &sample,protocol::SampleStamp &out){
   sensors::capture::Context current,captured;
-  if(!sample.id || !sample.acquired_us || !captureProof(current) || !sensors::capture::broker().resolve(sample.ticket,current,&captured))return false;
+  if(!sample.id || !sample.acquired_us || !captureProof(current) || !sensors::capture::broker().resolve(sample.ticket,current,&captured)||
+     protocol::unconfigured(captured.revision))return false;
   out={sample.id,sample.acquired_us,captured.revision,captured.native_epoch};return true;
 }
 static void deliverTof(uint8_t sensor,const uint8_t *data,size_t size,const sensors::capture::Observation &sample){
@@ -214,6 +221,7 @@ void loop() {
   sensors::retryTofIfAbsent();
   sensors::serviceSensorPower();
   profReport();
+  if(control::preOriginAvailable())refreshCapture();
   {
     uint32_t t0 = micros();
     fleetPoll(control::encoderCount(true), control::encoderCount(false), control::motorPercent(true), control::motorPercent(false),

@@ -3,8 +3,8 @@
 V2 kind 14 uses feature bit 11, which requires bits 0, 1, 2, and 3. Native
 negotiation requires bound lifecycle request, acquisition-admission, and
 response-admission hooks. Kind 13 and bit 10 remain reserved for replay.
-Default firmware remains v1. The production Python host excludes bit 11 until
-its timing and origin owner is implemented. Shared codecs alone do not enable it.
+Default firmware and host mode remain v1. Explicit host v2 modes offer bit 11
+only with the runtime lifecycle owner and its loaded service-state journal.
 The application owns one immutable static `LifecycleHooks` bundle. Copied
 `FeatureHooks` borrow its pointer, so the bundle must outlive every binding.
 
@@ -58,8 +58,15 @@ prove that an unknown operation completed.
 
 When bit 11 is selected, STATE, ToF, and IMU append `native_epoch:u64` to the
 existing 56-byte measurement prefix, before their unchanged bodies. This prefix
-is 64 bytes and requires a nonzero epoch. Without bit 11 the prefix is still
-56 bytes. V1 bytes and keepalive ACKs are unchanged.
+is 64 bytes and live measurements require a nonzero epoch. One exception carries
+pre-origin raw control evidence: STATE may have epoch zero only with the exact
+unconfigured zero Revision. Python decodes it as `PreOriginState`, which has no
+`Stamp` and cannot enter estimation, mapping or live sensing publication. Admission
+requires fresh authenticated current status at epoch zero, failed/NOT_READY and
+zero Revision in the same source generation, with no prior nonzero origin.
+It preserves actual sampled counts, PWM and acquisition/receipt times. A failed
+reset after configuration cannot use this path. ToF and IMU remain closed.
+Without bit 11 the prefix is still 56 bytes. V1 bytes and keepalive ACKs are unchanged.
 
 ToF and both IMU drivers retain the epoch through their original capture ticket.
 Resolution reads the captured context rather than assigning the serialization
@@ -70,8 +77,7 @@ TIME_RESULT records `esp_timer_get_time()` after authenticated dispatch and
 immediately before successful bounded queue admission. A held socket does not
 change these values. They are device monotonic microseconds, not TCP departure
 or physical exposure times. Original acquisition and host receipt times remain
-separate. This exchange alone supplies no oscillator-rate bound, exposure-age
-bound, or production acquisition-age provider.
+separate. This exchange alone supplies no oscillator-rate or exposure-age bound.
 
 ## Reset and delivery
 
@@ -103,8 +109,44 @@ reset anchor, or host-to-native pose transform. A subsequent STATE has later
 counts and acquisition time. Consumers cannot treat those fields as a reset-time
 anchor.
 
-The host follow-up must bind negotiated decoding, current-source timing policy,
-origin-sensitive ingress, raw STOP/stopped-STATE admission, a persistent operation
-journal, prepared estimator and mapper replacement, and public reset results.
-That implementation must reconcile exact operation evidence after ambiguity.
-It cannot infer host reset completion from native completion alone.
+## Host composition
+
+The runtime binds one owner to the host runtime identity, transport generation,
+and native robot/boot/session identity. Its timing policy explicitly supplies
+finite rational rate limits, evidence identity, horizon, timestamp quantization,
+capture uncertainty and optional scheduling margin. There is no physical default.
+Missing policy leaves timing and Planner freshness NOT_READY while reset/status
+remain available. At most four anchors bound the native timestamp using exact
+outward integer rounding; this does not qualify physical exposure age.
+
+The canonical Planner provider retains at most 128 actual STATE-produced stamp
+objects. IMU or copied stamp values cannot refresh a pose. A later STATE ages an
+older retained anchor without changing its source. General timestamp conversion
+uses the source clock independently of that pose-provenance ledger.
+
+Reset closes sensing, estimation, mapping and planning admission before STOP.
+Current authenticated raw STATE still reaches control for stopped proof. The
+runtime prepares replacement estimator/map state, preserves acquisition floors,
+and retires the old mapper child within its existing bounded slot inventory.
+Publication and prepared barrier release are synchronous after settlement and
+source validation. A reset does not restore a grant.
+
+The configured capture directory holds explicit `lifecycle.sqlite` service state;
+startup never scans capture runs. Its separate disk budget is
+`min(capture_quota_bytes, 2 MiB)`, alongside each capture's existing quota.
+SQLite main pages reserve equal rollback capacity plus 64 KiB overhead; main,
+rollback, WAL and SHM sizes count toward the journal budget. DELETE journaling,
+FULL synchronization and parent-directory fsync precede the write receipt.
+The existing sole capture child and its 256-entry/4-MiB queue own all journal IO.
+There are at most 16 unresolved and 128 terminal rows, each at most 8 KiB; read
+replies cap at 1 MiB. Unresolved rows retain the confirmed canonical configuration
+at the native 4608-byte limit; terminal rows drop it.
+
+Exact source/revision/body/operation evidence is durable before reset send.
+Timeout or restart preserves the operation ID for an explicit status query;
+neither restart nor status retries reset. Configuration recovery for that loaded
+unresolved operation requires canonical schema/hash validation, exact current
+native lifecycle evidence and a fresh stopped STATE in the same binding and
+revision. Recovered configuration evidence is distinct from an activation
+transaction. Native exact completion and prepared host publication are both
+required; current-epoch coincidence cannot complete an unknown operation.

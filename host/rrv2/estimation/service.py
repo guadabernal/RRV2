@@ -224,6 +224,15 @@ class Estimator:
             dropped.append(dict(identity=asdict(old_key[0]), stream=old_key[1], first=old_key[2], last=old_key[2]))
         return dropped
 
+    def prepare_origin(self):
+        replacement = Estimator(self.config, validate_reset=self.validate_reset)
+        replacement._identity = self._identity
+        replacement._sources = self._sources.copy()
+        replacement._latest = self._latest.copy()
+        replacement._consumed = self._consumed.copy()
+        replacement._sink = self._sink
+        return replacement
+
     def _reset(self, barrier, origin, config):
         if self._busy:
             return Error(Code.BUSY)

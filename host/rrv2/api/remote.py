@@ -192,6 +192,8 @@ class Client:
         return await self.request('configure',robot_id=robot_id,canonical=canonical.hex(),hash=hash.hex(),transaction=transaction)
     async def configuration_result(self,ticket):return await self.request('configuration_result',ticket=ticket)
     async def reset(self,robot_id):return await self.request('reset',robot_id=robot_id)
+    async def reset_status(self,robot_id,operation_id):
+        return await self.request('reset_status',robot_id=robot_id,operation_id=operation_id)
     async def _map(self, kind, robot, request=None):
         from .maps import query_value, response_read
         try:

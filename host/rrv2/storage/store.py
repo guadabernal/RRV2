@@ -326,7 +326,10 @@ class DurableStore:
 
 class StoreWorker:
     def __init__(self, options):
+        options = dict(options)
+        self.state_directory = options.pop("state_directory", None)
         self.store = DurableStore(**options)
+        self.journal = None
         self.tickets = {}
         self.incomplete = False
         self.failures = 0
@@ -335,6 +338,16 @@ class StoreWorker:
     def __call__(self, raw):
         value = decode(raw, STATE_BYTES, 32768)
         try:
+            if value["kind"] == "reset_journal":
+                if self.state_directory is None:
+                    raise ValueError("missing service state directory")
+                if self.journal is None:
+                    from .reset_journal import ResetJournal
+                    self.journal = ResetJournal(self.state_directory, self.store.quota)
+                if value["action"] == "put":
+                    self.store.boundary("reset_journal")
+                rows = self.journal.call(value)
+                return encode(dict(ticket=value["ticket"], status="ok", journal=True, rows=rows), 1024*1024, 32768)
             if value["kind"] == "status":
                 value["writer_loss"] = self.failures
             if value["kind"] == "checkpoint" and "source_ticket" in value:
@@ -367,13 +380,14 @@ class StoreWorker:
             result = dict(status="full" if "full" in str(error) else "failed", ordinal=0, inserted=False)
         except (OSError, sqlite3.Error, ValueError):
             result = dict(status="failed", ordinal=0, inserted=False)
+        result["journal"] = value["kind"] == "reset_journal"
         result["shared"] = value["kind"] in ("shared_revision", "shared_membership", "shared_budget")
         if result["status"] == "ok":
-            if not result.get("shared", False):
+            if not result.get("shared", False) and not result["journal"]:
                 self.tickets[value["ticket"]] = result["ordinal"]
             while len(self.tickets) > 256:
                 del self.tickets[next(iter(self.tickets))]
-        elif not result["shared"]:
+        elif not result["shared"] and not result["journal"]:
             self.incomplete = True
             self.failures += 1
         return encode(dict(ticket=value["ticket"], **result))

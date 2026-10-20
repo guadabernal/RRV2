@@ -1,10 +1,11 @@
 """Strict v2 feature payloads. Authentication is private; records own no token."""
+from dataclasses import replace
 import math
 import struct
 import fleet_protocol as legacy
 from . import config_transaction as config
 from . import lifecycle_wire
-from .lifecycle import LifecycleRequest, LifecycleEvent
+from .lifecycle import LifecycleRequest, LifecycleEvent, PreOriginState, ZERO_REVISION
 from .contracts import ContractError, Frame
 from .features import (RequestMeta, MotionRequest, AuthorityRequest, WireReservation,
     ConfigRequest, ConfigResult, CommandResult, Event, Metric, Sample, SampleStamp,
@@ -162,6 +163,9 @@ def encode_measurement(kind, payload, stamp, *, lifecycle=False):
 @checked
 def encode_event(value):
     event_size(value)
+    if type(value) is PreOriginState:
+        validate_measurement(2, value.payload)
+        return 2, MEASUREMENT.pack(value.acquisition_id, value.acquired_us, 0, 0, bytes(32)) + bytes(8) + value.payload
     if type(value) is LifecycleEvent:
         return 14, lifecycle_wire.encode_event(value)
     if type(value) is ConfigResult:
@@ -189,7 +193,7 @@ def decode_event(frame, identity, received_ns=None, *, lifecycle=False):
     m = meta(frame, identity)
     raw = frame.payload
     if frame.kind == 14:
-        return lifecycle_wire.decode_event(raw, identity)
+        return replace(lifecycle_wire.decode_event(raw, identity), received_ns=received_ns)
     if frame.kind == 9:
         return config.decode_result(frame, identity)
     if frame.kind == 4:
@@ -202,9 +206,11 @@ def decode_event(frame, identity, received_ns=None, *, lifecycle=False):
         prefix = 64 if lifecycle else 56
         require(len(raw) >= prefix)
         native_epoch = struct.unpack_from("<Q", raw, 56)[0] if lifecycle else None
-        require(not lifecycle or native_epoch != 0)
         acquisition, acquired, epoch, calibration, digest = MEASUREMENT.unpack_from(raw)
         payload = validate_measurement(frame.kind, raw[prefix:])
+        if lifecycle and native_epoch == 0:
+            require(frame.kind == 2 and Revision(epoch, calibration, digest) == ZERO_REVISION)
+            return PreOriginState(identity, acquisition, acquired, frame.uptime_ms, received_ns, payload)
         kind = next(k for k, n in KINDS.items() if n == frame.kind)
         sensor = payload[0] if frame.kind == 3 else 0
         stream = f'tof:{sensor}' if frame.kind == 3 else kind

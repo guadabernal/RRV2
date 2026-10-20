@@ -6,11 +6,12 @@ from .contracts import (Frame, Offer, HEADER, UPGRADE_CAPABILITY, CAMERA_CAPABIL
 from .types import Identity, LegacyIdentity, Ok, Error, Code, require, uint
 from .features import (Action, Disposition, CommandResult, ConfigRequest, ConfigResult,
                        AuthorityRequest, MotionRequest, WireReservation, Sample, Event)
+from .lifecycle import LifecycleRequest, LifecycleEvent, PreOriginState
 from .session import SessionPolicy, credential_field
 from . import feature_wire
 
-# Path transport and the host lifecycle owner are not implemented.
-IMPLEMENTED_FEATURES = KNOWN_FEATURES & ~((1 << 6) | (1 << 7) | (1 << 11))
+# Path transport remains unavailable.
+IMPLEMENTED_FEATURES = KNOWN_FEATURES & ~((1 << 6) | (1 << 7))
 DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1, 9: 0, 11: 15}
 
 
@@ -52,6 +53,8 @@ def select_offer(local, peer, capabilities):
 
 
 def feature_bit(value):
+    if type(value) is PreOriginState: return (1 << 11) | 1
+    if type(value) in (LifecycleRequest, LifecycleEvent): return 1 << 11
     if type(value) in (ConfigRequest, ConfigResult): return 1 << 1
     if type(value) is AuthorityRequest: return 1 << 2
     if type(value) is MotionRequest:
@@ -107,6 +110,8 @@ class NegotiatedPolicy(SessionPolicy):
         if self.phase != 'new': return self._fail()
         super().begin(context)
         self.identity = context.identity
+        if self.options.supported & (1 << 11) and not self.features.lifecycle_ready():
+            return self._fail()
         self.last_now = context.now_us
         if not context.authenticated: return self._fail()
         if not context.capabilities & UPGRADE_CAPABILITY:
@@ -131,10 +136,13 @@ class NegotiatedPolicy(SessionPolicy):
         try:
             require(type(prefix) is bytes and len(prefix) == 26)
             magic, version, kind, size, robot, session, _, _ = HEADER.unpack(prefix)
-            expected = 2 if self.phase == 'offer_v2' else self.version
-            require(magic == b'RR' and version == expected and 1 <= kind <= (7 if version == 1 else 14))
+            require(magic == b'RR' and version in (1, 2) and 1 <= kind <= (7 if version == 1 else 14))
             require(size <= 4096 and robot and session)
-            if self.phase == 'offer_v2': require(kind == 8 and size == 20)
+            if self.phase == 'offer_v2':
+                require(version == 2 and kind == 8 and size == 20
+                        or version == 1 and kind in (2, 3, 6, 7))
+            else:
+                require(version == self.version)
             return Ok(34 if version == 2 else 26)
         except (ValueError, TypeError):
             return Error(Code.INVALID)
@@ -178,10 +186,22 @@ class NegotiatedPolicy(SessionPolicy):
             require(self.rx_seq is None or wire.newer(frame.seq, self.rx_seq))
             self.rx_seq = frame.seq
             if frame.kind == 2: self.last_uptime = frame.uptime_ms
+            if (self.phase in ('welcome', 'stop_ack', 'stopped', 'offer_ack', 'offer_v2')
+                    and frame.version == 1 and frame.kind in (wire.STATE, wire.TOF, wire.LOG, wire.IMU)):
+                if frame.kind == wire.STATE:
+                    require(self.phase != 'welcome')
+                    wire.unpack_state(frame.payload)
+                elif frame.kind == wire.TOF:
+                    require(context.capabilities & wire.TOF_SENSOR)
+                    wire.unpack_tof(frame.payload)
+                elif frame.kind == wire.IMU:
+                    require(context.capabilities & wire.IMU_SENSOR)
+                    wire.unpack_imu(frame.payload)
+                else:
+                    frame.payload.decode('utf-8')
+                return self._result(legacy=True)
             if self.phase in ('welcome', 'stop_ack', 'stopped', 'offer_ack'):
                 require(frame.version == 1)
-                if frame.kind in (2, 3, 7, 6):
-                    return self._result(legacy=True)  # stopped evidence before switching only
                 require(frame.kind == 4 and len(frame.payload) == 5)
                 sequence, status = wire.ACK_DATA.unpack(frame.payload)
                 require(sequence == self.expected and status == 0)
@@ -213,13 +233,15 @@ class NegotiatedPolicy(SessionPolicy):
             if frame.kind == 6:
                 require(len(frame.payload) <= 1024); frame.payload.decode('utf-8')
                 return self._result()  # no credential-bearing arbitrary text publication
-            event = feature_wire.decode_event(frame, self.identity, context.received_ns)
+            event = feature_wire.decode_event(frame, self.identity, context.received_ns,
+                lifecycle=bool(self.selected.supported & (1 << 11)))
             require(self.selected.supported & feature_bit(event) == feature_bit(event))
-            if type(event) is Sample:
-                stamp = event.stamp
-                prior = self.samples.get(stamp.stream)
+            if type(event) in (Sample, PreOriginState):
+                stamp = event.stamp if type(event) is Sample else event
+                stream = stamp.stream if type(event) is Sample else 'state'
+                prior = self.samples.get(stream)
                 require(prior is None or stamp.acquisition_id > prior[0] and stamp.acquired_us >= prior[1])
-                self.samples[stamp.stream] = (stamp.acquisition_id, stamp.acquired_us)
+                self.samples[stream] = (stamp.acquisition_id, stamp.acquired_us)
             return self._result((Action('deliver', event=event),))
         except (ValueError, TypeError, AttributeError):
             return self._fail()

@@ -187,6 +187,7 @@ bool configurationMatches(const protocol::Revision&){return false;}
 namespace local {protocol::Result safetyEpoch(uint64_t&){return {protocol::Code::not_ready};}}
 bool readPolicyConfig(protocol::PolicyConfig &out) { out.robot_id = 99; return true; }
 bool captureState(protocol::StateSample &out) { out.encoder_left = 1234; return true; }
+bool preOriginAvailable() { return false; }
 void createMotorMutex() { events.push_back("mutex"); }
 void beginMotors() { events.push_back("motors-begin"); }
 void driveBoth(int l, int r, uint16_t ms) {
