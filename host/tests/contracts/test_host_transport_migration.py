@@ -8,12 +8,13 @@ from types import SimpleNamespace
 
 import pytest
 import fleet_protocol as wire
+from capture_support import capture_text
 from rrv2.config import Profile
 from rrv2.runtime.server import FleetServer, DEMO_TOKEN
 from rrv2.runtime.session import Session
 from rrv2.estimation import Odometry
 from rrv2.estimation.state import EstimationState
-from rrv2.protocol.types import Code, Error, Ok
+from rrv2.protocol.types import Code, Error, LegacyIdentity, Ok
 
 
 class Writer:
@@ -62,6 +63,33 @@ def fleet(tmp_path):
     server = FleetServer(DEMO_TOKEN, capture_dir=tmp_path)
     yield server
     server.recorder.close()
+
+
+def run_recorded(fleet, operation):
+    async def run():
+        try:
+            assert type(await fleet.recorder.astart()) is Ok
+            await operation()
+        finally:
+            result = await fleet.recorder.aclose()
+            assert result.settled and not result.unsettled
+            assert fleet.recorder.worker.process.exitcode is not None
+            assert fleet.recorder.worker.task.done()
+    asyncio.run(run())
+
+
+def mapping_ports(fleet, s):
+    identity = LegacyIdentity(s.robot_id, s.session_id)
+    def current(actual, source):
+        return actual is s and source == identity and fleet.sessions.get(s.key) is s and s.connected
+    def generation(actual):
+        return Ok(17) if current(actual, identity) else Error(Code.STALE)
+    def bind(source, connection, is_current):
+        assert source == identity and connection == 17 and is_current()
+        return Ok(None)
+    fleet.transport.current = current
+    fleet.transport.connection_generation = generation
+    s.mapping.bind_runtime = bind
 
 
 def packet(s, uptime=100):
@@ -116,6 +144,13 @@ def test_actual_send_enters_slot_before_reservation_and_releases(fleet, outcome)
             finally:
                 events.append('exit')
         begin = fleet.transport.begin_command
+        admitted = []
+        record = fleet.recorder.write
+        def recording(robot_id, event, **data):
+            result = record(robot_id, event, **data)
+            assert type(result) is Ok
+            admitted.append((robot_id, event, data.copy(), result.value))
+            return result
         def reserve(actual, *, command_op=None):
             assert command_op == wire.STOP
             assert events == ['enter']
@@ -124,8 +159,11 @@ def test_actual_send_enters_slot_before_reservation_and_releases(fleet, outcome)
         async def write(actual, frame):
             assert actual is s and frame.seq == baseline + 1 == s.tx_seq
             assert frame.seq in s.pending
-            records = [json.loads(line) for line in fleet.recorder.path.read_text().splitlines()]
-            assert records[-1]['seq'] == frame.seq and records[-1]['event'] == 'tx'
+            assert len(admitted) == 1
+            robot_id, event, data, ticket = admitted[0]
+            assert robot_id == s.key and event == 'tx'
+            assert data['seq'] == frame.seq and data['session_id'] == s.session_id
+            assert ticket == fleet.recorder.count == 1
             events.append('write')
             wait.set()
             if outcome == 'failure':
@@ -134,9 +172,12 @@ def test_actual_send_enters_slot_before_reservation_and_releases(fleet, outcome)
                 await asyncio.Event().wait()
         fleet.transport.command_slot, fleet.transport.begin_command = slot, reserve
         fleet.transport.write_command = write
+        fleet.recorder.write = recording
         task = asyncio.create_task(fleet._send(s, wire.STOP))
         await entered.wait()
         if outcome in ('before', 'cancel'):
+            if outcome == 'cancel':
+                await asyncio.wait_for(wait.wait(), 1)
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
@@ -147,10 +188,15 @@ def test_actual_send_enters_slot_before_reservation_and_releases(fleet, outcome)
             await task
         if outcome == 'before':
             assert events == ['enter'] and s.tx_seq == baseline and not s.pending
-            assert not fleet.recorder.path.read_text()
+            assert not admitted
+            assert not (await capture_text(fleet.recorder)).strip()
         else:
             assert events == ['enter', 'reserve', 'write', 'exit']
-    asyncio.run(run())
+            records = [json.loads(line) for line in (await capture_text(fleet.recorder)).splitlines()]
+            assert len(records) == 1
+            assert records[0]['event'] == 'tx' and records[0]['seq'] == baseline + 1
+            assert records[0]['robot_id'] == s.key and records[0]['session_id'] == s.session_id
+    run_recorded(fleet, run)
 
 
 def test_absent_ports_keep_strict_legacy_gap_and_snapshot_shape(fleet):
@@ -171,6 +217,7 @@ def test_gap_admits_raw_state_keeps_telemetry_and_records_unknown(fleet, monkeyp
     async def run():
         fleet.transport.submit_consumer = None
         s = robot(fleet)
+        mapping_ports(fleet, s)
         owner = install(s, result=result)
         s.odom.pose.x_m = .25
         s.odom.previous = (0, 0, 100)
@@ -180,31 +227,35 @@ def test_gap_admits_raw_state_keeps_telemetry_and_records_unknown(fleet, monkeyp
             assert handle.last_state_at > 0 and handle.state == data
             calls.append('control')
         fleet.control.state_received = received
-        s.mapping.observe_pose = lambda *a: pytest.fail('unknown pose insertion')
+        s.mapping.observe_legacy_pose = lambda *a: pytest.fail('unknown pose insertion')
         s.mapping.record_position = lambda *a: pytest.fail('unknown trajectory insertion')
-        original_frame = s.mapping.receive_frame
+        received_ns = time.monotonic_ns()
         def frame(data, uptime, now, anchored):
             assert anchored is False
+            assert data == {'synthetic': True, 'sensor': 0} and uptime == 3200
+            assert now == received_ns
             calls.append('tof')
-        s.mapping.receive_frame = frame
+            return Ok(None)
+        s.mapping.admit_legacy_frame = frame
         for uptime in (3100, 3200):
-            await fleet._receive(s, packet(s, uptime))
-        monkeypatch.setattr(wire, 'unpack_tof', lambda payload: {'synthetic': True})
-        await fleet._receive(s, wire.Packet(wire.TOF, s.robot_id, 7, 6, 3200, b''))
+            await fleet.transport.dispatch(s, packet(s, uptime), received_ns=time.monotonic_ns())
+        monkeypatch.setattr(wire, 'unpack_tof', lambda payload: {'synthetic': True, 'sensor': 0})
+        await fleet.transport.dispatch(s, wire.Packet(wire.TOF, s.robot_id, 7, 6, 3200, b'\0'),
+                                       received_ns=received_ns)
         imu = wire.IMU_DATA.pack(1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 3)
         await fleet._receive(s, wire.Packet(wire.IMU, s.robot_id, 7, 7, 3200, imu))
         assert calls == ['control', 'control', 'tof']
         assert s.ready and s.connected and not s.writer.closed
         assert s.uptime_ms == 3200 and s.imu_count == 1 and owner.unknown
         assert s.odom.pose.x_m == .25 and not s.trajectory
-        records = [json.loads(line) for line in fleet.recorder.path.read_text().splitlines()]
+        records = [json.loads(line) for line in (await capture_text(fleet.recorder)).splitlines()]
         assert len(records) == 4
         assert all(r['pose'] is None and r['odometry_status'] == 'unknown-displacement' for r in records)
         assert records[0]['uptime_ms'] == 3100 and records[0]['session_id'] == 7
         snapshot = fleet.snapshot()['robots'][0]
         assert snapshot['pose'] is None and snapshot['goal_error_m'] is None
         assert snapshot['odometry_status'] == 'unknown-displacement' and snapshot['ready']
-    asyncio.run(run())
+    run_recorded(fleet, run)
 
 
 @pytest.mark.parametrize('result,unknown', [(Error(Code.NOT_READY), False), (Error(Code.INVALID), True),
@@ -218,8 +269,8 @@ def test_observation_failures_never_become_raw_admission(fleet, result, unknown)
         with pytest.raises(wire.WireError):
             await fleet._receive(s, packet(s, 3100))
         assert (s.state, s.uptime_ms, s.last_state_at) == before
-        assert not fleet.recorder.path.read_text()
-    asyncio.run(run())
+        assert not (await capture_text(fleet.recorder)).strip()
+    run_recorded(fleet, run)
 
 
 @pytest.mark.parametrize('bad', [None, False, 'async', 'raise'])
@@ -242,15 +293,21 @@ def test_known_new_observation_preserves_pose_integration(fleet):
     async def run():
         s = robot(fleet)
         install(s, unknown=False, result=Ok(None))
+        mapping_ports(fleet, s)
         calls = []
-        s.mapping.observe_pose = lambda *a: calls.append('pose')
-        s.mapping.record_position = lambda *a: calls.append('position')
-        await fleet._receive(s, packet(s))
-        assert calls == ['pose', 'position']
-        record = json.loads(fleet.recorder.path.read_text())
+        received_ns = time.monotonic_ns()
+        def observe(uptime, pose, receipt):
+            assert uptime == 100 and receipt == received_ns
+            assert (pose.x_m, pose.y_m, pose.heading_rad) == (s.odom.pose.x_m, s.odom.pose.y_m, s.odom.pose.heading_rad)
+            calls.append('pose')
+            return Ok(None)
+        s.mapping.observe_legacy_pose = observe
+        await fleet.transport.dispatch(s, packet(s), received_ns=received_ns)
+        assert calls == ['pose']
+        record = json.loads(await capture_text(fleet.recorder))
         assert record['pose'] == asdict(s.odom.pose) and 'odometry_status' not in record
         assert 'odometry_status' not in fleet.snapshot()['robots'][0]
-    asyncio.run(run())
+    run_recorded(fleet, run)
 
 
 @pytest.mark.parametrize('carry', [True, False])
@@ -304,27 +361,29 @@ def reset_ports(s, events, fail=None):
 
 @pytest.mark.parametrize('failure', ['estimation', 'mapping', 'stale', 'moving', 'pending', 'old-state'])
 def test_new_reset_rejection_is_atomic(fleet, failure):
-    s = robot(fleet)
-    events = []
-    reset_ports(s, events, failure)
-    generation = s._map_query_generation = object()
-    s.trajectory.append((1, 2))
-    before = s.odom, s.map, s.trajectory, list(s.trajectory)
-    handle = fleet._control_handle(s)
-    if failure == 'stale':
-        robot(fleet)
-    if failure == 'moving':
-        s.state['pwm_left'] = 5
-    if failure == 'pending':
-        s.pending[99] = (wire.STOP, 0, '')
-    if failure == 'old-state':
-        s.last_state_at -= 1
-    with pytest.raises((ValueError, MemoryError)):
-        handle.reset()
-    assert (s.odom, s.map, s.trajectory, list(s.trajectory)) == before
-    assert s.estimation.unknown and s._map_query_generation is generation
-    assert all(not e.startswith('commit') for e in events)
-    assert not fleet.recorder.path.read_text()
+    async def run():
+        s = robot(fleet)
+        events = []
+        reset_ports(s, events, failure)
+        generation = s._map_query_generation = object()
+        s.trajectory.append((1, 2))
+        before = s.odom, s.map, s.trajectory, list(s.trajectory)
+        handle = fleet._control_handle(s)
+        if failure == 'stale':
+            robot(fleet)
+        if failure == 'moving':
+            s.state['pwm_left'] = 5
+        if failure == 'pending':
+            s.pending[99] = (wire.STOP, 0, '')
+        if failure == 'old-state':
+            s.last_state_at -= 1
+        with pytest.raises((ValueError, MemoryError)):
+            handle.reset()
+        assert (s.odom, s.map, s.trajectory, list(s.trajectory)) == before
+        assert s.estimation.unknown and s._map_query_generation is generation
+        assert all(not e.startswith('commit') for e in events)
+        assert not (await capture_text(fleet.recorder)).strip()
+    run_recorded(fleet, run)
 
 
 def test_reset_prepares_both_then_commits_without_resume(fleet):
