@@ -3,7 +3,7 @@ import asyncio
 import ipaddress
 import time
 
-from rrv2.protocol.contracts import HEADER, MAX_PAYLOAD, decode_frame
+from rrv2.protocol.contracts import HEADER, MAX_PAYLOAD, Frame, decode_frame
 from rrv2.protocol.types import Error
 from .faults import FaultLink, Faults, bounded, MAX_TIME
 
@@ -12,9 +12,12 @@ async def read_frame(reader):
     """Read one bounded public envelope; reject before allocating its body."""
     prefix = await reader.readexactly(HEADER.size)
     magic, version, kind, size, robot, session, _, _ = HEADER.unpack(prefix)
-    if magic != b'RR' or version not in (1, 2) or not 1 <= kind <= (7 if version == 1 else 12) or size > MAX_PAYLOAD or not robot or not session:
+    if magic != b'RR' or version not in (1, 2) or size > MAX_PAYLOAD or not robot or not session:
         raise ValueError('invalid proxy envelope')
-    return decode_frame(prefix + await reader.readexactly(size + (8 if version == 2 else 0)), allow_v2=True)
+    Frame(kind, robot, session, 0, 0, version=version, boot_id=1 if version == 2 else 0).encode()
+    boot = await reader.readexactly(8) if version == 2 else b''
+    Frame(kind, robot, session, 0, 0, version=version, boot_id=int.from_bytes(boot, 'little')).encode()
+    return decode_frame(prefix + boot + await reader.readexactly(size), allow_v2=True)
 
 
 class FaultProxy:
