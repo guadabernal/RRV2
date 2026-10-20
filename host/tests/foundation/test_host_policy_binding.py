@@ -17,6 +17,7 @@ from rrv2.protocol.features import (Action, Disposition, FeatureHooks, ConfigReq
     Event, Metric, RequestMeta, FeatureReplyBuffer)
 from rrv2.protocol.types import (Ok, Error, Code, Identity, LegacyIdentity, Stamp,
                                 Revision, Pose2, Velocity)
+from rrv2.simulation.robot import SimRobot
 
 
 TOKEN = DEMO_TOKEN.encode()
@@ -317,7 +318,8 @@ def test_selected_parser_rejects_identity_and_replay(tmp_path, monkeypatch, bad_
 
 def sample(kind='state', sensor=0):
     stamp = Stamp(ID, f'tof:{sensor}' if kind == 'tof' else kind, 7, 123456, 55, 98765, None, 4, REV)
-    payload = bytes(20) if kind == 'state' else bytes(45) if kind == 'imu' else bytes([sensor, 9, 10])
+    payload = (bytes(20) if kind == 'state' else bytes(45) if kind == 'imu'
+               else bytes([sensor]) + SimRobot(1, Profile(), DEMO_TOKEN)._tof(sensor))
     return Sample(stamp, sensor, kind, payload)
 
 
@@ -730,7 +732,7 @@ def test_invalid_estimator_output_closes_before_later_resume(tmp_path, monkeypat
     asyncio.run(run())
 
 
-def test_tof_without_estimate_and_inert_default_owners(tmp_path):
+def test_tof_without_estimate_and_inert_default_owners(tmp_path, monkeypatch):
     async def run():
         server = FleetServer(DEMO_TOKEN, capture_dir=tmp_path)
         s = Session(1, 10, Writer(), Profile(), 3, 'fake', 'local', 1, 100)
@@ -745,12 +747,23 @@ def test_tof_without_estimate_and_inert_default_owners(tmp_path):
             return Ok(None)
         s.mapping.receive_feature = mapping
         tof = sample('tof', 1)
-        assert await server._receive_feature(s, tof) == Ok(None)
-        assert calls == [(tof, None)]
+        assert await server._receive_feature(s, tof) == Error(Code.STALE)
+        assert not calls
         policy = protocol.create_policy(server.transport._credentials())
         assert policy.dispatch(ConfigRequest(META, 'abort', 1)) == Error(Code.UNSUPPORTED)
         assert policy.encode_request(ConfigRequest(META, 'abort', 1)) == Error(Code.UNSUPPORTED)
         assert policy.encode_event(CommandResult(META, 0)) == Error(Code.UNSUPPORTED)
         assert policy.encode_measurement(wire.STATE, bytes(20), None) == Error(Code.UNSUPPORTED)
-        await server.close()
+        install(monkeypatch, Selected)
+        reader, writer = asyncio.StreamReader(), Writer()
+        task, current = await selected_connection(server, reader, writer)
+        current.mapping.receive_feature = mapping
+        try:
+            assert current.estimation.snapshot_estimate() is None
+            assert await server._receive_feature(current, tof) == Ok(None)
+            assert calls == [(tof, None)]
+        finally:
+            reader.feed_eof()
+            await task
+            await server.close()
     asyncio.run(run())

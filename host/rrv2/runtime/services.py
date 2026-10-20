@@ -261,6 +261,9 @@ class Services:
         for listeners in self._listeners.values():
             listeners.clear()
         self._listeners.clear()
+        self._sensor_loss.clear()
+        self._archived_loss.clear()
+        self._archive_overflow.clear()
         errors = []
         while self._started:
             try:
