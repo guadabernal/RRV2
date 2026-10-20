@@ -245,6 +245,8 @@ def test_factories_reachable_after_listener_reverse_close_before_awaited_recorde
             draining.set()
             await release.wait()
             server.recorder.close()
+            from rrv2.mapping.values import CloseResult
+            return CloseResult(True)
         monkeypatch.setattr(server.recorder, 'aclose', drain)
         assert trace[:3] == ['listener', 'factory-nav', 'start-nav']
         assert len(ports) == 3
@@ -278,17 +280,11 @@ def test_partial_start_failure_cleans_listener_services_and_recorder(tmp_path, m
     asyncio.run(run())
 
 
-def test_recorder_aclose_has_no_suspension_and_propagates_legacy_exception(tmp_path):
+def test_recorder_empty_close_is_settled_and_idempotent(tmp_path):
     recorder = Recorder(tmp_path)
-    coroutine = recorder.aclose()
-    with pytest.raises(StopIteration):
-        coroutine.send(None)
-    assert recorder.file.closed
-    failure = OSError('legacy')
-    recorder.close = lambda: (_ for _ in ()).throw(failure)
-    with pytest.raises(OSError) as caught:
-        asyncio.run(recorder.aclose())
-    assert caught.value is failure
+    result = asyncio.run(recorder.aclose())
+    assert result.settled and not result.unsettled and recorder.file.closed
+    assert asyncio.run(recorder.aclose()) == result
 
 
 def test_successful_dispatch_and_reset_feed_factories_without_raw_credentials(tmp_path, monkeypatch):

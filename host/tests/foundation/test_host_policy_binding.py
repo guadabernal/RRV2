@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 import pytest
+from capture_support import capture_text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import fleet_protocol as wire
@@ -387,7 +388,7 @@ def test_typed_delivery_routes_owners_and_detached_estimate(tmp_path, monkeypatc
         reader.feed_eof()
         await task
         await server.close()
-        captures = '\n'.join(p.read_text() for p in tmp_path.glob('*.jsonl'))
+        captures = (await capture_text(server.recorder))
         assert '"health"' in captures and DEMO_TOKEN not in captures
     asyncio.run(run())
 
@@ -738,7 +739,7 @@ def test_tof_without_estimate_and_inert_default_owners(tmp_path, monkeypatch):
         s = Session(1, 10, Writer(), Profile(), 3, 'fake', 'local', 1, 100)
         assert s.estimation.receive_feature(sample()) == Error(Code.UNSUPPORTED)
         assert s.estimation.snapshot_estimate() is None
-        assert s.mapping.receive_feature(sample(), None) == Error(Code.UNSUPPORTED)
+        assert s.mapping.receive_feature(sample(), None) == Error(Code.NOT_READY)
         assert await server.control.receive_feature(CommandResult(META, 0)) == Error(Code.UNSUPPORTED)
         assert await server.control.dispatch_feature(ConfigRequest(META, 'abort', 1)) == Error(Code.UNSUPPORTED)
         calls = []

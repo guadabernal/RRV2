@@ -21,6 +21,7 @@ from fleet_sim import SimRobot, demo_profiles
 from fleet_explore import CliffDetector, ExploreConfig, Explorer, floor_zones_mm, sector_ranges_mm, zone_range_mm
 from fleet_map import LiveMap, MapConfig, replay
 from fleet_web import WebServer
+from capture_support import capture_text
 
 
 async def until(predicate, timeout=3):
@@ -43,10 +44,16 @@ async def setup_fleet(tmp_path, count=2, profile_override=None):
 
 
 async def cleanup(server, tasks):
-    await server.close()
+    await server.stop()
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
+    try:
+        await until(lambda: all(not session.connected for session in server.sessions.values()))
+        from rrv2.protocol.types import Ok
+        assert type(await server.recorder.flush(timeout=10)) is Ok
+    finally:
+        await server.close()
 
 
 def test_cpp_guard_and_golden_header(tmp_path):
@@ -319,7 +326,7 @@ def test_exploration_and_map_survive_a_quick_reconnect(tmp_path):
             await until(lambda: len(server.sessions) == 1 and server.sessions[key].speed_mode and server.sessions[key].state)
             await server.explore([key], ExploreConfig(seed=5, cliff_detect=False))
             first = server.sessions[key]
-            await until(lambda: first.map.rays > 0 and first.explorer.turns >= 1, 25)
+            await until(lambda: first.map is not None and first.map.rays > 0 and first.explorer.turns >= 1, 25)
             rays, x = first.map.rays, first.odom.pose.x_m
             robot.writer.close()                                   # the Wi-Fi hiccup
             await until(lambda: server.sessions[key] is not first and server.sessions[key].ready)
@@ -360,9 +367,9 @@ def test_simulated_robot_explores_a_box_without_touching_the_walls(tmp_path):
             await until(lambda: not robot.sensors_on)                           # idle again after Stop
         finally:
             await cleanup(server, tasks)
-        records = [json.loads(line) for line in server.recorder.path.read_text().splitlines()]
-        assert any(r["event"] == "explore" for r in records) and any(r["event"] == "explore_end" for r in records)
-        assert sum(1 for r in records if r["event"] == "rx" and r["kind"] == wire.TOF) > 100
+        records = [json.loads(line) for line in (await capture_text(server.recorder)).splitlines()]
+        assert any(r.get("event") == "explore" for r in records) and any(r.get("event") == "explore_end" for r in records)
+        assert sum(1 for r in records if r.get("event") == "rx" and r["kind"] == wire.TOF) > 100
     asyncio.run(scenario())
 
 
@@ -480,12 +487,12 @@ def test_web_page_map_and_controls(tmp_path):
             assert json.loads(body)[0]["calibrated"] is True
             rays_before = server.sessions[key].map.rays
             status, body = await http("POST", "/reset")
-            assert status == 200 and rays_before > 0 and server.sessions[key].map.rays == 0
+            assert status == 200 and rays_before > 0 and server.sessions[key].map is None
             assert server.sessions[key].odom.pose.x_m == 0 and server.sessions[key].odom.previous is None
             await asyncio.sleep(.4)
-            assert server.sessions[key].map.rays == 0                          # sensors idle after Stop: nothing arrives
+            assert server.sessions[key].map is None                           # sensors idle after Stop: nothing arrives
             await server.sensors([key], True)                                  # --sensors style: run them without moving
-            await until(lambda: server.sessions[key].map.rays > 0)
+            await until(lambda: server.sessions[key].map is not None and server.sessions[key].map.rays > 0)
             await server.sensors([key], False)
             await until(lambda: not robot.sensors_on)
             status, _ = await http("GET", "/map/nobody.png")
@@ -493,7 +500,7 @@ def test_web_page_map_and_controls(tmp_path):
         finally:
             await web.close()
             await cleanup(server, tasks)
-        records = [json.loads(line) for line in server.recorder.path.read_text().splitlines()]
+        records = [json.loads(line) for line in (await capture_text(server.recorder)).splitlines()]
         live = replay(records, MapConfig(cell_m=.02, size_m=3.0, sensor_height_m=0, floor_zones=0))
         assert live.rays > 0 and live.frames > 0
     asyncio.run(scenario())
@@ -528,9 +535,9 @@ def test_calibrated_robots_are_configured_and_driven_by_wheel_speed(tmp_path):
             assert all(s.odom.pose.x_m == pytest.approx(.5, abs=.02) for s in server.sessions.values())
         finally:
             await cleanup(server, tasks)
-        records = [json.loads(line) for line in server.recorder.path.read_text().splitlines()]
-        assert any(r["event"] == "tx" and r["op"] == wire.CONFIG for r in records)
-        assert any(r["event"] == "tx" and r["op"] == wire.DRIVE_SPEED and r["unit"] == "cps" and r["left"] > 0 for r in records)
+        records = [json.loads(line) for line in (await capture_text(server.recorder)).splitlines()]
+        assert any(r.get("event") == "tx" and r["op"] == wire.CONFIG for r in records)
+        assert any(r.get("event") == "tx" and r["op"] == wire.DRIVE_SPEED and r["unit"] == "cps" and r["left"] > 0 for r in records)
     asyncio.run(scenario())
 
 
@@ -621,13 +628,17 @@ def test_two_different_robots_reach_forward_and_capture_all_values(tmp_path):
             assert all(s.sequence_gaps == 0 for s in server.sessions.values())
         finally:
             await cleanup(server, tasks)
-        records = [json.loads(line) for line in server.recorder.path.read_text().splitlines()]
-        assert {r["robot_id"] for r in records} == set(keys)
-        assert all("session_id" in r for r in records)
-        tof = next(r["data"] for r in records if r["event"] == "rx" and r["kind"] == wire.TOF)
+        records = [json.loads(line) for line in (await capture_text(server.recorder)).splitlines()]
+        events = [r for r in records if "event" in r]
+        observations = [r["observation"] for r in records if r.get("kind") == "observation"]
+        assert {r["robot_id"] for r in events} == set(keys)
+        assert all("session_id" in r for r in events)
+        assert {f'{value["id"]["robot"]:012x}' for value in observations} == set(keys)
+        assert all(value["id"]["boot"] is None and value["id"]["legacy_source"] for value in observations)
+        tof = next(r["data"] for r in records if r.get("event") == "rx" and r["kind"] == wire.TOF)
         assert len(tof["dist"]) == 64
         assert all(name in tof for name in ("amb", "spads", "ntgt", "sig", "sigma", "status", "refl"))
-        assert "token" not in server.recorder.path.read_text()
+        assert "token" not in (await capture_text(server.recorder))
     asyncio.run(scenario())
 
 

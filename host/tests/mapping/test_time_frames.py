@@ -22,6 +22,8 @@ from peers import until
 import fleet_protocol as wire
 import protocol
 from rrv2.config import runtime as config_runtime
+sys.path.insert(0, str(ROOT/"host/tests"))
+from capture_support import capture_text
 from rrv2.estimation.service import create_estimator
 from rrv2.estimation import service
 from rrv2.mapping.state import MappingState
@@ -226,21 +228,21 @@ def test_map_correction_does_not_feed_back_into_local_odom_or_sensor_transform()
     est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg)
     for n in (1,2):
         raw=sample(cfg,number=n,us=n*100000,counts=(n-1)*100)
-        assert mapping.receive_feature(raw,est.observe(raw).value)==Ok(None)
+        assert mapping.receive_feature_offline(raw,est.observe(raw).value)==Ok(None)
     old=est.snapshot();mapping.map.corr=(3.,4.,.2)
     third=sample(cfg,number=3,us=300000,counts=200)
     value=est.observe(third).value
-    assert mapping.receive_feature(third,value)==Ok(None)
+    assert mapping.receive_feature_offline(third,value)==Ok(None)
     assert value.pose.x_m==pytest.approx(2*old.pose.x_m)
     frames=mapping.frame_snapshot()
     assert frames.world_from_map is None and frames.map_from_odom==Pose2(3.,4.,.2)
     assert frames.odom_from_base is value.pose and frames.base_from_sensors[0][0]=='sensor/000000000001/A'
     assert mapping.map.pose[0]>3 and value.pose.x_m<.1
     frame=sample(cfg,kind='tof',us=250000)
-    assert mapping.receive_feature(frame,value)==Ok(None)
+    assert mapping.receive_feature_offline(frame,value)==Ok(None)
     count=mapping.map.frames
-    assert count==1 and mapping.receive_feature(frame,value)==Ok(None) and mapping.map.frames==count
-    assert mapping.receive_feature(sample(cfg,kind='tof',number=2,us=400000),value)==Error(Code.NOT_READY)
+    assert count==1 and mapping.receive_feature_offline(frame,value)==Ok(None) and mapping.map.frames==count
+    assert mapping.receive_feature_offline(sample(cfg,kind='tof',number=2,us=400000),value)==Error(Code.NOT_READY)
 
 
 @pytest.mark.parametrize('case',['sink-error','sink-raise','sink-invalid'])
@@ -266,8 +268,13 @@ def test_real_runtime_measurement_and_captured_jsonl_provenance(tmp_path,monkeyp
                 r.feed_data(V.frame(2,seq,encode_measurement(2,payload,SampleStamp(number,us,cfg.revision)),uptime=0xffffffff).encode())
                 await until(lambda: session.estimation.snapshot_estimate() is not None and session.estimation.snapshot_estimate().stamp.acquisition_id==number)
             assert session.estimation.snapshot_estimate().status=='gap'
-            rows=[row['record'] for row in map(json.loads,server.recorder.path.read_text().splitlines()) if row['event']=='record']
-            assert len(rows)==6 and {row['event'] for row in rows}=={'estimate','mapping'}
+            rows=[row['record'] for row in map(json.loads,(await capture_text(server.recorder)).splitlines()) if row.get('event')=='record']
+            assert len(rows)==3 and {row['event'] for row in rows}=={'estimate'}
+            from rrv2.storage.store import HistoryReader
+            with HistoryReader(server.recorder.path) as history:
+                mapped = [value['observation'] for _, value in history.events() if value['kind']=='observation']
+            assert len(mapped)==3 and mapped[-1]['gap']
+            assert all(value['reset'] is None and value['acquired_us'] is not None for value in mapped)
             for row in rows:
                 assert row['identity']==dict(kind='connected',robot_id=1,boot_id=99,session_id=10)
                 assert row['stamp']['serialized_ms']==0xffffffff and row['stamp']['received_ns']>0
@@ -275,7 +282,7 @@ def test_real_runtime_measurement_and_captured_jsonl_provenance(tmp_path,monkeyp
                 assert row['revision']['active_hash']==cfg.revision.active_hash.hex()
                 detail=json.loads(bytes.fromhex(row['payload_hex']))
                 assert detail['source_namespace'] and detail['frames']['odom'].endswith(str(row['reset_epoch']))
-            assert json.loads(bytes.fromhex(rows[-2]['payload_hex']))['acquisition_loss']==[3,4]
+            assert json.loads(bytes.fromhex(rows[-1]['payload_hex']))['acquisition_loss']==[3,4]
             # Existing legacy odometry was never used as negotiated continuity evidence.
             assert session.odom.previous is None
         finally:r.feed_eof();await t;await server.close()
@@ -286,13 +293,13 @@ def test_gap_disables_projection_until_a_distinct_origin_even_after_reanchor():
     cfg=snapshot();est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg)
     for n,us,count in ((1,1000000,0),(2,6000000,100),(3,6100000,110),(4,6200000,120)):
         raw=sample(cfg,n,us,count);value=est.observe(raw).value
-        assert mapping.receive_feature(raw,value)==Ok(None)
-    assert mapping.receive_feature(sample(cfg,kind='tof',us=6150000),value)==Error(Code.NOT_READY)
+        assert mapping.receive_feature_offline(raw,value)==Ok(None)
+    assert mapping.receive_feature_offline(sample(cfg,kind='tof',us=6150000),value)==Error(Code.NOT_READY)
     assert mapping.map.frames==0
     reboot=sample(cfg,identity=Identity(1,100,10),us=1)
     estimate=est.observe(reboot).value
-    assert mapping.receive_feature(reboot,estimate)==Ok(None)
-    assert mapping.receive_feature(sample(cfg,identity=reboot.stamp.identity,kind='tof',us=1),estimate)==Ok(None)
+    assert mapping.receive_feature_offline(reboot,estimate)==Ok(None)
+    assert mapping.receive_feature_offline(sample(cfg,identity=reboot.stamp.identity,kind='tof',us=1),estimate)==Ok(None)
 
 
 def test_recorded_retention_intervals_and_idempotent_reception_metadata():
@@ -301,13 +308,13 @@ def test_recorded_retention_intervals_and_idempotent_reception_metadata():
     for number in range(1,131):
         incoming=sample(cfg,number,1000000+number*10000,number)
         value=est.observe(incoming).value
-        assert mapping.receive_feature(incoming,value)==Ok(None)
+        assert mapping.receive_feature_offline(incoming,value)==Ok(None)
     loss=json.loads(records[-1].payload)['retention_loss']
     assert loss==[dict(identity=dict(robot_id=1,boot_id=99,session_id=10),stream='state',first=2,last=2)]
     count=len(mapping.trajectory)
     replay=replace(incoming,stamp=replace(incoming.stamp,received_ns=999999999,serialized_ms=999))
     assert est.observe(replay)==Ok(value)
-    assert mapping.receive_feature(replay,value)==Ok(None) and len(mapping.trajectory)==count
+    assert mapping.receive_feature_offline(replay,value)==Ok(None) and len(mapping.trajectory)==count
 
 
 def test_bad_config_reset_preflight_and_barrier_capacity_do_not_call_proof():
@@ -328,7 +335,7 @@ def test_legacy_carry_is_discarded_by_actual_typed_owner_on_first_observation():
     new.carry_from(old)
     assert new.map is old.map
     est=create_estimator(cfg);incoming=sample(cfg)
-    assert new.receive_feature(incoming,est.observe(incoming).value)==Ok(None)
+    assert new.receive_feature_offline(incoming,est.observe(incoming).value)==Ok(None)
     assert new.map is not old.map and new.map.corr==(0.,0.,0.)
     assert new.map.grid[1,1]==0 and tuple(new.trajectory)==((0.,0.),)
 
@@ -371,9 +378,10 @@ def test_real_runtime_local_ready_does_not_claim_world_alignment(tmp_path,monkey
                 r.feed_data(V.frame(kind_id,seq,encode_measurement(kind_id,value.payload,SampleStamp(n,us,cfg.revision))).encode())
             await until(lambda: session.estimation.snapshot_estimate() is not None and session.estimation.snapshot_estimate().stamp.acquisition_id==2)
             assert session.estimation.snapshot_estimate().status=='ready'
-            assert session.mapping.frame_snapshot().world_from_map is None
-            rows=[row['record'] for row in map(json.loads,server.recorder.path.read_text().splitlines()) if row['event']=='record']
-            evidence=json.loads(bytes.fromhex(rows[-2]['payload_hex']))
+            assert session.mapping.frame_snapshot() is None
+            assert session.mapping._runtime_history.values[-1].status == 'ready'
+            rows=[row['record'] for row in map(json.loads,(await capture_text(server.recorder)).splitlines()) if row.get('event')=='record']
+            evidence=json.loads(bytes.fromhex(rows[-1]['payload_hex']))
             assert evidence['status']=='ready' and evidence['world_alignment']=='unknown'
             assert not session.ready  # estimate readiness is not motion authorization
         finally:r.feed_eof();await t;await server.close()
@@ -399,17 +407,17 @@ def test_config_publication_prepares_new_origin_not_old_pose_continuity():
 
 def test_old_mapper_epoch_cannot_erase_current_map_or_history():
     cfg=snapshot();est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg)
-    old=sample(cfg);a=est.observe(old).value;mapping.receive_feature(old,a)
-    new=sample(cfg,identity=Identity(1,100,10));b=est.observe(new).value;mapping.receive_feature(new,b)
+    old=sample(cfg);a=est.observe(old).value;mapping.receive_feature_offline(old,a)
+    new=sample(cfg,identity=Identity(1,100,10));b=est.observe(new).value;mapping.receive_feature_offline(new,b)
     current=mapping.map
-    assert mapping.receive_feature(old,a)==Error(Code.STALE)
+    assert mapping.receive_feature_offline(old,a)==Error(Code.STALE)
     assert mapping.map is current and mapping.frame_snapshot().odom.endswith(str(b.odom_epoch))
 
 
 def populated_mapping():
     cfg=snapshot();est=create_estimator(cfg);mapping=MappingState();mapping.bind_config(cfg)
     incoming=sample(cfg);estimate=est.observe(incoming).value
-    assert mapping.receive_feature(incoming,estimate)==Ok(None)
+    assert mapping.receive_feature_offline(incoming,estimate)==Ok(None)
     return cfg,est,mapping,incoming,estimate
 
 
@@ -433,9 +441,9 @@ def test_mapping_publication_or_reset_retires_all_old_typed_metadata(replacement
     if replacement in ('reset','active'):
         active=mapping.config_snapshot
         # Even re-publication of the prior revision cannot reopen retired epochs.
-        assert mapping.receive_feature(sample(active),replace(estimate,stamp=sample(active).stamp))==Error(Code.STALE)
+        assert mapping.receive_feature_offline(sample(active),replace(estimate,stamp=sample(active).stamp))==Error(Code.STALE)
         fresh=create_estimator(active);new_sample=sample(active)
-        assert mapping.receive_feature(new_sample,fresh.observe(new_sample).value)==Ok(None)
+        assert mapping.receive_feature_offline(new_sample,fresh.observe(new_sample).value)==Ok(None)
         assert mapping.frame_snapshot().odom.endswith(str(fresh.epoch))
 
 
@@ -476,20 +484,21 @@ def test_actual_runtime_publication_clears_frames_before_fresh_observation(tmp_p
             await state(8,1,cfg);old=s.estimation.snapshot_estimate();old_frames=s.mapping.frame_snapshot()
             # Failure in mapping preparation leaves estimator publication untouched.
             import rrv2.mapping.state as module
-            real=module.LiveMap
+            real=module.geometry_from_snapshot
             def fail(*a,**kw):raise MemoryError('synthetic allocation')
-            monkeypatch.setattr(module,'LiveMap',fail)
+            monkeypatch.setattr(module,'geometry_from_snapshot',fail)
             assert server._control_handle(s).activate_config(new,V.identity)==Error(Code.FAILED)
             assert s.config_snapshot is cfg and s.estimation.snapshot_estimate() is old
             assert s.mapping.frame_snapshot() is old_frames
-            monkeypatch.setattr(module,'LiveMap',real)
+            monkeypatch.setattr(module,'geometry_from_snapshot',real)
             assert server._control_handle(s).activate_config(new,V.identity)==Ok(None)
             assert s.estimation.snapshot_estimate() is None
             assert_no_typed_mapping(s.mapping)
             await state(9,2,new)
             current=s.estimation.snapshot_estimate()
             assert current.pose==Pose2(0.,0.,0.) and current.odom_epoch>old.odom_epoch
-            assert s.mapping.frame_snapshot().odom.endswith(str(current.odom_epoch))
+            assert s.mapping._runtime_generation[2] == current.odom_epoch
+            assert s.mapping.frame_snapshot() is None
             assert not s.ready and s.controller is None
         finally:r.feed_eof();await t;await server.close()
     asyncio.run(run())
@@ -514,9 +523,11 @@ def test_real_runtime_tof_without_history_then_valid_projection_keeps_connection
             await send(sample(cfg,number=1,us=1000000))
             await send(sample(cfg,number=2,us=1200000,counts=100))
             await send(sample(cfg,kind='tof',number=2,us=950000))
-            assert s.mapping.map.frames==0
+            await until(lambda:s.mapping.map is not None)
+            assert s.mapping.map.snapshot()['frames']==0
             await send(sample(cfg,kind='tof',number=3,us=1100000))
-            assert s.mapping.map.frames==1 and s.mapping.frame_snapshot() is not None
+            await until(lambda:s.mapping.map.snapshot()['frames']==1)
+            assert s.mapping.revision().value.submap.world_from_map is None
             assert not s.ready
         finally:r.feed_eof();await t;await server.close()
     asyncio.run(run())
@@ -795,8 +806,9 @@ def test_m1_real_transport_live_imu_three_second_state_gap_and_invalid_followup(
             reader.feed_data(p.frame(wire.TOF,seq,sample(snapshot(),kind='tof').payload,3200).encode());seq+=1
             reader.feed_data(p.frame(wire.STATE,seq,wire.STATE_DATA.pack(110,110,0,0,-50,0,10000,0),3200).encode());seq+=1
             await until(lambda:s.uptime_ms==3200 or writer.closed)
-            assert not writer.closed and s.map.frames==0 and len(s.trajectory)==1
-            rows=[json.loads(line) for line in server.recorder.path.read_text().splitlines()]
+            await until(lambda:s.map is not None)
+            assert not writer.closed and s.map.snapshot()['frames']==0 and len(s.trajectory)==1
+            rows=[json.loads(line) for line in (await capture_text(server.recorder)).splitlines()]
             after=[r for r in rows if r.get('event')=='rx' and r.get('uptime_ms',0)>=3100]
             assert after and all(r['pose'] is None and r['odometry_status']=='unknown-displacement' for r in after)
             before=s.odom.previous
@@ -832,7 +844,7 @@ def test_m1_explore_timeout_cleanup_never_targets_replacement(legacy_runtime,mon
         monkeypatch.setattr('rrv2.control.mission.time',SimpleNamespace(monotonic=lambda:clock[0]))
         real_sleep=asyncio.sleep
         async def tick(delay):clock[0]+=delay
-        monkeypatch.setattr('rrv2.control.mission.asyncio.sleep',tick)
+        monkeypatch.setattr('rrv2.control.mission.asyncio',SimpleNamespace(**{**vars(asyncio), 'sleep':tick}))
         async def send(handle,op,*args,**kwargs):
             commands.append((handle.control,op,args))
             if handle.key==s.key and op==wire.SENSORS and args[0]==0:

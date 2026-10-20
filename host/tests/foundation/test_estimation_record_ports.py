@@ -14,6 +14,8 @@ from rrv2.protocol.features import Record
 from rrv2.estimation.state import EstimationState
 from rrv2.mapping.state import MappingState
 from rrv2.config import runtime as config_runtime
+sys.path.insert(0,str(ROOT/"host/tests"))
+from capture_support import capture_text
 
 
 def record(identity=V.identity):
@@ -57,7 +59,7 @@ def test_optional_fake_owners_write_exact_actual_jsonl_envelope(tmp_path,monkeyp
             count=server.recorder.count
             assert bound[0][1](original)==Ok(None)
             assert server.recorder.count==count+1
-            row=json.loads(server.recorder.path.read_text().splitlines()[-1])
+            row=json.loads((await capture_text(server.recorder)).splitlines()[-1])
             value=row['record']
             assert row['event']=='record' and row['session_id']==10
             assert value['identity']==value['stamp']['identity']
@@ -277,3 +279,51 @@ def test_estimator_lifecycle_fixture_old_and_new_are_exact():
     for marker in (-1,2,True,None,'1'):
         with pytest.raises(AssertionError,match='unknown estimation lifecycle'):
             assert_estimation_lifecycle(SimpleNamespace(ESTIMATION_LIFECYCLE_VERSION=marker),inert,config,V.identity,3,3000)
+
+
+def test_actual_runtime_record_serialization_is_in_writer_and_offline_sink_is_unchanged(tmp_path, monkeypatch):
+    from rrv2.estimation import service
+    from rrv2.mapping import state as map_state
+    config = snapshot(1)
+    monkeypatch.setattr(config_runtime, 'snapshot_for', lambda _: config)
+    def no_parent_grid(*args, **kwargs):
+        raise AssertionError('grid allocation entered transport session')
+    monkeypatch.setattr(map_state, 'LiveMap', no_parent_grid)
+    async def run():
+        server = FleetServer(DEMO_TOKEN, capture_dir=tmp_path,
+                             protocol_options=PolicyOptions('prefer_v2', 3))
+        r, w, task = await connect(server)
+        try:
+            session = await finish_upgrade(server, r, w, features=3)
+            frame = observation(2, 8, 1, 1000, config.revision)
+            original_json = service.json
+            def forbidden(*args, **kwargs):
+                raise AssertionError('JSON serialization entered transport estimator')
+            monkeypatch.setattr(service, 'json', SimpleNamespace(dumps=forbidden))
+            r.feed_data(frame.encode())
+            await until(lambda: session.estimation.snapshot_estimate() is not None)
+            assert session.estimation._estimator.record_result == Ok(None)
+            rows = [json.loads(row) for row in (await capture_text(server.recorder)).splitlines()]
+            records = [row['record'] for row in rows if row.get('event') == 'record']
+            assert len(records) == 1
+            persisted = records[0]
+            assert persisted['stamp']['acquired_us'] == 1000
+            assert persisted['stamp']['identity']['boot_id'] == V.identity.boot_id
+            payload = json.loads(bytes.fromhex(persisted['payload_hex']))
+            assert payload['status'] == 'uncertain' and payload['pose'] == {'x_m':0., 'y_m':0., 'yaw_rad':0.}
+            monkeypatch.setattr(service, 'json', original_json)
+            peer = service.create_estimator(config)
+            received = []
+            peer.bind_record_sink(lambda value: received.append(value) or Ok(None))
+            sample = feature_wire.decode_event(frame, V.identity, received_ns=123)
+            assert type(peer.observe(sample)) is Ok
+            assert len(received) == 1 and type(received[0]) is Record
+            assert received[0].stamp is sample.stamp
+            peer_payload = json.loads(received[0].payload)
+            assert peer_payload['pose'] == payload['pose'] and peer_payload['status'] == payload['status']
+            assert received[0].reset_epoch == peer.epoch and received[0].revision == config.revision
+        finally:
+            r.feed_eof()
+            await task
+            await server.close()
+    asyncio.run(run())

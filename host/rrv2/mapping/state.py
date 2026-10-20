@@ -2,8 +2,8 @@
 
 Composition supplies pose reads and encoder-anchor presence explicitly. No map
 operation receives the legacy Session facade or writes estimator/control state.
-Integration remains owner-loop synchronous. The optional detached work boundary
-lets composition schedule it later; it creates no worker or background task.
+Bound sessions admit work to a spawned map owner. Explicit offline methods retain
+the synchronous algorithm for offline tools and deterministic checks.
 """
 from collections import deque
 from dataclasses import asdict, dataclass, field
@@ -18,6 +18,7 @@ from rrv2.protocol.types import Code, Error, Ok, freeze_json
 
 from .live_map import LiveMap, MapConfig
 from .geometry import geometry_from_snapshot
+from .runtime import RuntimeMapping
 
 
 WORK_BYTES = 65536
@@ -39,7 +40,7 @@ class MappingWork:
 
 
 @dataclass
-class MappingState:
+class MappingState(RuntimeMapping):
     map: LiveMap | None = None
     trajectory: deque = field(default_factory=lambda: deque(maxlen=300))
     last_tof_at: float = 0
@@ -55,7 +56,7 @@ class MappingState:
     def frame_snapshot(self):
         return getattr(self, '_frames', None)
 
-    def receive_feature(self, sample, estimate):
+    def receive_feature_offline(self, sample, estimate):
         from dataclasses import asdict
         import fleet_protocol as wire
         from rrv2.protocol.features import Sample, Estimate
@@ -146,6 +147,16 @@ class MappingState:
             self._observations = observations
             self._alignment_lost = False
             self._retired_epoch = floor
+            if hasattr(self, '_slots'):
+                from .time_frames import PoseHistory
+                self._fence += 1
+                if self._runtime_generation is not None:
+                    self._runtime_epoch_floor = max(self._runtime_epoch_floor, self._runtime_generation[2])
+                self._runtime_generation = None
+                self._runtime_latest.clear()
+                self._runtime_history = PoseHistory()
+                self._legacy_poses.clear()
+                self._revision = None
         return commit
 
     def prepare_config(self, snapshot):
@@ -158,7 +169,7 @@ class MappingState:
         trajectory = self.trajectory
         changed = configured and snapshot is not self.config_snapshot
         clear_typed = self._prepare_typed_clear() if changed else None
-        if changed:
+        if changed and not hasattr(self, '_slots'):
             replacement = (LiveMap(MapConfig(), geometry=geometry)
                            if snapshot is not None and snapshot.readiness == 'active' else None)
             trajectory = deque(maxlen=300)
@@ -169,6 +180,10 @@ class MappingState:
             self.trajectory = trajectory
             if clear_typed is not None:
                 clear_typed()
+            if hasattr(self, '_slots'):
+                from .submaps import geometry_value
+                self._geometry = geometry_value(geometry)
+                self.map = None
         return commit
 
     def bind_config(self, snapshot):
@@ -179,7 +194,7 @@ class MappingState:
         return getattr(self, '_config_snapshot', None)
 
     def initialize(self, calibrated):
-        if not getattr(self, '_configured_mode', False) and calibrated:
+        if not hasattr(self, '_slots') and not getattr(self, '_configured_mode', False) and calibrated:
             self.map = LiveMap(MapConfig())  # compatibility only: labelled legacy-unverified
 
     def _enabled(self, calibrated):
@@ -188,6 +203,8 @@ class MappingState:
         return calibrated
 
     def carry_from(self, previous: "MappingState"):
+        if hasattr(self, '_slots'):
+            return
         # Carry only an identically configured map, never legacy geometry under a new hash.
         current, old = self.config_snapshot, previous.config_snapshot
         configured = getattr(self, '_configured_mode', False)
@@ -200,6 +217,9 @@ class MappingState:
             self.map, self.trajectory = previous.map, previous.trajectory
 
     def reset(self, calibrated):
+        if hasattr(self, '_slots'):
+            self.prepare_reset(calibrated)()
+            return
         if getattr(self, '_configured_mode', False):
             replacement = (LiveMap(MapConfig(), geometry=geometry_from_snapshot(self.config_snapshot))
                            if self._enabled(calibrated) else None)
@@ -213,6 +233,15 @@ class MappingState:
         clear_typed()
 
     def prepare_reset(self, calibrated):
+        if hasattr(self, '_slots'):
+            clear_typed = self._prepare_typed_clear()
+            def commit_runtime():
+                clear_typed()
+                self.map = None
+                self.trajectory.clear()
+                self.tofs, self.tof_at, self.tof = {}, {}, None
+                self.last_tof_at = 0
+            return commit_runtime
         if getattr(self, '_configured_mode', False):
             replacement = (LiveMap(MapConfig(), geometry=geometry_from_snapshot(self.config_snapshot))
                            if self._enabled(calibrated) else None)

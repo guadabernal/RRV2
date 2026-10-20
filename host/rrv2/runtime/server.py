@@ -42,6 +42,8 @@ from rrv2.transport.diagnostics import HostEpoch
 from rrv2.runtime.map_queries import bind_queries
 from rrv2.mapping.query import MapInput
 from rrv2.mapping.state import MappingWork
+from rrv2.workers import MapperSlots
+from rrv2.mapping.values import StructuredRecord, CloseResult
 from rrv2.protocol.types import LegacyIdentity, Identity
 from rrv2.protocol.negotiation import PolicyOptions
 from rrv2.protocol.session import create_policy
@@ -126,7 +128,8 @@ class _ConsumerDelivery:
 
 class FleetServer:
     def __init__(self, token: str, profiles: dict[str, Profile] | None = None,
-                 capture_dir: Path = ROOT / "data", max_robots: int = 4, *, protocol_options=None):
+                 capture_dir: Path = ROOT / "data", max_robots: int = 4, *, protocol_options=None,
+                 capture_quota_bytes=1024**3):
         if not re.fullmatch(r"[0-9a-fA-F]{32}", token):
             raise ValueError("RRV2_FLEET_TOKEN must be exactly 32 hex characters")
         if type(max_robots) is not int or not 1 <= max_robots <= 16:
@@ -139,7 +142,8 @@ class FleetServer:
         self.consumer_dropped = 0
         self.profiles = profiles or {}
         self.registry = RobotRegistry[Session](max_robots)
-        self.recorder = Recorder(capture_dir)
+        self.recorder = Recorder(capture_dir, quota_bytes=capture_quota_bytes)
+        self._mapper_slots = MapperSlots(max_robots)
         self.events = deque(maxlen=40)
         self._services = Services(self.events.append)
         self._map_queries = None
@@ -265,10 +269,15 @@ class FleetServer:
         return s.config_snapshot if s else None
 
     async def _closed(self):
+        self._mapper_slots.retire()
         try:
             await self._services.close()
         finally:
-            await self.recorder.aclose()
+            maps = await self._mapper_slots.close()
+            storage = await self.recorder.aclose()
+            self.close_result = CloseResult(maps.settled and storage.settled,
+                maps.unsettled + storage.unsettled, storage.durable_watermark,
+                maps.discarded + storage.discarded)
 
     def activate_config(self, key, session_id):
         return self.control.activate_config(key, session_id)
@@ -373,7 +382,8 @@ class FleetServer:
         key = wire.robot_key(first.robot_id)
         session = Session(first.robot_id, first.session_id, writer,
                           self.profiles.get(key, Profile(name=f"Robot {key[-6:]}")), capabilities,
-                          firmware, writer.get_extra_info("peername")[0], first.seq, first.uptime_ms)
+                          firmware, writer.get_extra_info("peername")[0], first.seq, first.uptime_ms,
+                          mapping_runtime=(self._mapper_slots, self.recorder))
         for owner in (session.estimation, session.mapping):
             bind = getattr(owner, 'bind_record_sink', None)
             if callable(bind):
@@ -387,33 +397,24 @@ class FleetServer:
             if (not session.connected or self.sessions.get(session.key) is not session
                     or getattr(session.writer, 'is_closing', lambda: False)()):
                 return Error(Code.STALE)
-            if type(record) is not Record:
+            original = record.record if type(record) is StructuredRecord else record
+            if type(original) is not Record:
                 return Error(Code.INVALID)
             try:
-                record.__post_init__()
+                original.__post_init__()
             except (ValueError, TypeError, AttributeError):
                 return Error(Code.INVALID)
             identity = self.transport.negotiated_identity(session)
             if identity is None:
                 identity = LegacyIdentity(session.robot_id, session.session_id)
-            if record.identity != identity:
+            if original.identity != identity:
                 return Error(Code.STALE)
-            def identity_value(value):
-                return dict(kind='connected' if type(value) is Identity else 'legacy', **asdict(value))
-            def revision_value(value):
-                return None if value is None else dict(config_epoch=value.config_epoch,
-                    calibration_revision=value.calibration_revision, active_hash=value.active_hash.hex())
-            stamp = asdict(record.stamp)
-            stamp['identity'] = identity_value(record.stamp.identity)
-            stamp['revision'] = revision_value(record.stamp.revision)
-            envelope = dict(identity=identity_value(record.identity), stamp=stamp,
-                event=record.event, payload_hex=record.payload.hex(),
-                revision=revision_value(record.revision), reset_epoch=record.reset_epoch)
             try:
-                self.recorder.write(session.key, 'record', session_id=session.session_id, record=envelope)
+                result = self.recorder.write(session.key, 'record', session_id=session.session_id, record=record)
             except Exception:
                 return Error(Code.FAILED)
-            return Ok(None)
+            return Ok(None) if type(result) is Ok else result
+        write.structured_record = True
         return write
 
     def _prepare_session(self, s, old, first):
@@ -644,7 +645,8 @@ class FleetServer:
                 return Error(Code.STALE)
             def receipt(result):
                 # Missing estimation/history is a domain outcome, not peer death.
-                return Ok(None) if type(result) is Error and result.code == Code.NOT_READY else result
+                return Ok(None) if type(result) is Error and result.code in (Code.NOT_READY, Code.BUSY, Code.FULL, Code.CLOSED) else result
+            s.mapping.bind_runtime(identity, generation, current)
             control_admitted = False
             if event.kind == 'state':
                 try:
@@ -709,8 +711,10 @@ class FleetServer:
             self.events.append(f"Connection rejected: {str(exc) or type(exc).__name__}")
 
     async def _disconnect(self, s):
+        s.mapping.retire_runtime()
         generation = self.transport.connection_generation(s)
         await self.control.disconnect(self._control_handle(s))
+        s._mapping_close = await s.mapping.close_runtime()
         if (isinstance(generation, Ok) and self.sessions.get(s.key) is s
                 and self.transport.connection_generation(s) == generation
                 and getattr(s, '_offline_generation', None) != generation.value):
@@ -742,6 +746,7 @@ class FleetServer:
         if not s.ready and not getattr(s, '_protocol_welcomed', False):
             raise wire.WireError("state before welcome ACK")
         self._legacy_receipt(s, packet, now)
+        mapping_bound = self._bind_mapping(s)
         data = to_chassis(s.profile, wire.unpack_state(packet.payload))   # chassis order from here on
         self.control.observe_encoders(self._control_handle(s), data, now)
         observe = getattr(s.estimation, 'observe_legacy_state', None)
@@ -759,13 +764,11 @@ class FleetServer:
                 raise wire.WireError('invalid legacy observation result')
         unknown = self._legacy_motion_unknown(s)
         if not unknown:
-            s.mapping.observe_pose(packet.uptime_ms, s.profile.calibrated,
-                                   s.capabilities & wire.ENCODERS, PoseReader(s.odom.pose))
+            if type(mapping_bound) is Ok and s.profile.calibrated and s.capabilities & wire.ENCODERS:
+                s.mapping.observe_legacy_pose(packet.uptime_ms, PoseReader(s.odom.pose), s._consumer_receipt[2])
         s.state = data
         s.uptime_ms = packet.uptime_ms  # command freshness is anchored to actual state samples
         s.estimation.record_arrival(now)
-        if not unknown:
-            s.mapping.record_position(s.odom.pose.x_m, s.odom.pose.y_m)
         await self.control.state_received(self._control_handle(s), data)
         return data
 
@@ -775,17 +778,29 @@ class FleetServer:
         self._legacy_receipt(s, packet, now)
         data = wire.unpack_tof(packet.payload)
         anchored = s.odom.previous is not None and not self._legacy_motion_unknown(s)
-        admit, apply = getattr(s.mapping, 'admit_frame', None), getattr(s.mapping, 'apply_frame', None)
-        if getattr(self.transport, 'submit_consumer', None) is not None and callable(admit) and callable(apply):
-            result = self._legacy_sync(admit, data, packet.uptime_ms, now, bool(anchored))
-            if type(result) is Ok and type(result.value) is MappingWork:
-                self._submit_consumer(s, topic='tof', received_ns=int(now*1e9),
-                                      value=('mapping', result.value.payload))
-            elif not (type(result) is Ok and result.value is None):
-                self._consumer_loss()  # domain unavailable/rejected, never malformed-peer death
+        bound = self._bind_mapping(s)
+        if type(bound) is Ok:
+            result = s.mapping.admit_legacy_frame(data, packet.uptime_ms, s._consumer_receipt[2], bool(anchored))
         else:
-            s.mapping.receive_frame(data, packet.uptime_ms, now, anchored)
+            s.mapping._latest(data, s._consumer_receipt[2])
+            result = bound
+        if type(result) is Error:
+            self._consumer_loss()
         return data
+
+    def _bind_mapping(self, s):
+        generation = self.transport.connection_generation(s)
+        if type(generation) is not Ok:
+            return Error(Code.STALE)
+        identity = self.transport.negotiated_identity(s) or LegacyIdentity(s.robot_id, s.session_id)
+        return s.mapping.bind_runtime(identity, generation.value, lambda:
+            not self.closing and s.connected and self.sessions.get(s.key) is s
+            and self.transport.current(s, identity)
+            and self.transport.connection_generation(s) == generation)
+
+    def receive_history(self, s, observation, delivery):
+        bound = self._bind_mapping(s)
+        return s.mapping.receive_replay(observation, delivery) if type(bound) is Ok else bound
 
     async def _receive_imu(self, s: Session, packet: wire.Packet, now: float):
         if not s.ready or not s.capabilities & wire.IMU_SENSOR:
@@ -1047,10 +1062,15 @@ class FleetServer:
                                last_command=s.last_command, speed_mode=s.speed_mode, state_hz=rate, packets=s.packets,
                                sequence_gaps=s.sequence_gaps))
         return dict(address=self.address, capture=str(self.recorder.path),
-                    records=self.recorder.count, robots=robots, events=list(self.events))
+                    records=self.recorder.count, durable_records=self.recorder.durable_count,
+                    recording_loss=self.recorder.dropped, robots=robots, events=list(self.events))
 
     async def close(self):
+        self._mapper_slots.retire()
+        for session in self.sessions.values():
+            session.mapping.retire_runtime()
         await self.transport.close()
+        return getattr(self, 'close_result', None)
 
 
 # Preserve the legacy public attributes as writable aliases to their single owner.
