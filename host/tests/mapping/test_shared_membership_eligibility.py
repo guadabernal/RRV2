@@ -1,4 +1,5 @@
 from dataclasses import replace
+import hashlib
 from pathlib import Path
 import sqlite3
 
@@ -7,7 +8,7 @@ import pytest
 from rrv2.mapping.fusion import Eligibility
 from rrv2.storage.codec import encode
 from rrv2.storage.shared import read_membership
-from rrv2.storage.store import DurableStore, HistoryReader
+from rrv2.storage.store import DurableStore, HEADER, HistoryReader, MAGIC, chunk
 
 from test_shared_maps import build, capture, event, observation, workspace
 
@@ -27,6 +28,18 @@ def damage_page(selected, revision, index, fault):
             db.execute("UPDATE chunks SET bytes=bytes+1 WHERE hash=?", (digest,))
         elif fault == "missing_bytes":
             (Path(selected.directory) / path).unlink()
+        elif fault in ("zlib", "container", "missing_members"):
+            if fault == "zlib":
+                body = b"invalid-zlib"
+                raw = HEADER.pack(MAGIC, 1, 1, len(body), hashlib.sha256(b"x").digest()) + body
+            else:
+                raw = chunk(encode(None if fault == "container" else {}))
+            digest = hashlib.sha256(raw).digest()
+            path = f"{fault}.chunk"
+            (Path(selected.directory) / path).write_bytes(raw)
+            db.execute("INSERT OR IGNORE INTO chunks VALUES (?,?,?)", (digest, path, len(raw)))
+            db.execute("UPDATE shared_membership SET chunk=? WHERE digest=?",
+                       (digest, revision.membership_pages[index]))
         else:
             (Path(selected.directory) / path).write_bytes(b"corrupt")
 
@@ -40,7 +53,8 @@ def finish(check):
 
 
 @pytest.mark.parametrize("fault", [
-    "missing_metadata", "missing_chunk_metadata", "corrupt_metadata", "missing_bytes", "corrupt_bytes"])
+    "missing_metadata", "missing_chunk_metadata", "corrupt_metadata", "missing_bytes", "corrupt_bytes",
+    "zlib", "container", "missing_members"])
 @pytest.mark.parametrize("damaged,conflicted", [(0, 2), (1, 2), (2, 0)])
 @pytest.mark.parametrize("conflict", [False, True])
 def test_unavailable_page_preserves_later_negative_evidence(
@@ -76,7 +90,8 @@ def test_unavailable_page_preserves_later_negative_evidence(
 
 
 @pytest.mark.parametrize("conflict", [False, True])
-def test_failed_pages_consume_turn_budget_and_close_reader(tmp_path, monkeypatch, conflict):
+@pytest.mark.parametrize("fault", ["missing_metadata", "zlib"])
+def test_failed_pages_consume_turn_budget_and_close_reader(tmp_path, monkeypatch, conflict, fault):
     from rrv2.storage import shared
     values = [observation(i, x=.15) for i in range(1, 1154)]
     source = capture(tmp_path / "source", values)
@@ -94,7 +109,7 @@ def test_failed_pages_consume_turn_budget_and_close_reader(tmp_path, monkeypatch
         finally:
             store.close()
     for index in range(9):
-        damage_page(selected, revision, index, "missing_metadata")
+        damage_page(selected, revision, index, fault)
     attempts, readers = [], []
     page = shared.membership_page
 
