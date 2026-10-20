@@ -165,8 +165,10 @@ class FleetServer:
         self.control.bind_features(self._feature_sender)
 
     async def start(self, bind: str = "0.0.0.0", port: int = 7447):
-        await self.transport.start(bind, port, self._accept)
         try:
+            if type(await self.recorder.astart()) is not Ok:
+                raise RuntimeError("capture writer did not open")
+            await self.transport.start(bind, port, self._accept)
             if self._map_queries is None:
                 self._map_queries = bind_queries(self._map_query_input, self._map_query_inventory, lambda: self.closing or self._services._closed)
             legacy = self.client_api

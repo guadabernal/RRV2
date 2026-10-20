@@ -78,7 +78,12 @@ class RuntimeMapping:
             return Error(Code.CLOSED)
         if not self._current():
             return Error(Code.STALE)
-        durable = self._recorder.submit_observation(observation, delivery, geometry=self._geometry)
+        fence = self._fence
+        def committed(receipt):
+            if receipt["status"] != "ok" and not self._retired and fence == self._fence:
+                self._loss("storage_durable", observation.id.sequence)
+        durable = self._recorder.submit_observation(observation, delivery, committed,
+                                                   geometry=self._geometry)
         if type(durable) is Error:
             self._loss("storage_admission", observation.id.sequence)
         if self._worker is not None and self._worker.process.exitcode is not None:
@@ -227,6 +232,8 @@ class RuntimeMapping:
             return Error(Code.STALE)
         fence = self._fence
         def committed(receipt):
+            if receipt["status"] != "ok" and not self._retired and fence == self._fence:
+                self._loss("storage_durable", observation.id.sequence)
             if (receipt["status"] == "ok" and receipt["inserted"] and not self._retired
                     and fence == self._fence and self._current()):
                 if self._worker is None:
@@ -237,6 +244,8 @@ class RuntimeMapping:
                     if type(result) is Error:
                         self._loss("history_rebuild_admission", observation.id.sequence)
         result = self._recorder.submit_observation(observation, delivery, committed, geometry=self._geometry)
+        if type(result) is Error:
+            self._loss("storage_admission", observation.id.sequence)
         return Ok(None) if type(result) is Ok else result
 
     def _mapping_result(self, raw):
@@ -259,11 +268,15 @@ class RuntimeMapping:
         if self._checkpoint_complete and value.get("source_ticket") is not None:
             fence, sealed = self._fence, value["sealed_ordinal"]
             def durable(receipt):
+                if receipt["status"] != "ok" and not self._retired and fence == self._fence:
+                    self._loss("checkpoint_durable", value["source_ticket"])
                 if (receipt["status"] == "ok" and not self._retired and fence == self._fence
                         and self._worker is not None):
                     self._worker.submit(encode(dict(kind="ack", fence=fence, ordinal=sealed)))
-            self._recorder.submit_checkpoint(self._binding[0].robot_id, self._checkpoint, durable,
-                                             source_ticket=value["source_ticket"])
+            result = self._recorder.submit_checkpoint(self._binding[0].robot_id, self._checkpoint, durable,
+                                                      source_ticket=value["source_ticket"])
+            if type(result) is Error:
+                self._loss("checkpoint_admission", value["source_ticket"])
 
     def revision(self, *, historical=False):
         value = self._history_revision if historical else self._revision

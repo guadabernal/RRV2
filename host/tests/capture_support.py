@@ -1,14 +1,25 @@
 """Read captures only after the writer has issued durable receipts."""
 import uuid
+import json
 from rrv2.protocol.types import Ok
-from rrv2.storage.store import HistoryReader
+from rrv2.storage.store import HistoryReader, _json_value
+from rrv2.storage.codec import decode
+from rrv2.mapping.values import STATE_BYTES
 
 
 def exported_text(recorder):
     destination = recorder.path / ('export-' + uuid.uuid4().hex + '.jsonl')
     with HistoryReader(recorder.path) as reader:
         reader.export_jsonl(destination)
-    return destination.read_text()
+    rows = []
+    for line in destination.read_text().splitlines():
+        row = json.loads(line)
+        if 'value_hex' not in row:
+            continue
+        value = decode(bytes.fromhex(row['value_hex']), STATE_BYTES, 32768)
+        value = value['record'] if value['kind'] == 'event' else dict(ordinal=int(row['ordinal']), **value)
+        rows.append(json.dumps(_json_value(value)))
+    return '\n'.join(rows) + '\n'
 
 
 async def capture_text(recorder):

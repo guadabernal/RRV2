@@ -32,6 +32,15 @@ Live `MapRevision` is provisional (`durable=False`, source watermark zero).
 Durable checkpoints and sealed history are available through `HistoryReader`;
 live revision handles do not claim durable completion. Slot exhaustion,
 source-cursor exhaustion and dropped work are explicit degraded outcomes.
+For native boot-scoped per-stream acquisition counters, a jump after an observed
+counter records `source_gap` with source identity and inclusive missing interval.
+The total counts missing observations, saturating at uint64 maximum; the latest
+128 loss details remain in the checkpoint. No gap is inferred before the first
+counter, across boots, or from shared legacy import ordinals. Native acquisition
+counters continue across configuration/reset boundaries. Canonical replay
+recomputes gaps and resolves intervals when missing observations arrive.
+Algorithm version 2 rejects version 1 checkpoints, whose gap state was incomplete,
+and rebuilds from durable observations.
 
 ## Bounds and lifecycle
 
@@ -62,6 +71,12 @@ requiring settlement must await `aclose()`.
 compressed chunks. `count` counts admitted jobs; `durable_count` and `watermark`
 advance only on committed receipts. `write()` returns admission, not durability.
 `await recorder.flush()` waits for receipts and returns a typed error on failure.
+`await recorder.astart()` observes the writer's committed `open` marker before
+admission. `FleetServer.start()` awaits it before opening the transport listener.
+Early `write()` returns `NOT_READY` and records admission loss. Startup waits at
+most 10 s plus 200 ms settlement. Empty `aclose()` starts the writer and submits
+the final status within the same 2 s close deadline. Failed startup never reports
+a complete capture; process settlement alone is not durable completeness.
 No capture directory creation, filesystem write, compression or JSON encoding
 occurs in parent ingress. The runtime estimation sink admits structured binary
 details; the writer produces the original JSON `Record.payload` representation.
@@ -90,10 +105,12 @@ the conflict. Native uint64 identities are stored losslessly as binary keys.
 
 Checkpoints contain complete mapper algorithm state, including reference grid,
 pending scans, correction, poses, masks, cursors and loss state. Writer receipts
-resolve the exact durable source watermark. After mapping admission loss,
-storage admission loss or worker replacement, new runtime checkpoints stop;
-recovery uses the preceding complete checkpoint and durable tail. Checkpoints
-do not contain estimator state. A new server starts a new run; restoring an
+resolve the exact durable source watermark. After mapping or storage admission
+loss, a failed durable observation/checkpoint receipt, rejected checkpoint
+admission or worker replacement, new runtime checkpoints stop.
+Recovery uses the preceding complete checkpoint and durable tail. Checkpoints
+already queued remain subject to the writer's independent incomplete-source
+rejection. Checkpoints do not contain estimator state. A new server starts a new run; restoring an
 existing capture is currently an explicit offline operation.
 Recovery includes later observations dropped only by the live mapper, provided
 the writer committed them. Observations rejected by storage remain unavailable;
@@ -115,8 +132,43 @@ total loss count. Sealed-history pages contain at most 128 entries / 4 MiB of
 grid bytes. `replay(..., canonical=True)` rebuilds a separate revision in source
 order for late observations. Exact occupancy replay is supported in the pinned
 algorithm/NumPy environment; no cross-platform numerical guarantee is claimed.
-`import_jsonl(store, path, source=<stable UUID hex>)` supports repeatable legacy
-imports; omitting the source starts a distinct import.
+
+## Offline interchange
+
+`HistoryReader.export_jsonl(path)` exclusively creates a new file. Version
+`rrv2-capture-1` has a header with `format`, a 32-character `source` scope and
+decimal-string source `watermark`. Each data row contains decimal-string
+`ordinal` and `value_hex`, the hexadecimal bounded local value encoding from
+`rrv2.storage.codec`. The encoding preserves bytes, tuples, uint64 values and
+observation/delivery provenance without JSON numeric conversion. The footer has
+`end`, data-row `count`, `sha256` over the exact header/data lines including
+newlines, original `completeness`, and bounded reader `losses` plus `loss_count`.
+Missing/corrupt chunks are omitted with explicit footer loss.
+
+`import_jsonl(store, path)` retains native and legacy domain observations and
+replays them normally. A checkpoint becomes `source_checkpoint` archival
+evidence with unchanged state bytes, checksum and source watermark, plus source
+scope and ordinal. It is excluded from destination checkpoint lookup. A source
+watermark cannot safely skip destination observations, especially when importing
+into a populated store. Destination replay rebuilds from the imported observations.
+Source status and read loss remain in a `source_status` record. Complete source
+imports never clear prior destination loss or an existing unknown capture.
+
+The importer reads at most 65,537 bytes for a legacy/header row and at most
+`2 * STATE_BYTES + 1025` bytes for a versioned row before decoding. Binary values
+remain limited to 4 MiB, 32,768 nodes and depth 16. It checks every commit receipt.
+Success returns the source scope. `ImportFailure` exposes `source`, `line`,
+`committed`, `inserted` and `status`; accepted prefix rows remain durable.
+Failure first leaves the run `open`, then attempts to persist `incomplete`.
+If that status also fails, the exception includes the failed status operation.
+Missing headers/footers, malformed rows and checksum mismatch cannot complete
+an import. Incomplete/open source status remains incomplete at the destination.
+
+Repeating a versioned file import uses its embedded source scope. The supported
+legacy `rx` and event JSONL format remains accepted; give
+`source=<stable UUID hex>` for idempotent legacy retries. Omitting that argument
+for legacy input creates a distinct source. Legacy ordinals are shared among
+streams and imply no native acquisition gaps.
 
 ## Native replay dependency
 

@@ -143,6 +143,7 @@ def test_recorder_receipts_export_finite_values_and_error_count(tmp_path, monkey
     async def run():
         rec = Recorder(tmp_path / "new")
         try:
+            assert type(await rec.astart()) is Ok
             assert type(rec.write("000000000001", "rx", session_id=7, pose={"x_m": 0.0}, values=[1, 2])) is Ok
             row = json.loads(await capture_text(rec))
             assert row == dict(host_time=123.5, robot_id="000000000001", event="rx",

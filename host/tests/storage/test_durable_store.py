@@ -155,6 +155,7 @@ def test_late_canonical_replay_is_new_and_checkpoint_tail_matches(tmp_path):
 def test_writer_disk_failure_isolated_and_close_settled(tmp_path):
     async def run():
         recorder = Recorder(tmp_path, fault='disk_full')
+        assert type(await recorder.astart()) is Ok
         assert type(recorder.write('one', 'event', data='owned')) is Ok
         assert type(await recorder.flush()) is Error
         assert recorder.durable_count == 0 and recorder.dropped == 1
@@ -219,6 +220,7 @@ def test_jsonl_import_same_source_is_idempotent(tmp_path):
 def test_cancelled_close_still_settles_child_and_revokes_admission(tmp_path):
     async def run():
         recorder = Recorder(tmp_path, fault='slow')
+        assert type(await recorder.astart()) is Ok
         assert type(recorder.write('one', 'event', data='owned')) is Ok
         closing = asyncio.create_task(recorder.aclose())
         await asyncio.sleep(0)
@@ -237,6 +239,7 @@ def test_cancelled_close_still_settles_child_and_revokes_admission(tmp_path):
 def test_durable_completeness_requires_final_loss_status(tmp_path):
     async def run():
         recorder = Recorder(tmp_path)
+        assert type(await recorder.astart()) is Ok
         assert type(recorder.write('one', 'event', payload=b'original')) is Ok
         assert type(await recorder.flush()) is Ok
         with HistoryReader(recorder.path) as reader:
@@ -247,6 +250,7 @@ def test_durable_completeness_requires_final_loss_status(tmp_path):
             assert reader.completeness == dict(state='incomplete', admission_loss=1, writer_loss=0)
             assert len(list(reader.events())) == 1
         complete = Recorder(tmp_path)
+        assert type(await complete.astart()) is Ok
         complete.write('one', 'event')
         assert type(await complete.flush()) is Ok
         assert (await complete.aclose()).settled

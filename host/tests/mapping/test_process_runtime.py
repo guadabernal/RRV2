@@ -2,6 +2,9 @@ import asyncio
 from dataclasses import replace
 from pathlib import Path
 import sys
+import time
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_fleet import until
@@ -61,6 +64,74 @@ def test_actual_two_robot_cpu_and_slow_disk_isolation_and_settlement(tmp_path):
     asyncio.run(run())
 
 
+def test_service_durable_start_empty_close_and_failed_start(tmp_path):
+    from rrv2.storage.store import HistoryReader
+    async def run():
+        server = FleetServer(DEMO_TOKEN, {}, tmp_path)
+        await server.start('127.0.0.1', 0)
+        with HistoryReader(server.recorder.path) as reader:
+            assert reader.completeness['state'] == 'open'
+            assert list(reader.events()) == []
+        await server.close()
+        assert server.close_result.settled
+        with HistoryReader(server.recorder.path) as reader:
+            assert reader.completeness['state'] == 'complete'
+        invalid = tmp_path / 'occupied'
+        invalid.write_bytes(b'file')
+        failed = FleetServer(DEMO_TOKEN, {}, invalid)
+        before = time.monotonic()
+        with pytest.raises(RuntimeError, match='capture writer did not open'):
+            await failed.start('127.0.0.1', 0)
+        assert time.monotonic() - before < 3
+        assert failed.recorder.count == 0
+        assert failed.recorder.worker.process.exitcode is not None
+        assert failed.close_result.settled
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('fault', ['writer', 'checkpoint_receipt', 'checkpoint_admission'])
+def test_storage_failure_suppresses_later_runtime_checkpoints(tmp_path, fault):
+    from rrv2.mapping.state import MappingState
+    from rrv2.protocol.types import LegacyIdentity, Error, Code
+    from rrv2.storage.recorder import Recorder
+    from rrv2.storage.store import HistoryReader
+    from rrv2.workers import MapperSlots
+    async def run():
+        recorder = Recorder(tmp_path, fault='disk_full' if fault == 'writer' else None)
+        assert type(await recorder.astart()) is Ok
+        slots = MapperSlots(1)
+        mapping = MappingState()
+        mapping.configure_runtime(slots, recorder)
+        identity = LegacyIdentity(observation(1).id.robot, 1)
+        mapping.bind_runtime(identity, 1, lambda: True)
+        attempts = []
+        submit = recorder.submit_checkpoint
+        def checkpoint(*args, **kwargs):
+            attempts.append(args[1])
+            if fault == 'checkpoint_admission':
+                return Error(Code.FULL)
+            if fault == 'checkpoint_receipt':
+                kwargs['source_ticket'] = 2**63
+            return submit(*args, **kwargs)
+        recorder.submit_checkpoint = checkpoint
+        try:
+            assert type(mapping._admit(observation(1), Delivery(1, 1, 1))) is Ok
+            await until(lambda: not mapping._checkpoint_complete, 5)
+            await until(lambda: type(mapping.revision()) is Ok, 5)
+            count = len(attempts)
+            assert type(mapping._admit(observation(2, .1), Delivery(1, 1, 2))) is Ok
+            await until(lambda: mapping.revision().value.number == 2, 5)
+            assert len(attempts) == count
+            await recorder.flush()
+            with HistoryReader(recorder.path) as reader:
+                assert reader.checkpoint(identity.robot_id) == (0, None)
+        finally:
+            mapping.retire_runtime()
+            assert (await slots.close()).settled
+            assert (await recorder.aclose()).settled
+    asyncio.run(run())
+
+
 def test_history_domain_port_preserves_live_estimation_and_latest_tof(tmp_path):
     async def run():
         profiles = demo_profiles(1)
@@ -107,6 +178,7 @@ def test_mapper_loss_disables_later_checkpoint_and_recovery_replays_durable_tail
     from rrv2.workers import MapperSlots
     async def run():
         recorder = Recorder(tmp_path)
+        assert type(await recorder.astart()) is Ok
         slots = MapperSlots(0)
         mapping = MappingState()
         mapping.configure_runtime(slots, recorder)

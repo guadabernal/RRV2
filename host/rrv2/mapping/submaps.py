@@ -11,7 +11,7 @@ from .geometry import Geometry, SensorGeometry, Ray
 from .live_map import LiveMap, MapConfig
 from .values import Submap, Checkpoint, STATE_BYTES
 
-ALGORITHM = "rrv2-submaps-1"
+ALGORITHM = "rrv2-submaps-2"
 SCALARS = ("projection_rejected", "n", "origin", "touched", "corr", "pose",
            "last_match_ms", "last_accept_ms", "ref_ms", "last_key", "frames", "rays",
            "matches", "rejected", "skipped", "last_gain")
@@ -104,7 +104,7 @@ class Submaps:
         self.geometry = ()
 
     def note_loss(self, reason, detail):
-        self.loss_count += 1
+        self.loss_count = min(2**64 - 1, self.loss_count + 1)
         self.losses.append((reason, detail))
 
     def snapshot(self):
@@ -135,6 +135,11 @@ class Submaps:
         if len(self.cursors) >= 16 and source not in self.cursors:
             self.note_loss("source_cursor_limit", self.number)
             return "source_limit"
+        previous = self.cursors.get(source)
+        if observation.id.boot is not None and previous is not None and observation.id.sequence > previous + 1:
+            first, last = previous + 1, observation.id.sequence - 1
+            self.losses.append(("source_gap", (source, first, last)))
+            self.loss_count = min(2**64 - 1, self.loss_count + last - first + 1)
         self.cursors[source] = observation.id.sequence
         self.recent[key] = digest
         while len(self.recent) > 128:

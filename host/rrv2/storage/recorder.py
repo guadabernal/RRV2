@@ -35,6 +35,33 @@ class Recorder:
             self.worker = Worker(StoreWorker, self.options, self._received,
                                  entries=256, byte_limit=4 * 1024 * 1024, timeout=30)
 
+    async def _wait_ready(self, deadline):
+        while self.worker is not None:
+            if self.worker.failed or self.worker.process.exitcode is not None:
+                self.last_error = "startup_failed"
+                return Error(Code.FAILED)
+            if self.worker.ready:
+                return Ok(None)
+            if time.monotonic() >= deadline:
+                self.last_error = "startup_timeout"
+                return Error(Code.TIMEOUT)
+            await asyncio.sleep(.005)
+        return Error(Code.NOT_READY)
+
+    async def astart(self, timeout=10):
+        if self.closed:
+            return Error(Code.CLOSED)
+        try:
+            self.start()
+        except (RuntimeError, OSError):
+            self.last_error = "startup_failed"
+            return Error(Code.FAILED)
+        result = await self._wait_ready(time.monotonic() + timeout)
+        if type(result) is Error and self.worker is not None:
+            self.worker.retire()
+            await self.worker.settle(time.monotonic() + .2)
+        return result
+
     def _received(self, raw):
         value = decode(raw)
         ticket = value["ticket"]
@@ -56,6 +83,10 @@ class Recorder:
             return Error(Code.CLOSED)
         try:
             self.start()
+            if not self.worker.ready or self.worker.failed or self.worker.process.exitcode is not None:
+                self.dropped += 1
+                self.admission_loss += 1
+                return Error(Code.NOT_READY)
             ticket = self.count + 1
             raw = encode(dict(value, ticket=ticket), limit, 32768 if limit > 65536 else 4096)
         except (ValueError, TypeError, RuntimeError, OSError):
@@ -106,6 +137,8 @@ class Recorder:
                            callback, limit=STATE_BYTES)
 
     async def flush(self, timeout=5):
+        if self.worker is None or not self.worker.ready:
+            return Error(Code.NOT_READY)
         ticket = self.count
         deadline = time.monotonic() + timeout
         while any(key <= ticket for key in self.pending):
@@ -125,18 +158,28 @@ class Recorder:
                 self.worker.process.terminate()
 
     async def aclose(self):
+        if not self.closed:
+            try:
+                self.start()
+            except (RuntimeError, OSError):
+                self.last_error = "startup_failed"
         self.closed = True
         if self.worker is None:
             return CloseResult(True)
         if not hasattr(self, "_close_task"):
+            self._close_task = asyncio.create_task(self._finish_close(time.monotonic() + 2))
+        result = await asyncio.shield(self._close_task)
+        return CloseResult(result.settled, result.unsettled, self.watermark,
+                           result.discarded + len(self.pending))
+
+    async def _finish_close(self, deadline):
+        ready = await self._wait_ready(deadline - .2)
+        if type(ready) is Ok:
             ticket = self.count + 1
             status = self.worker.submit(encode(dict(kind="status", ticket=ticket,
                                                      admission_loss=self.admission_loss)))
             if type(status) is Ok:
                 self.count = ticket
                 self.pending[ticket] = None
-            self.worker.retire(drain=True)
-            self._close_task = asyncio.create_task(self.worker.settle(time.monotonic() + 2))
-        result = await asyncio.shield(self._close_task)
-        return CloseResult(result.settled, result.unsettled, self.watermark,
-                           result.discarded + len(self.pending))
+        self.worker.retire(drain=type(ready) is Ok)
+        return await self.worker.settle(deadline)

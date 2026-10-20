@@ -182,7 +182,9 @@ class DurableStore:
                 digest = value["checksum"]
             else:
                 key = value["import_key"]
-                digest = hashlib.sha256(encode(value["record"])).digest()
+                content = (value["record"] if kind == "event" else
+                           {key: item for key, item in value.items() if key not in ("import_key", "ticket")})
+                digest = hashlib.sha256(encode(content, STATE_BYTES, 32768)).digest()
             previous = self.db.execute("SELECT ordinal,digest FROM events WHERE key=?", (key,)).fetchone()
             if previous:
                 return dict(status="ok" if previous[1] == digest else "conflict",
@@ -357,13 +359,8 @@ class HistoryReader:
         return next_cursor, tuple(result)
 
     def export_jsonl(self, destination):
-        with Path(destination).open("x", encoding="utf8") as output:
-            for ordinal, value in self.events():
-                if value["kind"] == "event":
-                    row = _json_value(value["record"])
-                else:
-                    row = _json_value(dict(ordinal=ordinal, **value))
-                output.write(json.dumps(row, allow_nan=False, separators=(",", ":")) + "\n")
+        from .interchange import export_jsonl
+        export_jsonl(self, destination)
 
     def close(self):
         self.db.close()

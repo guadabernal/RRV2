@@ -19,6 +19,7 @@ import fleet_protocol as wire
 P=Peer();V=Peer(version=2)
 
 async def connect(server,upgrade=True):
+    assert type(await server.recorder.astart()) is Ok
     reader,writer=asyncio.StreamReader(),Writer()
     task=asyncio.create_task(server._accept(reader,writer))
     reader.feed_data(P.hello(DEMO_TOKEN.encode(),upgrade=upgrade).encode())
