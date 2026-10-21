@@ -169,6 +169,21 @@ def test_yaw_uncertainty_refuses_the_independent_complete_segment_collision():
     assert outcome.code is Code.NOT_READY and outcome.proposal is None
 
 
+@pytest.mark.parametrize('translation', (1e30, -1e30, float(2**100), -float(2**100)))
+def test_cancelling_translations_refuse_the_independent_complete_segment_collision(translation):
+    cells = bytearray(400)
+    cells[210] = 100
+    outer = TransformProof('map', 'world', 1, Pose2(translation, 0., 0.), 0., 0., b'outer')
+    inner = TransformProof('odom', 'map', 1, Pose2(-translation, 0., 0.), 0., .001, b'inner')
+    job = request(cells, start=(.3, .45), goal=(1.7, .45), origin=(-1000., 0.), proofs=(inner, outer))
+    co, si = math.cos(.0006), math.sin(.0006)
+    x = co * -998.95 - si * 1.05
+    inverse = (co * x + si * .45, -si * x + co * .45)
+    assert -999. < inverse[0] < -998.9 and 1. < inverse[1] < 1.1
+    outcome = search(job, now_ns=1000)
+    assert outcome.code is Code.NOT_READY and outcome.proposal is None
+
+
 def segment_distance(a, b, c, d):
     def cross(p, q, r):
         return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
