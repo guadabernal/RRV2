@@ -1,0 +1,35 @@
+"""Tracker state transitions with declared synthetic policy, without motor proof."""
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.fixture(scope='module')
+def owner(tmp_path_factory):
+    compiler = shutil.which('clang++') or shutil.which('g++')
+    if compiler is None:
+        pytest.skip('C++ compiler unavailable')
+    binary = tmp_path_factory.mktemp('navigation-owner') / 'owner'
+    subprocess.run([compiler, '-std=c++11', '-Wall', '-Wextra', '-Werror',
+                    '-fsanitize=address,undefined', '-I', str(ROOT / 'include'),
+                    str(ROOT / 'src/navigation/owner.cpp'),
+                    str(Path(__file__).with_name('native_navigation_harness.cpp')),
+                    '-o', str(binary)], check=True, timeout=30)
+    return binary
+
+
+@pytest.mark.parametrize('scenario', [
+    'policy', 'discovery', 'local', 'cache', 'anchor', 'grant', 'duplicate',
+    'takeover', 'expiry', 'deviation', 'commit_refusal', 'complete', 'status_scope',
+    'local_outage', 'local_reconnect', 'local_scope_fences', 'local_uncommitted', 'local_disallowed',
+    'wire_rounding',
+])
+def test_owner_transition(owner, scenario):
+    result = subprocess.run([str(owner), scenario], capture_output=True, text=True, timeout=5)
+    assert (result.returncode, result.stderr) == (0, '')
+    if scenario == 'complete':
+        owner.with_suffix('.sizes').write_text(result.stdout)
