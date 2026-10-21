@@ -78,6 +78,10 @@ inline bool credentialField(const fleet_contract::Frame &f, Optional<size_t> &ou
     }
     if (f.size != length) return false;
     field = {true, offset};
+  } else if(f.version==2&&f.kind>=15&&f.kind<=17){
+    if(!f.size)return false;
+    if(f.payload[0]<128){if(f.size!=navigation_wire::requestSize(f.kind,{f.payload,f.size}))return false;field={true,1};}
+    else {navigation::Event event{};if(!navigation_wire::decodeEvent(f.kind,{f.payload,f.size},{f.robot_id,f.boot_id,f.session_id},event))return false;}
   } else if(f.version==2&&f.kind==14){
     if(!f.size)return false;
     if(f.payload[0]<128){if(f.size!=lifecycle_wire::requestSize(f.payload[0]))return false;field={true,1};}
@@ -215,7 +219,7 @@ inline bool overlaps(const void *data, size_t size, const void *owner, size_t ex
 // Metadata has native typed alignment/lifetime; only character/payload bytes use
 // the byte arena. Native metadata overhead is separate from the wire budget.
 struct Backing {
-  union Metadata { Metric metrics[16]; Id zones[16]; } metadata[kActionLimit];
+  union Metadata { Metric metrics[16]; Id zones[16]; navigation::Event path; } metadata[kActionLimit];
   uint8_t bytes[kEncodedBudget];
   size_t used = 0;
   void clear() { erase(metadata, sizeof(metadata)); erase(bytes, sizeof(bytes)); used = 0; }
@@ -228,7 +232,8 @@ struct Backing {
   Id copy(Id id) { return {reinterpret_cast<const char *>(copy(id.data, id.size)), id.size}; }
   void event(FeatureEvent &out, const FeatureEvent &source, size_t slot) {
     out = source;
-    if (out.kind == FeatureKind::replay_observation) {
+    if(out.kind==FeatureKind::path){metadata[slot].path=*source.path;out.path=&metadata[slot].path;
+    } else if (out.kind == FeatureKind::replay_observation) {
       out.replay_observation.body.data=copy(source.replay_observation.body.data,source.replay_observation.body.size);
     } else if (out.kind == FeatureKind::sample) {
       out.sample.stamp.stream = copy(source.sample.stamp.stream);
@@ -249,6 +254,7 @@ struct Backing {
 };
 inline bool external(const FeatureEvent &e, const void *owner, size_t extent) {
   if (overlaps(&e, sizeof(e), owner, extent)) return false;
+  if(e.kind==FeatureKind::path)return !overlaps(e.path,sizeof(*e.path),owner,extent);
   if(e.kind==FeatureKind::replay_observation)
     return !overlaps(e.replay_observation.body.data,e.replay_observation.body.size,owner,extent);
   if (e.kind == FeatureKind::sample)

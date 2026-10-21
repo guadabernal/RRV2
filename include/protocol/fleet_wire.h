@@ -6,6 +6,10 @@
 #include <stddef.h>
 #include <string.h>
 
+// Arduino's macro must not rewrite the legacy result enum or its uses.
+#pragma push_macro("DISABLED")
+#undef DISABLED
+
 namespace fleet {
 constexpr uint8_t VERSION = 1;
 constexpr size_t HEADER_SIZE = 26;
@@ -99,3 +103,5 @@ struct CommandGuard {
   }
 };
 }  // namespace fleet
+
+#pragma pop_macro("DISABLED")

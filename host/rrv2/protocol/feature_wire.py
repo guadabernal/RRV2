@@ -5,6 +5,7 @@ import struct
 import fleet_protocol as legacy
 from . import config_transaction as config
 from . import lifecycle_wire, replay
+from . import navigation, navigation_wire
 from .replay import ReplayObservation, ReplayGap
 from .lifecycle import LifecycleRequest, LifecycleEvent, PreOriginState, ZERO_REVISION
 from .contracts import ContractError, Frame
@@ -59,6 +60,8 @@ def motion_valid(value):
 
 @checked
 def encode_request(value):
+    if type(value) is navigation.Request:
+        return value.kind, navigation_wire.encode_request(value)
     if type(value) is LifecycleRequest:
         return 14, lifecycle_wire.encode_request(value)
     if type(value) is ConfigRequest:
@@ -88,6 +91,10 @@ def encode_request(value):
 def decode_request(frame, identity, auth):
     m = meta(frame, identity)
     raw = frame.payload
+    if frame.kind in (15, 16, 17):
+        value = navigation_wire.decode_request(frame.kind, raw, identity)
+        authenticate(frame, auth)
+        return value
     if frame.kind == 14:
         value = lifecycle_wire.decode_request(raw, identity)
         authenticate(frame, auth)
@@ -164,6 +171,8 @@ def encode_measurement(kind, payload, stamp, *, lifecycle=False):
 @checked
 def encode_event(value):
     event_size(value)
+    if type(value) is navigation.Event:
+        return value.kind, navigation_wire.encode_event(value)
     if type(value) in (ReplayObservation, ReplayGap):
         return 13, replay.encode(value)
     if type(value) is PreOriginState:
@@ -195,6 +204,8 @@ def encode_event(value):
 def decode_event(frame, identity, received_ns=None, *, lifecycle=False):
     m = meta(frame, identity)
     raw = frame.payload
+    if frame.kind in (15, 16, 17):
+        return navigation_wire.decode_event(frame.kind, raw, identity)
     if frame.kind == 13:
         return replace(replay.decode(raw, identity), received_ns=received_ns)
     if frame.kind == 14:

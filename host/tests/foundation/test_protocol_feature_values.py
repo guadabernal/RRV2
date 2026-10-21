@@ -279,10 +279,12 @@ def test_psd_matches_exact_principal_minors_on_wide_finite_samples(native):
         assert native_result == str(int(exact))
 
 
-def test_native_arduino_macro_is_preserved_across_header_include():
+@pytest.mark.parametrize('header', ['fleet_wire.h', 'navigation_wire.h', 'contracts.h', 'features.h'])
+def test_native_arduino_macro_is_preserved_across_header_include(header):
     compiler = shutil.which('clang++') or shutil.which('g++')
-    source = '\n'.join(('#define DISABLED 73', '#include "protocol/features.h"',
-                       '#if !defined(DISABLED) || DISABLED != 73', '#error macro was not preserved', '#endif'))
+    source = '\n'.join(('#define DISABLED 73', f'#include "protocol/{header}"',
+                       '#if !defined(DISABLED) || DISABLED != 73', '#error macro was not preserved', '#endif',
+                       '#undef DISABLED', 'static_assert(fleet::DISABLED == 4, "legacy wire result changed");'))
     result = subprocess.run([compiler, '-std=c++11', '-Wall', '-Wextra', '-Werror',
                              '-I', str(ROOT/'include'), '-x', 'c++', '-fsyntax-only', '-'],
                             input=source, text=True, capture_output=True)

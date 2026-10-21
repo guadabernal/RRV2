@@ -31,6 +31,7 @@ struct State {
   TofGeometry geometry;
   LocalGrid grids[2];
   LocalOdometry odometry[2];
+  NavigationState navigation;
   int8_t cells[2][cellCount], scratch[cellCount];
   protocol::BootIdentity boot{}, requestedBoot{};
   protocol::ResetBarrier barrier{};
@@ -63,7 +64,7 @@ protocol::BootIdentity actualBoot(){
   return {};
 }
 void releaseDemand(){if(state.demand){sensors::releaseDemand(consumer);state.demand=false;}state.demandUntil=0;}
-void unavailable(){state.ready=false;state.configured=false;releaseDemand();}
+void unavailable(){state.ready=false;state.configured=false;state.navigation={};releaseDemand();}
 bool renewDemand(uint64_t now){
   if(state.demand&&now<state.demandUntil&&state.demandUntil-now>demandUs/2)return true;
   if(now>UINT64_MAX-demandUs)return false;
@@ -118,24 +119,35 @@ void pending(uint64_t now,protocol::BootIdentity boot,bool current){
   state.anchoredAfter=committedAt>0?uint64_t(committedAt):UINT64_MAX;
   control::lifecycle::owner().completed(state.barrier,state.requested.local.revision,committedAt>0?uint64_t(committedAt):0);
   state.pending=false;state.cancelled=false;state.barrier={};state.configured=true;state.ready=false;
+  state.navigation={};
   memset(state.slotIds,0,sizeof(state.slotIds));memset(state.slotTimes,0,sizeof(state.slotTimes));
 }
 bool payloadInside(protocol::Bytes bytes){
   const uintptr_t p=reinterpret_cast<uintptr_t>(bytes.data),b=reinterpret_cast<uintptr_t>(state.backing);
   return p>=b&&p-b<=sizeof(state.backing)&&bytes.size<=sizeof(state.backing)-(p-b);
 }
+using StateCapture = bool (*)(protocol::StateSample &);
+bool captureOdometry(uint64_t now,NavigationState &out,StateCapture capture){
+  protocol::StateSample raw{};
+  if(!capture(raw))return false;
+  const int64_t after=esp_timer_get_time();
+  if(after<=0||uint64_t(after)<now)return false;now=uint64_t(after);
+  if(!revisionEqual(raw.stamp.revision,state.requested.local.revision)||!raw.stamp.acquisition_id||raw.stamp.acquired_us<=state.anchoredAfter||raw.stamp.acquired_us>now||now-raw.stamp.acquired_us>uint64_t(state.requested.local.obstacle_freshness_ms)*1000)return false;
+  auto &odom=state.odometry[state.active];
+  EncoderObservation encoder={{state.boot,raw.stamp.revision,state.generation,raw.stamp.acquisition_id,raw.stamp.acquired_us},raw.encoder_left,raw.encoder_right};
+  const auto result=odom.observe(encoder,now);
+  if(result==OdomResult::gap){unavailable();state.retryAt=now+retryUs;return false;}
+  if(result!=OdomResult::accepted||!odom.poseAt(raw.stamp.acquired_us,out.pose))return false;
+  out.sample=raw;out.odom=state.epoch;out.sensor=state.generation;state.navigation=out;return true;
+}
 void observe(uint64_t now){
   if(!sensorCopy()){state.ready=false;return;}
   if(!applied()||state.sensors.configuration_generation!=state.generation){unavailable();state.retryAt=now+retryUs;return;}
-  protocol::StateSample raw{};
-  const bool captured=control::captureState(raw);const int64_t after=esp_timer_get_time();
-  if(after<=0||uint64_t(after)<now){state.ready=false;return;}now=uint64_t(after);
-  if(!captured||!revisionEqual(raw.stamp.revision,state.requested.local.revision)||!raw.stamp.acquisition_id||raw.stamp.acquired_us<=state.anchoredAfter||raw.stamp.acquired_us>now||now-raw.stamp.acquired_us>uint64_t(state.requested.local.obstacle_freshness_ms)*1000){state.ready=false;return;}
+  NavigationState captured;
+  if(!captureOdometry(now,captured,control::captureState)){state.ready=false;return;}
+  now=uint64_t(esp_timer_get_time());
   auto &odom=state.odometry[state.active];auto &grid=state.grids[state.active];
-  EncoderObservation encoder={{state.boot,raw.stamp.revision,state.generation,raw.stamp.acquisition_id,raw.stamp.acquired_us},raw.encoder_left,raw.encoder_right};
-  if(odom.observe(encoder,now)==OdomResult::gap){unavailable();state.retryAt=now+retryUs;return;}
-  if(!odom.usable()){state.ready=false;return;}
-  protocol::Pose2 centre{};if(!odom.poseAt(raw.stamp.acquired_us,centre)){state.ready=false;return;}
+  const auto centre=captured.pose;
   bool seen[3]{},healthy[3]{};state.ready=false;
   for(size_t i=0;i<state.sensors.health_count;++i){const auto &h=state.sensors.health[i];
     if(h.kind==sensors::SampleKind::tof&&h.sensor_id<state.requested.local.tof_count&&h.state==sensors::SensorState::ready)healthy[h.sensor_id]=true;
@@ -165,6 +177,24 @@ void observe(uint64_t now){
 }
 }
 void begin(){Guard guard;if(guard.held)state.started=true;}
+protocol::Result captureNavigationAnchor(NavigationState &out){
+  Guard guard;if(!guard.held)return {Code::busy};
+  const int64_t at=esp_timer_get_time();
+  if(at<=0||!state.ready||!state.configured||state.pending||!control::configurationMatches(state.requested.local.revision))return {Code::not_ready};
+  if(!sensors::snapshotHealth(state.sensors)||!applied()||state.sensors.configuration_generation!=state.generation)return {Code::not_ready};
+  NavigationState next;
+  if(!captureOdometry(uint64_t(at),next,control::tryCaptureAnchorState))return {Code::not_ready};
+  if(!next.sample.stamp.native_epoch)return {Code::not_ready};
+  out=next;return {Code::ok};
+}
+bool navigationState(NavigationState &out){
+  Guard guard;if(!guard.held||!state.ready||!state.configured||state.pending||!state.navigation.sample.stamp.acquisition_id)return false;
+  const int64_t at=esp_timer_get_time();const auto acquired=state.navigation.sample.stamp.acquired_us;
+  if(at<=0||uint64_t(at)<acquired||uint64_t(at)-acquired>=uint64_t(state.requested.local.obstacle_freshness_ms)*1000||
+     !control::configurationMatches(state.requested.local.revision)||!sensors::snapshotHealth(state.sensors)||!applied()||
+     state.sensors.configuration_generation!=state.generation)return false;
+  out=state.navigation;return true;
+}
 protocol::Result requestReset(){
   Guard guard;if(!guard.held||state.pending)return {Code::busy};
   const int64_t clock=esp_timer_get_time();const auto boot=actualBoot();

@@ -1,5 +1,6 @@
 #pragma once
 #include "control/configuration.h"
+namespace navigation { struct Policy; }
 namespace control { namespace configuration {
 struct SafetyConfig;
 // Explicit compiled facts, never copied from a received JSON manifest.
@@ -15,6 +16,7 @@ class DocumentValidation : public Validation {
   // Loop-only; validates the entire canonical document/build before projecting.
   protocol::Result project(const Snapshot &,LocalConfig &);
   protocol::Result projectSafety(const Snapshot &,SafetyConfig &);
+  protocol::Result projectNavigation(const Snapshot &,navigation::Policy &);
  private:
   Build build_;
 };

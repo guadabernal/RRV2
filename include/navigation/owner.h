@@ -58,6 +58,7 @@ class Owner {
   const wire::Bound *binding()const{return state_==State::empty?nullptr:&bound_;}
   const wire::Header *source()const{return state_==State::empty?nullptr:&header_;}
   const wire::Anchored *anchor()const{return anchored_?&anchor_:nullptr;}
+  const wire::Grant *grant()const{return granted_?&grant_:nullptr;}
   const wire::Anchored *cachedAnchor(const wire::Header &)const;
   wire::Mode mode()const{return bind_.mode;}
  private:

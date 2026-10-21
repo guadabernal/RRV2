@@ -297,7 +297,7 @@ def test_sensor_demand_caller_uses_actual_strict_source_selection(tmp_path, mark
     expected = [str(ROOT/'src/control'/name) for name in old]
     if marker == '1':
         expected += [str(ROOT/'src/control'/name) for name in ('local.cpp','local_safety.cpp','explorer.cpp')]
-        expected += [str(ROOT/'src/estimation/local_grid.cpp')]
+        expected += [str(ROOT/'src/estimation/local_grid.cpp'),str(ROOT/'src/navigation/owner.cpp')]
     assert [arg for arg in calls[0] if arg.endswith('.cpp')] == [
         str(build/'caller.cpp'), *expected, str(ROOT/'src/network/diagnostics.cpp')]
     assert '-DRRV2_PROTOCOL_MODE=1' in calls[0]

@@ -8,12 +8,12 @@ from .features import (Action, Disposition, CommandResult, ConfigRequest, Config
                        AuthorityRequest, MotionRequest, WireReservation, Sample, Event)
 from .lifecycle import LifecycleRequest, LifecycleEvent, PreOriginState
 from .replay import ReplayObservation, ReplayGap
+from . import navigation
 from .session import SessionPolicy, credential_field
 from . import feature_wire
 
-# Path transport remains unavailable.
-IMPLEMENTED_FEATURES = KNOWN_FEATURES & ~((1 << 6) | (1 << 7))
-DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1, 9: 0, 10: 35, 11: 15}
+IMPLEMENTED_FEATURES = KNOWN_FEATURES
+DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 2063, 7: 2127, 8: 1, 9: 0, 10: 35, 11: 15, 12: 2063}
 
 
 def dependencies(mask):
@@ -42,7 +42,7 @@ def select_offer(local, peer, capabilities):
     if not capabilities & CAMERA_CAPABILITY:
         selected &= ~(1 << 4)
     if capabilities & 3 != 3:
-        selected &= ~((1 << 2) | (1 << 6) | (1 << 7))
+        selected &= ~((1 << 2) | (1 << 6) | (1 << 7) | (1 << 12))
     # Remove optional features whose dependencies were not selected.
     for _ in range(10):
         for bit, needed in DEPENDENCIES.items():
@@ -54,6 +54,8 @@ def select_offer(local, peer, capabilities):
 
 
 def feature_bit(value):
+    if type(value) in (navigation.Request, navigation.Event):
+        return 1 << 12 if value.kind == 16 else 1 << 7 if value.kind == 17 else 192 if type(value) is navigation.Request and value.subtype == 2 else 1 << 6
     if type(value) in (ReplayObservation, ReplayGap): return 1 << 10
     if type(value) is PreOriginState: return (1 << 11) | 1
     if type(value) in (LifecycleRequest, LifecycleEvent): return 1 << 11
@@ -138,7 +140,7 @@ class NegotiatedPolicy(SessionPolicy):
         try:
             require(type(prefix) is bytes and len(prefix) == 26)
             magic, version, kind, size, robot, session, _, _ = HEADER.unpack(prefix)
-            require(magic == b'RR' and version in (1, 2) and 1 <= kind <= (7 if version == 1 else 14))
+            require(magic == b'RR' and version in (1, 2) and 1 <= kind <= (7 if version == 1 else 17))
             require(size <= 4096 and robot and session)
             if self.phase == 'offer_v2':
                 require(version == 2 and kind == 8 and size == 20
@@ -295,7 +297,7 @@ class NegotiatedPolicy(SessionPolicy):
     def _outgoing(self, value, event=False):
         try:
             if self.phase != 'active': return Error(Code.NOT_READY)
-            identity = getattr(getattr(value, 'meta', None), 'identity', None) or getattr(getattr(value, 'stamp', None), 'identity', None) or getattr(value, 'identity', None)
+            identity = getattr(getattr(value, 'header', None), 'identity', None) or getattr(getattr(value, 'meta', None), 'identity', None) or getattr(getattr(value, 'stamp', None), 'identity', None) or getattr(value, 'identity', None)
             if identity != self.identity: return Error(Code.STALE)
             bit = feature_bit(value)
             if self.selected.supported & bit != bit: return Error(Code.UNSUPPORTED)

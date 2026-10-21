@@ -11,6 +11,7 @@ bool publishConfiguration(const configuration::Snapshot *);
 void leaveConfiguration();
 void inhibitConfigurationMotion();
 bool captureMotorState(protocol::StateSample &,bool (*stamp)(protocol::StateSample &)=nullptr);
+bool tryCaptureMotorState(protocol::StateSample &,bool (*stamp)(protocol::StateSample &)=nullptr);
 
 struct MotorDecision { bool stop=false, drive=false; int16_t left=0,right=0; uint16_t ms=0; uint8_t max_pwm=100;uint32_t stall_ms=0; float step_left=0,step_right=0; };
 // Optional owner binding is inert until installed; absent binding rejects typed motion.

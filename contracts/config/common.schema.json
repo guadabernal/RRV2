@@ -193,6 +193,24 @@
         "evidence": {"$ref":"#/$defs/evidence"}
       }
     },
+    "navigation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["position_error", "yaw_error", "wire_error", "braking_mps2", "response_us", "anchor_us", "deviation_m", "endpoint_yaw_rad", "travel_m", "local_ms", "isolated", "evidence"],
+      "properties": {
+        "position_error": {"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0,"maximum":100}},
+        "yaw_error": {"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0,"maximum":100}},
+        "wire_error": {"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","minimum":0,"maximum":1}},
+        "braking_mps2": {"type":"number","minimum":0,"maximum":3},
+        "response_us": {"type":"integer","minimum":0,"maximum":350000},
+        "anchor_us": {"type":"integer","minimum":0,"maximum":350000},
+        "deviation_m": {"type":"number","minimum":0,"maximum":1},
+        "endpoint_yaw_rad": {"type":"number","minimum":0,"exclusiveMaximum":3.141592653589793},
+        "travel_m": {"type":"number","minimum":0,"maximum":10},
+        "local_ms": {"type":"integer","minimum":0,"maximum":60000},
+        "isolated": {"type":"boolean"},
+        "evidence": {"$ref":"#/$defs/evidence"}
+      }
+    },
     "camera": {
       "type": "object", "additionalProperties": false,
       "required": ["enabled", "capture_hz", "delivery_hz", "max_jpeg_bytes", "frame_buffers", "request_timeout_ms", "max_clients", "idle_power_down_ms", "thermal_limit_c", "evidence"],
@@ -271,6 +289,7 @@
         "network": {"$ref":"#/$defs/network"},
         "streams": {"$ref":"#/$defs/streams"},
         "motion": {"$ref":"#/$defs/motion"},
+        "navigation": {"$ref":"#/$defs/navigation"},
         "camera": {"$ref":"#/$defs/camera"},
         "memory": {"$ref":"#/$defs/memory"},
         "controller": {"$ref":"#/$defs/controller"},

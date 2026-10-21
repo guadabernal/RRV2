@@ -820,7 +820,7 @@ def local_caller_sources(version):
     if version == 1:
         names += ['local.cpp', 'local_safety.cpp', 'explorer.cpp']
     return [str(ROOT/'src/control'/name) for name in names] + (
-        [str(ROOT/'src/estimation/local_grid.cpp')] if version == 1 else [])
+        [str(ROOT/'src/estimation/local_grid.cpp'),str(ROOT/'src/navigation/owner.cpp')] if version == 1 else [])
 
 
 @pytest.fixture(scope='module')
@@ -911,6 +911,9 @@ int esp_timer_start_periodic(esp_timer_handle_t,uint64_t){return 0;}
 namespace navigation {
 void bindFeatureEmitter(protocol::Submit(*)(const protocol::FeatureEvent&)){}
 protocol::Result dispatchFeature(const protocol::WireReservation&,protocol::FeatureReplyBuffer&){return {protocol::Code::unsupported};}
+protocol::Result dispatchNavigation(const protocol::navigation::Request&,protocol::FeatureReplyBuffer&){return {protocol::Code::unsupported};}
+protocol::Result transportRetired(){return control::transportRetired();}
+uint64_t implementedFeatures(){return 0;}
 void begin(){}void service(){}
 }
 namespace estimation {void begin(){}void service(){}protocol::Result requestReset(){return {protocol::Code::unsupported};}}

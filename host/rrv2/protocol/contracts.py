@@ -12,7 +12,9 @@ KEEPALIVE_CAPABILITY = 1 << 5
 KEEPALIVE_FEATURE = 1 << 9
 LIFECYCLE_FEATURE = 1 << 11
 REPLAY_FEATURE = 1 << 10
-KNOWN_FEATURES = (1 << 12) - 1
+LOCAL_NAVIGATION_FEATURE = 1 << 12
+NAVIGATION_FEATURES = (1 << 6) | (1 << 7) | LOCAL_NAVIGATION_FEATURE
+KNOWN_FEATURES = (1 << 13) - 1
 
 
 class ContractError(ValueError):
@@ -38,7 +40,7 @@ class Frame:
     def encode(self) -> bytes:
         _uint(self.version, 8, True)
         _uint(self.kind, 8, True)
-        if self.version not in (1, 2) or self.kind > (7 if self.version == 1 else 14):
+        if self.version not in (1, 2) or self.kind > (7 if self.version == 1 else 17):
             raise ContractError("unsupported version or kind")
         for value, bits, required in ((self.robot_id, 64, True), (self.session_id, 32, True),
                                       (self.seq, 32, False), (self.uptime_ms, 32, False),

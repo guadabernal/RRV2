@@ -20,7 +20,10 @@ inline bool motion(const MotionRequest &v) {
 inline uint8_t opcode(MotionOpcode op) {
   const uint8_t values[] = {0, 1, 3, 2, 5}; return values[uint8_t(op)];
 }
-struct Scratch { Metric metrics[16]; Id zones[16]; };
+struct Scratch {
+  Metric metrics[16]; Id zones[16];
+  union Navigation { navigation::Request request; navigation::Event event; Navigation():request{}{} } nav;
+};
 inline bool readId(Bytes p, size_t &at, Id &out) {
   if (at >= p.size) return false;
   size_t n = p.data[at++];
@@ -40,7 +43,10 @@ inline Code decodeRequest(const fleet_contract::Frame &f, Identity current,
     if (code != Code::ok) return code;
     out = value; return Code::ok;
   }
-  if(f.kind==14){
+  if(f.kind>=15&&f.kind<=17){
+    if(!navigation_wire::decodeRequest(f.kind,{p,n},current,scratch.nav.request))return Code::invalid;
+    value.kind=RequestKind::path;value.path=&scratch.nav.request;
+  }else if(f.kind==14){
     value.kind=RequestKind::lifecycle;
     if(!lifecycle_wire::decodeRequest({p,n},current,value.lifecycle))return Code::invalid;
   } else if (f.kind == 5) {
@@ -76,6 +82,7 @@ inline Code decodeRequest(const fleet_contract::Frame &f, Identity current,
 }
 inline bool encodeRequest(const FeatureRequest &v, uint8_t &kind, uint8_t *out, size_t capacity, size_t &written) {
   written = 0; if (!valid(v) || !out) return false;
+  if(v.kind==RequestKind::path){if(!navigation_wire::encodeRequest(*v.path,out,capacity,written))return false;kind=v.path->kind;return true;}
   if(v.kind==RequestKind::lifecycle){if(!lifecycle_wire::encodeRequest(v.lifecycle,out,capacity,written))return false;kind=14;return true;}
   if (v.kind == RequestKind::config) { if (!config_wire::encodeRequest(v.config,out,capacity,written)) return false; kind=9; return true; }
   size_t n = 0; uint8_t k = 0;
@@ -118,6 +125,7 @@ inline bool encodeEvent(const FeatureEvent &v,uint8_t &kind,uint8_t*out,size_t c
   written=0;size_t n=0;if(!encodedSize(v,n)||!out||cap<n-34) return false;
   uint8_t k=0;
   switch(v.kind) {
+    case FeatureKind::path:if(!navigation_wire::encodeEvent(*v.path,out,cap,written))return false;k=v.path->kind;break;
     case FeatureKind::replay_observation: if(!replay_wire::encode(v.replay_observation,out,cap,written))return false;k=13;break;
     case FeatureKind::replay_gap: if(!replay_wire::encode(v.replay_gap,out,cap,written))return false;k=13;break;
     case FeatureKind::pre_origin_state: if(!encodePreOriginState(v.pre_origin_state,out,cap,written))return false;k=fleet::STATE;break;
@@ -140,7 +148,10 @@ inline bool yes(const fleet_contract::Frame&) {return true;}
 inline Code decodeEvent(const fleet_contract::Frame&f,Identity current,Scratch&scratch,FeatureEvent&out,bool lifecycle=false) {
   if(!identity(f,current)) return Code::invalid;
   FeatureEvent v={};const uint8_t*p=f.payload;size_t n=f.size;
-  if(f.kind==13){
+  if(f.kind>=15&&f.kind<=17){
+    if(!navigation_wire::decodeEvent(f.kind,{p,n},current,scratch.nav.event))return Code::invalid;
+    v.kind=FeatureKind::path;v.path=&scratch.nav.event;
+  }else if(f.kind==13){
     if(n<2)return Code::invalid;
     if(p[1]==1){v.kind=FeatureKind::replay_observation;if(!replay_wire::decode({p,n},current,v.replay_observation))return Code::invalid;}
     else {v.kind=FeatureKind::replay_gap;if(!replay_wire::decode({p,n},current,v.replay_gap))return Code::invalid;}

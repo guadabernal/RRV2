@@ -95,7 +95,7 @@ extern void driverObservation();
     control_source=build/'control.cpp'
     control_source.write_text('#include "'+str(ROOT/'src/control/service.cpp')+'"\nuint8_t nativeMode(){return uint8_t(control::arbiter.mode());}\nuint64_t nativePermit(){return control::safetyPermit.valid_until;}\n')
     sources=[control_source if source==ROOT/'src/control/service.cpp' else source for source in sources]
-    sources += [ROOT/'src/estimation/service.cpp', ROOT/'src/estimation/local_grid.cpp']
+    sources += [ROOT/'src/estimation/service.cpp', ROOT/'src/estimation/local_grid.cpp', ROOT/'src/navigation/owner.cpp']
     local_source=build/'local.cpp'
     local_source.write_text('#include "'+str(ROOT/'src/control/local.cpp')+'"\nuint8_t nativeReason(){return uint8_t(control::state.evidence.reason); }\n')
     sources=[local_source if source==ROOT/'src/control/local.cpp' else source for source in sources]

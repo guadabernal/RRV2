@@ -32,7 +32,8 @@ def test_native_policy_and_owned_storage(native_policy, mode):
 def test_policy_include_preserves_arduino_macro():
     compiler = shutil.which("clang++") or shutil.which("g++")
     source = ('#define DISABLED 73\n#include "protocol/session.h"\n'
-              '#if DISABLED != 73\n#error macro changed\n#endif\n')
+              '#if !defined(DISABLED) || DISABLED != 73\n#error macro changed\n#endif\n'
+              '#undef DISABLED\nstatic_assert(fleet::DISABLED == 4, "legacy wire result changed");\n')
     result = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
                              "-I", str(ROOT / "include"), "-x", "c++", "-fsyntax-only", "-"],
                             input=source, capture_output=True, text=True)

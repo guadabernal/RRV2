@@ -11,6 +11,8 @@ from .types import (Identity, BootIdentity, Revision, Stamp, Pose2, Velocity, Re
 from .contracts import Frame, decode_offer
 from .lifecycle import LifecycleRequest, LifecycleEvent, PreOriginState, EVENT_SIZES
 from .replay import ReplayObservation, ReplayGap
+from .navigation import Request as NavigationRequest, Event as NavigationEvent
+from . import navigation_wire
 
 ZERO_HASH = bytes(32)
 
@@ -198,12 +200,13 @@ class Event:
         object.__setattr__(self, 'metrics', metrics)
 
 
-FeatureRequest = ConfigRequest | AuthorityRequest | MotionRequest | WireReservation | LifecycleRequest
-FeatureEvent = CommandResult | ConfigResult | Event | Sample | WireReservation | LifecycleEvent | PreOriginState | ReplayObservation | ReplayGap
+FeatureRequest = ConfigRequest | AuthorityRequest | MotionRequest | WireReservation | LifecycleRequest | NavigationRequest
+FeatureEvent = CommandResult | ConfigResult | Event | Sample | WireReservation | LifecycleEvent | PreOriginState | ReplayObservation | ReplayGap | NavigationEvent
 
 
 def event_size(event):
     """Exact v2 frame size, or invalid if not a wire-representable event."""
+    if type(event) is NavigationEvent: return 34 + len(navigation_wire.encode_event(event))
     if type(event) is ReplayObservation: return 130 + len(event.payload)
     if type(event) is ReplayGap: return 162
     if type(event) is PreOriginState: return 118

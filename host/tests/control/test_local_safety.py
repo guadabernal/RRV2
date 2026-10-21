@@ -59,7 +59,7 @@ def cold_service(tmp_path_factory):
                 (build/'esp_system.h').write_text(adapter.RESET)
                 return compile_native(build, name, source, actual, [*flags,
                     *(str(ROOT/'src/control'/n) for n in ['local.cpp','local_safety.cpp','explorer.cpp']),
-                    str(ROOT/'src/estimation/local_grid.cpp'),str(ROOT/'src/navigation/service.cpp'),str(ROOT/'src/protocol/usb.cpp'),'-DCAMERA_OV=0'])
+                    str(ROOT/'src/estimation/local_grid.cpp'),str(ROOT/'src/navigation/owner.cpp'),str(ROOT/'src/navigation/service.cpp'),str(ROOT/'src/protocol/usb.cpp'),'-DCAMERA_OV=0'])
             value.compile_native = compile_safety
         return value
     provider.module = adapt
@@ -77,6 +77,7 @@ COLD_MAIN = r'''
 #include <cmath>
 const char *fleetRobotId(){return "000000000001";}
 void fleetSendLog(const char*){}
+bool fleetCurrentSession(protocol::Identity &,uint64_t &){return false;}
 namespace imu {Stats stats(){return {};}bool latest(Sample &){return false;}}
 namespace diagnostics { Health snapshot(){Health h{};h.identity.kind=protocol::IdentityKind::boot;h.identity.boot={1,99};return h;} }
 #include "''' + str(ROOT/'src/estimation/service.cpp') + r'''"

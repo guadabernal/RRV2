@@ -305,7 +305,7 @@ bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0, uint32_
     disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false;
   }
   if (admitted && empty) sendProgressAt = millis();
-  if (admitted && (frame.kind == fleet::ACK||frame.kind==14)) flushNow = true;
+  if (admitted && (frame.kind == fleet::ACK||frame.kind>=14)) flushNow = true;
   return admitted;
 }
 bool queue(fleet::Type type, const uint8_t *data, size_t size, uint64_t replay = 0) {
@@ -396,6 +396,7 @@ void finishLegacy(bool dispatch) {
 bool current(const protocol::FeatureEvent &event) {
   protocol::Identity id = {};
   switch (event.kind) {
+    case protocol::FeatureKind::path:if(!event.path)return false;id=event.path->header.identity;break;
     case protocol::FeatureKind::replay_observation:id=event.replay_observation.delivery;break;
     case protocol::FeatureKind::replay_gap:id=event.replay_gap.delivery;break;
     case protocol::FeatureKind::lifecycle: id=event.lifecycle.identity;break;

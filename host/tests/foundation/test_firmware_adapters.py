@@ -173,6 +173,9 @@ protocol::Result requestReset() { return {protocol::Code::unsupported}; }
 namespace navigation {
 void bindFeatureEmitter(protocol::Submit (*emit)(const protocol::FeatureEvent &)) { assert(emit == fleetEmitFeature); }
 protocol::Result dispatchFeature(const protocol::WireReservation &, protocol::FeatureReplyBuffer &) { return {protocol::Code::unsupported}; }
+protocol::Result dispatchNavigation(const protocol::navigation::Request &, protocol::FeatureReplyBuffer &) { return {protocol::Code::unsupported}; }
+protocol::Result transportRetired(){return {protocol::Code::unsupported};}
+uint64_t implementedFeatures(){return 0;}
 void begin() { events.push_back("navigation-begin"); }
 void service() { events.push_back("navigation-service"); }
 }
@@ -219,7 +222,7 @@ void fleetBegin(void (*drive)(int,int,uint16_t), void (*stop)(),
 void fleetBegin(void (*drive)(int,int,uint16_t), void (*stop)(),
  void (*driveSpeed)(int16_t,int16_t,uint16_t), void (*configure)(const FleetSpeedConfig &),
  const protocol::FeatureHooks &hooks) {
- assert(hooks.control == control::dispatchFeature && hooks.navigation == navigation::dispatchFeature);
+ assert(hooks.control == control::dispatchFeature && hooks.navigation == navigation::dispatchFeature && hooks.path == navigation::dispatchNavigation);
  assert(hooks.read_revision == control::readRevision && hooks.read_config == control::readPolicyConfig);
  assert(hooks.sample_stamp == static_cast<bool(*)(uint8_t,uint8_t,uint32_t,protocol::SampleStamp&)>(protocol::absent));
  protocol::Revision revision = {}; assert(hooks.read_revision(revision) && revision.config_epoch == 42);
@@ -230,7 +233,7 @@ void fleetBegin(void (*drive)(int,int,uint16_t), void (*stop)(),
 }
 #if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API==1 && !defined(RRV2_LOCAL_CUSTOM_OWNER)
 protocol::Result fleetBindTransportRetirement(protocol::Result (*callback)()) {
- assert(callback==control::transportRetired);return {protocol::Code::ok};
+ assert(callback==navigation::transportRetired);return {protocol::Code::ok};
 }
 #endif
 protocol::Submit fleetEmitFeature(const protocol::FeatureEvent &) { return {false, 0, 0, {}}; }

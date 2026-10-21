@@ -2,6 +2,7 @@
 #include "control/service.h"
 #include "estimation/service.h"
 #include "sensors/demand.h"
+#include "navigation/owner.h"
 #include <algorithm>
 #include <cmath>
 namespace control {
@@ -20,7 +21,7 @@ struct State {
   exploration::Explorer explorer;
   local::Evidence evidence;
   local::GeometryCache geometryCache;
-  uint64_t token=0,last_us=0,generation=0,epoch=0,reset_epoch=0;
+  uint64_t token=0,last_us=0,generation=0,epoch=0,reset_epoch=0,deadline=0;
   protocol::Velocity previous{};
   local::Reason reason=local::Reason::stopped;
   bool active=false;
@@ -67,7 +68,7 @@ bool publish() {
   return local::publishPermit(permit).ok();
 }
 }
-protocol::Result startLocal() {
+static protocol::Result startLocalOperation(const protocol::navigation::Key *key,uint64_t deadline) {
   uint64_t at=0;
   if(!now(at))return {protocol::Code::not_ready};
   // An operator retry is explicit, but never implicitly stops a moving owner.
@@ -87,12 +88,21 @@ protocol::Result startLocal() {
   if(!state.explorer.restart(cfg,state.geometry.track_width_m,1,at))return {protocol::Code::unsupported};
   local::Command command;command.start=true;command.revision=state.policy.revision;
   command.lease_ms=state.policy.watchdog_ms;command.valid_until=state.evidence.valid_until;
+  if(key){command.navigation=*key;command.deadline=deadline;}
   if(!demand(at).ok()){state.explorer.stop();return {protocol::Code::not_ready};}
   const auto result=commitLocalMotor(local::authorize,&command,state.policy.max_pwm,stallMs());
   if(!result.ok()){sensors::releaseDemand(demandId);state.explorer.stop();return result;}
-  state.token=command.token;state.active=true;state.last_us=at;state.previous={};
+  state.token=command.token;state.active=true;state.last_us=at;state.previous={};state.deadline=deadline;
   state.generation=state.grid.generation;state.epoch=state.grid.odom_epoch;state.reason=local::Reason::ready;
   return {protocol::Code::ok};
+}
+protocol::Result startLocal(){return startLocalOperation(nullptr,0);}
+protocol::Result startNavigationLocal(const protocol::navigation::Key &key,uint64_t deadline){
+  if(!protocol::navigation::valid(key)||!deadline)return {protocol::Code::invalid};
+  return startLocalOperation(&key,deadline);
+}
+protocol::Result commitNavigation(const navigation::Decision &decision,const navigation::Observation &observation){
+  return local::path(decision,observation);
 }
 void serviceLocal() {
   uint64_t at=0;
@@ -102,6 +112,7 @@ void serviceLocal() {
     if(!collect(at) || !publish())local::requestVeto(0);
     return;
   }
+  if(state.deadline&&at>=state.deadline){stop(local::Reason::lease);return;}
   // Explicit STOP can be followed by a new remote owner before this loop turn.
   // Cleanup is bound to the captured local token and cannot stop that successor.
   if(local::active(state.token).code==protocol::Code::stale) {
@@ -129,9 +140,44 @@ void serviceLocal() {
   if(!isfinite(lc) || !isfinite(rc) || lc>20000 || rc>20000){stop(local::Reason::configuration);return;}
   local::Command command;command.revision=state.policy.revision;command.token=state.token;
   command.valid_until=state.evidence.valid_until;command.lease_ms=state.policy.watchdog_ms;
+  command.deadline=state.deadline;
   command.left=int16_t(lround(lc));command.right=int16_t(lround(rc));
   if(!configurationMatches(state.policy.revision) || !demand(at).ok() ||
      !commitLocalMotor(local::authorize,&command,state.policy.max_pwm,stallMs()).ok()){stop(local::Reason::lease);return;}
   state.last_us=at;state.previous=velocity;
+}
+namespace local {
+protocol::Result path(const navigation::Decision &d,const navigation::Observation &o){
+  uint64_t at=0;
+  if(state.active||d.action!=navigation::Action::path_velocity||!now(at)||at>=d.deadline)return {protocol::Code::not_ready};
+  if(!readLocalConfig(state.geometry).ok()||!readPolicy(state.policy).ok()||!collect(at)||!publish()||
+     state.grid.generation!=o.sensor||state.grid.odom_epoch!=o.odom||!protocol::navigation::same(state.grid.revision,o.revision))return {protocol::Code::not_ready};
+  navigation::Policy nav;
+  if(!readNavigationPolicy(nav).ok()||!navigation::validPathPolicy(nav))return {protocol::Code::not_ready};
+  const double horizon=double(d.deadline-at)/1000000.;
+  auto envelope=state.policy;
+  envelope.radius_m+=d.position_error_m+nav.max_speed_mps*horizon*d.yaw_error_rad;
+  envelope.margin_m+=std::max(d.stopping_m,nav.max_speed_mps*double(nav.response_us)/1000000.+nav.max_speed_mps*nav.max_speed_mps/(2*nav.braking_mps2));
+  const auto &g=state.grid;const auto pose=g.estimate.pose;
+  for(unsigned row=0;row<g.height;++row)for(unsigned col=0;col<g.width;++col){
+    const auto cell=g.cells[row*g.width+col];if(cell>=0&&cell<50)continue;
+    const double x=g.origin.x_m+col*g.resolution_m-pose.x_m,y=g.origin.y_m+row*g.resolution_m-pose.y_m;
+    const double dx=std::max(x,std::max(0.,-x-g.resolution_m)),dy=std::max(y,std::max(0.,-y-g.resolution_m));
+    const double farx=std::max(fabs(x),fabs(x+g.resolution_m)),fary=std::max(fabs(y),fabs(y+g.resolution_m));
+    if(dx*dx+dy*dy<envelope.radius_m*envelope.radius_m&&
+       (cell>=50||farx*farx+fary*fary>state.policy.radius_m*state.policy.radius_m))return {protocol::Code::not_ready};
+  }
+  Reason reason;
+  if(!corridor(envelope,g,d.velocity,horizon,reason)||
+     !corridor(envelope,g,{nav.max_speed_mps,nav.max_yaw_radps},horizon,reason,true))return {protocol::Code::not_ready};
+  const double left=d.velocity.v_mps-d.velocity.w_radps*state.geometry.track_width_m*.5;
+  const double right=d.velocity.v_mps+d.velocity.w_radps*state.geometry.track_width_m*.5;
+  const auto &l=state.geometry.wheels[0],&r=state.geometry.wheels[1];
+  const double lc=left*l.counts_per_rev/(3.14159265358979323846*l.diameter_m),rc=right*r.counts_per_rev/(3.14159265358979323846*r.diameter_m);
+  if(!isfinite(lc)||!isfinite(rc)||lc<0||rc<0||lc>20000||rc>20000)return {protocol::Code::not_ready};
+  PathCommand command;command.decision=&d;command.observation=&o;command.valid_until=std::min(state.evidence.valid_until,d.deadline);
+  command.lease_ms=state.policy.watchdog_ms;command.left=int16_t(floor(lc));command.right=int16_t(floor(rc));
+  return commitLocalMotor(authorizePath,&command,state.policy.max_pwm,stallMs());
+}
 }
 } // namespace control

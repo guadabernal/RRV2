@@ -1,5 +1,7 @@
 """Actual app, network, control, sensor owner and IMU drivers with fake SDKs."""
 import importlib.util
+import copy
+import math
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,7 +23,8 @@ def composed(request, tmp_path_factory):
     return build_composed(*request.param, tmp_path_factory)
 
 
-def build_composed(driver_name, mode, tmp_path_factory, *, lifecycle=False, runtime_source=None, harness_source=None):
+def build_composed(driver_name, mode, tmp_path_factory, *, lifecycle=False, navigation=False, runtime_source=None, harness_source=None):
+    assert not navigation or lifecycle
     sensor = load('capture_sensor', 'host/tests/foundation/test_sensor_extraction.py')
     network = load('capture_network', 'host/tests/foundation/test_native_network_binding.py')
     control = load('capture_control', 'host/tests/control/test_config_activation.py')
@@ -37,6 +40,10 @@ def build_composed(driver_name, mode, tmp_path_factory, *, lifecycle=False, runt
     arduino += 'struct Esp {uint64_t getEfuseMac(){return 1;} uint32_t getFlashChipSize(){return 16777216;} uint32_t getPsramSize(){return 0;} uint32_t getFreeHeap(){return 200000;} uint32_t getMinFreeHeap(){return 180000;}};extern Esp ESP;\n'
     wifi = network.WIFI.replace('void persistent(bool)', 'struct Text {const char*c_str(){return "synthetic";}};struct Ip {Text toString(){return {};}};Text SSID(){return {};} Ip localIP(){return {};} int getTxPower(){return 44;}\n void persistent(bool)')
     spark = sensor.SPARK.replace('record("read"); return readOk;', 'record("read");extern bool parkedRead;while(parkedRead)fake::yield();return readOk;')
+    if navigation:
+        spark = spark.replace('struct SparkFun_VL53L5CX {', 'void navigationFrame(unsigned,VL53L5CX_ResultsData*);\nstruct SparkFun_VL53L5CX {')
+        spark = spark.replace('bool getRangingData(VL53L5CX_ResultsData *)', 'bool getRangingData(VL53L5CX_ResultsData *out)')
+        spark = spark.replace('while(parkedRead)fake::yield();return readOk;', 'while(parkedRead)fake::yield();if(readOk)navigationFrame(id,out);return readOk;')
     wire = sensor.WIRE.replace(' int read() { return 0; }', ' int available(){return 0;}\n int read(){return 0;}')
     wire = wire.replace('int requestFrom(int, int n) { return n; }', 'int requestFrom(int, int n) {extern bool parkedImu;while(parkedImu)fake::yield();return n;}')
     spi = '''#pragma once
@@ -102,6 +109,17 @@ extern void driverObservation();
         source='#include <atomic>\n#include "protocol/features.h"\n#include "sensors/capture.h"\n#define private public\n#include "control/lifecycle.h"\n#undef private\n'+source
         source=source.replace('o.supported=3;', 'o.supported=15|fleet_contract::LIFECYCLE_FEATURE;')
         source=source.replace('namespace estimation {void begin(){}void service(){}protocol::Result requestReset(){return {protocol::Code::unsupported};}}', '')
+    if navigation:
+        source = source.replace('int motorLock=0;', 'uint32_t lastMotorWait=0;int motorLock=0;')
+        source = source.replace('int xSemaphoreTake(SemaphoreHandle_t mutex,uint32_t wait){',
+            'int xSemaphoreTake(SemaphoreHandle_t mutex,uint32_t wait){lastMotorWait=wait;')
+        begin = source.index('namespace navigation {')
+        end = source.index('\n}', begin) + 2
+        source = source[:begin] + source[end:]
+        source = source.replace('namespace control {protocol::Result startLocal(){return {protocol::Code::not_ready};}void serviceLocal(){}}', '')
+        source = source.replace('o.supported=15|fleet_contract::LIFECYCLE_FEATURE;', 'o.supported=15|fleet_contract::LIFECYCLE_FEATURE|fleet_contract::NAVIGATION_FEATURES;')
+        source = source.replace('int esp_timer_create(const esp_timer_create_args_t*,esp_timer_handle_t*p){*p=(void*)1;return 0;}',
+            'static void(*navigationTimer)(void*)=nullptr;int esp_timer_create(const esp_timer_create_args_t*a,esp_timer_handle_t*p){navigationTimer=a->callback;*p=(void*)1;return 0;}')
     source += harness_source if harness_source is not None else (ROOT / ('host/tests/control/native_lifecycle_harness.cpp' if lifecycle else 'host/tests/control/native_capture_harness.cpp')).read_text()
     (build / 'composed.cpp').write_text(source)
     driver = '#include "Arduino.h"\n#include "Wire.h"\n#include "' + str(ROOT / ('src/sensors/imu_' + driver_name + '.cpp')) + '"\n'
@@ -118,6 +136,15 @@ extern void driverObservation();
         control_source.write_text('#include "'+str(ROOT/'src/control/service.cpp')+'"\nvoid exhaustState(){control::acquisition=UINT64_MAX;}\n')
         sources=[control_source if source==ROOT/'src/control/service.cpp' else source for source in sources]
         sources += [ROOT/'src/estimation/service.cpp', ROOT/'src/estimation/local_grid.cpp']
+    if navigation:
+        estimator_source = build/'estimator.cpp'
+        estimator_source.write_text('#include "'+str(ROOT/'src/estimation/service.cpp')+'"\nvoid holdEstimator(bool held){estimation::lock.store(held?1:0);}\n')
+        sources = [estimator_source if source == ROOT/'src/estimation/service.cpp' else source for source in sources]
+        motor_source = build/'motor.cpp'
+        motor_source.write_text('#include "'+str(ROOT/'src/control/motors.cpp')+'"\nvoid navigationEncoders(int32_t counts){control::encL.count=control::encR.count=counts;}\nbool navigationTargets(){return control::speedMode[0]||control::speedMode[1]||control::targetCps[0]||control::targetCps[1];}\n')
+        sources = [motor_source if source == ROOT/'src/control/motors.cpp' else source for source in sources]
+        sources += [ROOT/'src/navigation/owner.cpp', ROOT/'src/navigation/service.cpp',
+                    ROOT/'src/control/local.cpp', ROOT/'src/control/local_safety.cpp', ROOT/'src/control/explorer.cpp']
     sources += [sensor_source, ROOT / 'src/network/diagnostics.cpp', build / 'driver.cpp', build / 'composed.cpp']
     command = [shutil.which('clang++') or shutil.which('g++'), '-std=c++11', '-pthread', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations', '-Wno-mismatched-tags', '-Wno-unused-but-set-variable', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-DRRV2_PROTOCOL_MODE='+str(mode), '-DCAMERA_OV=0', '-I', str(build), '-I', str(ROOT/'include'), '-I', str(ROOT/'src')]
     if driver_name == 'wt901':
@@ -126,10 +153,29 @@ extern void driverObservation();
     if sys.platform!='darwin':
         command += ['-lcrypto']
     result = subprocess.run([*command, *map(str,sources), '-o', str(binary)],capture_output=True,text=True,timeout=30)
+    if navigation:
+        (build/'compile.stdout').write_text(result.stdout)
+        (build/'compile.stderr').write_text(result.stderr)
     assert result.returncode == 0, result.stderr
     document = control.document('plus-' + driver_name)
+    if navigation:
+        def compact_references(value):
+            if isinstance(value, dict):
+                if 'reference' in value and 'status' in value:
+                    value['reference'] = 'sim'
+                for child in value.values():
+                    compact_references(child)
+            elif isinstance(value, list):
+                for child in value:
+                    compact_references(child)
+        compact_references(document)
+        document['policy']['navigation'] = dict(position_error=[0.001,0.001,0.001],
+            yaw_error=[0.001,0.001,0.001], wire_error=[0.0001,0.0001], braking_mps2=0.5,
+            response_us=10000, anchor_us=350000, deviation_m=0.1, endpoint_yaw_rad=0.1,
+            travel_m=1, local_ms=500, isolated=True, evidence={'status':'validated','reference':'synthetic-navigation'})
+        document['policy']['motion']['disconnected_policy'] = 'local_safe'
     for sensor_config in document['calibration']['sensors']:
-        if sensor_config['kind']=='tof':
+        if sensor_config['kind']=='tof' and not navigation:
             sensor_config['tof'].update(rows=4,columns=4)
     def word_hash(words):
         result=2166136261
@@ -141,7 +187,24 @@ extern void driverObservation();
     layout=[0x9000,0x5000,0xe000,0x2000,0x10000,0x640000,0x650000,0x640000,0xc90000,0x360000,0xff0000,0x10000]
     document['compiled'].update(manifest_revision='rrv2-control-v1',pin_map_revision=f'pins-v1-{word_hash(pins):08x}',flash_layout_revision=f'layout-v1-{word_hash(layout):08x}')
     path=build/'configuration.json'
+    assert len(control.canonical_bytes(document)) <= 4608
     path.write_bytes(control.canonical_bytes(document))
+    if navigation:
+        radial = copy.deepcopy(document)
+        radial['calibration']['evidence']['reference'] = 'synthetic-radial'
+        for sensor_config in radial['calibration']['sensors']:
+            if sensor_config['kind'] == 'tof':
+                yaw = {'A': 2*math.pi/3, 'B': 0, 'C': -2*math.pi/3}[sensor_config['id']]
+                sensor_config['base_from_sensor']['rotation_xyzw'] = [0, 0, math.sin(yaw/2), math.cos(yaw/2)]
+                sensor_config['tof']['horizontal_fov_rad'] = 2*math.pi/3
+        assert len(control.canonical_bytes(radial)) <= 4608
+        (build/'synthetic-radial.json').write_bytes(control.canonical_bytes(radial))
+        radial['calibration']['revision'] += 1
+        assert len(control.canonical_bytes(radial)) <= 4608
+        (build/'synthetic-radial-replacement.json').write_bytes(control.canonical_bytes(radial))
+        navigation_policy = document['policy'].pop('navigation')
+        (build/'missing-navigation.json').write_bytes(control.canonical_bytes(document))
+        document['policy']['navigation'] = navigation_policy
     document['calibration']['revision']+=1
     (build/'replacement.json').write_bytes(control.canonical_bytes(document))
     return binary,path,mode

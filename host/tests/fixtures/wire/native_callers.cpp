@@ -52,6 +52,9 @@ bool captureState(protocol::StateSample&) { return false; }
 namespace navigation {
 void bindFeatureEmitter(protocol::Submit(*)(const protocol::FeatureEvent&)) {}
 protocol::Result dispatchFeature(const protocol::WireReservation&,protocol::FeatureReplyBuffer&) { assert(false);return {protocol::Code::unsupported}; }
+protocol::Result dispatchNavigation(const protocol::navigation::Request&,protocol::FeatureReplyBuffer&) { assert(false);return {protocol::Code::unsupported}; }
+protocol::Result transportRetired(){return {protocol::Code::unsupported};}
+uint64_t implementedFeatures(){return 0;}
 void begin() {} void service() {}
 }
 namespace estimation { void begin() {} void service() {} protocol::Result requestReset(){return {protocol::Code::unsupported};} }

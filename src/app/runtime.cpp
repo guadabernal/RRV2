@@ -65,6 +65,7 @@ static bool configureProtocol(protocol::SessionPolicy &policy) {
   options.supported |= uint64_t(RRV2_CONTROL_CONFIG_FEATURES);
 #endif
   if((options.supported&15)==15&&control::lifecycle::owner().bound())options.supported|=fleet_contract::LIFECYCLE_FEATURE;
+  if(options.supported&fleet_contract::LIFECYCLE_FEATURE)options.supported|=navigation::implementedFeatures();
   if (!policy.configure(options, protocolState)) return false;
   fleetSetCapability(fleet_contract::UPGRADE_CAPABILITY, true);
 #if CAMERA_OV
@@ -98,6 +99,7 @@ static protocol::FeatureHooks featureHooks() {
   };
   hooks.lifecycle=&lifecycle;
   hooks.navigation = navigation::dispatchFeature;
+  hooks.path = navigation::dispatchNavigation;
   hooks.read_revision = control::readRevision;
   hooks.read_config = control::readPolicyConfig;
   hooks.capture_state = captureState;
@@ -171,7 +173,7 @@ void setup() {
   navigation::bindFeatureEmitter(fleetEmitFeature);
 #if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API == 1
   const auto local = usb::bindLocalControl(startLocal);
-  const auto retire = fleetBindTransportRetirement(control::transportRetired);
+  const auto retire = fleetBindTransportRetirement(navigation::transportRetired);
   localReady=protocol::valid(local) && local.ok() && protocol::valid(retire) && retire.ok();
   if(!localReady)control::stopAllMotors();
 #endif

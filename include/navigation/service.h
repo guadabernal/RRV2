@@ -6,6 +6,9 @@
 namespace navigation {
 void bindFeatureEmitter(protocol::Submit (*emit)(const protocol::FeatureEvent &));
 protocol::Result dispatchFeature(const protocol::WireReservation &, protocol::FeatureReplyBuffer &);
+protocol::Result dispatchNavigation(const protocol::navigation::Request &,protocol::FeatureReplyBuffer &);
+protocol::Result transportRetired();
+uint64_t implementedFeatures();
 void begin();    // once, at the end of application setup
 void service();  // once per loop, after sensor acquisition
 }  // namespace navigation

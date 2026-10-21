@@ -216,7 +216,15 @@ protocol::Result readLocalConfig(configuration::LocalConfig &) { return {protoco
 bool readRevision(protocol::Revision &) { return false; }
 bool configurationMatches(const protocol::Revision &) { return false; }
 bool captureState(protocol::StateSample &) { return false; }
+bool tryCaptureAnchorState(protocol::StateSample &) { return false; }
 bool preOriginAvailable() { return false; }
+protocol::Result readNavigationPolicy(navigation::Policy &) { return {protocol::Code::not_ready}; }
+protocol::Result readNavigationControl(navigation::Observation &) { return {protocol::Code::not_ready}; }
+protocol::Result bindNavigation(const protocol::navigation::Bind &,uint64_t,navigation::Observation &,protocol::navigation::Bound &) { abort(); }
+protocol::Result commitNavigation(const navigation::Decision &,const navigation::Observation &) { abort(); }
+protocol::Result startNavigationLocal(const protocol::navigation::Key &,uint64_t) { abort(); }
+protocol::Result stopNavigation(const protocol::navigation::Key &,bool) { abort(); }
+protocol::Result transportRetired() { return {protocol::Code::not_ready}; }
 protocol::Result beginReset(protocol::ResetBarrier &) { abort(); }
 protocol::Result validateReset(const protocol::ResetBarrier &) { return {protocol::Code::not_ready}; }
 protocol::Result finishReset(const protocol::ResetBarrier &,const protocol::Revision &) { abort(); }
@@ -316,6 +324,8 @@ def grid_sdk(build):
     (build / "Arduino.h").write_text(GRID_ARDUINO)
     (build / "esp_timer.h").write_text('#pragma once\n#include "Arduino.h"\ninline int64_t esp_timer_get_time(){return int64_t(gridClockUs); }\n')
     (build / "freertos").mkdir(exist_ok=True)
+    (build / "mbedtls").mkdir(exist_ok=True)
+    (build / "mbedtls/sha256.h").write_text('#pragma once\n#include <stdint.h>\n#include <stddef.h>\ninline int mbedtls_sha256_ret(const uint8_t*,size_t,uint8_t*,int){return -1;}\n')
     for header in ("FreeRTOS.h", "portmacro.h"):
         (build / "freertos" / header).write_text('#pragma once\n#include "Arduino.h"\n')
 
@@ -327,7 +337,7 @@ def test_default_estimation_navigation_hooks_are_inert(tmp_path):
     version=int(subprocess.run([str(compile_binary(tmp_path,[probe]))],
                                text=True,capture_output=True,check=True).stdout)
     main=tmp_path / "main.cpp"
-    sources=[ROOT / "src/estimation/service.cpp",ROOT / "src/navigation/service.cpp",main]
+    sources=[ROOT / "src/estimation/service.cpp",ROOT / "src/navigation/owner.cpp",ROOT / "src/navigation/service.cpp",main]
     if version==0:
         main.write_text(LEGACY_LIFECYCLE)
     else:

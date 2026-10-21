@@ -9,6 +9,7 @@
 #include "control/config_storage.h"
 #include "control/motors.h"
 #include "control/local_safety.h"
+#include "navigation/owner.h"
 #include "board_config.h"
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -85,7 +86,7 @@ bool authorityTick(uint64_t now){
   if(localVetoPending.load(std::memory_order_acquire)) {
     const auto token=localVetoToken;
     localVetoPending.store(0,std::memory_order_release);
-    veto=veto||arbiter.localToken(token);
+    veto=veto||arbiter.ownedToken(token);
   }
   if(veto){
     safetyPermit={};
@@ -222,14 +223,52 @@ bool readPolicyConfig(protocol::PolicyConfig &out) {
   out={snapshot->robot_id,snapshot->revision,protocol::ConfigReadiness::active,snapshot->values.connect_timeout_ms,
        {true,snapshot->values.radio}};return true;
 }
+protocol::Result readNavigationPolicy(navigation::Policy &out){
+  const auto *active=activeConfiguration();
+  if(!active||!recovered)return {protocol::Code::not_ready};
+  return reinterpret_cast<DocumentValidation*>(&validationMemory)->projectNavigation(*active,out);
+}
+protocol::Result readNavigationControl(navigation::Observation &out){
+  return tryMotorProof([](bool stopped,void *value){
+    auto &o=*static_cast<navigation::Observation*>(value);const auto *active=activeConfiguration();
+    if(!active||arbiter.resetting())return protocol::Result{protocol::Code::not_ready};
+    if(!protocol::navigation::same(active->revision,o.revision)||o.reset!=lifecycle::owner().epoch())return protocol::Result{protocol::Code::stale};
+    const auto *key=arbiter.navigationKey();o.controller=key?key->controller:0;o.token=key?key->token:0;
+    o.authority=arbiter.navigationAuthority();o.stopped=stopped;return protocol::Result{protocol::Code::ok};
+  },&out);
+}
+protocol::Result bindNavigation(const protocol::navigation::Bind &bind,uint64_t controller,navigation::Observation &observation,protocol::navigation::Bound &out){
+  struct Context {const protocol::navigation::Bind &bind;uint64_t controller;navigation::Observation &observation;protocol::navigation::Bound &out;} context{bind,controller,observation,out};
+  return tryMotorProof([](bool stopped,void *value){
+    auto &c=*static_cast<Context*>(value);auto &o=c.observation;
+    if(o.reset!=lifecycle::owner().epoch()||!protocol::navigation::same(c.bind.revision,o.revision))return protocol::Result{protocol::Code::stale};
+    const auto result=arbiter.begin_navigation(c.bind,c.controller,authorityNow(),stopped,c.out);
+    if(result.ok()){o.controller=c.out.key.controller;o.token=c.out.key.token;o.authority=c.out.authority;o.stopped=stopped;
+      c.out.reset=o.reset;c.out.odom=o.odom;c.out.sensor=o.sensor;}
+    return result;
+  },&context);
+}
+protocol::Result stopNavigation(const protocol::navigation::Key &key,bool release){
+  struct Context{protocol::navigation::Key key;bool release;}context{key,release};
+  const auto result=commitLocalMotor([](bool,uint64_t,void *value,MotorDecision &decision){
+    const auto &c=*static_cast<Context*>(value);
+    if(!arbiter.navigationToken(c.key))return protocol::Result{protocol::Code::stale};
+    if(c.release)arbiter.stop();else arbiter.pause_navigation();
+    commandActive=false;decision.stop=true;return protocol::Result{protocol::Code::ok};
+  },&context,1,200);
+  if(!result.ok()&&result.code==protocol::Code::busy)local::requestVeto(key.token);
+  return result;
+}
 bool preOriginAvailable() {
   return engine&&recovered&&engine->unconfigured()&&lifecycle::owner().preOrigin();
 }
-bool captureState(protocol::StateSample &out) {
+namespace {
+using MotorCapture = bool (*)(protocol::StateSample &,bool (*)(protocol::StateSample &));
+bool captureStateWith(protocol::StateSample &out,MotorCapture capture) {
   if(!engine || !recovered || acquisition==UINT64_MAX)return false;
   protocol::StateSample sample={};
   const auto retained=sensors::retention::stateAux().ready?sensors::retention::begin(0):sensors::retention::Ticket{};
-  if(!captureMotorState(sample,[](protocol::StateSample &value){
+  if(!capture(sample,[](protocol::StateSample &value){
     const auto *snapshot=activeConfiguration();const int64_t at=esp_timer_get_time();
     if(at<=0||uint64_t(at)<lastStateUs||acquisition==UINT64_MAX)return false;
     const bool preOrigin=preOriginAvailable();
@@ -241,6 +280,13 @@ bool captureState(protocol::StateSample &out) {
   sensors::retention::stateBody(sample);
   sensors::retention::record(0,retained,sample.stamp.acquisition_id,sample.stamp.acquired_us,{sample.body,20});
   out=sample;return true;
+}
+}
+bool captureState(protocol::StateSample &out) {
+  return captureStateWith(out,captureMotorState);
+}
+bool tryCaptureAnchorState(protocol::StateSample &out) {
+  return captureStateWith(out,tryCaptureMotorState);
 }
 protocol::Result beginReset(protocol::ResetBarrier &barrier) {
   return withStoppedMotorProof([](bool stopped,void *value){
@@ -331,13 +377,39 @@ protocol::Result authorize(bool stopped,uint64_t now,void *value,MotorDecision &
   if(command.valid_until-now<1000)return {protocol::Code::not_ready};
   const auto remaining=(command.valid_until-now)/1000;
   if(command.lease_ms>remaining)command.lease_ms=uint16_t(remaining);
-  auto result=command.start ? arbiter.start_local(command.revision,now,command.lease_ms,stopped,command.token):
+  if(command.deadline){
+    if(now>=command.deadline||command.deadline-now<1000)return {protocol::Code::stale};
+    command.valid_until=std::min(command.valid_until,command.deadline);
+    command.lease_ms=uint16_t(std::min<uint64_t>(command.lease_ms,(command.valid_until-now)/1000));
+  }
+  protocol::Result result{protocol::Code::invalid};
+  if(command.start&&protocol::navigation::valid(command.navigation)){
+    result=arbiter.navigation_local(command.navigation,command.revision,now,command.deadline,command.lease_ms,stopped);
+    if(result.ok())command.token=command.navigation.token;
+  }else result=command.start ? arbiter.start_local(command.revision,now,command.lease_ms,stopped,command.token):
     arbiter.renew_local(command.token,command.revision,now,command.lease_ms);
   if(result.ok() && !command.start){decision.drive=true;decision.left=command.left;decision.right=command.right;decision.ms=command.lease_ms;}
   if(result.ok()){decision.step_left=float(safetyPermit.acceleration_mps2*.01/safetyPermit.left_metres_per_count);
     decision.step_right=float(safetyPermit.acceleration_mps2*.01/safetyPermit.right_metres_per_count);}
   if(result.ok())commandActive=!command.start && (command.left || command.right);
   return result;
+}
+protocol::Result authorizePath(bool,uint64_t now,void *value,MotorDecision &decision){
+  auto &c=*static_cast<PathCommand*>(value);const auto &d=*c.decision;const auto &o=*c.observation;const auto &p=safetyPermit;
+  if(!arbiter.navigationToken(d.key)||p.reset_epoch!=safetyResetEpoch||p.generation!=o.sensor||p.odom_epoch!=o.odom||
+     o.reset!=lifecycle::owner().epoch()||!protocol::navigation::same(p.revision,o.revision)||now>=p.valid_until||now>=c.valid_until)return {protocol::Code::stale};
+  const double left=c.left*p.left_metres_per_count,right=c.right*p.right_metres_per_count;
+  if(left<0||right<0||p.track_m<=0||(left+right)*.5>p.max_speed_mps||fabs(right-left)/p.track_m>p.max_yaw_radps||
+     (!p.turn_allowed&&fabs(right-left)>1e-9))return {protocol::Code::not_ready};
+  const auto until=std::min(p.valid_until,c.valid_until);
+  if(until-now<1000)return {protocol::Code::not_ready};
+  c.lease_ms=uint16_t(std::min<uint64_t>(c.lease_ms,(until-now)/1000));
+  const auto result=arbiter.navigation_motion(d.key,o.revision,now,d.deadline,c.lease_ms);
+  if(!result.ok())return result;
+  decision.drive=true;decision.left=c.left;decision.right=c.right;decision.ms=c.lease_ms;
+  decision.step_left=float(p.acceleration_mps2*.01/p.left_metres_per_count);
+  decision.step_right=float(p.acceleration_mps2*.01/p.right_metres_per_count);
+  commandActive=c.left||c.right;return result;
 }
 }
 protocol::Result transportRetired() {

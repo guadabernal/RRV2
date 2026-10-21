@@ -1,5 +1,6 @@
 #include "control/config_validation.h"
 #include "control/local_safety.h"
+#include "navigation/owner.h"
 #include <mbedtls/sha256.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -363,6 +364,35 @@ protocol::Result DocumentValidation::project(const Snapshot &snapshot,LocalConfi
     t.horizontal_fov_rad=j.val(model,"horizontal_fov_rad");t.vertical_fov_rad=j.val(model,"vertical_fov_rad");
     t.min_range_m=j.val(model,"min_range_m");t.max_range_m=j.val(model,"max_range_m");
     t.range_scale=j.val(model,"range_scale");t.range_offset_m=j.val(model,"range_offset_m");
+  }
+  out=next;return {protocol::Code::ok};
+}
+
+protocol::Result DocumentValidation::projectNavigation(const Snapshot &snapshot,navigation::Policy &out) {
+  Values checked={};
+  if(validate(snapshot.robot_id,snapshot.canonical,snapshot.size,checked)!=protocol::config_wire::durable_active)return {protocol::Code::invalid};
+  protocol::Hash hash={};
+  if(!snapshot.revision.config_epoch || snapshot.revision.calibration_revision!=checked.calibration_revision ||
+     !digest(snapshot.canonical,snapshot.size,hash) || !protocol::equal(hash,snapshot.revision.active_hash))return {protocol::Code::invalid};
+  const Json &j=workspace;const auto policy=j.get(0,"policy"),nav=j.get(policy,"navigation");
+  if(nav==missing || !j.str(j.get(j.get(nav,"evidence"),"status"),"validated"))return {protocol::Code::not_ready};
+  navigation::Policy next;next.revision=snapshot.revision;next.digest=hash;
+  const auto pos=j.get(nav,"position_error"),yaw=j.get(nav,"yaw_error"),wire=j.get(nav,"wire_error");
+  next.position_error_m=j.number(j.index(pos,0));next.position_error_mps=j.number(j.index(pos,1));next.position_error_per_m=j.number(j.index(pos,2));
+  next.yaw_error_rad=j.number(j.index(yaw,0));next.yaw_error_radps=j.number(j.index(yaw,1));next.yaw_error_per_m=j.number(j.index(yaw,2));
+  next.wire_position_m=j.number(j.index(wire,0));next.wire_yaw_rad=j.number(j.index(wire,1));
+  next.braking_mps2=j.val(nav,"braking_mps2");next.response_us=uint64_t(j.val(nav,"response_us"));
+  next.max_anchor_us=uint64_t(j.val(nav,"anchor_us"));next.max_deviation_m=j.val(nav,"deviation_m");
+  next.endpoint_yaw_rad=j.val(nav,"endpoint_yaw_rad");next.max_travel_m=j.val(nav,"travel_m");
+  next.max_local_us=uint64_t(j.val(nav,"local_ms"))*1000;next.isolated_local=j.literal(j.get(nav,"isolated"),"true");
+  const auto motion=j.get(policy,"motion"),drive=j.get(j.get(0,"calibration"),"drive");
+  next.max_speed_mps=j.val(motion,"max_speed_mps");next.max_yaw_radps=j.val(motion,"max_yaw_rate_radps");
+  next.acceleration_mps2=j.val(motion,"max_acceleration_mps2");next.track_m=j.val(drive,"track_width_m");
+  next.disconnected_local=j.str(j.get(motion,"disconnected_policy"),"local_safe");
+  for(const char *side:{"left","right"}){
+    const auto wheel=j.get(drive,side);
+    const double step=3.14159265358979323846*j.val(wheel,"diameter_m")/j.val(wheel,"counts_per_rev");
+    if(step>next.encoder_quantization_m)next.encoder_quantization_m=step;
   }
   out=next;return {protocol::Code::ok};
 }

@@ -4,6 +4,7 @@
 #include "control/motors.h"
 #include "estimation/local_grid.h"
 #include "sensors/snapshot.h"
+namespace navigation {struct Decision;struct Observation;}
 namespace control {
 namespace configuration {
 // Separate from acquisition LocalConfig: applying geometry is not safety proof.
@@ -52,6 +53,8 @@ struct Command {
   uint64_t valid_until=0;
   uint16_t lease_ms=0;
   int16_t left=0,right=0;
+  protocol::navigation::Key navigation{};
+  uint64_t deadline=0;
 };
 struct Permit {
   protocol::Revision revision{};
@@ -73,5 +76,14 @@ void requestVeto(uint64_t local_token);
 protocol::Result active(uint64_t token);
 protocol::Result authorize(bool stopped,uint64_t now,void *,MotorDecision &);
 protocol::Result readPolicy(configuration::SafetyConfig &);
+protocol::Result path(const navigation::Decision &,const navigation::Observation &);
+struct PathCommand {
+  const navigation::Decision *decision=nullptr;
+  const navigation::Observation *observation=nullptr;
+  uint64_t valid_until=0;
+  uint16_t lease_ms=0;
+  int16_t left=0,right=0;
+};
+protocol::Result authorizePath(bool,uint64_t,void *,MotorDecision &);
 }
 } // namespace control

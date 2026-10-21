@@ -10,13 +10,14 @@ bool same(const Identity &a, const Identity &b) {
 }
 }
 void Arbiter::stop() {
-  active_=local_=false;local_until_=0;barrier_={};cursor_=0;for(auto &observation:observations_)observation={};
+  active_=local_=navigation_=false;local_until_=navigation_until_=local_deadline_=0;barrier_={};cursor_=0;for(auto &observation:observations_)observation={};
 }
 void Arbiter::configure(const Revision &revision,uint16_t lease_ms,uint16_t freshness_ms) {
   stop();revision_=revision;lease_ms_=lease_ms<350?lease_ms:350;freshness_ms_=freshness_ms<350?freshness_ms:350;
 }
 bool Arbiter::tick(uint64_t now) {
-  if((active_ && now>=grant_.expires_us)||(local_ && now>=local_until_)){stop();return true;}return false;
+  if((active_ && now>=grant_.expires_us)||(local_ && now>=local_until_)||
+    (navigation_&&navigation_until_&&now>=navigation_until_)){stop();return true;}return false;
 }
 void Arbiter::observe(uint64_t id,uint64_t now) { observations_[cursor_++%8]={id,now}; }
 Result Arbiter::authority(const AuthorityRequest &r,uint64_t now,bool stopped) {
@@ -26,7 +27,7 @@ Result Arbiter::authority(const AuthorityRequest &r,uint64_t now,bool stopped) {
   if(r.config_epoch!=revision_.config_epoch || !equal(r.active_hash,revision_.active_hash))return {Code::stale};
   if(r.action!=AuthorityAction::release && (!r.lease_ms || r.lease_ms>lease_ms_ || now>UINT64_MAX-uint64_t(r.lease_ms)*1000))return {Code::invalid};
   if(r.action==AuthorityAction::acquire) {
-    if(active_ || local_ || !stopped || barrier_.id)return {Code::busy};
+    if(active_ || local_ || navigation_ || !stopped || barrier_.id)return {Code::busy};
     if(epoch_==UINT64_MAX)return {Code::full};
     stop(); // observations from before this authority/session cannot authorize motion
     grant_={r.meta.identity,r.owner_id,++epoch_,now+uint64_t(r.lease_ms)*1000,revision_};active_=true;
@@ -71,7 +72,7 @@ Result Arbiter::finish_reset(const ResetBarrier &barrier,const Revision &revisio
 Result Arbiter::start_local(const Revision &revision,uint64_t now,uint16_t lease,bool stopped,uint64_t &token) {
   tick(now);
   if(!revision_.config_epoch || !same(revision,revision_))return {Code::not_ready};
-  if(active_ || local_ || barrier_.id || !stopped)return {Code::busy};
+  if(active_ || local_ || navigation_ || barrier_.id || !stopped)return {Code::busy};
   if(!lease || lease>lease_ms_ || now>UINT64_MAX-uint64_t(lease)*1000)return {Code::invalid};
   if(epoch_==UINT64_MAX)return {Code::full};
   stop();local_=true;local_token_=++epoch_;local_until_=now+uint64_t(lease)*1000;token=local_token_;
@@ -81,6 +82,38 @@ Result Arbiter::renew_local(uint64_t token,const Revision &revision,uint64_t now
   tick(now);
   if(!local_ || !token || token!=local_token_ || !same(revision,revision_))return {Code::stale};
   if(!lease || lease>lease_ms_ || now>UINT64_MAX-uint64_t(lease)*1000)return {Code::invalid};
+  if(local_deadline_){
+    if(now>=local_deadline_||local_deadline_-now<1000)return {Code::stale};
+    if(lease>(local_deadline_-now)/1000)lease=uint16_t((local_deadline_-now)/1000);
+  }
   local_until_=now+uint64_t(lease)*1000;return {Code::ok};
+}
+Result Arbiter::begin_navigation(const navigation::Bind &bind,uint64_t controller,uint64_t now,bool stopped,navigation::Bound &out){
+  tick(now);
+  if(!navigation::valid(bind)||!controller||!same(bind.revision,revision_))return {Code::stale};
+  if(active_||local_||navigation_||barrier_.id||!stopped)return {Code::busy};
+  if(epoch_>=UINT64_MAX-1)return {Code::full};
+  stop();navigation_=true;navigation_key_={bind.operation,controller,++epoch_};
+  navigation_authority_=++epoch_;navigation_mode_=bind.mode;
+  out.key=navigation_key_;out.authority=navigation_authority_;return {Code::ok};
+}
+Result Arbiter::navigation_motion(const navigation::Key &key,const Revision &revision,uint64_t now,uint64_t deadline,uint16_t &lease){
+  tick(now);
+  if(!navigationToken(key)||navigation_mode_!=navigation::Mode::path||local_||!same(revision,revision_))return {Code::stale};
+  if(deadline<=now||deadline-now>navigation::maxSegmentUs||deadline-now<1000)return {Code::stale};
+  if(navigation_until_&&deadline!=navigation_until_)return {Code::conflict};
+  navigation_until_=deadline;
+  const auto remaining=(deadline-now)/1000;
+  if(lease>lease_ms_)lease=lease_ms_;
+  if(lease>remaining)lease=uint16_t(remaining);
+  return lease?Result{Code::ok}:Result{Code::not_ready};
+}
+Result Arbiter::navigation_local(const navigation::Key &key,const Revision &revision,uint64_t now,uint64_t deadline,uint16_t lease,bool stopped){
+  tick(now);
+  if(!navigationToken(key)||navigation_mode_==navigation::Mode::path||local_||!same(revision,revision_))return {Code::stale};
+  if(!stopped||deadline<=now||deadline-now>navigation::maxLocalUs||deadline-now<1000)return {Code::not_ready};
+  if(!lease||lease>lease_ms_)return {Code::invalid};
+  if(lease>(deadline-now)/1000)lease=uint16_t((deadline-now)/1000);
+  local_=true;local_token_=key.token;local_deadline_=deadline;local_until_=now+uint64_t(lease)*1000;return {Code::ok};
 }
 } // namespace control

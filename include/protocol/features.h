@@ -2,15 +2,8 @@
 #include "protocol/types.h"
 #include "protocol/lifecycle.h"
 #include "protocol/replay.h"
-// Arduino's DISABLED macro must not rewrite the legacy codec enum dependency.
-#ifdef DISABLED
-#pragma push_macro("DISABLED")
-#undef DISABLED
+#include "protocol/navigation_wire.h"
 #include "protocol/contracts.h"
-#pragma pop_macro("DISABLED")
-#else
-#include "protocol/contracts.h"
-#endif
 namespace protocol {
 // Protocol-only projection; the control/config owner retains full resolved fields.
 enum class ConfigReadiness : uint8_t { unconfigured, validated, staged, active, mismatch, failed };
@@ -101,13 +94,13 @@ inline bool valid(const WireReservation &v) {
     for (size_t j = 0; j < i; ++j) if (equal(v.zones[i], v.zones[j])) return false; }
   return v.action == ReservationAction::request || v.action == ReservationAction::deny ? !v.grant_id && !v.expires_us : v.grant_id != 0;
 }
-enum class RequestKind : uint8_t { invalid, config, authority, motion, reservation, lifecycle };
-struct FeatureRequest { RequestKind kind; union { ConfigRequest config; AuthorityRequest authority; MotionRequest motion; WireReservation reservation; LifecycleRequest lifecycle; };
+enum class RequestKind : uint8_t { invalid, config, authority, motion, reservation, lifecycle, path };
+struct FeatureRequest { RequestKind kind; union { ConfigRequest config; AuthorityRequest authority; MotionRequest motion; WireReservation reservation; LifecycleRequest lifecycle; const navigation::Request *path; };
   // Native-only, borrowed policy context; never authority or wire data.
   uint64_t selected_features = 0;
 };
 inline bool valid(const FeatureRequest &v) {
-  switch (v.kind) { case RequestKind::lifecycle: return valid(v.lifecycle); case RequestKind::config: return valid(v.config); case RequestKind::authority: return valid(v.authority);
+  switch (v.kind) { case RequestKind::path:return v.path&&navigation::valid(*v.path); case RequestKind::lifecycle: return valid(v.lifecycle); case RequestKind::config: return valid(v.config); case RequestKind::authority: return valid(v.authority);
     case RequestKind::motion: return valid(v.motion); case RequestKind::reservation: return valid(v.reservation); default: return false; }
 }
 struct CommandResult { RequestMeta meta; uint8_t result; };
@@ -177,12 +170,13 @@ inline bool valid(const Event &v) {
     for (size_t j = 0; j < i; ++j) if (m.id == v.metrics[j].id) return false; }
   return true;
 }
-enum class FeatureKind : uint8_t { invalid, command, config, diagnostic, sample, reservation, lifecycle, pre_origin_state, replay_observation, replay_gap };
-struct FeatureEvent { FeatureKind kind; union { CommandResult command; ConfigResult config; Event diagnostic; Sample sample; WireReservation reservation; LifecycleEvent lifecycle; PreOriginState pre_origin_state; ReplayObservation replay_observation; ReplayGap replay_gap; }; };
+enum class FeatureKind : uint8_t { invalid, command, config, diagnostic, sample, reservation, lifecycle, pre_origin_state, replay_observation, replay_gap, path };
+struct FeatureEvent { FeatureKind kind; union { CommandResult command; ConfigResult config; Event diagnostic; Sample sample; WireReservation reservation; LifecycleEvent lifecycle; PreOriginState pre_origin_state; ReplayObservation replay_observation; ReplayGap replay_gap; const navigation::Event *path; }; };
 // Output size is untouched on failure. Counts include v2 header and fixed prefixes.
 inline bool encodedSize(const FeatureEvent &v, size_t &out) {
   size_t n = 0;
   switch (v.kind) {
+    case FeatureKind::path:if(!v.path||!navigation::valid(*v.path))return false;n=34+navigation_wire::eventSize(*v.path);break;
     case FeatureKind::replay_observation: if(!valid(v.replay_observation))return false; n=130+v.replay_observation.body.size; break;
     case FeatureKind::replay_gap: if(!valid(v.replay_gap))return false; n=162; break;
     case FeatureKind::pre_origin_state: if(!valid(v.pre_origin_state))return false; n=118; break;
@@ -261,6 +255,7 @@ inline bool valid(const LifecycleHooks &v){return v.request&&v.ready&&v.admitted
 struct FeatureHooks {
   Result (*control)(const FeatureRequest &, FeatureReplyBuffer &) = unsupported;
   const LifecycleHooks *lifecycle = nullptr;
+  Result (*path)(const navigation::Request &,FeatureReplyBuffer &) = nullptr;
   Result (*navigation)(const WireReservation &, FeatureReplyBuffer &) = unsupported;
   Result (*received)(const FeatureEvent &) = unsupported;
   bool (*read_revision)(Revision &) = absent;
