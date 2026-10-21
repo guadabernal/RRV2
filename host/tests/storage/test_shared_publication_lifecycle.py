@@ -1,4 +1,3 @@
-"""Unexecuted storage-lifecycle draft; not part of an approved CPU batch."""
 from dataclasses import asdict
 import json
 import multiprocessing
@@ -14,6 +13,7 @@ import pytest
 from rrv2.mapping.shared_values import SharedRevision
 from rrv2.storage.bundles import BundleReader
 from rrv2.storage.codec import decode, encode
+from rrv2.storage.ownership import mutating
 from rrv2.storage.publication import SharedAttempt
 from rrv2.storage.shared import SharedStore, read_revisions
 from rrv2.storage.store import StoreWorker
@@ -48,7 +48,6 @@ def pin(owner, publication, prefix):
 
 
 def revision(owner, number):
-    # An empty map isolates durable pin ordering; actual evidence/query tests live separately.
     return SharedRevision("lifecycle", number, b"s" * 32, "relative/lifecycle",
         (0., 0., 1, 1, .1), (("source", owner.store.source, 3, "open", 0, 0),),
         ((1, "odom/original", "relative/lifecycle", (0., 0., 0.), "fixture"),),
@@ -83,8 +82,6 @@ def close(owner):
         owner.store.close()
 
 
-# Each boundary is exercised in an actual sole-writer child process. The source and
-# shared databases remain independent; no transaction is simulated by editing rows.
 SEAMS = (
     "prepared", "source_pin_transaction", "source_pin_receipt", "edge_commit",
     "install_roots", "install_commit", "retire_roots", "retire_commit",
@@ -123,7 +120,7 @@ def crash(directory, seam):
     if seam == "retire_roots":
         owner.shared.fault = "shared_roots"
     elif seam == "retire_commit":
-        owner.shared.fault = "commit"
+        owner.shared.fault = "retired"
     publish(owner, 3)
     if seam == "source_unpin_transaction":
         owner.store.fault = "shared_source_unpin"
@@ -225,7 +222,8 @@ def test_copied_workspace_cannot_authorize_source_release(tmp_path):
         pin(owner, publication, prefix)
         attempt = SharedAttempt.read(publication["attempt"])
         assert shared_request(owner, "shared_abandon", attempt=attempt.value())["status"] == "ok"
-        owner.shared.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        with mutating(owner.shared):
+            owner.shared.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         shutil.copytree(owner.shared.directory, tmp_path / "copied")
         copied = SharedStore(tmp_path / "copied", owner.store.quota)
         other = copied.publication_owner()
@@ -259,7 +257,6 @@ def test_restored_live_shared_snapshot_cannot_supply_terminal_proof(tmp_path):
         owner.shared = None
         target = tmp_path / "workspace" / "capture.sqlite"
         original_inode = target.stat().st_ino
-        # Restore in place, preserving the DB inode to isolate restored state from copy identity.
         target.write_bytes(snapshot.read_bytes())
         assert target.stat().st_ino == original_inode
         owner.shared = SharedStore(target.parent, owner.store.quota)

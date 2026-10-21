@@ -1,4 +1,3 @@
-"""Short SQLite snapshots retain the independently held physical closure."""
 import shutil
 
 import pytest

@@ -1,4 +1,3 @@
-"""Keep physical preparation separate from authoritative writer indexes."""
 import hashlib
 
 import pytest

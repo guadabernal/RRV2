@@ -1,4 +1,3 @@
-"""Continuously held child reader shared by focused snapshot tests."""
 import hashlib
 import json
 import os

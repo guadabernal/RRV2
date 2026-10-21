@@ -1,4 +1,3 @@
-"""Collection protects readers and finishes every physical deletion within its budget."""
 import pytest
 
 from rrv2.storage.bundles import BundleReader, BundleWriter, file_name, lock_name

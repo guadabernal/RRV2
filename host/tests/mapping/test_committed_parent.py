@@ -1,4 +1,3 @@
-"""Committed callbacks retain the original deadline and candidate fence."""
 import pytest
 from test_shared_parent_progress import pending
 

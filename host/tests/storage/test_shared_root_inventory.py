@@ -1,4 +1,3 @@
-"""Unexecuted BUNDLE-010 regression draft; ROOTS stays at its production value."""
 import uuid
 
 from rrv2.storage.bundles import BundleReader, ROOTS

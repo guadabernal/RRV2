@@ -1,4 +1,3 @@
-"""Parent callback contracts with controlled recorder and mapper boundaries."""
 import asyncio
 from dataclasses import replace
 import hashlib

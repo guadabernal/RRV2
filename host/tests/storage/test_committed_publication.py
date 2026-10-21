@@ -1,4 +1,3 @@
-"""Exact durable request recovery and bounded authority publication."""
 from dataclasses import asdict
 import pytest
 from rrv2.storage.codec import decode, encode

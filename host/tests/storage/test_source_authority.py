@@ -1,4 +1,3 @@
-"""Source ownership and sealed proof behavior at the storage boundary."""
 from dataclasses import replace
 from pathlib import Path
 import sqlite3

@@ -1,4 +1,3 @@
-"""Observe application work independently of the writer's Budget."""
 from dataclasses import asdict, replace
 import json
 import os
