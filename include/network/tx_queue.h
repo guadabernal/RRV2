@@ -47,12 +47,13 @@ class Queue {
     return dropped;
   }
   size_t coalesced = 0, evicted = 0;
+  uint64_t replay_delivery_lost = 0;
   // Returns whole records discarded. Ordinary LOG never evicts a measurement;
   // replay pressure is silent so its own loss cannot generate another event.
   bool push(const fleet_contract::Frame &frame, uint64_t replay, size_t &dropped, uint32_t capture=0, uint8_t stream=255) {
     dropped=0; coalesced=evicted=0;
     Record row; row.frame=frame; row.frame.payload=nullptr; row.replay_to=replay;row.capture=capture;
-    row.priority = replay ? 4 : frame.kind==fleet::STATE ? 1 :
+    row.priority = (replay || frame.kind==13) ? 4 : frame.kind==fleet::STATE ? 1 :
       (frame.kind==fleet::TOF || frame.kind==fleet::IMU) ? 2 : frame.kind==fleet::LOG ? 3 : 0;
     const size_t prefix = frame.version==1 ? 0 : 56 /* public feature_wire measurement prefix */;
     if (frame.kind==fleet::TOF && frame.size>prefix) row.stream=stream==255?frame.payload[prefix]:stream;
@@ -71,21 +72,24 @@ class Queue {
         if(rows_[i].frame.kind==frame.kind && rows_[i].stream==row.stream) discard(i);
     }
     size_t replacements=records()-futureRecords;
-    // Retain ordinary IMU bursts during the 25ms flush window. At real pressure,
-    // replace older pending samples of this stream before evicting other data.
-    if (frame.kind==fleet::IMU && (futureBytes+wire>cap || futureRecords>=slots || futureUsed+frame.size>kBytes)) {
-      for(size_t i=0;i<count_;++i) if(rows_[i].frame.kind==frame.kind) discard(i);
-      replacements=records()-futureRecords;
-    }
     while(futureBytes+wire>cap || futureRecords>=slots || futureUsed+frame.size>kBytes) {
       size_t victim=count_;
-      for(size_t i=0;i<count_;++i) if(!victims[i] &&
+      if(row.priority<=2)for(size_t i=0;i<count_;++i)if(!victims[i] && rows_[i].frame.kind==13){victim=i;break;}
+      if(victim==count_ && frame.kind==fleet::IMU){
+        size_t replaced=0;
+        for(size_t i=0;i<count_;++i)if(!victims[i]&&rows_[i].frame.kind==fleet::IMU){discard(i);++replaced;}
+        if(replaced){replacements+=replaced;continue;}
+      }
+      for(size_t i=0;i<count_ && victim==count_;++i) if(!victims[i] &&
           ((row.priority<=2 && (rows_[i].priority==1 || rows_[i].priority==2)) ||
-           (replay && rows_[i].priority>0 && !rows_[i].replay_to))) {victim=i;break;}
+           (replay && rows_[i].priority>0 && !rows_[i].replay_to && rows_[i].frame.kind!=13))) {victim=i;break;}
       if(victim==count_) return false; // rejected replacement leaves old record intact
       discard(victim);
     }
-    for(size_t i=count_;i>0;--i) if(victims[i-1]) {remove(i-1);++dropped;}
+    for(size_t i=count_;i>0;--i) if(victims[i-1]) {
+      if(rows_[i-1].frame.kind==13&&replay_delivery_lost!=UINT64_MAX)++replay_delivery_lost;
+      remove(i-1);++dropped;
+    }
     coalesced=replacements; evicted=dropped-replacements;
     row.offset=used_; rows_[count_++]=row;
     if (frame.size) memcpy(arena_+used_,frame.payload,frame.size);

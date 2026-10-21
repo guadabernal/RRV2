@@ -1,3 +1,4 @@
+#include "sensors/retention.h"
 #include "imu_bno085.h"
 #include "board_config.h"
 #if IMU_BNO085 && !defined(RRV2_IMU_WT901)
@@ -55,7 +56,9 @@ void queueSetFeature(uint8_t reportId, uint32_t intervalUs) {
 // One INT window: full-duplex exchange. Sends `tx` (if any) while reading the
 // sensor's packet. Returns the received body length (0 = nothing / bad header)
 // and the channel via out params. CS is asserted once for header and body.
+static sensors::retention::Ticket retainedExchange;
 size_t exchange(const TxPacket *tx, uint8_t &channel) {
+  sensors::retention::cancel(1,retainedExchange);retainedExchange=sensors::retention::begin(1);
   uint8_t txHdr[4] = {0, 0, 0, 0};
   size_t txLen = 0;
   if (tx) {
@@ -92,20 +95,22 @@ inline int16_t s16(const uint8_t *p) { return (int16_t)(p[0] | (p[1] << 8)); }
 
 void parseInputReports(const uint8_t *b, size_t n, sensors::capture::Ticket before={}) {
   size_t i = 0;
+  const auto exchangeSerial=retainedExchange.serial;
   // Component reports may precede RV; only a fully admitted RV publishes them.
   static Sample local;
   static sensors::capture::Ticket accelTicket,gyroTicket;
+  static uint32_t accelRetained=0,gyroRetained=0;
   while (i < n) {
     uint8_t id = b[i];
     if (id == 0xFB || id == 0xFA) { i += 5; continue; }              // timestamp base / rebase
     if (id == 0x01 && i + 10 <= n) {                                   // accelerometer, Q8 m/s^2
       for (int k = 0; k < 3; ++k) local.accel[k] = s16(b + i + 4 + 2 * k) / 256.0f;
-      accelTicket=sensors::capture::complete(before);
+      accelTicket=sensors::capture::complete(before);accelRetained=sensors::retention::fence().select(retainedExchange.serial)?retainedExchange.serial:0;
       i += 10; ++st.reports; continue;
     }
     if (id == 0x02 && i + 10 <= n) {                                   // gyro calibrated, Q9 rad/s
       for (int k = 0; k < 3; ++k) local.gyro[k] = s16(b + i + 4 + 2 * k) / 512.0f;
-      gyroTicket=sensors::capture::complete(before);
+      gyroTicket=sensors::capture::complete(before);gyroRetained=sensors::retention::fence().select(retainedExchange.serial)?retainedExchange.serial:0;
       i += 10; ++st.reports; continue;
     }
     if ((id == 0x05 && i + 14 <= n) || (id == 0x08 && i + 12 <= n)) {
@@ -122,20 +127,25 @@ void parseInputReports(const uint8_t *b, size_t n, sensors::capture::Ticket befo
       local.acquisition_id=nextAcquisition;local.acquired_us=uint64_t(acquired);lastAcquired=local.acquired_us;
       nextAcquisition=nextAcquisition==UINT64_MAX?0:nextAcquisition+1;
       local.seq++; local.ms = millis();
+      if(retainedExchange.serial && (retainedExchange.serial!=accelRetained||retainedExchange.serial!=gyroRetained)){sensors::retention::cancel(1,retainedExchange);retainedExchange={};}
+      sensors::retention::recordImu(retainedExchange,local.acquisition_id,local.acquired_us,local.seq,local.q,local.gyro,local.accel,local.accuracy);retainedExchange={};
       portENTER_CRITICAL(&lock);
       sample = local;
       ring[ringHead % RING] = local; ringHead++;
       if (ringHead - ringTail > RING) ringTail = ringHead - RING;   // overwrite oldest
       portEXIT_CRITICAL(&lock);
+      retainedExchange=sensors::retention::begin(1);
+      if(retainedExchange.serial!=exchangeSerial){sensors::retention::cancel(1,retainedExchange);retainedExchange={};}
       i += id == 0x05 ? 14 : 12; ++st.reports; continue;
     }
     break;   // unknown report: stop parsing this batch rather than desynchronise
   }
 
+  sensors::retention::cancel(1,retainedExchange);retainedExchange={};
 }
 
 bool resetAndWaitInt() {
-  sensors::capture::retire();
+  sensors::capture::retire();sensors::retention::retire();
   digitalWrite(IMU_CS_PIN, HIGH);
   digitalWrite(IMU_RST_PIN, LOW); delay(15); digitalWrite(IMU_RST_PIN, HIGH);
   uint32_t t0 = millis();
@@ -188,6 +198,7 @@ void task(void *) {
     const auto before=sensors::capture::begin();
     size_t n = exchange(haveTx ? &tx : nullptr, ch);
     if (n == 0) {
+      sensors::retention::cancel(1,retainedExchange);retainedExchange={};
       // INT low but nothing readable: chip absent, in reset, or wrong mode. Back
       // off so a dead sensor costs nothing, and retry a reset every few seconds.
       if (++badRun >= 20) {
@@ -227,6 +238,7 @@ void task(void *) {
         break;
       default: break;
     }
+    sensors::retention::cancel(1,retainedExchange);retainedExchange={};
     if (phase == ENABLING && haveTx) ++enablesSent;
   }
 }

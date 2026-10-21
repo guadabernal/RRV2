@@ -2,25 +2,13 @@
 // Pure exact v2 payload codecs. Output views borrow source/scratch until reuse.
 #include "protocol/config_transaction.h"
 #include "protocol/lifecycle_wire.h"
+#include "protocol/replay_wire.h"
 namespace protocol { namespace feature_wire {
 inline bool identity(const fleet_contract::Frame &f, Identity id) {
   return fleet_contract::valid(f) && valid(id) && f.version == 2 &&
     f.robot_id == id.robot_id && f.boot_id == id.boot_id && f.session_id == id.session_id;
 }
-inline bool measurement(uint8_t kind, Bytes p) {
-  if (!valid(p, 4040)) return false;
-  if (kind == fleet::STATE) return p.size == 20 && int8_t(p.data[8]) >= -100 &&
-    int8_t(p.data[8]) <= 100 && int8_t(p.data[9]) >= -100 && int8_t(p.data[9]) <= 100 && !(p.data[11] & ~3);
-  if (kind == fleet::IMU) {
-    if (p.size != 45 || p.data[44] > 3) return false;
-    for (size_t i = 0; i < 10; ++i) if (!isfinite(fleet::getf(p.data + 4 + i * 4))) return false;
-    return true;
-  }
-  if (kind != fleet::TOF || p.size < 23 || p.data[0] >= 3) return false;
-  const uint8_t *q = p.data + 1;
-  return q[0] == 1 && q[1] == 1 && (q[11] == 16 || q[11] == 64) && q[12] >= 1 && q[12] <= 4 &&
-    q[21] <= 32 && p.size == 23u + q[21] + q[11] * (9u + q[12] * 10u);
-}
+inline bool measurement(uint8_t kind, Bytes p) { return measurementBody(kind,p); }
 inline bool motion(const MotionRequest &v) {
   if (!valid(v)) return false;
   if (v.opcode != MotionOpcode::drive && v.opcode != MotionOpcode::drive_speed) return true;
@@ -130,6 +118,8 @@ inline bool encodeEvent(const FeatureEvent &v,uint8_t &kind,uint8_t*out,size_t c
   written=0;size_t n=0;if(!encodedSize(v,n)||!out||cap<n-34) return false;
   uint8_t k=0;
   switch(v.kind) {
+    case FeatureKind::replay_observation: if(!replay_wire::encode(v.replay_observation,out,cap,written))return false;k=13;break;
+    case FeatureKind::replay_gap: if(!replay_wire::encode(v.replay_gap,out,cap,written))return false;k=13;break;
     case FeatureKind::pre_origin_state: if(!encodePreOriginState(v.pre_origin_state,out,cap,written))return false;k=fleet::STATE;break;
     case FeatureKind::lifecycle: if(!lifecycle_wire::encodeEvent(v.lifecycle,out,cap,written))return false;k=14;break;
     case FeatureKind::config: if(!config_wire::encodeResult(v.config,out,cap,written)) return false;k=9;break;
@@ -150,7 +140,11 @@ inline bool yes(const fleet_contract::Frame&) {return true;}
 inline Code decodeEvent(const fleet_contract::Frame&f,Identity current,Scratch&scratch,FeatureEvent&out,bool lifecycle=false) {
   if(!identity(f,current)) return Code::invalid;
   FeatureEvent v={};const uint8_t*p=f.payload;size_t n=f.size;
-  if(f.kind==14){v.kind=FeatureKind::lifecycle;if(!lifecycle_wire::decodeEvent({p,n},current,v.lifecycle))return Code::invalid;}
+  if(f.kind==13){
+    if(n<2)return Code::invalid;
+    if(p[1]==1){v.kind=FeatureKind::replay_observation;if(!replay_wire::decode({p,n},current,v.replay_observation))return Code::invalid;}
+    else {v.kind=FeatureKind::replay_gap;if(!replay_wire::decode({p,n},current,v.replay_gap))return Code::invalid;}
+  } else if(f.kind==14){v.kind=FeatureKind::lifecycle;if(!lifecycle_wire::decodeEvent({p,n},current,v.lifecycle))return Code::invalid;}
   else if(f.kind==9) {v.kind=FeatureKind::config;auto c=config_wire::decodeResult(f,current,v.config);if(c!=Code::ok)return c;}
   else if(f.kind==4) {if(n!=5||p[4]>4)return Code::invalid;v.kind=FeatureKind::command;v.command={ {current,uint32_t(fleet::get(p,4))},p[4]};}
   else if(f.kind==12) {FeatureRequest r={};auto c=decodeRequest(f,current,yes,scratch,r);if(c!=Code::ok)return c;v.kind=FeatureKind::reservation;v.reservation=r.reservation;}

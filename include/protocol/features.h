@@ -1,6 +1,7 @@
 #pragma once
 #include "protocol/types.h"
 #include "protocol/lifecycle.h"
+#include "protocol/replay.h"
 // Arduino's DISABLED macro must not rewrite the legacy codec enum dependency.
 #ifdef DISABLED
 #pragma push_macro("DISABLED")
@@ -117,7 +118,7 @@ struct SampleStamp {
   uint64_t acquisition_id, acquired_us; Revision revision; uint64_t native_epoch;
   SampleStamp(uint64_t id=0,uint64_t at=0,const Revision &rev={},uint64_t epoch=0):acquisition_id(id),acquired_us(at),revision(rev),native_epoch(epoch){}
 };
-struct StateSample { int32_t encoder_left, encoder_right, pwm_left, pwm_right; SampleStamp stamp; };
+struct StateSample { int32_t encoder_left, encoder_right, pwm_left, pwm_right; SampleStamp stamp; uint8_t body[20]={}; };
 inline bool valid(const SampleStamp &v) { return v.acquisition_id != 0; }
 inline bool valid(const StateSample &v) { return valid(v.stamp); }
 enum class SampleKind : uint8_t { state, tof, imu };
@@ -176,12 +177,14 @@ inline bool valid(const Event &v) {
     for (size_t j = 0; j < i; ++j) if (m.id == v.metrics[j].id) return false; }
   return true;
 }
-enum class FeatureKind : uint8_t { invalid, command, config, diagnostic, sample, reservation, lifecycle, pre_origin_state };
-struct FeatureEvent { FeatureKind kind; union { CommandResult command; ConfigResult config; Event diagnostic; Sample sample; WireReservation reservation; LifecycleEvent lifecycle; PreOriginState pre_origin_state; }; };
+enum class FeatureKind : uint8_t { invalid, command, config, diagnostic, sample, reservation, lifecycle, pre_origin_state, replay_observation, replay_gap };
+struct FeatureEvent { FeatureKind kind; union { CommandResult command; ConfigResult config; Event diagnostic; Sample sample; WireReservation reservation; LifecycleEvent lifecycle; PreOriginState pre_origin_state; ReplayObservation replay_observation; ReplayGap replay_gap; }; };
 // Output size is untouched on failure. Counts include v2 header and fixed prefixes.
 inline bool encodedSize(const FeatureEvent &v, size_t &out) {
   size_t n = 0;
   switch (v.kind) {
+    case FeatureKind::replay_observation: if(!valid(v.replay_observation))return false; n=130+v.replay_observation.body.size; break;
+    case FeatureKind::replay_gap: if(!valid(v.replay_gap))return false; n=162; break;
     case FeatureKind::pre_origin_state: if(!valid(v.pre_origin_state))return false; n=118; break;
     case FeatureKind::lifecycle: if(!valid(v.lifecycle))return false; n=34+lifecycleSize(v.lifecycle.kind); break;
     case FeatureKind::command: if (!valid(v.command)) return false; n = 39; break;

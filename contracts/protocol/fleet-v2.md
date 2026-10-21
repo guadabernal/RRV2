@@ -9,8 +9,8 @@ interfaces do not imply an available end-to-end consumer. See [current status](.
 V1 is exactly the existing 26-byte `<2sBBHQIII>` header, kinds 1–7 and payload
 ≤4096 bytes. Version 2 keeps these offsets but changes byte 2 to 2 and appends
 `boot_id:u64` at offset 26 (header 34 bytes). Kinds 1–7 retain names; 8 NEGOTIATE,
-9 CONFIG_TRANSACTION, 10 AUTHORITY, 11 HEALTH, 12 RESERVATION, and 14 LIFECYCLE
-are v2-only. Kind 13 remains reserved for replay.
+9 CONFIG_TRANSACTION, 10 AUTHORITY, 11 HEALTH, 12 RESERVATION, 13 REPLAY, and
+14 LIFECYCLE are v2-only.
 `robot_id:u64`, `session_id:u32`, and v2 `boot_id:u64` are nonzero. Sequence and
 uptime may be zero. Robot identity is the factory chip ID, never IP/name/order.
 The device generates a random nonzero boot ID once per boot, a fresh random
@@ -89,13 +89,12 @@ against an on-path attacker on plaintext TCP.
 | 7 | Reservation/partition authority |
 | 8 | Independent acquisition demand |
 | 9 | Transport-only post-startup keepalive |
-| 10 | Reserved replay carrier, unadvertised |
+| 10 | Native retained observation and gap carrier (kind 13) |
 | 11 | Native lifecycle time, reset, and status |
 
 Features describe supported implementations, never readiness, calibration or
 permission to move. Features 1–8 require bit 0; 2 requires 1+3; 5 requires 1;
-6 requires 1+2; 7 requires 1+2+6; 11 requires 0+1+2+3.
-The production host excludes bit 11 until its lifecycle owner exists.
+6 requires 1+2; 7 requires 1+2+6; 10 requires 0+1+5; 11 requires 0+1+2+3.
 Camera feature requires hardware camera bit;
 local motion features require motors+encoders and applicable configured sensing.
 Protocol negotiation enforces dependencies before selection. Shared token authenticates fleet
@@ -235,3 +234,108 @@ are never encoded. Bounds/admission are acquisition-owner semantics, not a claim
 that the structural codec enforces the complete demand policy. ACK is admission
 only. Local/remote/USB demand lifetimes are independent and generation-fenced. V1 retains its existing aggregate on/off representation,
 with no fabricated wire TTL or authority guarantee.
+
+## Native retention and historical reconstruction
+
+Kind 13 version 1 carries one observation or gap. The authenticated delivery
+robot/boot must match its original source; the current delivery session is only
+in the envelope. All integers below are little-endian. Unknown fields have clear
+presence bits and zero wire bytes. Presence bits 0/1/2 mean revision, sensor
+generation and native safety epoch. An authoritative unconfigured revision is
+STATE-only: both revision numbers and hash are zero. Present native epoch zero
+requires that exact unconfigured STATE. It is distinct from absent provenance.
+
+| Observation offset | Field |
+| ---: | --- |
+| 0, 1 | version u8 = 1, subtype u8 = 1 |
+| 2, 4, 5, 6 | presence u16, kind u8 (STATE 2 / ToF 3 / IMU 7), sensor u8, body length u16 |
+| 8, 16, 24, 32 | robot, boot, acquisition ID, original acquisition microseconds (u64 each) |
+| 40, 48 | sensor generation, native safety epoch (u64 each) |
+| 56, 60, 64 | config epoch u32, calibration revision u32, active hash[32] |
+| 96 | original measurement body |
+
+Generic ToF body maximum is 3191 bytes including sensor index (raw decoder body
+3190), so the largest valid carrier payload is 3287. The compiled three-sensor
+rig emits 1911-byte ToF bodies. The queue's independent payload ceiling is 4028.
+STATE retains its complete 20-byte body, with motor fields from one capture and
+auxiliary diagnostics sampled at the network's 50 ms cadence. The same acquisition
+ID has identical live/retained bytes. IMU bodies are 45 bytes.
+
+Gap subtype 2 is exactly 128 bytes. Offsets 0–5 have the same meanings; byte 6 is
+reason (1 capacity, 2 contention, 3 retired context, 4 eviction, 5 coverage loss),
+and byte 7 is reserved zero. Robot/boot are at 8/16, generation/native epoch at
+24/32, and revision/hash at 40/44/48. Optional first/last acquisition IDs occupy
+80/88; first/last acquisition times occupy 96/104; known count is at 112 and a
+boot-scoped nonreused serial at 120. Additional flag bits 3/4/5 mean conservative
+coverage, ID bounds and time bounds. Unknown flags/reserved bytes reject.
+Exact gaps require contiguous proved missing IDs and matching counts. Conservative
+bounds describe coverage, not every intervening sample. Shared STATE counter jumps
+alone do not prove loss. Saturated counts are lower bounds and never wrap.
+
+`observation_buffer_bytes` owns one allocation: zero or less than 6848 allocates
+nothing. For enabled budget B, logical bytes A = floor8(B − 64), request A + 4,
+and align the interior to eight bytes. With the pinned ESP32-S3 ordinary
+MALLOC_CAP_8BIT light-poisoning allocator, the complete charge is query + 16,
+bounded by A + 32 and B. Other allocator configurations fail the compile guard.
+The logical arena includes a 64-byte header, eight 112-byte contexts, five
+144-byte completion mailboxes and thirteen 144-byte gap slots (3552 fixed bytes).
+Each record costs align8(40 + body), including wrap padding in occupancy.
+The controller is separately bounded by 176 static bytes. Five monotonic
+saturating producer loss counters and publisher acknowledgments survive arena
+replacement; no payload is kept outside the arena.
+
+A producer attempts the owner guard once. A pinned completion uses its bounded
+mailbox on contention; unpinned loss retains exact boot/stream ID/time when
+available, otherwise conservative counts. Each owner turn drains five mailboxes,
+evicts at most eight records. Each application pass offers at most eight candidates
+and 4062 wire bytes, including the final rejected candidate. Candidate size is
+checked before copying. Rejection, no candidate or insufficient allowance ends
+the batch. The existing three payload-copy stages total at most 12186 bytes per
+pass; the existing reply buffers are cleared at most sixteen times. Only token
+retirement runs under the motor mutex. Replacement waits for pins, frees the old
+allocation, then attempts the new one. Failure does not revoke committed config
+or local safety. Retention continues without an authenticated connection.
+
+Copied admission advances the connection cursor and retains the source. Failed
+admission leaves it unchanged; a new connection retries from retained history.
+Replay cannot evict fresh/control frames. Fresh/control may evict complete pending
+replay after successful admission. Selected bytes remain immutable through EAGAIN
+before the first write. Queue eviction counts delivery loss, separately from
+source eviction gaps.
+
+Record scan progress and last-delivered gap serial are independent. When both
+are available, accepted offers alternate; failed copying advances neither.
+Acquisition order is preserved among retained records. Conservative gap updates
+are cumulative coverage snapshots, so counts from successive serials must not
+be added as distinct losses.
+
+Host physical identity is robot/boot/stream/acquisition ID. Arrival session,
+host generation and arrival time are separate delivery evidence. Native replay
+has no original host receipt, serialization time, pose, frame or host odom epoch.
+Compatible enrichment fills absent facts and preserves the original known receipt
+and primary projection. Known differing source facts conflict. Named projections
+include algorithm, explicit origin, calibration, frame and parameters; alternatives
+remain separate, and disagreement within one name is retained conflict evidence.
+
+Capture schema version 3 preserves format-1 observation hash semantics; format 2
+adds optional native context and named projections. Compatible digest aliases keep
+old membership evidence interpretable. Import receipts retain exact original
+source/key/digest retry semantics. Enrichment changes the existing ordinal and
+emits an evidence-changed notice even when no row is inserted, invalidating
+selected-source projections without expanding their explicit watermarks.
+
+Historical reconstruction runs in a bounded mapper child from original STATE/IMU,
+proved calibration and an explicit saved origin/checkpoint. It checks encoder
+rollover, native epoch, calibration, time intervals and actual gap evidence before
+interpolation. Pending ToF is bounded by 128 records and 256 KiB; gap evidence is
+bounded by 128 records, with overflow conservatively marking coverage unknown.
+Same-source cumulative gaps compact only by complete scope dominance. A preliminary
+durable observation pass can discharge a bounded gap only after validating every
+physical ID in its interval. Conflicting or corrupt bytes, unknown bounds and
+shared-counter jumps cannot prove coverage. Each advance reads at most 32 rows;
+no loop enumerates an arbitrary u64 interval. Original gap events remain durable.
+Checkpoint plus tail preserves anchors, floors, pose, calibration and pending
+interpolation. Missing pose remains unprojected. Retained bytes never update live
+estimation, stopped proof, latest publication or authority. Shared maps require
+explicit capture selection and authenticated durable membership. Software tests
+and compiler bounds do not replace physical qualification.

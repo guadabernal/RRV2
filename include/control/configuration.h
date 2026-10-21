@@ -40,7 +40,7 @@ struct LocalConfig {
   bool swap_sides=false;
   uint8_t tof_count=0;
   TofGeometry tof[3];
-  uint32_t local_grid_bytes=0;
+  uint32_t local_grid_bytes=0, observation_buffer_bytes=0;
   uint16_t obstacle_freshness_ms=0;
 };
 static_assert(sizeof(LocalConfig)<=768, "local configuration projection budget");
@@ -49,7 +49,7 @@ inline bool equal(const LocalConfig &a,const LocalConfig &b){
   if(a.robot_id!=b.robot_id||a.revision.config_epoch!=b.revision.config_epoch||
      a.revision.calibration_revision!=b.revision.calibration_revision||!protocol::equal(a.revision.active_hash,b.revision.active_hash)||
      a.track_width_m!=b.track_width_m||a.tof_hz!=b.tof_hz||a.swap_sides!=b.swap_sides||a.tof_count!=b.tof_count||
-     a.tof_count>3||a.local_grid_bytes!=b.local_grid_bytes||a.obstacle_freshness_ms!=b.obstacle_freshness_ms)return false;
+     a.tof_count>3||a.observation_buffer_bytes!=b.observation_buffer_bytes||a.local_grid_bytes!=b.local_grid_bytes||a.obstacle_freshness_ms!=b.obstacle_freshness_ms)return false;
   for(unsigned i=0;i<2;++i)if(a.wheels[i].diameter_m!=b.wheels[i].diameter_m||a.wheels[i].counts_per_rev!=b.wheels[i].counts_per_rev||a.wheels[i].encoder_sign!=b.wheels[i].encoder_sign)return false;
   for(unsigned i=0;i<a.tof_count;++i){const auto &x=a.tof[i],&y=b.tof[i];
     if(x.sensor_id!=y.sensor_id||x.revision!=y.revision||x.rows!=y.rows||x.columns!=y.columns||x.exclude_bottom_rows!=y.exclude_bottom_rows||

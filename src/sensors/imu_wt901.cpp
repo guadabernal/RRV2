@@ -1,3 +1,4 @@
+#include "sensors/retention.h"
 // WitMotion WT901 over I2C on its own bus (I2C line 2, GPIO41 SDA / GPIO42 SCL
 // on the Plus carrier, ESP32 internal pull-ups, 100 kHz). Compiled only with
 // -DRRV2_IMU_WT901 (envs rrv2_wt901 / rrv2_wt901_ota); it then replaces the
@@ -74,7 +75,7 @@ void poll(TwoWire &bus, uint32_t restoreHz) {
   lastPollMs = now;
   bus.setClock(BUS_HZ);
   if (!configured) {
-    sensors::capture::retire();
+    sensors::capture::retire();sensors::retention::retire();
     uint8_t b[2];
     bool ok = readRegs(bus, REG_AX, b, 2);
     if (!ok) { repeatedStart = !repeatedStart; ok = readRegs(bus, REG_AX, b, 2); }
@@ -93,17 +94,17 @@ void poll(TwoWire &bus, uint32_t restoreHz) {
         repeatedStart ? "repeated start" : "stop before read", w ? "set" : "NOT accepted, defaults stay");
   }
   uint8_t d[24];
-  const auto before=sensors::capture::begin();
+  const auto before=sensors::capture::begin();const auto retained=sensors::retention::begin(1);
   bool ok = readRegs(bus, REG_AX, d, sizeof(d));
   bus.setClock(restoreHz);
   ++st.exchanges;
   if (!ok) {
-    ++st.badHeaders;
+    sensors::retention::cancel(1,retained);++st.badHeaders;
     if (configured && lastOkMs && now - lastOkMs > 2000) { configured = false; say("WT901: lost, re-probing"); }
     return;
   }
   const int64_t acquired=esp_timer_get_time();
-  if(!nextAcquisition||acquired<=0||uint64_t(acquired)<lastAcquired)return;
+  if(!nextAcquisition||acquired<=0||uint64_t(acquired)<lastAcquired){sensors::retention::cancel(1,retained);return;}
   Sample s;s.ticket=sensors::capture::complete(before);s.acquisition_id=nextAcquisition;s.acquired_us=uint64_t(acquired);lastAcquired=s.acquired_us;
   nextAcquisition=nextAcquisition==UINT64_MAX?0:nextAcquisition+1;
   s.seq = sample.seq + 1; s.ms = now;
@@ -118,6 +119,7 @@ void poll(TwoWire &bus, uint32_t restoreHz) {
   s.q[1] = cr * sp * cy + sr * cp * sy;   // j
   s.q[2] = cr * cp * sy - sr * sp * cy;   // k
   s.accuracy = configAccepted ? 3 : 1;    // no per-sample confidence on the WT901: 3 = configured as asked
+  sensors::retention::recordImu(retained,s.acquisition_id,s.acquired_us,s.seq,s.q,s.gyro,s.accel,s.accuracy);
   portENTER_CRITICAL(&cacheLock);
   sample = s; freshSample = true;
   ring[ringHead % RING] = s; ++ringHead;

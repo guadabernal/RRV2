@@ -7,12 +7,13 @@ from .types import Identity, LegacyIdentity, Ok, Error, Code, require, uint
 from .features import (Action, Disposition, CommandResult, ConfigRequest, ConfigResult,
                        AuthorityRequest, MotionRequest, WireReservation, Sample, Event)
 from .lifecycle import LifecycleRequest, LifecycleEvent, PreOriginState
+from .replay import ReplayObservation, ReplayGap
 from .session import SessionPolicy, credential_field
 from . import feature_wire
 
 # Path transport remains unavailable.
 IMPLEMENTED_FEATURES = KNOWN_FEATURES & ~((1 << 6) | (1 << 7))
-DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1, 9: 0, 11: 15}
+DEPENDENCIES = {1: 1, 2: 11, 3: 1, 4: 1, 5: 3, 6: 7, 7: 71, 8: 1, 9: 0, 10: 35, 11: 15}
 
 
 def dependencies(mask):
@@ -53,6 +54,7 @@ def select_offer(local, peer, capabilities):
 
 
 def feature_bit(value):
+    if type(value) in (ReplayObservation, ReplayGap): return 1 << 10
     if type(value) is PreOriginState: return (1 << 11) | 1
     if type(value) in (LifecycleRequest, LifecycleEvent): return 1 << 11
     if type(value) in (ConfigRequest, ConfigResult): return 1 << 1

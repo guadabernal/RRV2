@@ -1,5 +1,6 @@
 #include "sensors/capture.h"
 #include "fleet_network.h"
+#include "sensors/retention.h"
 #include "network/diagnostics.h"
 #include "network/reconnect.h"
 #include "network/tx_queue.h"
@@ -300,7 +301,7 @@ bool queueFrame(const fleet_contract::Frame &frame, uint64_t replay = 0, uint32_
   for(size_t i=0;i<dropped;++i) noteDrop(!replay, i<outgoing.coalesced ? DropReason::coalesced : DropReason::capacity);
   if (!replay && !admitted) noteDrop();
   if (!admitted && frame.kind!=fleet::STATE && frame.kind!=fleet::TOF &&
-      frame.kind!=fleet::IMU && frame.kind!=fleet::LOG) {
+      frame.kind!=fleet::IMU && frame.kind!=fleet::LOG && frame.kind!=13) {
     disconnect(diagnostics::Detail::policy_rejected, 0, 4); return false;
   }
   if (admitted && empty) sendProgressAt = millis();
@@ -395,6 +396,8 @@ void finishLegacy(bool dispatch) {
 bool current(const protocol::FeatureEvent &event) {
   protocol::Identity id = {};
   switch (event.kind) {
+    case protocol::FeatureKind::replay_observation:id=event.replay_observation.delivery;break;
+    case protocol::FeatureKind::replay_gap:id=event.replay_gap.delivery;break;
     case protocol::FeatureKind::lifecycle: id=event.lifecycle.identity;break;
     case protocol::FeatureKind::command: id = event.command.meta.identity; break;
     case protocol::FeatureKind::config: id = event.config.meta.identity; break;
@@ -679,6 +682,13 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
                bool sensorOnline, bool streaming, uint32_t tofSeq) {
   if(retirementCallback){retirementFault=true;applyStop();return;}
   diagnostics::poll();
+  auto &aux=sensors::retention::stateAux();const uint32_t stateNow=millis();
+  const bool sampleAux=(guard.welcomed||sensors::retention::owner().enabled())&&(!aux.ready||uint32_t(stateNow-aux.sampled)>=50);
+  if(sampleAux){
+    aux.sampled=stateNow;aux.ready=true;aux.rssi=int8_t(WiFi.RSSI());aux.flags=(sensorOnline?1:0)|(streaming?2:0);
+    aux.heap=ESP.getFreeHeap();aux.sequence=tofSeq;
+    if(sensors::retention::owner().enabled()&&!guard.welcomed){protocol::StateSample offline={};features.capture_state(offline);}
+  }
   if (!enabled) return;
   stopped = !pwmLeft && !pwmRight;
   uint32_t now = millis();
@@ -735,9 +745,9 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
     lastStateAt = now;
     uint8_t state[20] = {};
     fleet::put(state, uint32_t(left), 4); fleet::put(state + 4, uint32_t(right), 4);
-    state[8] = pwmLeft; state[9] = pwmRight; state[10] = int8_t(WiFi.RSSI());
+    state[8] = pwmLeft; state[9] = pwmRight; state[10] = aux.rssi;
     state[11] = (sensorOnline ? 1 : 0) | (streaming ? 2 : 0);
-    fleet::put(state + 12, ESP.getFreeHeap(), 4); fleet::put(state + 16, tofSeq, 4);
+    fleet::put(state + 12, aux.heap, 4); fleet::put(state + 16, tofSeq, 4);
     protocol::StateSample sample = {};
     if (policy.version() != 1) {
       const auto before=sensors::capture::begin();
@@ -747,8 +757,7 @@ void fleetPoll(int32_t left, int32_t right, int8_t pwmLeft, int8_t pwmRight,
           sample.pwm_left < -100 || sample.pwm_left > 100 || sample.pwm_right < -100 || sample.pwm_right > 100) {
         noteDrop(false, DropReason::invalid_metadata);
       } else {
-        fleet::put(state, uint32_t(sample.encoder_left), 4); fleet::put(state + 4, uint32_t(sample.encoder_right), 4);
-        state[8] = int8_t(sample.pwm_left); state[9] = int8_t(sample.pwm_right);
+        memcpy(state,sample.body,20);
         measurement(fleet::STATE, state, sizeof(state), &sample.stamp,capture.serial);
       }
     } else measurement(fleet::STATE, state, sizeof(state), nullptr);

@@ -28,25 +28,76 @@ protocol::Result stateCapture(protocol::StateSample &out) {
   out.stamp.revision.config_epoch=1;out.stamp.revision.calibration_revision=1;out.stamp.revision.active_hash.bytes[0]=1;
   return {protocol::Code::ok};
 }
+static uint64_t typedBits=1;
 bool typedPolicy(protocol::SessionPolicy &p) {
-  protocol::PolicyOptions options;options.mode=protocol::NegotiationMode::prefer_v2;options.supported=1;
+  protocol::PolicyOptions options;options.mode=protocol::NegotiationMode::prefer_v2;options.supported=typedBits;
   return p.configure(options,fake::state);
 }
-void typedReady() {
+void typedReady(uint64_t bits=1) {
+  typedBits=bits;
   protocol::FeatureHooks hooks;hooks.read_config=config;hooks.capture_state=stateCapture;
   fleetBegin(drive,stop,nullptr,nullptr,hooks,typedPolicy);poll();welcome();
-  auto raw=command(6,2);fleet_contract::Offer offer;offer.min_version=offer.max_version=2;offer.supported=1;
+  auto raw=command(6,2);fleet_contract::Offer offer;offer.min_version=offer.max_version=2;offer.supported=bits;
   assert(fleet_contract::encodeOffer(offer,raw.data()+59,20));feed(raw);poll();poll();
   raw=v2(8,3);assert(fleet_contract::encodeOffer(offer,raw.data()+34,20));feed(raw);poll();poll();
   assert(sessionMode==protocol::Mode::active);drain();fake::outgoing.clear();fake::sendLimit=0;
+}
+static size_t batchCandidates=0,batchBytes=0;
+protocol::Submit batchEmit(const protocol::FeatureEvent &event){
+  size_t size=0;assert(protocol::encodedSize(event,size));++batchCandidates;batchBytes+=size;
+  assert(batchCandidates<=8&&batchBytes<=4062);return fleetEmitFeature(event);
 }
 int main(int argc,char**argv) {
   static_assert(RRV2_NETWORK_TX_QUEUE_VERSION==1,"actual queue contract declaration");
   static_assert(sizeof(outgoing)+sizeof(tx)<=20000,"fixed queue storage including metadata");
   static_assert(sizeof(diagnostics::Log)<=1040,"bounded replay formatter");
   assert(argc==2);const std::string mode=argv[1];
-  if(mode=="typed-gaps" || mode=="metadata") typedReady(); else ready();
-  if(mode=="imu-batch") {
+  if(mode=="retained-replay"||mode=="retained-batch") typedReady(1|2|32|1024);
+  else if(mode=="typed-gaps" || mode=="metadata") typedReady(); else ready();
+  if(mode=="retained-batch") {
+    static_assert(sensors::retention::kOfferWireBytes==fleet_tx::kBytes-fleet_tx::kControlBytes,"existing noncontrol allowance");
+    sensors::retention::Owner retained;assert(retained.configure(24576));
+    protocol::ReplaySource source={};source.robot=guard.id;source.boot=bootId;source.kind=2;
+    assert(retained.publish(source,1,0));uint8_t state[20]={},imu[45]={},tof[1910]={};
+    tof[0]=tof[1]=1;tof[11]=64;tof[12]=2;tof[21]=32;
+    for(unsigned turn=1;turn<=300;++turn){
+      retained.record(0,retained.begin(0),turn,turn*10000,{state,sizeof(state)});
+      retained.record(1,retained.begin(1),turn,turn*10000,{imu,sizeof(imu)});
+      if(turn%3==0)retained.record(2,retained.begin(2),turn,turn*10000,{tof,sizeof(tof)},true);
+      if(turn>12){
+        batchCandidates=batchBytes=0;retained.offerBatch({guard.id,bootId,guard.session},1,batchEmit);
+        if(turn%20==0){auto stop=v2(fleet::STOP,4+turn/20);feed(stop);}drain();
+      }
+    }
+    auto frames=decoded();bool offline[4]={};unsigned acknowledgments=0;
+    for(const auto &frame:frames){
+      if(frame.kind==fleet::ACK)++acknowledgments;
+      if(frame.kind!=13)continue;
+      if(frame.payload[1]==1){protocol::ReplayObservation value={};assert(protocol::replay_wire::decode({frame.payload,frame.size},{guard.id,bootId,guard.session},value));
+        if(value.source.kind==3&&value.acquisition_id<=12){assert(value.body.size==1911);offline[value.acquisition_id/3-1]=true;}
+      }else{protocol::ReplayGap value={};assert(protocol::replay_wire::decode({frame.payload,frame.size},{guard.id,bootId,guard.session},value));
+        if(value.source.kind==3&&(value.flags&16))for(unsigned i=0;i<4;++i)if(value.first<=3*(i+1)&&value.last>=3*(i+1))assert(offline[i]);}
+    }
+    assert(acknowledgments>=15);for(bool seen:offline)assert(seen);
+    while(!retained.configure(0)){}assert(retained.configure(24576));assert(retained.publish(source,1,0));
+    uint8_t maximum[3190]={};maximum[0]=maximum[1]=1;maximum[11]=64;maximum[12]=4;maximum[21]=32;
+    retained.record(2,retained.begin(2),400,4000000,{maximum,sizeof(maximum)},true);
+    for(unsigned i=0;i<32;++i){batchCandidates=batchBytes=0;retained.offerBatch({guard.id,bootId,guard.session},2,batchEmit);drain();}
+    frames=decoded();bool generic=false;
+    for(const auto &frame:frames)if(frame.kind==13&&frame.payload[1]==1&&frame.size==3287)generic=true;
+    assert(generic&&retained.allocated()<=24576);
+  } else if(mode=="retained-replay") {
+    uint8_t body[20]={};protocol::FeatureEvent event={};event.kind=protocol::FeatureKind::replay_observation;
+    auto &v=event.replay_observation;v.delivery={guard.id,bootId,guard.session};v.source.robot=guard.id;v.source.boot=bootId;v.source.kind=2;
+    v.acquisition_id=71;v.acquired_us=nowUs;v.body={body,20};assert(fleetEmitFeature(event).accepted);
+    flushNow=true;poll();assert(outgoing.active_size&&outgoing.sent==0&&outgoing.active[3]==13);
+    std::vector<uint8_t> selected(outgoing.active,outgoing.active+outgoing.active_size);const auto sequence=txSeq;
+    unsigned admitted=0;while(fleetEmitFeature(event).accepted)++admitted;assert(admitted&&outgoing.bytes()<=fleet_tx::kBytes-fleet_tx::kControlBytes);
+    auto stop=v2(fleet::STOP,4);feed(stop);poll();assert(sock>=0&&fake::stops);
+    assert(txSeq==sequence&&outgoing.sent==0&&std::equal(selected.begin(),selected.end(),outgoing.active));
+    drain();auto frames=decoded();assert(frames.front().kind==13&&frames[1].kind==fleet::ACK);
+    assert(std::equal(selected.begin(),selected.end(),fake::outgoing.begin()));
+  } else if(mode=="imu-batch") {
     const auto before=fleetDeliveryStats();
     for(int i=0;i<3;++i)telemetry(fleet::IMU,i);
     assert(outgoing.records()==3 && fleetDeliveryStats().coalesced==before.coalesced);

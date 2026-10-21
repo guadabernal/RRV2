@@ -206,13 +206,13 @@ python host/fleet_server.py --headless --protocol require-v2 --config /path/to/f
 
 Omitted `--protocol` and `--protocol legacy` retain the existing v1 behavior.
 `prefer-v2` attempts the stopped upgrade and permits a legacy peer; `require-v2`
-rejects a peer that cannot negotiate v2. The v2 preset offers only bits0–3,8,9:
-measurements, configuration transactions, manual authority, HEALTH, sensor demand
-and heartbeat, with their dependencies satisfied. Its required feature mask is
+rejects a peer that cannot negotiate v2. The v2 preset offers only bits 0–3,5,8–11:
+measurements, configuration transactions, manual authority, HEALTH, native replay,
+sensor demand, heartbeat and lifecycle, with their dependencies satisfied. Its required feature mask is
 **zero**: even require-v2 negotiates the supported intersection, not a guarantee
 that every preset feature is selected. In particular, v2 alone proves neither
 manual capability nor configuration, readiness, a grant or safe motion. Camera,
-replay, paths and reservations are not advertised by this preset.
+paths and reservations are not advertised by this preset.
 
 Use firmware built with `RRV2_PROTOCOL_MODE=1` or `=2` and the implemented owners
 needed by the client. Keep the token in the environment rather than command-line
