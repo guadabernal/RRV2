@@ -6,10 +6,19 @@ import pytest
 
 from rrv2.mapping.shared_values import SharedRevision
 from rrv2.storage.codec import encode
+from rrv2.storage.ownership import mutating
 from rrv2.storage.shared import (
     SharedStore, commit_page, commit_revision, read_membership, read_revisions,
 )
 from rrv2.storage.store import DurableStore, HistoryReader
+
+
+def finish_revision(store, value):
+    for _ in range(len(value["membership_pages"]) + 16):
+        receipt = commit_revision(store, value)
+        if not receipt.get("progress"):
+            return receipt
+    raise AssertionError("bounded revision progress did not finish")
 
 
 def members(key=b"a"):
@@ -30,7 +39,7 @@ def test_duplicate_page_repairs_only_verified_derived_metadata(tmp_path, fault):
         page = commit_page(store, members())["digest"]
         original = store.db.execute("SELECT * FROM shared_membership").fetchone()
         chunk = store.db.execute("SELECT * FROM chunks WHERE hash=?", (original[1],)).fetchone()
-        with store.db:
+        with mutating(store), store.db:
             if fault == "chunk":
                 wrong = store._write(encode(dict(kind="shared_membership", members=members(b"z"))))
                 store.db.execute("INSERT INTO chunks VALUES (?,?,?)", wrong)
@@ -55,14 +64,14 @@ def test_revision_refuses_unreadable_page_without_advancing_head(tmp_path):
     store = DurableStore(tmp_path)
     try:
         first = revision(commit_page(store, members())["digest"])
-        commit_revision(store, asdict(first))
+        finish_revision(store, asdict(first))
         second = revision(commit_page(store, members(b"b"))["digest"], 2)
         path = store.db.execute(
             "SELECT c.path FROM shared_membership m JOIN chunks c ON c.hash=m.chunk "
             "WHERE m.digest=?", (second.membership_pages[0],)).fetchone()[0]
         (tmp_path / path).write_bytes(b"corrupt")
         with pytest.raises(ValueError):
-            commit_revision(store, asdict(second))
+            finish_revision(store, asdict(second))
         assert read_revisions(tmp_path, "study") == (first,)
     finally:
         store.close()
@@ -72,10 +81,10 @@ def test_revision_uses_authenticated_count_instead_of_index_summary(tmp_path):
     store = DurableStore(tmp_path)
     try:
         page = commit_page(store, members())["digest"]
-        with store.db:
+        with mutating(store), store.db:
             store.db.execute("UPDATE shared_membership SET count=2")
         with pytest.raises(ValueError):
-            commit_revision(store, asdict(replace(revision(page), membership_count=2)))
+            finish_revision(store, asdict(replace(revision(page), membership_count=2)))
         assert read_revisions(tmp_path, "study") == ()
     finally:
         store.close()
@@ -86,7 +95,7 @@ def test_retry_does_not_replace_corrupt_canonical_file(tmp_path, kind):
     store = DurableStore(tmp_path)
     try:
         value = revision(commit_page(store, members())["digest"])
-        commit_revision(store, asdict(value))
+        finish_revision(store, asdict(value))
         table = "shared_membership" if kind == "page" else "shared_revisions"
         path = store.db.execute(
             f"SELECT c.path FROM {table} r JOIN chunks c ON c.hash=r.chunk").fetchone()[0]
@@ -95,7 +104,7 @@ def test_retry_does_not_replace_corrupt_canonical_file(tmp_path, kind):
             if kind == "page":
                 commit_page(store, members())
             else:
-                commit_revision(store, asdict(value))
+                finish_revision(store, asdict(value))
         assert (tmp_path / path).read_bytes() == b"corrupt"
     finally:
         store.close()
@@ -106,14 +115,14 @@ def test_exact_revision_retry_repairs_metadata_without_rolling_back_head(tmp_pat
     store = DurableStore(tmp_path)
     try:
         first = revision(commit_page(store, members())["digest"])
-        commit_revision(store, asdict(first))
+        original_receipt = finish_revision(store, asdict(first))
         second = replace(first, number=2, occupancy=b"\x00")
-        commit_revision(store, asdict(second))
+        finish_revision(store, asdict(second))
         number = first.number.to_bytes(8, "big")
         original = store.db.execute(
             "SELECT c.hash,c.path,c.bytes FROM shared_revisions r "
             "JOIN chunks c ON c.hash=r.chunk WHERE r.number=?", (number,)).fetchone()
-        with store.db:
+        with mutating(store), store.db:
             if fault == "chunk":
                 store.db.execute("UPDATE shared_revisions SET chunk="
                                  "(SELECT chunk FROM shared_membership) WHERE number=?", (number,))
@@ -122,10 +131,10 @@ def test_exact_revision_retry_repairs_metadata_without_rolling_back_head(tmp_pat
             else:
                 store.db.execute("UPDATE chunks SET bytes=bytes+1 WHERE hash=?", (original[0],))
         for _ in range(2):
-            assert commit_revision(store, asdict(first)) == dict(
-                status="ok", ordinal=1, inserted=False, digest=first.digest)
+            assert finish_revision(store, asdict(first)) == original_receipt
+            assert original_receipt["inserted"] is True
             assert read_revisions(tmp_path, "study") == (second, first)
-        assert commit_revision(store, asdict(replace(first, occupancy=b"\x00"))) == dict(
+        assert finish_revision(store, asdict(replace(first, occupancy=b"\x00"))) == dict(
             status="conflict", ordinal=0, inserted=False)
         assert read_revisions(tmp_path, "study") == (second, first)
     finally:
@@ -138,24 +147,25 @@ def test_revision_verification_failure_closes_reader(tmp_path, monkeypatch, retr
     readers = []
 
     class Reader(HistoryReader):
-        def __init__(self, directory):
-            super().__init__(directory)
+        def __init__(self, directory, **options):
+            super().__init__(directory, **options)
             readers.append(self)
 
     store = SharedStore(tmp_path, 1024**3)
     try:
         value = revision(commit_page(store, members())["digest"])
         if retry:
-            commit_revision(store, asdict(value))
-        with store.db:
+            finish_revision(store, asdict(value))
+        with mutating(store), store.db:
             store.db.execute("UPDATE chunks SET bytes=bytes+1")
         monkeypatch.setattr(shared, "HistoryReader", Reader)
         with pytest.raises(ValueError):
-            commit_revision(store, asdict(value))
+            finish_revision(store, asdict(value))
         assert len(readers) == 1
         with pytest.raises(sqlite3.ProgrammingError, match="closed"):
             readers[0].db.execute("SELECT 1")
-        assert store.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+        with mutating(store):
+            assert store.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
     finally:
         store.close()
 
@@ -165,14 +175,14 @@ def test_revision_uses_authenticated_page_order(tmp_path):
     try:
         a = commit_page(store, members())["digest"]
         b = commit_page(store, members(b"b"))["digest"]
-        with store.db:
+        with mutating(store), store.db:
             store.db.execute("UPDATE shared_membership SET first_key=?,last_key=? WHERE digest=?",
                              (b"a", b"a", b))
             store.db.execute("UPDATE shared_membership SET first_key=?,last_key=? WHERE digest=?",
                              (b"b", b"b", a))
         value = replace(revision(a), membership_pages=(b, a), membership_count=2)
         with pytest.raises(ValueError):
-            commit_revision(store, asdict(value))
+            finish_revision(store, asdict(value))
         assert read_revisions(tmp_path, "study") == ()
     finally:
         store.close()
@@ -191,7 +201,7 @@ def test_page_interruption_preserves_head_and_retry_completes(tmp_path, fault, c
     store = SharedStore(tmp_path, 1024**3)
     try:
         first = revision(commit_page(store, members())["digest"])
-        commit_revision(store, asdict(first))
+        finish_revision(store, asdict(first))
     finally:
         store.close()
     process = multiprocessing.get_context("spawn").Process(
@@ -212,7 +222,7 @@ def test_page_interruption_preserves_head_and_retry_completes(tmp_path, fault, c
             2 if committed else 1)
         page = commit_page(store, members(b"b"))["digest"]
         second = revision(page, 2)
-        commit_revision(store, asdict(second))
+        finish_revision(store, asdict(second))
         assert read_revisions(tmp_path, "study") == (second, first)
         assert tuple(read_membership(tmp_path, second)) == (members(b"b"),)
     finally:
@@ -224,8 +234,8 @@ def test_page_repair_interruption_is_atomic_and_retryable(tmp_path, fault, commi
     store = SharedStore(tmp_path, 1024**3)
     try:
         value = revision(commit_page(store, members())["digest"])
-        commit_revision(store, asdict(value))
-        with store.db:
+        finish_revision(store, asdict(value))
+        with mutating(store), store.db:
             store.db.execute("UPDATE chunks SET path='unavailable.chunk'")
             store.db.execute("UPDATE shared_membership SET count=2")
     finally:
@@ -251,7 +261,7 @@ def test_page_repair_interruption_is_atomic_and_retryable(tmp_path, fault, commi
             with pytest.raises(OSError):
                 tuple(read_membership(tmp_path, value))
         commit_page(store, members())
-        commit_revision(store, asdict(value))
+        finish_revision(store, asdict(value))
         assert read_revisions(tmp_path, "study") == (value,)
     finally:
         store.close()
@@ -260,7 +270,7 @@ def test_page_repair_interruption_is_atomic_and_retryable(tmp_path, fault, commi
 def crash_revision_retry(directory, value, fault):
     store = SharedStore(directory, 1024**3)
     store.fault = fault
-    commit_revision(store, asdict(value))
+    finish_revision(store, asdict(value))
 
 
 @pytest.mark.parametrize("fault,committed", [
@@ -270,11 +280,11 @@ def test_revision_repair_interruption_preserves_newer_head(tmp_path, fault, comm
     store = SharedStore(tmp_path, 1024**3)
     try:
         first = revision(commit_page(store, members())["digest"])
-        commit_revision(store, asdict(first))
+        original_receipt = finish_revision(store, asdict(first))
         second = replace(first, number=2, occupancy=b"\x00")
-        commit_revision(store, asdict(second))
+        finish_revision(store, asdict(second))
         first_number = first.number.to_bytes(8, "big")
-        with store.db:
+        with mutating(store), store.db:
             store.db.execute("UPDATE chunks SET path='unavailable.chunk' WHERE hash="
                              "(SELECT chunk FROM shared_revisions WHERE number=?)", (first_number,))
             if replacement == "membership":
@@ -300,7 +310,8 @@ def test_revision_repair_interruption_preserves_newer_head(tmp_path, fault, comm
     assert read_revisions(tmp_path, "study") == ((second, first) if committed else (second,))
     store = SharedStore(tmp_path, 1024**3)
     try:
-        assert commit_revision(store, asdict(first))["inserted"] is False
+        assert finish_revision(store, asdict(first)) == original_receipt
+        assert original_receipt["inserted"] is True
         assert read_revisions(tmp_path, "study") == (second, first)
     finally:
         store.close()

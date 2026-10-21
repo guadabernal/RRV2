@@ -9,9 +9,9 @@ from rrv2.mapping.graph import GRAPH_BYTES, Node, Snapshot
 from rrv2.mapping.shared_values import SharedRevision, graph_plan
 from rrv2.mapping.values import STATE_BYTES
 from rrv2.storage.codec import decode, encode
-from rrv2.storage.shared import SharedStore, commit_page, commit_revision, read_revisions
+from rrv2.storage.shared import SharedStore, commit_page, read_revisions
 from rrv2.storage.store import HistoryReader
-from test_shared_commit import members, revision
+from test_shared_commit import finish_revision, members, revision
 from test_shared_revision_boundary import redirect
 
 
@@ -96,14 +96,14 @@ def test_graph_record_refused_before_durable_receipt(tmp_path, path, value):
     store = SharedStore(tmp_path, 1024**3)
     try:
         valid = graph_record(revision(commit_page(store, members())["digest"]))
-        commit_revision(store, asdict(valid))
+        finish_revision(store, asdict(valid))
         fields = {**asdict(valid), "number": 2, "graph": damage(valid.graph, path, value)}
         before = tuple(store.db.iterdump())
         chunks = tuple(sorted((p.name, p.read_bytes()) for p in tmp_path.rglob("*.chunk")))
         with pytest.raises(ValueError):
             SharedRevision(**fields)
         with pytest.raises(ValueError):
-            commit_revision(store, fields)
+            finish_revision(store, fields)
         assert tuple(store.db.iterdump()) == before
         assert tuple(sorted((p.name, p.read_bytes()) for p in tmp_path.rglob("*.chunk"))) == chunks
         assert read_revisions(tmp_path, "study") == (valid,)
@@ -118,7 +118,7 @@ def test_persisted_graph_shape_failure_preserves_companion(tmp_path, path, value
         valid = graph_record(revision(commit_page(store, members())["digest"]))
         invalid = replace(valid, number=2)
         for candidate in (valid, invalid):
-            commit_revision(store, asdict(candidate))
+            finish_revision(store, asdict(candidate))
         fields = {**asdict(invalid), "graph": damage(invalid.graph, path, value)}
         digest = hashlib.sha256(encode(fields, STATE_BYTES, 32768)).digest()
         redirect(store, 2, dict(kind="shared_revision", revision=fields), digest)
@@ -143,9 +143,9 @@ def test_missing_plan_without_older_companion_closes_reader(tmp_path, monkeypatc
     try:
         first = graph_record(revision(commit_page(store, members())["digest"]))
         second = replace(first, number=2)
-        commit_revision(store, asdict(first))
+        finish_revision(store, asdict(first))
         if companion:
-            commit_revision(store, asdict(second))
+            finish_revision(store, asdict(second))
         fields = {**asdict(first), "graph": damage(first.graph, ("plan",), MISSING)}
         redirect(store, 1, dict(kind="shared_revision", revision=fields),
                  hashlib.sha256(encode(fields, STATE_BYTES, 32768)).digest())
@@ -178,7 +178,7 @@ def test_historical_graph_metadata_retains_existing_prefix_contract(tmp_path, pr
         evidence["source_prefix"] = prefix
         evidence["plan"] = b"h" * 32
         historical = replace(valid, graph=encode(evidence))
-        assert commit_revision(store, asdict(historical))["status"] == "ok"
+        assert finish_revision(store, asdict(historical))["status"] == "ok"
         assert read_revisions(tmp_path, "study") == (historical,)
     finally:
         store.close()
@@ -209,7 +209,7 @@ def test_relative_result_frames_and_pose_endpoints_remain_valid(tmp_path):
         evidence = decode(valid.graph)
         evidence["result"]["poses"] = (("n", "relative/component", (1e6, -1e6, math.pi)),)
         valid = replace(valid, graph=encode(evidence))
-        assert commit_revision(store, asdict(valid))["status"] == "ok"
+        assert finish_revision(store, asdict(valid))["status"] == "ok"
         assert read_revisions(tmp_path, "study") == (valid,)
     finally:
         store.close()

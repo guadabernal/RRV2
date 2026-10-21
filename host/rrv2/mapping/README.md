@@ -58,3 +58,27 @@ consumption are Estimation and later mapping work. Configuration activation and 
 sampling boundaries belong to their existing owners; this implementation does not establish
 physical readiness or motion permission. Snapshot metadata explicitly reports
 physical validation as not established, including for configured geometry.
+
+External source authority is under implementation. Compatible capture writers take
+nonblocking exclusive ownership of the authenticated containing-directory inode
+before initialization, mutation or close. A busy refusal never authorizes work. Reader ownership opens
+existing files only and retains separate directory and database identities.
+Database hardlinks and same-inode aliases in different SQLite directories are refused
+because they have different WAL/SHM namespaces. Cooperative replacements must own
+the old object before effects. Uncooperative concurrent legacy writers and foreign
+replacement during a held lease are outside this contract.
+
+The private source proof owner binds every workspace source, frozen epoch/mutation
+and raw-through facts, the revision vector and selection, and every envelope
+reference. It scans reverse unfiltered batches of at most eight events and retains
+one connection without a transaction between calls. Under its continuous directory
+lease, an absent or empty WAL and rollback journal admit immutable read access.
+That mode uses the lease for change exclusion, not SQLite data_version. A nonempty
+WAL requires existing regular, nonwritable shared memory and ordinary read-only
+SQLite access with same-connection version brackets. Missing shared memory,
+writable shared memory and nonempty recovery journals refuse before SQLite opens.
+No source sidecar is created or checkpointed by proof. These rules apply only to
+this private sealed-source owner. Cancellation and completion
+require separately budgeted drain before terminal receipt. Publication installation,
+recovery and parent query release are not yet wired to this owner, so this partial
+implementation does not establish sealed-source publication authority.

@@ -151,6 +151,7 @@ class MappingState(RuntimeMapping):
             self._retired_epoch = floor
             if hasattr(self, '_slots'):
                 self._fence += 1
+                self._history_active = self._history_dirty = False
                 if self._runtime_generation is not None:
                     self._runtime_epoch_floor = max(self._runtime_epoch_floor, self._runtime_generation[2])
                 self._runtime_generation = None

@@ -9,7 +9,8 @@ from rrv2.mapping.shared import SharedMaps
 from rrv2.protocol.map_query import Query
 from rrv2.protocol.types import Ok
 from rrv2.storage.recorder import Recorder
-from rrv2.storage.shared import commit_revision, read_revisions
+from rrv2.storage.shared import read_revisions
+from test_shared_maps import finish_revision
 from rrv2.storage.store import DurableStore, usage
 from test_shared_maps import (KEY, GEOMETRY, build, capture, crash_revision, event,
                              membership, observation, until, workspace)
@@ -22,7 +23,7 @@ def test_recovery_revalidates_conflicts_after_interrupted_replacement(tmp_path, 
     selected = workspace(tmp_path, [source])
     first = build(selected)
     with_store = DurableStore(selected.directory)
-    commit_revision(with_store, asdict(first))
+    finish_revision(with_store, asdict(first))
     with_store.close()
     replacement = build(selected, 2)
     store = DurableStore(source.directory)
@@ -167,7 +168,7 @@ def test_recovery_fallback_requires_eligible_source_evidence(tmp_path, invalid_f
     selected = workspace(tmp_path, [source])
     first = build(selected)
     store = DurableStore(selected.directory)
-    commit_revision(store, asdict(first))
+    finish_revision(store, asdict(first))
     store.close()
     source_store = DurableStore(source.directory)
     watermark = source_store.commit(event(observation(2)))['ordinal']
@@ -175,7 +176,7 @@ def test_recovery_fallback_requires_eligible_source_evidence(tmp_path, invalid_f
     selected = replace(selected, sources=(replace(source, watermark=watermark),))
     second = build(selected, 2)
     store = DurableStore(selected.directory)
-    commit_revision(store, asdict(second))
+    finish_revision(store, asdict(second))
     chunk = store.db.execute('SELECT c.path FROM shared_membership m JOIN chunks c ON c.hash=m.chunk '
                             'WHERE m.digest=?', (second.membership_pages[0],)).fetchone()[0]
     store.close()

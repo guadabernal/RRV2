@@ -24,7 +24,7 @@ def _read(sock, size):
     return bytes(chunks)
 
 
-def child_loop(sock, factory, options):
+def child_loop(sock, factory, options, source_incarnation=None):
     try:
         owner = factory(options)
         sock.sendall(struct.pack(">I", 1) + b"R")
@@ -34,7 +34,15 @@ def child_loop(sock, factory, options):
                 break
             if size > FRAME_BYTES:
                 raise ValueError("oversize job")
-            result = owner(_read(sock, size))
+            raw = _read(sock, size)
+            if source_incarnation is not None and raw.startswith(b'\xffSOURCE'):
+                from rrv2.storage.codec import decode
+                incarnation, binding, request = decode(raw[7:], FRAME_BYTES, 32768)
+                if incarnation != source_incarnation:
+                    raise ValueError('source worker incarnation changed')
+                result = owner.source_call(request, binding, source_incarnation)
+            else:
+                result = owner(raw)
             if type(result) is not bytes or len(result) > FRAME_BYTES:
                 raise ValueError("oversize result")
             sock.sendall(struct.pack(">I", len(result)) + result)
@@ -47,7 +55,8 @@ def child_loop(sock, factory, options):
 class Worker:
     """One child with an incoming payload cap, excluding the four-byte frame header."""
     def __init__(self, factory, options, result, *, entries=8, byte_limit=131072,
-                 timeout=.5, startup_timeout=10, grants=None, incoming_limit=FRAME_BYTES):
+                 timeout=.5, startup_timeout=10, grants=None, incoming_limit=FRAME_BYTES,
+                 source_channel=False):
         if type(incoming_limit) is not int or not 1 <= incoming_limit <= FRAME_BYTES:
             raise ValueError("invalid incoming payload limit")
         loop = asyncio.get_running_loop()
@@ -57,6 +66,7 @@ class Worker:
         self.result = result
         self.timeout, self.startup_timeout = timeout, startup_timeout
         self.grants = grants
+        self.source_incarnation = os.urandom(16) if source_channel else None
         self.sent = b""
         self.offset = 0
         self.incoming = bytearray()
@@ -68,7 +78,7 @@ class Worker:
         self.parent, child = socket.socketpair()
         self.parent.setblocking(False)
         self.process = multiprocessing.get_context("spawn").Process(
-            target=child_loop, args=(child, factory, options), daemon=True)
+            target=child_loop, args=(child, factory, options, self.source_incarnation), daemon=True)
         try:
             self.process.start()
         except BaseException:
@@ -91,6 +101,16 @@ class Worker:
         self.queued_bytes += len(raw) + 4
         return Ok(None)
 
+    def submit_source(self, raw, binding):
+        from rrv2.storage.codec import encode
+        if self.source_incarnation is None:
+            return Error(Code.INVALID)
+        try:
+            packet = b'\xffSOURCE' + encode((self.source_incarnation, binding, raw), FRAME_BYTES - 7, 32768)
+        except (ValueError, TypeError, OverflowError):
+            return Error(Code.INVALID)
+        return self.submit(packet)
+
     @property
     def inventory(self):
         return dict(entries=len(self.queue) + int(self.busy), bytes=self.queued_bytes,
@@ -104,21 +124,6 @@ class Worker:
             self.queue.clear()
 
     def _pump(self):
-        if (self.ready and not self.busy and self.queue
-                and (self.grants is None or self.grants.acquire(self))):
-            raw = self.queue.popleft()
-            self.sent, self.offset = struct.pack(">I", len(raw)) + raw, 0
-            self.busy = True
-            self.dispatched = time.monotonic()
-        if self.sent:
-            try:
-                amount = self.parent.send(memoryview(self.sent)[self.offset:self.offset + TURN_BYTES])
-                self.offset += amount
-                if self.offset == len(self.sent):
-                    self.sent = b""
-                    self.offset = 0
-            except BlockingIOError:
-                pass
         budget = TURN_BYTES
         for _ in range(2):
             remaining = (4 if self.expected is None else self.expected) - len(self.incoming)
@@ -151,6 +156,21 @@ class Worker:
                     self.grants.release(self)
                 self.queued_bytes = sum(len(value) + 4 for value in self.queue)
                 self.result(raw)
+        if (self.ready and not self.busy and self.queue
+                and (self.grants is None or self.grants.acquire(self))):
+            raw = self.queue.popleft()
+            self.sent, self.offset = struct.pack(">I", len(raw)) + raw, 0
+            self.busy = True
+            self.dispatched = time.monotonic()
+        if self.sent:
+            try:
+                amount = self.parent.send(memoryview(self.sent)[self.offset:self.offset + TURN_BYTES])
+                self.offset += amount
+                if self.offset == len(self.sent):
+                    self.sent = b""
+                    self.offset = 0
+            except BlockingIOError:
+                pass
         now = time.monotonic()
         if ((not self.ready and now - self.started > self.startup_timeout)
                 or self.busy and now - self.dispatched > self.timeout):

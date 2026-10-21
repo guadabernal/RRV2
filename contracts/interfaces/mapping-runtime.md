@@ -91,6 +91,17 @@ The default per-run quota is 1 GiB (`--capture-quota-mib`, or
 SQLite/WAL/indexes, chunks, checkpoints, temporary files and orphans. A 256 KiB
 reserve and database page ceiling protect transaction headroom. Full storage
 rejects further durable admission without deleting committed history.
+Ordinary source writes use the sole writer's certified physical byte count,
+reservation credit and current SQLite file sizes. An absent or invalid directory
+certificate refuses admission until bounded `history_collect` reconciliation or
+reopening verifies the footprint. Unknown historical files remain refused after
+reconciliation. Fixed-file creation or deletion also requires reconciliation
+because it cannot explain other concurrent directory changes. Shared workspaces
+use bounded `shared_reconcile` requests for this recovery. Membership admission
+also reconciles in bounded progress turns before writing, so Build scratch
+creation can finish without publishing from an uncertified footprint. A refused
+source write still records loss and prevents complete coverage, even if later
+reconciliation permits writes.
 The writer commits an `open` completeness marker before accepting data. A final
 FIFO status request after admission revocation can mark the run `complete` only
 when both parent admission loss and writer failure counts are zero. Otherwise it
@@ -98,7 +109,13 @@ marks `incomplete`. If the final request cannot be admitted or committed, the ru
 remains `open` (unknown completeness). A crash therefore cannot turn an
 unpersisted parent-side drop into a claim of complete history. Status updates use
 the reserved metadata headroom; hard disk failure can still leave the prior
-`open` marker. `HistoryReader.completeness` exposes this evidence, and replay
+`open` marker. A terminal status with known writer loss skips its pending chunk
+loss marker. Otherwise a failed terminal loss marker adds one writer failure
+before the metadata attempt. This permits durable `incomplete` metadata when
+chunk writes fail but metadata remains writable. It does not acknowledge the
+missing chunk or certify its source prefix. Ordinary paired requests still
+require the loss marker to commit before their payload.
+`HistoryReader.completeness` exposes this evidence, and replay
 includes an explicit incomplete-capture loss when appropriate.
 
 Chunks contain version, lengths and checksum. The writer flushes/fsyncs a
@@ -214,6 +231,20 @@ original receipt and separately records replay arrival. It does not update
 control, live estimation, uptime or latest-ToF freshness. Historical rebuilds
 publish a separate immutable revision.
 
+Recorder history barriers bind the parent coverage revision after the FIFO
+receipt acknowledges the writer cut. The certificate retains the writer's exact
+source, storage, epoch, mutation and source ordinal. Already admitted mutations
+inside that cut do not retire it. A mismatched receipt or source, quarantine,
+later mutation or replaced operation binding still prevents publication.
+
+An open `BundleReader` retains its descriptor lock until close, including idle
+time and failed reads. Its SQLite snapshot ends after construction and each
+page, historical-key lookup, or checkpoint operation. Every operation checks the
+current source cut, selected directory/database objects, descriptor inventory,
+and physical evidence in one transaction. Ordinary `HistoryReader` keeps its
+existing snapshot until close. Historical-key lookup and its page validation
+belong to `BundleReader.page_for_key`; callers must not query its connection.
+
 Raw historical STATE/IMU/ToF with unknown pose remain unprojected. Historical
 estimator state/reconstruction and the negotiated native replay carrier are
 separate integration prerequisites. Current native wire messages do not prove
@@ -224,3 +255,28 @@ The physical key excludes reset metadata. A later unknown-to-known reset
 currently produces a conservative conflict without inserting another physical
 observation; known disagreements also conflict. Native sensor generation and
 provenance enrichment are still required in the carrier adapter/domain contract.
+
+
+Shared revision receipts distinguish precommit `progress` from `committed`
+progress while superseded roots drain. The authenticated manifest retains the
+exact Prefix tuple, originating installation and epoch, request digest, and
+original insertion receipt. An exact retry returns that receipt after cursor
+loss or writer restart. A different Prefix tuple cannot reuse the receipt.
+Retirement removes the old publication root and marks its attempt terminal in
+one transaction. Source pins are released only after current terminal proof.
+The parent's original 30-second deadline remains fixed. Late committed cleanup
+cannot acknowledge a candidate and reports `committed_timeout`; a lost response
+without commit evidence reports `commit_outcome_unknown`.
+
+Each new revision row retains its original manifest hash, canonical filename,
+size, and request digest. Recovery authenticates that file and its membership
+before repairing redundant chunk indexes. A missing original file or a legacy
+row without this descriptor refuses recovery. Caller claims cannot supply the
+missing identity. Legacy revision rows remain readable when their indexes and
+files are intact.
+
+An existing shared writer can reopen for bounded retirement and terminal
+cleanup at full quota. This mode retains the prior epoch and caps SQLite at its
+existing page count. It admits no new publication or scratch reservation.
+Ordinary initialization allocates a new epoch only after admission headroom
+returns. Ownership and terminal proof remain required for source unpin.

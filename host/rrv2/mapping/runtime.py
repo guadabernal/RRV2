@@ -1,7 +1,7 @@
 """Mapping admission and immutable results for a bound service session."""
 import asyncio
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import time
 import uuid
 
@@ -12,7 +12,7 @@ from .values import ObservationId, Observation, Delivery, Submap, MapRevision, C
 from .geometry import geometry_from_snapshot
 from .submaps import geometry_value
 from .time_frames import PoseHistory
-from .worker import MapperWorker
+from .worker import MapperWorker, decode_result
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +56,9 @@ class RuntimeMapping:
         self._runtime_losses = deque(maxlen=128)
         self._runtime_loss_count = 0
         self._checkpoint_complete = True
+        self._projection_definition = None
+        self._history_active = self._history_dirty = False
+        self._history_operation = self._history_prefix = self._history_bundle = None
         self._geometry = geometry_value(geometry_from_snapshot(self.config_snapshot)) if self.config_snapshot else ()
         self.map = None
 
@@ -67,7 +70,11 @@ class RuntimeMapping:
         binding = identity, generation
         if self._binding != binding:
             self._fence += 1
+            if self._history_operation is not None:
+                self._history_operation.finish("retired")
+                self._history_operation = None
             self._binding = binding
+            self._history_active = self._history_dirty = False
             self._runtime_history = PoseHistory()
             self._legacy_poses.clear()
         self._current = current
@@ -82,8 +89,12 @@ class RuntimeMapping:
         def committed(receipt):
             if receipt["status"] != "ok" and not self._retired and fence == self._fence:
                 self._loss("storage_durable", observation.id.sequence)
+            if (not self._retired and fence == self._fence and self._current()
+                    and receipt.get("changed") and not receipt["inserted"]):
+                self._start_history()
         durable = self._recorder.submit_observation(observation, delivery, committed,
-                                                   geometry=self._geometry)
+                                                   geometry=self._geometry, calibration=self._calibration(observation.revision),
+                                                   projection_definition=self._projection_definition)
         if type(durable) is Error:
             self._loss("storage_admission", observation.id.sequence)
         if self._worker is not None and self._worker.process.exitcode is not None:
@@ -139,6 +150,7 @@ class RuntimeMapping:
             self._runtime_history = PoseHistory()
             self._runtime_latest.clear()
             self._runtime_alignment_lost = False
+            self._projection_definition = None
         previous = self._runtime_latest.get(stamp.stream)
         if previous is not None and previous.stamp.acquisition_id == stamp.acquisition_id:
             return (Ok(None) if (previous.payload, previous.stamp.acquired_us, previous.stamp.revision)
@@ -157,8 +169,16 @@ class RuntimeMapping:
             stamp.revision.calibration_revision, stamp.revision.active_hash), None,
             f"odom/{self._source}/{estimate.odom_epoch}", stamp.acquired_us, stamp.serialized_ms,
             stamp.received_ns, None if pose is None else (pose.x_m, pose.y_m, pose.yaw_rad),
-            sample.payload, sample.kind, estimate.status == "gap",
-            stamp.identity.session_id, stamp.utc_ns, stamp.uncertainty_us)
+            sample.payload, sample.kind, self._runtime_alignment_lost,
+            stamp.identity.session_id, stamp.utc_ns, stamp.uncertainty_us, native_epoch=stamp.native_epoch)
+        if self._projection_definition is None and sample.kind == "state":
+            from .projection import LIVE
+            self._projection_definition = dict(algorithm=LIVE,
+                origin=encode((observation.id.key, observation.acquired_us, observation.pose)),
+                calibration=self._calibration(observation.revision), frame=observation.frame, parameters=())
+        if self._projection_definition is not None:
+            from .projection import name
+            observation = replace(observation, projection=name(self._projection_definition))
         return self._admit(observation, Delivery(stamp.identity.session_id, self._binding[1],
                            stamp.received_ns or 0))
 
@@ -219,6 +239,73 @@ class RuntimeMapping:
             uptime_ms, received_ns, pose, payload, kind)
         return self._admit(observation, Delivery(identity.session_id, generation, received_ns or 0))
 
+    def _calibration(self, revision):
+        config = self.config_snapshot
+        if config is None or revision != (config.revision.config_epoch,
+                config.revision.calibration_revision, config.revision.active_hash):
+            return None
+        from rrv2.protocol.types import thaw_json
+        return dict(revision=revision, drive=thaw_json(config.resolved['calibration']['drive']), canonical=config.canonical)
+
+    def receive_imu(self, sample):
+        stamp = sample.stamp
+        revision = (stamp.revision.config_epoch, stamp.revision.calibration_revision, stamp.revision.active_hash)
+        observation = Observation(ObservationId(stamp.identity.robot_id, stamp.identity.boot_id,
+            stamp.stream, stamp.acquisition_id), revision, None, None, stamp.acquired_us,
+            stamp.serialized_ms, stamp.received_ns, None, sample.payload, sample.kind,
+            origin_session=stamp.identity.session_id, native_epoch=stamp.native_epoch)
+        return self._recorder.submit_observation(observation,
+            Delivery(stamp.identity.session_id, self._binding[1], stamp.received_ns or 0),
+            calibration=self._calibration(revision))
+
+    def _start_history(self):
+        if self._retired or self._binding is None or not self._current():
+            return
+        if self._worker is not None and (self._worker.failed or self._worker.process.exitcode is not None):
+            self._loss("history_worker_exit", 0)
+            if self._history_operation is not None:
+                self._history_operation.finish("worker_exit")
+                self._history_operation = None
+            self._worker = None
+            self._history_active = False
+        if self._history_active:
+            self._history_dirty = True
+            return
+        if self._worker is None:
+            self._worker = self._slots.create(MapperWorker, {}, self._mapping_result)
+        if self._worker is None:
+            self._loss("history_capacity", 0)
+            return
+        fence = self._fence
+        self._history_active = True
+        self._history_dirty = False
+        def current():
+            return not self._retired and fence == self._fence and self._current()
+        def completed(status, value, prefix, reference):
+            if not current():
+                return
+            self._history_active = False
+            self._history_operation = None
+            if status == "ok":
+                submap = None if value["submap"] is None else Submap(**value["submap"])
+                self._history_revision = MapRevision(value["number"], submap, value["sealed_count"],
+                    value["lost_sealed"], value["watermark"], value["root"], durable=True)
+                self._history_prefix, self._history_bundle = prefix, reference
+            elif status == "unknown":
+                self._history_revision = self._history_prefix = self._history_bundle = None
+            else:
+                self._loss("history_" + status, 0)
+            if self._history_dirty and status in ("ok", "unknown"):
+                self._start_history()
+        worker = self._worker
+        def cancel(raw):
+            if type(worker.submit(raw)) is Error:
+                worker.retire()
+        operation = self._recorder.reconstruct(self._binding[0].robot_id, fence,
+            worker.submit, cancel, current, completed)
+        if not operation.finished:
+            self._history_operation = operation
+
     def receive_replay(self, observation, delivery):
         if (type(observation) is not Observation or type(delivery) is not Delivery
                 or not delivery.historical):
@@ -227,29 +314,27 @@ class RuntimeMapping:
             return Error(Code.STALE)
         if observation.id.robot != self._binding[0].robot_id:
             return Error(Code.INVALID)
-        if (delivery.session != self._binding[0].session_id
-                or delivery.generation != self._binding[1]):
+        if (delivery.session != self._binding[0].session_id or delivery.generation != self._binding[1]):
             return Error(Code.STALE)
         fence = self._fence
         def committed(receipt):
-            if receipt["status"] != "ok" and not self._retired and fence == self._fence:
-                self._loss("storage_durable", observation.id.sequence)
-            if (receipt["status"] == "ok" and receipt["inserted"] and not self._retired
-                    and fence == self._fence and self._current()):
-                if self._worker is None:
-                    self._worker = self._slots.create(MapperWorker, {}, self._mapping_result)
-                if self._worker is not None:
-                    result = self._worker.submit(encode(dict(kind="history", fence=fence,
-                        path=str(self._recorder.path), robot=observation.id.robot)))
-                    if type(result) is Error:
-                        self._loss("history_rebuild_admission", observation.id.sequence)
-        result = self._recorder.submit_observation(observation, delivery, committed, geometry=self._geometry)
+            if not self._retired and fence == self._fence and self._current():
+                if receipt["status"] != "ok":
+                    self._loss("storage_durable", observation.id.sequence)
+                if receipt.get("changed", receipt["inserted"]):
+                    self._start_history()
+        calibration = self._calibration(observation.revision)
+        result = self._recorder.submit_observation(observation, delivery, committed,
+            geometry=self._geometry if calibration is not None and observation.kind != 'imu' else (), calibration=calibration)
         if type(result) is Error:
             self._loss("storage_admission", observation.id.sequence)
         return Ok(None) if type(result) is Ok else result
 
     def _mapping_result(self, raw):
-        value = decode(raw, STATE_BYTES, 32768)
+        value = decode_result(raw)
+        if value.get("historical"):
+            self._recorder.history_result(value)
+            return
         if self._retired or value["fence"] != self._fence or not self._current():
             return
         self._max_submap = max(self._max_submap, value.get("ordinal", 0))
@@ -259,9 +344,6 @@ class RuntimeMapping:
         submap = None if value["submap"] is None else Submap(**value["submap"])
         revision = MapRevision(value["number"], submap, value["sealed_count"],
             value["lost_sealed"], value["watermark"], value["root"])
-        if value.get("historical"):
-            self._history_revision = revision
-            return
         self._revision = revision
         self.map = PublishedMap(revision, value["summary"], value["png"])
         self._checkpoint = Checkpoint(value["watermark"], value["checkpoint"], value["checksum"])
@@ -280,12 +362,18 @@ class RuntimeMapping:
 
     def revision(self, *, historical=False):
         value = self._history_revision if historical else self._revision
+        if historical and not self._recorder.coverage.accepts(self._history_prefix):
+            return Error(Code.NOT_READY)
         return Ok(value) if value is not None else Error(Code.NOT_READY)
 
     async def retire_origin(self):
         if not hasattr(self, "_slots"):
             return CloseResult(True)
         self._fence += 1
+        if self._history_operation is not None:
+            self._history_operation.finish("retired")
+            self._history_operation = None
+        self._history_active = self._history_dirty = False
         worker = self._worker
         if worker is None:
             return CloseResult(True)
@@ -300,6 +388,9 @@ class RuntimeMapping:
             return
         self._retired = True
         self._fence += 1
+        if self._history_operation is not None:
+            self._history_operation.finish("retired")
+            self._history_operation = None
         if self._worker is not None:
             self._worker.retire()
 

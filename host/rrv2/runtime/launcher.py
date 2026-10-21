@@ -21,7 +21,7 @@ from rrv2.runtime.server import FleetServer
 from rrv2.protocol.negotiation import PolicyOptions
 
 
-_TELEOP_FEATURES = sum(1 << bit for bit in (0, 1, 2, 3, 8, 9, 11))
+_TELEOP_FEATURES = sum(1 << bit for bit in (0, 1, 2, 3, 5, 8, 9, 10, 11))
 
 
 def _protocol_options(args):

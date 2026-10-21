@@ -1,17 +1,18 @@
 """Copied bounded admission to the sole capture writer."""
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 import time
 import uuid
 
-from rrv2.mapping.values import Observation, Delivery, CloseResult, STATE_BYTES, StructuredRecord
+from rrv2.mapping.values import Observation, Delivery, STATE_BYTES, StructuredRecord
 from rrv2.protocol.features import Record
 from rrv2.protocol.types import Code, Error, Ok
 from rrv2.workers import Worker
 from .codec import encode, decode
 from .store import StoreWorker
+from .coverage import CaptureClose, Coverage, HISTORY_REQUESTS, MAX_COUNTER, Pending, Prefix
 
 
 class Recorder:
@@ -23,17 +24,48 @@ class Recorder:
         self.options = dict(directory=str(self.path), quota=quota_bytes, fault=fault, state_directory=str(Path(directory)))
         self.count = self.durable_count = self.watermark = self.dropped = 0
         self.admission_loss = 0
+        self._unreceived = 0
         self.closed = False
         self.file = self
         self.worker = None
-        self.pending = {}
+        self.coverage_changed = None
+        self.coverage = Coverage(self._coverage_changed)
+        self.pending = self.coverage.pending
+        self._open_ticket = None
         self.results = {}
         self.last_error = None
+        self.evidence_changed = None
+        self.histories = {}
 
     def start(self):
         if self.worker is None and not self.closed:
             self.worker = Worker(StoreWorker, self.options, self._received,
                                  entries=256, byte_limit=4 * 1024 * 1024, timeout=30)
+            self.worker.task.add_done_callback(self._writer_done)
+
+    def _coverage_changed(self):
+        for operation in tuple(self.histories.values()):
+            operation.pump()
+        if self.coverage_changed is not None:
+            self.coverage_changed()
+
+    def _writer_done(self, _):
+        if self.coverage.state != "sealed":
+            self.coverage.quarantine("writer_retired")
+        pending, self.coverage.pending = self.pending, {}
+        self.pending = self.coverage.pending
+        self._unreceived += len(pending)
+        if pending and self.last_error is None:
+            self.last_error = "writer_retired"
+        for ticket, item in pending.items():
+            if item.callback is not None:
+                item.callback(dict(ticket=ticket, status="failed", ordinal=0, inserted=False))
+
+    def _begin_open(self):
+        if self.worker.ready and self._open_ticket is None:
+            result = self._enqueue(dict(kind="coverage_open"), None, 65536)
+            if type(result) is Ok:
+                self._open_ticket = result.value
 
     async def _wait_ready(self, deadline):
         while self.worker is not None:
@@ -41,7 +73,9 @@ class Recorder:
                 self.last_error = "startup_failed"
                 return Error(Code.FAILED)
             if self.worker.ready:
-                return Ok(None)
+                self._begin_open()
+                if self.coverage.head is not None:
+                    return Ok(None)
             if time.monotonic() >= deadline:
                 self.last_error = "startup_timeout"
                 return Error(Code.TIMEOUT)
@@ -65,44 +99,125 @@ class Recorder:
     def _received(self, raw):
         value = decode(raw, 1024*1024, 32768)
         ticket = value["ticket"]
-        callback = self.pending.pop(ticket, None)
+        item = self.pending.pop(ticket, None)
+        if item is None:
+            raise ValueError("unexpected capture receipt")
+        if value["status"] == "ok" and ticket == self._open_ticket:
+            self.coverage.opened(value["coverage"])
+        elif self.coverage.head is not None:
+            self.coverage.received(value["coverage"])
+        if item.source and value["status"] != "ok":
+            self.coverage.quarantine("source_write_failed")
+        if (item.kind == "status" and value["status"] == "ok"
+                and value.get("completeness") == "complete" and not self.pending
+                and self.coverage.state == "healthy"):
+            self.coverage.state = "sealed"
         if value["status"] == "ok":
             if not value.get("shared", False) and not value.get("journal", False):
                 self.durable_count += int(value["inserted"])
                 self.watermark = max(self.watermark, value["ordinal"])
-        elif not value.get("shared", False) and not value.get("journal", False):
+        elif (not value.get("shared", False) and not value.get("journal", False)
+              and item.kind not in (*HISTORY_REQUESTS, "history_barrier")):
             self.last_error = value["status"]
             self.dropped += 1
         if not value.get("journal", False):
             self.results[ticket] = value
             while len(self.results) > 256:
                 del self.results[next(iter(self.results))]
-        if callback is not None:
-            callback(value)
+        if value.get("changed") and self.evidence_changed is not None:
+            self.evidence_changed(value)
+        if item.callback is not None:
+            item.callback(value)
+        for operation in tuple(self.histories.values()):
+            operation.pump()
 
     def submit(self, value, callback=None, *, limit=65536):
         if self.closed:
             return Error(Code.CLOSED)
         try:
             self.start()
-            if not self.worker.ready or self.worker.failed or self.worker.process.exitcode is not None:
-                self.dropped += 1
-                self.admission_loss += 1
-                return Error(Code.NOT_READY)
-            ticket = self.count + 1
-            raw = encode(dict(value, ticket=ticket), limit, 32768 if limit > 65536 else 4096)
+            self._begin_open()
+            if (not self.worker.ready or self.coverage.head is None or self.worker.failed
+                    or self.worker.process.exitcode is not None):
+                return self._refused(value, Error(Code.NOT_READY))
+            return self._enqueue(value, callback, limit)
         except (ValueError, TypeError, RuntimeError, OSError):
-            self.dropped += 1
-            self.admission_loss += 1
-            return Error(Code.INVALID)
+            return self._refused(value, Error(Code.INVALID))
+
+    def _refused(self, value, result):
+        self.dropped += 1
+        if value.get("kind") not in (*HISTORY_REQUESTS, "history_barrier"):
+            self.admission_loss = min(self.admission_loss + 1, MAX_COUNTER)
+        if (value.get("kind") in ("observation", "retention_gap")
+                and not value.get("projection_only")):
+            self.coverage.quarantine("source_admission_refused")
+        return result
+
+    def _enqueue(self, value, callback, limit):
+        try:
+            if self.count == MAX_COUNTER:
+                self.coverage.quarantine("counter_exhausted")
+                return Error(Code.FULL)
+            ticket = self.count + 1
+            request = dict(value, ticket=ticket)
+            if self.coverage.marker is not None:
+                request["coverage_loss"] = self.coverage.marker
+            raw = encode(request, limit, 32768 if limit > 65536 else 4096)
+        except (ValueError, TypeError, RuntimeError, OSError):
+            return self._refused(value, Error(Code.INVALID))
         result = self.worker.submit(raw)
         if type(result) is Ok:
             self.count = ticket
-            self.pending[ticket] = callback
+            source = value["kind"] in ("observation", "retention_gap", "coverage_loss") and not value.get("projection_only")
+            self.pending[ticket] = Pending(callback, source, value["kind"])
             return Ok(ticket)
-        self.dropped += 1
-        self.admission_loss += 1
-        return result
+        return self._refused(value, result)
+
+    def offer_replay(self, value, callback=None):
+        if type(value) is not dict or value.get("kind") not in ("observation", "retention_gap"):
+            return Error(Code.INVALID)
+        return self.submit(value, callback)
+
+    @staticmethod
+    def optional_result(result):
+        return (Ok(None) if type(result) is Ok or type(result) is Error and
+                result.code in (Code.FULL, Code.NOT_READY, Code.CLOSED, Code.FAILED, Code.TIMEOUT) else result)
+
+    def history_barrier(self, callback):
+        if self.coverage.state != "healthy":
+            return Error(Code.NOT_READY)
+        coverage = self.coverage
+        source = coverage.head
+        cut, revision = self.count, coverage.revision
+        def received(value):
+            if value.get("status") == "ok":
+                try:
+                    prefix = Prefix.read(value["certificate"])
+                    bound = replace(prefix, revision=coverage.revision)
+                    if (self.coverage is not coverage or coverage.state != "healthy"
+                            or value["ticket"] != cut + 1 or prefix.cut != cut
+                            or prefix.revision != revision or coverage.head.cut != cut + 1
+                            or prefix.through != coverage.head.through
+                            or (prefix.source, prefix.storage, prefix.epoch) !=
+                               (source.source, source.storage, source.epoch)
+                            or not coverage.matches(bound)):
+                        raise ValueError("unmatched history barrier")
+                    value = dict(value, certificate=bound.value())
+                except (KeyError, TypeError, ValueError):
+                    value = dict(value, status="failed")
+            callback(value)
+        return self.submit(dict(kind="history_barrier", cut=cut, revision=revision), received)
+
+    def reconstruct(self, robot, fence, dispatch, cancel, current, complete):
+        from .history import HistoricalOperation
+        operation = HistoricalOperation(self, robot, fence, dispatch, cancel, current, complete)
+        operation.start()
+        return operation
+
+    def history_result(self, value):
+        operation = self.histories.get(value.get("history_job"))
+        if operation is not None:
+            operation.mapped(value)
 
     async def reset_journal(self, action, record=None, timeout=2):
         loop = asyncio.get_running_loop()
@@ -145,11 +260,13 @@ class Recorder:
         return self.submit(dict(kind="event", record=dict(
             host_time=time.time(), robot_id=robot_id, event=event, **data)))
 
-    def submit_observation(self, observation, delivery, callback=None, *, geometry=()):
+    def submit_observation(self, observation, delivery, callback=None, *, geometry=(), calibration=None, projection_definition=None, projection_only=False):
         if type(observation) is not Observation or type(delivery) is not Delivery:
             return Error(Code.INVALID)
-        return self.submit(dict(kind="observation", observation=observation.value(),
-                                delivery=asdict(delivery), geometry=geometry), callback)
+        submit = self.offer_replay if delivery.historical and not projection_only else self.submit
+        return submit(dict(kind="observation", observation=observation.value(),
+                                delivery=asdict(delivery), geometry=geometry, calibration=calibration,
+                                projection_definition=projection_definition, projection_only=projection_only), callback)
 
     def submit_checkpoint(self, robot, checkpoint, callback=None, *, source_ticket=None):
         source = {} if source_ticket is None else dict(source_ticket=source_ticket)
@@ -164,14 +281,17 @@ class Recorder:
         deadline = time.monotonic() + timeout
         while any(key <= ticket for key in self.pending):
             if self.worker.failed or self.worker.process.exitcode is not None:
+                self.coverage.quarantine("flush_writer_failed")
                 return Error(Code.FAILED)
             if time.monotonic() >= deadline:
+                self.coverage.quarantine("flush_receipt_timeout")
                 return Error(Code.TIMEOUT)
             await asyncio.sleep(.005)
         return Error(Code.FAILED) if self.last_error else Ok(self.watermark)
 
     def close(self):
         self.closed = True
+        self.coverage.quarantine("closed_without_seal")
         if self.worker is not None:
             self.worker.retire()
             self.worker.parent.close()
@@ -184,23 +304,25 @@ class Recorder:
                 self.start()
             except (RuntimeError, OSError):
                 self.last_error = "startup_failed"
+        for operation in tuple(self.histories.values()):
+            operation.finish("closed")
         self.closed = True
         if self.worker is None:
-            return CloseResult(True)
+            return CaptureClose(True)
         if not hasattr(self, "_close_task"):
             self._close_task = asyncio.create_task(self._finish_close(time.monotonic() + 2))
         result = await asyncio.shield(self._close_task)
-        return CloseResult(result.settled, result.unsettled, self.watermark,
-                           result.discarded + len(self.pending))
+        return CaptureClose(result.settled, result.unsettled, self.watermark,
+                            result.discarded + self._unreceived + len(self.pending), self.coverage.state == "sealed")
 
     async def _finish_close(self, deadline):
         ready = await self._wait_ready(deadline - .2)
         if type(ready) is Ok:
-            ticket = self.count + 1
-            status = self.worker.submit(encode(dict(kind="status", ticket=ticket,
-                                                     admission_loss=self.admission_loss)))
-            if type(status) is Ok:
-                self.count = ticket
-                self.pending[ticket] = None
+            status = self._enqueue(dict(kind="status", admission_loss=self.admission_loss), None, 65536)
+            if type(status) is Error:
+                self.coverage.quarantine("seal_refused")
         self.worker.retire(drain=type(ready) is Ok)
-        return await self.worker.settle(deadline)
+        result = await self.worker.settle(deadline)
+        if self.coverage.state != "sealed":
+            self.coverage.quarantine("unsealed_close")
+        return result

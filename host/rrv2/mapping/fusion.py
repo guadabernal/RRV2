@@ -9,12 +9,12 @@ import zlib
 import numpy as np
 
 from rrv2.storage.codec import decode, encode
-from rrv2.storage.store import HistoryReader
 from rrv2.storage.shared import read_membership_evidence
+from rrv2.storage.shared_evidence import EvidenceReader, SourceReadOperation, source_step
 from .shared_values import MAX_PAGES, PAGE_BYTES, PAGE_ROWS, SharedRevision, read_plan, validate_membership
 from .graph import (GRAPH_BYTES, Constraint, GTSAM, GraphRejected, Node, solve, wrap)
 from .submaps import Submaps
-from .values import Observation
+from .values import Observation, enrich, merge_projections, projection_evidence
 
 
 def projection_hash(observation, geometry):
@@ -22,21 +22,33 @@ def projection_hash(observation, geometry):
                                  observation.gap, geometry))).digest()
 
 
-class Eligibility:
-    def __init__(self, workspace, revision):
+class Eligibility(SourceReadOperation):
+    def __init__(self, workspace, revision, *, dependencies=(), prefixes=()):
         self.revision = revision
         self.readers = []
+        self.source_facts = []
         self.pages = read_membership_evidence(workspace.directory, revision)
         self.members = iter(())
         self.result = None
         self.unavailable = self.missing_source = False
+        self.workspace, self.dependencies, self.prefixes = workspace, dependencies, prefixes
+        self.opened = False
+        selected = replace(workspace, sources=tuple(replace(source, watermark=saved[2])
+            for source, saved in zip(workspace.sources, revision.sources)))
+        self._source_init(selected, dependencies, prefixes, revision)
+
+    def _source_finished(self, result):
+        return result is not None
+
+    def _open(self):
+        workspace, revision = self.workspace, self.revision
         try:
             for source, saved in zip(workspace.sources, revision.sources):
                 reader = None
                 try:
-                    reader = HistoryReader(source.directory)
-                    identity = reader.db.execute("SELECT source FROM capture_identity").fetchone()
-                    if identity != (source.capture,) or min(reader.watermark, source.watermark) < saved[2]:
+                    reader = EvidenceReader(replace(source, watermark=saved[2]), self.dependencies,
+                                            self.prefixes, self.authority)
+                    if min(reader.watermark, source.watermark) < saved[2]:
                         raise ValueError("source identity or watermark unavailable")
                 except (ValueError, TypeError, KeyError, OSError, sqlite3.Error):
                     self.unavailable = self.missing_source = True
@@ -46,10 +58,17 @@ class Eligibility:
                         except (ValueError, OSError, sqlite3.Error):
                             pass
                 else:
+                    fact = astuple(reader.source_fact())
+                    saved_fact = revision.source_facts[len(self.source_facts)]
+                    same = (fact == saved_fact if reader.prefix is None else
+                            fact[:7] == saved_fact[:7] and fact[7] >= saved_fact[7])
+                    if not same:
+                        reader.close()
+                        raise ValueError("eligibility source changed since build")
+                    self.source_facts.append(fact)
                     self.readers.append((reader, saved[2], min(reader.watermark, source.watermark)))
-        except Exception:
-            self.close()
-            raise
+        finally:
+            self.opened = True
 
     def close(self):
         readers, self.readers = self.readers, []
@@ -62,10 +81,13 @@ class Eligibility:
                 error = caught
         if error is not None:
             raise error
+        return self._source_close()
 
+    @source_step
     def advance(self):
-        self.result = self._advance()
-        return self.result
+        if not self.opened:
+            self._open()
+        return self._advance()
 
     def _advance(self):
         for _ in range(8):
@@ -88,18 +110,14 @@ class Eligibility:
             rows = []
             for reader, contribution_watermark, conflict_watermark in self.readers:
                 try:
-                    row = reader.db.execute(
-                        "SELECT e.digest,c.hash,c.path,c.bytes,coalesce(f.count,0),e.ordinal "
-                        "FROM events e JOIN chunks c ON c.hash=e.chunk "
-                        "LEFT JOIN conflicts f ON f.key=e.key WHERE e.key=? AND e.ordinal<=?",
-                        (member[0], conflict_watermark)).fetchone()
+                    row = reader.event(member[0], conflict_watermark)
                 except sqlite3.Error:
                     self.unavailable = missing = True
                     continue
                 if row is None:
                     continue
                 found |= row[5] <= contribution_watermark
-                conflict |= bool(row[4]) or digest is not None and digest != row[0]
+                conflict |= bool(row[4])
                 if conflict and member[2] != "conflict":
                     return False
                 digest = row[0]
@@ -108,31 +126,49 @@ class Eligibility:
                 return False
             if conflict:
                 continue
-            if digest is not None and digest != member[1] and member[2] not in ("conflict", "projection_conflict"):
-                return False
-            projection = None
+            combined = None
+            geometry = None
+            projections = ()
             outcome = None
             unreadable = missing
+            digests = set()
             for reader, row in rows:
+                digests.add(row[0])
                 try:
                     value = reader._read(*row[1:4])
-                    candidate = projection_hash(Observation.read(value["observation"]), value["geometry"])
-                except (ValueError, TypeError, KeyError, OSError, sqlite3.Error):
+                    observation = Observation.read(value["observation"])
+                    if observation.content_hash != row[0]:
+                        raise ValueError("source observation digest")
+                    try:
+                        if combined is None or combined.pose is None and observation.pose is not None:
+                            geometry = value["geometry"]
+                        combined = observation if combined is None else enrich(combined, observation)
+                    except ValueError:
+                        outcome = "conflict"
+                    for candidate in value.get('projections', (projection_evidence(observation, value['geometry']),)):
+                        projections, contradiction = merge_projections(projections, candidate)
+                        if contradiction and outcome != 'conflict':
+                            outcome = 'projection_conflict'
+                except (ValueError, TypeError, KeyError, OSError, sqlite3.Error, OverflowError):
                     self.unavailable = unreadable = True
                     continue
-                if projection is not None and projection != candidate:
-                    outcome = "projection_conflict"
-                    if member[2] != outcome and not (missing and member[2] == "conflict"):
-                        return False
-                projection = candidate
-            if not unreadable and outcome is None and digest != member[1]:
+                if outcome is not None and member[2] != outcome and not (missing and member[2] == 'conflict'):
+                    return False
+            if unreadable and len(digests) > 1 and member[2] not in ('conflict', 'projection_conflict'):
+                return False
+            if not unreadable and outcome is None and (combined is None or combined.content_hash != member[1]):
+                return False
+            if (not unreadable and outcome is None and member[2] not in ("conflict", "projection_conflict")
+                    and (combined.segment != member[3] or hashlib.sha256(encode(geometry)).digest() != member[6])):
                 return False
         return None
 
 
-class Build:
-    def __init__(self, workspace, number, limits, *, scratch_bytes=None):
+class Build(SourceReadOperation):
+    def __init__(self, workspace, number, limits, *, scratch_bytes=None, dependencies=(), prefixes=()):
         self.workspace, self.number, self.limits = workspace, number, limits
+        self.dependencies, self.prefixes = dependencies, prefixes
+        self._source_init(workspace, dependencies, prefixes)
         directory = Path(workspace.directory)
         directory.mkdir(parents=True, exist_ok=True)
         self.scratch = directory / ".shared-build.sqlite"
@@ -158,7 +194,7 @@ class Build:
         self.phase = "sources"
         self.replay_cursor = None
         self.project_cursor = self.member_cursor = b""
-        self.pages, self.diagnostics, self.sources = [], [], []
+        self.pages, self.diagnostics, self.sources, self.source_facts = [], [], [], []
         if workspace.graph_reason is not None:
             self.diagnostics.append(("graph_unresolved", workspace.graph_reason))
         shape = (workspace.height, workspace.width)
@@ -193,7 +229,12 @@ class Build:
             self.db.close()
             self.db = None
             self.scratch.unlink(missing_ok=True)
+        return self._source_close()
 
+    def _source_finished(self, result):
+        return result is not None and type(result) is not tuple
+
+    @source_step
     def advance(self):
         try:
             result = self._advance()
@@ -317,15 +358,16 @@ class Build:
             (w.x0_m, w.y0_m, w.width, w.height, w.resolution_m), tuple(self.sources),
             tuple(astuple(a) for a in w.alignments), tuple(self.pages), self.count, cells.tobytes(),
             self.hit.astype("u1").tobytes(), (self.free & self.hit).astype("u1").tobytes(),
-            tuple(self.diagnostics), nodes=self.nodes, graph=self.graph_evidence)
+            tuple(self.diagnostics), nodes=self.nodes, graph=self.graph_evidence,
+            source_facts=tuple(self.source_facts))
 
     def _page(self):
         source = self.workspace.sources[self.source_index]
         if self.reader is None:
-            self.reader = HistoryReader(source.directory)
-            identity = self.reader.db.execute("SELECT source FROM capture_identity").fetchone()
-            if identity != (source.capture,) or source.watermark > self.reader.watermark:
+            self.reader = EvidenceReader(source, self.dependencies, self.prefixes, self.authority)
+            if source.watermark > self.reader.watermark:
                 raise ValueError("source identity or watermark unavailable")
+            self.source_facts.append(astuple(self.reader.source_fact()))
             self.sources.append((source.name, source.capture, source.watermark,
                                  self.reader.completeness["state"],
                                  self.reader.completeness["admission_loss"],
@@ -350,6 +392,10 @@ class Build:
             used += len(raw)
             observation = Observation.read(value["observation"])
             key, geometry = observation.id.key, value["geometry"]
+            projections, projection_conflict = (), False
+            for candidate in value.get("projections", (projection_evidence(observation, geometry),)):
+                projections, contradiction = merge_projections(projections, candidate)
+                projection_conflict |= contradiction
             if (type(geometry) is not tuple or len(geometry) > 3
                     or any(type(sensor.get("rows")) is not int or not 1 <= sensor["rows"] <= 8
                            for sensor in geometry)):
@@ -357,14 +403,33 @@ class Build:
             projection = projection_hash(observation, geometry)
             digest = observation.content_hash
             geometry_hash = hashlib.sha256(encode(geometry)).digest()
-            old = self.db.execute("SELECT digest,projection,member FROM records WHERE key=?", (key,)).fetchone()
+            old = self.db.execute("SELECT digest,projection,member,value FROM records WHERE key=?", (key,)).fetchone()
             in_graph = int(bool(self.graph_prefix) and ordinal <= self.prefix[source.name][2])
             if old is not None:
                 member = list(decode(old[2]))
-                if old[0] != digest or conflicts:
+                retained = decode(old[3])
+                prior = Observation.read(retained[0])
+                try:
+                    merged = enrich(prior, observation)
+                except ValueError:
                     member[1] = "conflict"
-                elif old[1] != projection and member[1] != "conflict":
+                else:
+                    projections = retained[2]
+                    for candidate in value.get('projections', (projection_evidence(observation, geometry),)):
+                        projections, contradiction = merge_projections(projections, candidate)
+                        if contradiction and member[1] != 'conflict':
+                            member[1] = 'projection_conflict'
+                    chosen_geometry = geometry if prior.pose is None and merged.pose is not None else retained[1]
+                    digest = merged.content_hash
+                    member[0], member[2], member[5] = digest, merged.segment, hashlib.sha256(encode(chosen_geometry)).digest()
+                    self.db.execute('UPDATE records SET value=?,digest=?,projection=?,segment=?,acquired=? WHERE key=?',
+                        (encode((merged.value(), chosen_geometry, projections)), digest,
+                         projection_hash(merged, chosen_geometry), merged.segment,
+                         (merged.acquired_us if merged.acquired_us is not None else merged.id.sequence).to_bytes(8, 'big'), key))
+                if projection_conflict and member[1] != "conflict":
                     member[1] = "projection_conflict"
+                if conflicts:
+                    member[1] = 'conflict'
                 if member[1] in ("conflict", "projection_conflict"):
                     retained = (member[0], member[2], member[5])
                     candidate = (digest, observation.segment, geometry_hash)
@@ -372,10 +437,10 @@ class Build:
                 self.db.execute("UPDATE records SET member=?,in_graph=max(in_graph,?) WHERE key=?",
                                 (encode(tuple(member)), in_graph, key))
             else:
-                member = (digest, "conflict" if conflicts else "unprojected",
+                member = (digest, "conflict" if conflicts else "projection_conflict" if projection_conflict else "unprojected",
                           observation.segment, 0, None, geometry_hash)
                 self.db.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,NULL,NULL,?)",
-                    (key, encode((observation.value(), geometry)), digest, projection, observation.segment,
+                    (key, encode((observation.value(), geometry, value.get("projections", (projection_evidence(observation, geometry),)))), digest, projection, observation.segment,
                      (observation.acquired_us if observation.acquired_us is not None else
                       observation.id.sequence).to_bytes(8, "big"), int(observation.kind != "state"),
                      observation.id.stream, observation.id.sequence.to_bytes(8, "big"), encode(member), in_graph))

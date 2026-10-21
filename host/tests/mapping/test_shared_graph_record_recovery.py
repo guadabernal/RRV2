@@ -12,7 +12,8 @@ from rrv2.protocol.map_query import Query
 from rrv2.protocol.types import Code, Error, Ok
 from rrv2.runtime.server import DEMO_TOKEN, FleetServer
 from rrv2.storage.codec import decode, encode
-from rrv2.storage.shared import commit_revision, read_revisions
+from rrv2.storage.shared import read_revisions
+from test_shared_maps import finish_revision
 from rrv2.storage.store import DurableStore, HistoryReader
 from test_shared_graph import fixture
 from test_shared_maps import KEY, build, event, observation, response, until
@@ -38,7 +39,7 @@ def corrupt_graph(store, revision, fault):
     with pytest.raises(ValueError):
         SharedRevision(**fields)
     with pytest.raises(ValueError):
-        commit_revision(store, fields)
+        finish_revision(store, fields)
     assert tuple(store.db.iterdump()) == before
     raw = encode(dict(kind="shared_revision", revision=fields), STATE_BYTES, 32768)
     chunk = store._write(raw)
@@ -128,7 +129,7 @@ def test_actual_graph_recovers_companion_from_malformed_persisted_record(
     store = DurableStore(configured.directory)
     try:
         for revision in (corrected, newer):
-            commit_revision(store, asdict(revision))
+            finish_revision(store, asdict(revision))
         corrupt_graph(store, invalid, fault)
         assert read_revisions(configured.directory, configured.name) == (valid,)
     finally:
@@ -146,7 +147,7 @@ def test_two_malformed_graph_candidates_remain_unavailable(tmp_path, monkeypatch
     try:
         for number in (2, 3):
             candidate = replace(corrected, number=number)
-            commit_revision(store, asdict(candidate))
+            finish_revision(store, asdict(candidate))
             corrupt_graph(store, candidate, "missing_plan")
         with pytest.raises(ValueError, match="no checked shared revision"):
             read_revisions(configured.directory, configured.name)
@@ -180,7 +181,7 @@ def test_valid_historical_graph_metadata_recovers(tmp_path, monkeypatch, mode):
         assert decode(corrected.graph)["source_prefix"] == original.sources
     store = DurableStore(configured.directory)
     try:
-        commit_revision(store, asdict(corrected))
+        finish_revision(store, asdict(corrected))
     finally:
         store.close()
     if mode == "historical_plan":

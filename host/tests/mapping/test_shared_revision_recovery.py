@@ -8,7 +8,8 @@ from rrv2.protocol.map_query import Query
 from rrv2.protocol.types import Ok
 from rrv2.runtime.server import DEMO_TOKEN, FleetServer
 from rrv2.storage.codec import encode
-from rrv2.storage.shared import commit_revision, read_revisions
+from rrv2.storage.shared import read_revisions
+from test_shared_maps import finish_revision
 from rrv2.storage.store import DurableStore, HistoryReader
 from test_shared_maps import KEY, build, capture, observation, response, until, workspace
 
@@ -24,7 +25,7 @@ def test_service_recovers_checked_companion_without_rewriting_history(tmp_path, 
     store = DurableStore(selected.directory)
     try:
         for value in (first, second):
-            commit_revision(store, asdict(value))
+            finish_revision(store, asdict(value))
         payload = dict(kind="shared_revision", revision=asdict(invalid))
         expected = invalid.digest
         if fault == "kind":

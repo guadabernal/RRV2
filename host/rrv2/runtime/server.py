@@ -147,6 +147,19 @@ class FleetServer:
         if shared_workspace is not None:
             from rrv2.mapping.shared import SharedMaps
             self.shared_maps = SharedMaps(self.recorder, shared_workspace)
+            def evidence_changed(receipt):
+                if receipt.get('shared') or receipt.get('journal'):
+                    return
+                for source in self.shared_maps.workspace.sources:
+                    from rrv2.storage.publication import object_id
+                    head = self.recorder.coverage.head
+                    try:
+                        matches = head is not None and (source.capture, object_id(source.directory)) == (head.source, head.storage)
+                    except OSError:
+                        matches = False
+                    if matches and receipt["ordinal"] <= source.watermark:
+                        self.shared_maps.notice(source.name, source.watermark, retracted=True)
+            self.recorder.evidence_changed = evidence_changed
         self._mapper_slots = MapperSlots(max_robots)
         self.events = deque(maxlen=40)
         self._services = Services(self.events.append)
@@ -671,6 +684,43 @@ class FleetServer:
 
     async def _receive_feature(self, s, event):
         from rrv2.protocol.lifecycle import LifecycleEvent, PreOriginState
+        from rrv2.protocol.replay import ReplayObservation, ReplayGap
+        if type(event) in (ReplayObservation, ReplayGap):
+            identity = event.delivery
+            generation = self.transport.connection_generation(s)
+            if type(generation) is not Ok:
+                return Error(Code.STALE)
+            def current_history():
+                return (self.transport.current(s, identity)
+                        and self.transport.negotiated_identity(s) == identity
+                        and self.transport.connection_generation(s) == generation)
+            if not current_history():
+                return Error(Code.STALE)
+            if type(event) is ReplayGap:
+                from rrv2.protocol.replay import encode as replay_bytes
+                s.mapping.bind_runtime(identity, generation.value, current_history)
+                def committed(receipt):
+                    if current_history() and receipt.get('changed', receipt['inserted']):
+                        s.mapping._start_history()
+                result = self.recorder.offer_replay(dict(kind='retention_gap', payload=replay_bytes(event),
+                    identity=asdict(identity), delivery=dict(session=identity.session_id,
+                        generation=generation.value, arrival_ns=event.received_ns, historical=True)), committed)
+                return self.recorder.optional_result(result)
+            from rrv2.mapping.values import Observation, ObservationId, Delivery
+            source = event.source
+            kind = {2: 'state', 3: 'tof', 7: 'imu'}[source.kind]
+            stream = f'tof:{source.sensor}' if kind == 'tof' else kind
+            revision = None if source.revision is None else (source.revision.config_epoch,
+                source.revision.calibration_revision, source.revision.active_hash)
+            observation = Observation(ObservationId(source.robot, source.boot, stream, event.acquisition_id),
+                revision, None, None, event.acquired_us, None, None, None, event.payload, kind,
+                sensor_generation=source.generation, native_epoch=source.native_epoch)
+            bound = s.mapping.bind_runtime(identity, generation.value, current_history)
+            if type(bound) is Error:
+                return bound
+            result = s.mapping.receive_replay(observation,
+                Delivery(identity.session_id, generation.value, event.received_ns or 0, historical=True))
+            return self.recorder.optional_result(result)
         if type(event) is PreOriginState:
             peer = self.lifecycle.peer(s)
             if peer is None or not peer.accepts_pre_origin(event):
@@ -723,6 +773,8 @@ class FleetServer:
                         return admission
                 else:
                     return Error(Code.FAILED)
+            if event.kind == 'imu':
+                s.mapping.receive_imu(event)
             if event.kind == 'tof':
                 estimate = s.estimation.snapshot_estimate()
                 if estimate is not None and type(estimate) is not Estimate:

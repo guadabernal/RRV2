@@ -4,6 +4,24 @@ The delivered software reaches standalone teleop. See [STATUS.md](STATUS.md) for
 capabilities and unresolved limits, and [architecture](docs/architecture.md) for code locations.
 No physical robot was operated during this host publication increment.
 
+## Bounded replay storage integration, 2026-10-21
+
+Replay and shared-map consumers use source leases, authenticated durable cuts and
+bounded worker requests. Source charge requires bounded reconciliation after a
+namespace change. Terminal chunk failure can persist incomplete metadata; failed
+metadata cannot seal a capture. Recorder barriers bind the parent revision at the
+acknowledged FIFO cut. Worker intake consumes a response before dispatching its
+next bounded request. Landed ACK settlement, drive expiry, sparse STATE,
+per-sensor keyframes, FIFO and native safety remain intact.
+
+Current-base author checks passed 350 cases across nine finite batches,
+including source consumers, continuity, Worker intake, terminal status, storage,
+ACK/drive expiry, transport, history barriers and parent callbacks. Two cases ran
+in both focused and storage batches. Frozen source and helper hashes matched;
+processes and tasks settled. Independent combined review is pending. Native replay acceptance,
+portable-origin integration, display/client composition and physical qualification
+remain open. These prerequisites do not complete the original project cards.
+
 ## ACK completion and fair delivery, 2026-10-21
 
 Authority requires timely admitted ACK or HEALTH evidence and successful provider

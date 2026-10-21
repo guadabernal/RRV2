@@ -21,7 +21,7 @@ def receive(sock, size):
     return bytes(raw)
 
 
-def scripted_peer(sock, factory, options):
+def scripted_peer(sock, factory, options, source_incarnation=None):
     mode, size = options['mode'], options['size']
     try:
         readiness = struct.pack('>I', 1) + (b'X' if mode == 'bad_readiness' else b'R')
@@ -72,6 +72,7 @@ class ObservedWorker(workers.Worker):
     def __init__(self, *args, **kwargs):
         self.turn = 0
         self.receive_bytes = {}
+        self.send_bytes = {}
         self.complete_headers = []
         self.peak = self.payload_bytes = self.receive_calls = 0
         self.failure = None
@@ -93,6 +94,12 @@ class ObservedSocket:
 
     def __getattr__(self, name):
         return getattr(self.sock, name)
+
+    def send(self, raw):
+        amount = self.sock.send(raw)
+        owner = self.owner
+        owner.send_bytes[owner.turn] = owner.send_bytes.get(owner.turn, 0) + amount
+        return amount
 
     def recv(self, size):
         raw = self.sock.recv(size)
@@ -149,6 +156,7 @@ def test_actual_child_receive_boundary(monkeypatch, tmp_path, mode, size, limit,
                 await asyncio.sleep(.001)
             assert owner.failed == failed
             assert max(owner.receive_bytes.values()) <= workers.TURN_BYTES
+            assert max(owner.send_bytes.values(), default=0) <= workers.TURN_BYTES
             assert owner.peak <= max(4, limit or workers.FRAME_BYTES)
             if failed:
                 assert results == []
@@ -164,6 +172,7 @@ def test_actual_child_receive_boundary(monkeypatch, tmp_path, mode, size, limit,
                 assert grants.active == set()
                 if mode == 'coalesced':
                     assert all(turn in owner.complete_headers for turn in result_turns)
+                    assert owner.send_bytes.get(result_turns[0], 0) == len(b'second') + 4
         finally:
             owner.retire()
             settled = await owner.settle(time.monotonic() + 1.)

@@ -28,6 +28,14 @@ from rrv2.storage.recorder import Recorder
 from rrv2.storage.shared import commit_page, commit_revision, read_membership, read_revisions
 from rrv2.storage.store import DurableStore
 
+
+def finish_revision(store, value):
+    for _ in range(len(value["membership_pages"]) + 16):
+        receipt = commit_revision(store, value)
+        if not receipt.get("progress"):
+            return receipt
+    raise AssertionError("bounded revision progress did not finish")
+
 KEY = "000000000001"
 GEOMETRY = (asdict(SensorGeometry("front", 0, (0., 0., 0.),
     ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.)), 1, "row", 1, 1, .5, .5,
@@ -181,7 +189,7 @@ def test_actual_mapper_reports_keyframe_saturation_and_pose_settle():
 
 def crash_revision(directory, revision, fault):
     store = DurableStore(directory, fault=fault)
-    commit_revision(store, asdict(revision))
+    finish_revision(store, asdict(revision))
 
 
 @pytest.mark.parametrize("fault,committed", [
@@ -192,7 +200,7 @@ def test_revision_crash_atomicity(tmp_path, fault, committed):
     selection = workspace(tmp_path, [source])
     first = build(selection)
     store = DurableStore(selection.directory)
-    commit_revision(store, asdict(first))
+    finish_revision(store, asdict(first))
     store.close()
     second = build(replace(selection, alignments=(
         replace(selection.alignments[0], pose=(0., 1., 0.)),)), 2)
@@ -295,9 +303,9 @@ def test_streamed_full_history_and_explicit_scratch_capacity(tmp_path):
         build(selection, 2, Limits(scratch_bytes=32768))
     store = DurableStore(selection.directory)
     try:
-        commit_revision(store, asdict(revision))
+        finish_revision(store, asdict(revision))
         with pytest.raises(ValueError, match="incomplete membership"):
-            commit_revision(store, asdict(replace(revision, number=2,
+            finish_revision(store, asdict(replace(revision, number=2,
                             membership_count=revision.membership_count - 1)))
     finally:
         store.close()
@@ -309,12 +317,12 @@ def test_corrupt_membership_falls_back_to_complete_prior_revision(tmp_path):
     selection = workspace(tmp_path, [source])
     first = build(selection)
     store = DurableStore(selection.directory)
-    commit_revision(store, asdict(first))
+    finish_revision(store, asdict(first))
     raw = DurableStore(source.directory)
     watermark = raw.commit(event(observation(2, x=.1)))["ordinal"]
     raw.close()
     second = build(replace(selection, sources=(replace(source, watermark=watermark),)), 2)
-    commit_revision(store, asdict(second))
+    finish_revision(store, asdict(second))
     path = store.db.execute("SELECT c.path FROM shared_membership m JOIN chunks c ON c.hash=m.chunk "
                             "WHERE m.digest=?", (second.membership_pages[0],)).fetchone()[0]
     (store.directory / path).write_bytes(b"corrupt")

@@ -6,9 +6,9 @@ import pytest
 
 from rrv2.mapping.graph import Node, Snapshot
 from rrv2.storage.codec import encode
-from rrv2.storage.shared import SharedStore, commit_page, commit_revision, read_revisions
+from rrv2.storage.shared import SharedStore, commit_page, read_revisions
 from rrv2.storage.store import HistoryReader
-from test_shared_commit import members, revision
+from test_shared_commit import finish_revision, members, revision
 
 
 def redirect(store, number, value, digest=None):
@@ -101,9 +101,9 @@ def test_invalid_record_does_not_hide_checked_companion(tmp_path, fault, compani
     try:
         first = revision(commit_page(store, members())["digest"])
         second = replace(first, number=2)
-        commit_revision(store, asdict(first))
+        finish_revision(store, asdict(first))
         if companion is not None:
-            commit_revision(store, asdict(second))
+            finish_revision(store, asdict(second))
         invalid = second if companion == "older" else first
         valid = first if companion == "older" else second
         redirect(store, invalid.number, malformed(invalid, fault))
@@ -124,10 +124,10 @@ def test_revision_must_match_selected_index_identity(tmp_path, fault, companion)
     store = SharedStore(tmp_path, 1024**3)
     try:
         first = revision(commit_page(store, members())["digest"])
-        commit_revision(store, asdict(first))
+        finish_revision(store, asdict(first))
         candidate = replace(first, number=2) if companion else first
         if companion:
-            commit_revision(store, asdict(candidate))
+            finish_revision(store, asdict(candidate))
         changed = replace(candidate, **({"workspace": "other"} if fault == "workspace" else
                           {"number": 7} if fault == "number" else {"occupancy": b"\x00"}))
         redirect(store, candidate.number, record(changed),
@@ -149,7 +149,7 @@ def test_only_two_retained_candidates_are_checked(tmp_path, fault):
     try:
         first = revision(commit_page(store, members())["digest"])
         for number in (1, 2, 3):
-            commit_revision(store, asdict(replace(first, number=number)))
+            finish_revision(store, asdict(replace(first, number=number)))
         store.db.execute("PRAGMA foreign_keys=OFF")
         for number in (2, 3):
             if fault == "record":
@@ -184,8 +184,8 @@ def test_recovery_closes_reader_on_success_and_failure(tmp_path, monkeypatch, fa
     store = SharedStore(tmp_path, 1024**3)
     try:
         first = revision(commit_page(store, members())["digest"])
-        commit_revision(store, asdict(first))
-        commit_revision(store, asdict(replace(first, number=2)))
+        finish_revision(store, asdict(first))
+        finish_revision(store, asdict(replace(first, number=2)))
         if fault == "record":
             redirect(store, 2, {})
         elif fault == "membership":
@@ -217,7 +217,7 @@ def test_reader_lifecycle_failures_propagate(tmp_path, monkeypatch, failure):
     store = SharedStore(tmp_path, 1024**3)
     try:
         first = revision(commit_page(store, members())["digest"])
-        commit_revision(store, asdict(first))
+        finish_revision(store, asdict(first))
 
         def fail(*args):
             raise failure("reader interrupted")
@@ -241,7 +241,7 @@ def test_valid_revision_formats_round_trip(tmp_path, graph):
             value = replace(value, nodes=(tuple(asdict(node).values()),), graph=encode(dict(
                 snapshot=asdict(snapshot), result=dict(status="ok", digest=snapshot.digest,
                 poses=((node.key, value.frame, node.initial),)), plan=b"p" * 32, source_prefix=())))
-        commit_revision(store, asdict(value))
+        finish_revision(store, asdict(value))
         payload = record(value)
         if not graph:
             payload["revision"].pop("nodes")

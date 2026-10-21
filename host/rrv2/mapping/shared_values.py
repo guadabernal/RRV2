@@ -6,7 +6,7 @@ from rrv2.protocol.types import finite, identifier, require, uint
 from rrv2.storage.codec import encode
 from .values import STATE_BYTES
 
-ALGORITHM = "rrv2-shared-rays-1"
+ALGORITHM = "rrv2-shared-rays-2"
 PAGE_BYTES = 256 * 1024
 PAGE_ROWS = 128
 MAX_PAGES = 4096
@@ -164,6 +164,7 @@ class SharedRevision:
     algorithm: str = ALGORITHM
     nodes: tuple = ()
     graph: bytes = b""
+    source_facts: tuple = ()
 
     def __post_init__(self):
         identifier(self.workspace)
@@ -211,11 +212,21 @@ class SharedRevision:
         require(type(self.graph) is bytes and len(self.graph) <= GRAPH_BYTES)
         if self.graph:
             validate_graph(self.graph)
+        require(type(self.source_facts) is tuple)
+        if self.source_facts:
+            from rrv2.storage.source_authority import SourceFact
+            require(len(self.source_facts) == len(self.sources))
+            for saved, raw in zip(self.sources, self.source_facts):
+                require(type(raw) is tuple and len(raw) == 8)
+                fact = SourceFact(*raw)
+                require((fact.name, fact.capture) == saved[:2] and saved[2] <= fact.through)
         encode(asdict(self), STATE_BYTES, 32768)
 
     @property
     def digest(self):
         value = asdict(self)
+        if not self.source_facts:
+            value.pop("source_facts")
         if not self.nodes and not self.graph:
             value.pop("nodes")
             value.pop("graph")

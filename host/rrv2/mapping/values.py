@@ -1,5 +1,5 @@
 """Immutable observations, delivery evidence and published map handles."""
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 import hashlib
 import math
 
@@ -38,7 +38,7 @@ class Observation:
     reset: int | None
     frame: str | None
     acquired_us: int | None
-    serialized_ms: int
+    serialized_ms: int | None
     received_ns: int | None
     pose: tuple | None
     payload: bytes
@@ -47,6 +47,10 @@ class Observation:
     origin_session: int | None = None
     utc_ns: int | None = None
     uncertainty_us: int | None = None
+    sensor_generation: int | None = None
+    native_epoch: int | None = None
+    projection: bytes | None = None
+    format_version: int = 2
 
     def __post_init__(self):
         if type(self.id) is not ObservationId:
@@ -56,7 +60,7 @@ class Observation:
                       self.uncertainty_us):
             if value is not None and (type(value) is not int or not 0 <= value < 2**64):
                 raise ValueError("invalid observation time")
-        if type(self.serialized_ms) is not int or not 0 <= self.serialized_ms < 2**32:
+        if self.serialized_ms is not None and (type(self.serialized_ms) is not int or not 0 <= self.serialized_ms < 2**32):
             raise ValueError("invalid serialization time")
         if self.kind not in ("state", "tof", "imu") or type(self.gap) is not bool:
             raise ValueError("invalid observation kind")
@@ -71,18 +75,29 @@ class Observation:
                 or any(type(v) is not int or not 0 <= v < 2**32 for v in self.revision[:2])
                 or type(self.revision[2]) is not bytes or len(self.revision[2]) != 32):
             raise ValueError("invalid revision")
+        if self.format_version not in (1, 2):
+            raise ValueError("invalid observation version")
+        for field in (self.sensor_generation, self.native_epoch):
+            if field is not None and (type(field) is not int or not 0 <= field < 2**64):
+                raise ValueError("invalid native source attribute")
+        if self.projection is not None and (type(self.projection) is not bytes or len(self.projection) != 32):
+            raise ValueError("invalid projection identity")
         encode(self.value())
 
     def value(self):
-        return dict(id=asdict(self.id), revision=self.revision, reset=self.reset, frame=self.frame,
+        value = dict(id=asdict(self.id), revision=self.revision, reset=self.reset, frame=self.frame,
                     acquired_us=self.acquired_us, serialized_ms=self.serialized_ms,
                     received_ns=self.received_ns, pose=self.pose, payload=self.payload,
                     kind=self.kind, gap=self.gap, origin_session=self.origin_session,
                     utc_ns=self.utc_ns, uncertainty_us=self.uncertainty_us)
+        if self.format_version == 2:
+            value.update(sensor_generation=self.sensor_generation, native_epoch=self.native_epoch,
+                         projection=self.projection, format_version=2)
+        return value
 
     @classmethod
     def read(cls, value):
-        return cls(**{**value, "id": ObservationId(**value["id"])})
+        return cls(**{**value, "format_version": value.get("format_version", 1), "id": ObservationId(**value["id"])})
 
     @property
     def content_hash(self):
@@ -90,14 +105,66 @@ class Observation:
         value.pop("received_ns")
         value.pop("origin_session")
         if self.id.boot is not None:
-            for field in ("frame", "pose", "gap"):
-                value.pop(field)
+            for field in ("frame", "pose", "gap", "projection"):
+                value.pop(field, None)
         return hashlib.sha256(encode(value)).digest()
+
+    @property
+    def source_segment(self):
+        return (encode((self.id.robot, self.id.boot, self.revision, self.native_epoch))
+                if self.id.boot is not None and self.native_epoch is not None else self.segment)
 
     @property
     def segment(self):
         return encode((self.id.robot, self.id.boot, self.id.legacy_source,
                        self.revision, self.reset, self.frame))
+
+
+def enrich(previous, incoming):
+    if previous.id != incoming.id or previous.kind != incoming.kind or previous.payload != incoming.payload:
+        raise ValueError("conflicting physical observation")
+    changes = {}
+    for field in ("revision", "reset", "acquired_us", "serialized_ms", "utc_ns", "uncertainty_us",
+                  "sensor_generation", "native_epoch"):
+        old, new = getattr(previous, field), getattr(incoming, field)
+        if old is not None and new is not None and old != new:
+            raise ValueError("conflicting source attribute " + field)
+        if old is None and new is not None:
+            changes[field] = new
+    for field in ("received_ns", "origin_session"):
+        if getattr(previous, field) is None and getattr(incoming, field) is not None:
+            changes[field] = getattr(incoming, field)
+    if previous.pose is None and incoming.pose is not None:
+        changes.update(pose=incoming.pose, frame=incoming.frame, gap=incoming.gap,
+                       projection=incoming.projection)
+    return replace(previous, **changes, format_version=2) if changes else previous
+
+
+def projection_evidence(observation, geometry):
+    return (observation.projection, observation.pose, observation.frame, observation.gap, geometry)
+
+
+def merge_projections(retained, incoming):
+    result = list(retained)
+    conflict = False
+    for index, old in enumerate(result):
+        if old[0] != incoming[0]:
+            continue
+        if old == incoming:
+            return tuple(result), False
+        if old[:4] == incoming[:4] and (not old[4] or not incoming[4]):
+            result[index] = old if old[4] else incoming
+            return tuple(result), False
+        if old[1] is None and not old[3] and incoming[1] is not None and (not old[4] or old[4] == incoming[4]):
+            result[index] = incoming
+            return tuple(result), False
+        if incoming[1] is None and not incoming[3] and (not incoming[4] or old[4] == incoming[4]):
+            return tuple(result), False
+        conflict = True
+    if len(result) >= 16:
+        raise OverflowError("projection evidence full")
+    result.append(incoming)
+    return tuple(result), conflict
 
 
 @dataclass(frozen=True, slots=True)

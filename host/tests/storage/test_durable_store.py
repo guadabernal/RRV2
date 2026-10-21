@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mapping'))
 from test_bounded_submaps import observation
 from rrv2.mapping.submaps import Submaps
 from rrv2.storage.store import DurableStore, HistoryReader, chunk, unchunk, usage
+from rrv2.storage.accounting import Budget
+from rrv2.storage.ownership import mutating
 from rrv2.storage.recorder import Recorder
 from rrv2.storage.replay import replay, import_jsonl
 from rrv2.protocol.types import Ok, Error
@@ -47,12 +49,47 @@ def test_native_redelivery_without_host_pose_preserves_original_evidence(tmp_pat
     value = observation(1, boot=17)
     original = store.commit(event(value))
     replayed = replace(value, frame=None, pose=None, received_ns=9, origin_session=4, gap=True)
-    assert store.commit(event(replayed, True)) == dict(status='ok', ordinal=original['ordinal'], inserted=False)
+    assert store.commit(event(replayed, True)) == dict(status='ok', ordinal=original['ordinal'], inserted=False, changed=True)
     with HistoryReader(tmp_path) as reader:
-        stored = list(reader.events())[0][1]['observation']
+        retained = list(reader.events())[0][1]
+        stored = retained['observation']
     assert stored['pose'] == value.pose and stored['frame'] == value.frame
     assert stored['received_ns'] == value.received_ns and not stored['gap']
+    assert stored['origin_session'] == 4
+    assert retained['projection_conflict'] and len(retained['projections']) == 2
+    assert store.db.execute('SELECT count FROM conflicts').fetchone() == (1,)
+    assert store.db.execute('SELECT mutation FROM capture_epochs WHERE epoch=?', (store.epoch,)).fetchone() == (1,)
+    assert store.db.execute('SELECT count(*) FROM events').fetchone() == (1,)
+    assert store.db.execute('SELECT count FROM deliveries').fetchone() == (2,)
     store.close()
+
+
+@pytest.mark.parametrize('first_live', [False, True])
+def test_native_redelivery_missing_derivation_is_not_gap_evidence(tmp_path, first_live):
+    store = DurableStore(tmp_path)
+    try:
+        value = replace(observation(1, boot=17), acquired_us=123000, origin_session=4)
+        raw = replace(value, frame=None, pose=None, received_ns=None, origin_session=None, gap=False)
+        live, replayed = event(value), event(raw, True)
+        first, second = (live, replayed) if first_live else (replayed, live)
+        inserted = store.commit(first)
+        assert store.commit(second) == dict(status='ok', ordinal=inserted['ordinal'],
+                                            inserted=False, changed=not first_live)
+        before = store.db.execute('SELECT mutation FROM capture_epochs WHERE epoch=?', (store.epoch,)).fetchone()
+        assert store.commit(second) == dict(status='ok', ordinal=inserted['ordinal'], inserted=False, changed=False)
+        assert store.db.execute('SELECT mutation FROM capture_epochs WHERE epoch=?', (store.epoch,)).fetchone() == before
+        with HistoryReader(tmp_path) as reader:
+            rows = list(reader.events())
+        assert len(rows) == 1
+        retained = rows[0][1]
+        stored = retained['observation']
+        assert stored['pose'] == value.pose and stored['frame'] == value.frame and not stored['gap']
+        assert stored['received_ns'] == value.received_ns and stored['acquired_us'] == value.acquired_us
+        assert stored['origin_session'] == 4 and not retained.get('projection_conflict', False)
+        assert store.db.execute('SELECT count(*) FROM conflicts').fetchone() == (0,)
+        assert store.db.execute('SELECT count FROM deliveries').fetchone() == (3,)
+    finally:
+        store.close()
 
 
 @pytest.mark.parametrize('stage,committed', [('file',False), ('fsync',False), ('rename',False),
@@ -120,6 +157,22 @@ def test_quota_preserves_committed_history_and_counts_orphans(tmp_path):
     store = DurableStore(tmp_path, quota=1024 * 1024)
     first = store.commit(event(observation(1)))
     (tmp_path / 'orphan.tmp').write_bytes(bytes(600000))
+    with pytest.raises(OverflowError, match='reconciliation'):
+        store.commit(dict(kind='event', record=dict(data=os.urandom(200000))))
+    try:
+        with mutating(store):
+            for _ in range(64):
+                store.budget = Budget()
+                progress = store.footprint.refresh()
+                store.budget.receipt()
+                assert store.budget.used <= 32
+                if not progress:
+                    break
+            else:
+                pytest.fail('bounded quota reconciliation did not finish')
+    finally:
+        store.budget = None
+    assert store.measure() == usage(tmp_path)
     result = store.commit(dict(kind='event', record=dict(data=os.urandom(200000))))
     assert result['status'] == 'full'
     assert store.commit(dict(kind='status', admission_loss=0, writer_loss=1))['status'] == 'ok'

@@ -120,6 +120,7 @@ class Submaps:
         self.losses = deque(maxlen=128)
         self.loss_count = 0
         self.geometry = ()
+        self.historical = None
 
     def note_loss(self, reason, detail):
         self.loss_count = min(2**64 - 1, self.loss_count + 1)
@@ -218,7 +219,7 @@ class Submaps:
                      sealed=tuple(asdict(item) for item in self.sealed),
                      recent=tuple(self.recent.items()), cursors=tuple(self.cursors.items()),
                      first=self.first, last=self.last, observations=self.observations,
-                     losses=tuple(self.losses), loss_count=self.loss_count, geometry=self.geometry)
+                     losses=tuple(self.losses), loss_count=self.loss_count, geometry=self.geometry, historical=self.historical)
         raw = encode(value, STATE_BYTES, 32768)
         return Checkpoint(self.watermark, raw, hashlib.sha256(raw).digest())
 
@@ -227,6 +228,7 @@ class Submaps:
         value = decode(raw, STATE_BYTES, 32768)
         if value.pop("algorithm") != ALGORITHM or value.pop("numpy") != np.__version__:
             raise ValueError("incompatible checkpoint")
+        value.setdefault("historical", None)
         result = cls()
         if (set(value) != set(result.__dict__) - {"integration"} or len(value["sealed"]) > 2
                 or len(value["recent"]) > 128 or len(value["cursors"]) > 16
@@ -247,4 +249,7 @@ class Submaps:
                 result.losses = deque(item, maxlen=128)
             else:
                 setattr(result, key, item)
+        if result.historical is not None:
+            from .historical import Historical
+            Historical().restore(result.historical)
         return result

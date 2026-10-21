@@ -74,8 +74,10 @@ def test_native_gap_intervals_checkpoint_and_legacy_ordinals():
 
 
 def test_explicit_recorded_state_gap_remains_unprojected_in_canonical_replay(tmp_path):
+    import fleet_protocol as wire
     store = DurableStore(tmp_path)
-    value = replace(observation(21, kind='state', boot=2), gap=True)
+    value = replace(observation(21, kind='state', boot=2), gap=True,
+                    payload=wire.STATE_DATA.pack(0, 0, 0, 0, -50, 3, 100000, 0))
     try:
         store.commit(event(value))
         store.commit(dict(kind='status', admission_loss=0, writer_loss=0))
@@ -292,12 +294,14 @@ def test_legacy_source_identities_remain_distinct(tmp_path):
 
 def test_old_checkpoint_cannot_hide_native_gaps(tmp_path):
     import hashlib
+    import fleet_protocol as wire
     from rrv2.mapping.values import STATE_BYTES
     from rrv2.storage.codec import decode, encode
     store = DurableStore(tmp_path)
     maps = Submaps()
     for number in (1, 3):
-        value = observation(number, kind='state', boot=12)
+        value = replace(observation(number, kind='state', boot=12),
+                        payload=wire.STATE_DATA.pack(0, 0, 0, 0, -50, 3, 100000, 0))
         ordinal = store.commit(event(value))['ordinal']
         maps.apply(value, watermark=ordinal)
     old = decode(maps.checkpoint().state, STATE_BYTES, 32768)

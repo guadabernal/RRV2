@@ -10,7 +10,7 @@ from rrv2.protocol.map_query import Query
 from rrv2.protocol.types import Ok
 from rrv2.runtime.server import FleetServer, DEMO_TOKEN
 from rrv2.simulation.robot import SimRobot, demo_profiles
-from rrv2.storage.shared import commit_revision
+from test_shared_maps import finish_revision
 from rrv2.storage.store import DurableStore, HistoryReader
 from test_shared_maps import (KEY, GEOMETRY, build, capture, event, membership,
                              observation, response, until, workspace)
@@ -19,7 +19,7 @@ from test_shared_maps import (KEY, GEOMETRY, build, capture, event, membership,
 def save_revision(selected, revision, *, corrupt=False):
     store = DurableStore(selected.directory)
     try:
-        commit_revision(store, asdict(revision))
+        finish_revision(store, asdict(revision))
         if corrupt:
             path = store.db.execute(
                 "SELECT c.path FROM shared_revisions r JOIN chunks c ON c.hash=r.chunk "

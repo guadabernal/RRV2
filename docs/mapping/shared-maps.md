@@ -15,6 +15,14 @@ watermark. An alignment names the robot, source frame, target frame, SE(2) pose,
 and authority. Its pose maps source coordinates into the target frame.
 Relative frames support display without asserting world alignment.
 
+Every external source must be cleanly sealed. A build records its directory and
+database identities, capture, epoch, mutation counter and verified raw maximum,
+including sources with no historical bundle references. The current recorder's
+source instead uses its certified Prefix. Append-only Prefix advance preserves
+existing membership; epoch or mutation changes revoke it. Missing legacy facts,
+ambiguous paths and dependencies outside the selected sources cannot authorize
+external reads or publication.
+
 ```python
 from rrv2.mapping.shared_values import Alignment, Source, Workspace
 
@@ -89,12 +97,27 @@ An invalid head cannot become a fallback. Recovery
 remains unavailable until an eligible complete revision is checked or rebuilt.
 It restores no live origin or motion permission.
 
+Publication install, matching-edge retries and recovery each obtain fresh source
+proof. The writer reconciles any changed workspace footprint in separate bounded
+requests before revision lookup. Committed cleanup retains the original receipt.
+The current shared algorithm is `rrv2-shared-rays-2`, paired with Submaps version
+3 and independent sensor keyframes. Older publications require raw reconstruction;
+recovery preserves the durable revision serial. Unsupported checkpoints remain
+audit data and are never retagged as current reconstruction.
+
 ## Bounds and failure behavior
 
 The default policy admits 16 sources, 16 robots, 64 named alignments, and a grid
 of at most 512 by 512 cells at 0.01 through 1 m resolution. One child owns source
 reads, scratch reconstruction, projection, cost calculation, and rendering.
 Starting and retiring children count until their exit is observed.
+
+Complete historical/shared writer requests and dedicated source-authority phases
+each permit at most 32 counted events, including acquisition, failure cleanup and
+release. These authority phases are separate from the content bounds below.
+External content uses one short source connection under continuously held leases.
+Source connections, transactions and statements close before each request returns.
+Decoded membership and source pages may span content turns within the bounds below.
 
 Source pages hold at most 128 records and 1 MiB of encoded input. The canonical
 ledger and rays use a 64 MiB scratch SQLite file with a 2 MiB page cache.
@@ -132,6 +155,17 @@ These are software policy limits, not measured radio or motion guarantees.
 use the same registered port. Cache misses return `NOT_READY`; full admission
 returns `FULL`. Retry the exact request. Evicted revisions return `STALE`.
 Synchronous port callbacks do no disk, projection, inflation, or rendering.
+
+Each query, cached result and graph admission requires a fresh parent operation.
+An ordered writer barrier acknowledges all earlier queued and in-flight shared
+mutations before the parent acquires at most sixteen external source leases.
+The child checks the exact manifest through a private channel bound to its live
+spawn incarnation and the original 30-second operation deadline. It acquires no
+second lease set. A token or cached result alone grants no authority. The parent
+checks the current revision, selection and active Prefix immediately before
+synchronous release, holding leases through that return. Publication and retirement
+resume only after counted lease drain. Dead workers and stale replies revoke proof;
+replacement workers must prove the sources again.
 
 Numeric responses hold at most 65,536 bytes. PNGs hold at most 96 KiB, and every
 result passes the complete 262,144-byte JSON envelope check. Revision identities

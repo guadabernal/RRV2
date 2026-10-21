@@ -20,7 +20,8 @@ from rrv2.protocol.map_query import CostQuery, Query, TileRequest
 from rrv2.protocol.types import Code, Error, Ok
 from rrv2.runtime.server import DEMO_TOKEN, FleetServer
 from rrv2.storage.codec import decode
-from rrv2.storage.shared import commit_revision, read_revisions
+from rrv2.storage.shared import read_revisions
+from test_shared_maps import finish_revision
 from rrv2.storage.store import DurableStore
 
 from test_shared_maps import (KEY, build, capture, cell, event, membership, observation,
@@ -38,7 +39,7 @@ def fixture(tmp_path, robots=2):
     selection = workspace(tmp_path, sources, transforms=alignments)
     original = build(selection)
     store = DurableStore(selection.directory)
-    commit_revision(store, asdict(original))
+    finish_revision(store, asdict(original))
     store.close()
     nodes = tuple(Node(*n) for n in original.nodes)
     by_robot = {n.robot: n for n in nodes}

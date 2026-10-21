@@ -1,4 +1,5 @@
 """Versioned offline capture interchange and bounded legacy JSONL import."""
+from .ownership import writing
 import hashlib
 import json
 from pathlib import Path
@@ -22,6 +23,9 @@ class ImportFailure(ValueError):
 
 
 def export_jsonl(history, destination):
+    if history.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_bundles'").fetchone():
+        if history.db.execute("SELECT 1 FROM historical_bundles LIMIT 1").fetchone():
+            raise ValueError("historical bundles require a portable capture format")
     def line(value):
         return (json.dumps(value, allow_nan=False, separators=(",", ":")) + "\n").encode()
     digest = hashlib.sha256()
@@ -84,6 +88,7 @@ def _status(value):
     return value
 
 
+@writing
 def import_jsonl(store, path, *, source=None):
     chosen = source
     source = source or uuid.uuid4().hex
@@ -192,7 +197,7 @@ def import_jsonl(store, path, *, source=None):
                     if hashlib.sha256(value["state"]).digest() != value["checksum"]:
                         raise ValueError("checkpoint checksum")
                     value = dict(value, kind="source_checkpoint", source=source, source_ordinal=ordinal)
-                elif kind not in ("event", "source_checkpoint", "source_status"):
+                elif kind not in ("event", "source_checkpoint", "source_status", "retention_gap"):
                     raise ValueError("unsupported interchange record")
                 if kind != "observation":
                     value["import_key"] = encode((source, ordinal))

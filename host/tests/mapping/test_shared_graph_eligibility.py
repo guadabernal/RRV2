@@ -403,14 +403,14 @@ def test_available_negative_evidence_survives_unavailable_source_order(
 @pytest.mark.parametrize("kind", ["validate", "recover"])
 def test_known_rejection_precedes_reader_cleanup_failure(tmp_path, monkeypatch, kind):
     from rrv2.mapping import fusion
-    from rrv2.storage.shared import commit_revision
+    from test_shared_maps import finish_revision
     pytest.importorskip("gtsam")
     selected, original, snapshot = fixture(tmp_path)
     selected = replace(selected, graph_plan=graph_plan(snapshot, source_prefix=original.sources))
     source = selected.sources[0]
     revision = build(selected, 2)
     store = DurableStore(selected.directory)
-    commit_revision(store, asdict(revision))
+    finish_revision(store, asdict(revision))
     store.close()
     store = DurableStore(source.directory)
     assert store.commit(event(observation(1, distance=700)))["status"] == "conflict"
