@@ -365,10 +365,10 @@ def test_continuous_latest_producer_cannot_starve_other_queued_topic():
         box.offer(msg('log', b'replay', 77, Traffic.BEST_EFFORT))
         for i in range(2, 100): box.offer(msg(ident=i))
         item = (await box.receive(deadline())).value
-        assert item.message.topic == 'log'
+        assert item.message.acquisition_id == 99
         box.complete(item)
         item = (await box.receive(deadline())).value
-        assert item.message.acquisition_id == 99
+        assert item.message.topic == 'log'
         box.complete(item)
     run(scenario())
 
@@ -909,7 +909,7 @@ def test_runtime_subscription_preserves_cross_topic_fifo_after_coalescing(tmp_pa
             assert snap.contexts==1 and snap.queued==3 and snap.replaced==1
             await schedule.flush()
             assert [(e.topic,e.data['ordinal'],e.received_ns) for e in seen]==[
-                ('imu',0,0),('map_revision',2,2),('state',3,3)]
+                ('imu',0,0),('state',3,3),('map_revision',2,2)]
         finally:await finish(server,peer)
     run(scenario())
 

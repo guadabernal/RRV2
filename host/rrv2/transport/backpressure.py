@@ -93,7 +93,8 @@ def _budget(items, size, reserved_items, reserved_bytes):
 class Mailbox:
     """Bounded pull subscription/writer storage with one in-flight delivery.
 
-    Latest snapshots replace only queued same-topic snapshots. Samples may evict
+    Latest snapshots replace queued same-topic snapshots in place, retaining FIFO
+    position with the new sample receipt time and charge. Samples may evict
     only queued same-stream samples; other classes reject when full. Selection
     is control first then FIFO, so independent non-control topics make progress.
     Recent loss evidence is capped at16 records (fixed metadata outside the
@@ -156,7 +157,11 @@ class Mailbox:
             self._rejected += 1
             self._lose(q, 'full')
             return Submit(False, 0, 1, Code.FULL)
-        self._pending = survivors + [q]
+        if victims and message.traffic == Traffic.LATEST:
+            survivors.insert(self._pending.index(victims[0]), q)
+        else:
+            survivors.append(q)
+        self._pending = survivors
         self._accepted += 1
         replaced = len(victims) if message.traffic == Traffic.LATEST else 0
         self._replaced += replaced
