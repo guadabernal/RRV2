@@ -45,8 +45,11 @@ def child_loop(sock, factory, options):
 
 
 class Worker:
+    """One child with an incoming payload cap, excluding the four-byte frame header."""
     def __init__(self, factory, options, result, *, entries=8, byte_limit=131072,
-                 timeout=.5, startup_timeout=10, grants=None):
+                 timeout=.5, startup_timeout=10, grants=None, incoming_limit=FRAME_BYTES):
+        if type(incoming_limit) is not int or not 1 <= incoming_limit <= FRAME_BYTES:
+            raise ValueError("invalid incoming payload limit")
         loop = asyncio.get_running_loop()
         self.queue = deque()
         self.queued_bytes = 0
@@ -57,6 +60,7 @@ class Worker:
         self.sent = b""
         self.offset = 0
         self.incoming = bytearray()
+        self.incoming_limit = incoming_limit
         self.expected = None
         self.busy = self.ready = self.retired = self.failed = False
         self.dropped = 0
@@ -115,18 +119,24 @@ class Worker:
                     self.offset = 0
             except BlockingIOError:
                 pass
-        try:
-            data = self.parent.recv(min(TURN_BYTES, FRAME_BYTES + 4 - len(self.incoming)))
-            if not data:
-                raise EOFError
-            self.incoming.extend(data)
-        except BlockingIOError:
-            pass
-        if self.expected is None and len(self.incoming) >= 4:
-            self.expected = struct.unpack(">I", self.incoming[:4])[0]
-            del self.incoming[:4]
-            if not 0 < self.expected <= FRAME_BYTES:
-                raise ValueError("invalid worker frame")
+        budget = TURN_BYTES
+        for _ in range(2):
+            remaining = (4 if self.expected is None else self.expected) - len(self.incoming)
+            try:
+                data = self.parent.recv(min(budget, remaining))
+                if not data:
+                    raise EOFError
+                self.incoming.extend(data)
+                budget -= len(data)
+            except BlockingIOError:
+                break
+            if self.expected is None and len(self.incoming) == 4:
+                self.expected = struct.unpack(">I", self.incoming)[0]
+                self.incoming.clear()
+                if not 0 < self.expected <= self.incoming_limit:
+                    raise ValueError("invalid worker frame")
+            else:
+                break
         if self.expected is not None and len(self.incoming) >= self.expected:
             raw = bytes(self.incoming[:self.expected])
             del self.incoming[:self.expected]
