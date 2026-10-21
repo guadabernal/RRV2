@@ -35,6 +35,12 @@ bool sameHistory(const wire::Header &a,const wire::Header &b){
   return a.identity.robot_id==b.identity.robot_id&&a.identity.boot_id==b.identity.boot_id&&
     protocol::equal(a.runtime,b.runtime)&&a.link==b.link;
 }
+bool sameDecision(const Decision &a,const Decision &b){
+  return a.generation&&a.generation==b.generation&&a.action==b.action&&wire::same(a.key,b.key)&&
+    a.index==b.index&&protocol::equal(a.digest,b.digest)&&a.deadline==b.deadline&&a.reason==b.reason&&
+    a.velocity.v_mps==b.velocity.v_mps&&a.velocity.w_radps==b.velocity.w_radps&&
+    a.position_error_m==b.position_error_m&&a.yaw_error_rad==b.yaw_error_rad&&a.stopping_m==b.stopping_m;
+}
 }
 
 bool validPathPolicy(const Policy &p){
@@ -77,7 +83,7 @@ Code Owner::admitBinding(const wire::Request &r,const Observation &o,const Polic
   for(unsigned i=0;i<terminal_count_;++i)if(wire::sameSource(terminal_[i].source,r.header)&&
     protocol::equal(terminal_[i].result.key.operation,r.bind.operation))return Code::stale;
   if(!observed(o)||!o.stopped||!wire::same(r.bind.revision,o.revision)||r.bind.reset!=o.reset)return Code::not_ready;
-  if(state_==State::tracking||state_==State::segment_ready||state_==State::stopping||state_==State::local_ready||state_==State::local)return Code::busy;
+  if(state_==State::tracking||state_==State::segment_ready||state_==State::stop_pending||state_==State::stopping||state_==State::local_ready||state_==State::local)return Code::busy;
   if(!wire::same(p.revision,o.revision))return Code::not_ready;
   if(r.bind.mode==wire::Mode::isolated_local)return p.isolated_local&&p.max_local_us&&p.max_local_us<=wire::maxLocalUs?Code::ok:Code::not_ready;
   return validPathPolicy(p)&&protocol::equal(p.digest,r.bind.policy)?Code::ok:Code::not_ready;
@@ -93,6 +99,7 @@ Code Owner::recordBinding(const wire::Request &r,const wire::Bound &proof,const 
   header_=r.header;bind_=r.bind;bound_=proof;controller_=proof.key.controller;
   state_=State::bound;anchored_=granted_=index_exhausted_=retired_=false;
   anchor_={};segment_={};grant_={};local_={};digest_={};request_={};anchor_request_={};result_={};
+  pending_={};last_state_id_=last_acquired_=0;
   result_.key=bound_.key;result_.original_session=header_.identity.session_id;result_.phase=Phase::bound;last_clock_=o.now_us;last_commit_=0;
   next_index_=vertex_=0;travelled_=0;previous_pose_=o.pose;previous_velocity_={};
   return Code::ok;
@@ -140,6 +147,7 @@ Code Owner::segment(const wire::Request &r,const protocol::Hash &digest,const Ob
   if(protocol::equal(request_,r.header.id)||(segment_.count&&s.index==segment_.index))
     return protocol::equal(digest_,digest)?Code::ok:Code::conflict;
   if((state_!=State::bound&&state_!=State::complete)||!o.stopped)return Code::busy;
+  if(decision_generation_==UINT64_MAX)return Code::full;
   if(!validPathPolicy(p)||!wire::same(p.revision,o.revision)||!protocol::equal(p.digest,bind_.policy))return Code::not_ready;
   if(index_exhausted_||s.index!=next_index_)return Code::stale;
   if(s.deadline<=o.now_us||s.deadline-o.now_us>wire::maxSegmentUs||s.deadline<anchor_.acquired_us||
@@ -158,6 +166,7 @@ Code Owner::segment(const wire::Request &r,const protocol::Hash &digest,const Ob
   segment_=s;digest_=digest;request_=r.header.id;state_=State::segment_ready;vertex_=0;
   result_={};result_.key=bound_.key;result_.original_session=header_.identity.session_id;result_.phase=Phase::bound;
   result_.index=s.index;result_.grant=s.grant;result_.deadline=s.deadline;
+  pending_={};last_commit_=last_state_id_=last_acquired_=0;
   last_clock_=o.now_us;previous_pose_=o.pose;previous_velocity_={};
   return Code::ok;
 }
@@ -168,6 +177,7 @@ Code Owner::local(const wire::Request &r,const protocol::Hash &digest,const Obse
   if(!current(o)||!scoped(r.header,s.key)||bind_.mode==wire::Mode::path)return Code::stale;
   if(protocol::equal(request_,r.header.id)||local_.deadline)return protocol::equal(digest_,digest)?Code::ok:Code::conflict;
   if(state_!=State::bound||!o.stopped)return Code::busy;
+  if(decision_generation_==UINT64_MAX)return Code::full;
   if(!wire::same(s.revision,bind_.revision)||s.reset!=bound_.reset||s.sensor!=bound_.sensor||
     s.host_origin!=bind_.host_origin||s.host_odom!=bind_.host_odom||s.owner!=bind_.owner||s.authority!=bound_.authority)return Code::stale;
   if(!wire::same(p.revision,o.revision)||!p.max_local_us||p.max_local_us>wire::maxLocalUs)return Code::not_ready;
@@ -177,6 +187,7 @@ Code Owner::local(const wire::Request &r,const protocol::Hash &digest,const Obse
   }else if(!granted_||!protocol::equal(grant_.id,s.exclusion)||!protocol::equal(grant_.digest,digest)||
     grant_.index||grant_.expires<s.deadline)return Code::not_ready;
   local_=s;digest_=digest;request_=r.header.id;state_=State::local_ready;
+  pending_={};
   result_={};result_.key=s.key;result_.original_session=header_.identity.session_id;result_.phase=Phase::bound;result_.deadline=s.deadline;result_.grant=s.exclusion;
   last_clock_=o.now_us;return Code::ok;
 }
@@ -203,10 +214,17 @@ void Owner::hold(Reason reason){
   if(state_==State::empty)return;
   state_=reason==Reason::cancelled?State::cancelled:State::held;
   result_.phase=reason==Reason::cancelled?Phase::cancelled:Phase::held;result_.reason=reason;
-  anchored_=granted_=retired_=false;previous_velocity_={};retain();
+  anchored_=granted_=retired_=false;pending_={};previous_velocity_={};retain();
 }
 Decision Owner::stop(Reason reason){
-  Decision d;d.action=Action::stop;d.key=bound_.key;d.reason=reason;return d;
+  Decision d;d.action=Action::stop;d.key=bound_.key;d.index=result_.index;d.digest=digest_;
+  d.deadline=result_.deadline;d.reason=reason;return d;
+}
+Decision Owner::issue(Decision d,const Observation &o){
+  if(decision_generation_==UINT64_MAX){hold(Reason::output_full);return stop(Reason::output_full);}
+  d.generation=++decision_generation_;d.index=result_.index;d.digest=digest_;
+  pending_=d;pending_at_=o.now_us;pending_state_id_=o.state_id;pending_acquired_=o.acquired_us;
+  return d;
 }
 Decision Owner::fence(Reason reason){
   if(controller_!=UINT64_MAX)++controller_;
@@ -246,7 +264,7 @@ Decision Owner::advance(const Observation &o,const Policy &p){
   if(o.now_us>=result_.deadline){hold(Reason::expired);return stop(Reason::expired);}
   if(!wire::same(p.revision,o.revision)){hold(Reason::missing_policy);return stop(Reason::missing_policy);}
   if(retired_&&!p.disconnected_local){hold(Reason::missing_policy);return stop(Reason::missing_policy);}
-  if(state_==State::local_ready){Decision d;d.action=Action::local_start;d.key=bound_.key;d.deadline=local_.deadline;return d;}
+  if(state_==State::local_ready){Decision d;d.action=Action::local_start;d.key=bound_.key;d.deadline=local_.deadline;return issue(d,o);}
   if(state_==State::local){last_clock_=o.now_us;return {};}
   const double step=distance(o.pose,previous_pose_);travelled_+=step;previous_pose_=o.pose;
   double position=0,yaw=0;
@@ -254,15 +272,17 @@ Decision Owner::advance(const Observation &o,const Policy &p){
   if(!granted_||o.now_us>=grant_.expires){hold(Reason::expired);return stop(Reason::expired);}
   const auto &end=segment_.vertices[segment_.count-1];
   if(state_==State::stopping){
-    if(o.stopped&&o.acquired_us>last_commit_&&distance(o.pose,end.pose)+position<=end.tolerance&&
+    if(o.stopped&&o.state_id>last_state_id_&&o.acquired_us>last_acquired_&&o.acquired_us>last_commit_&&
+      distance(o.pose,end.pose)+position<=end.tolerance&&
       std::abs(angle(o.pose.yaw_rad-end.pose.yaw_rad))+yaw<=p.endpoint_yaw_rad){
       result_.phase=Phase::complete;result_.reason=Reason::none;result_.state_id=o.state_id;result_.acquired_us=o.acquired_us;result_.pose=o.pose;
-      state_=State::complete;granted_=false;index_exhausted_=segment_.index==UINT32_MAX;
+      state_=State::complete;granted_=false;pending_={};index_exhausted_=segment_.index==UINT32_MAX;
       if(!index_exhausted_)next_index_=segment_.index+1;
       retain();return {};
     }
     return stop(Reason::stopped);
   }
+  if(state_==State::stop_pending)return issue(stop(Reason::stopped),o);
   while(vertex_+1<segment_.count&&distance(o.pose,segment_.vertices[vertex_].pose)+position<=segment_.vertices[vertex_].tolerance)++vertex_;
   const auto &target=segment_.vertices[vertex_];
   const double remaining=distance(o.pose,target.pose);
@@ -274,7 +294,7 @@ Decision Owner::advance(const Observation &o,const Policy &p){
   if(distance(o.pose,closest)+position>p.max_deviation_m){hold(Reason::deviation);return stop(Reason::deviation);}
   if(vertex_+1==segment_.count&&remaining+position<=target.tolerance){
     if(std::abs(angle(o.pose.yaw_rad-target.pose.yaw_rad))+yaw>p.endpoint_yaw_rad){hold(Reason::deviation);return stop(Reason::deviation);}
-    state_=State::stopping;last_commit_=std::max(last_commit_,o.acquired_us);return stop(Reason::stopped);
+    state_=State::stop_pending;return issue(stop(Reason::stopped),o);
   }
   const double heading=angle(std::atan2(target.pose.y_m-o.pose.y_m,target.pose.x_m-o.pose.x_m)-o.pose.yaw_rad);
   if(std::abs(heading)+yaw>=pi*.5){hold(Reason::local_blocked);return stop(Reason::local_blocked);}
@@ -294,18 +314,21 @@ Decision Owner::advance(const Observation &o,const Policy &p){
   d.stopping_m=speed*response+speed*speed/(2*p.braking_mps2);
   if(!protocol::valid(d.velocity)||!nonnegative(d.position_error_m)||!nonnegative(d.yaw_error_rad)||!nonnegative(d.stopping_m)||
     d.position_error_m>=p.max_deviation_m||d.yaw_error_rad>=p.endpoint_yaw_rad){hold(Reason::missing_policy);return stop(Reason::missing_policy);}
-  return d;
+  return issue(d,o);
 }
 
 void Owner::committed(const Decision &d,Code code,const Observation &o){
-  if(state_==State::empty||!wire::same(d.key,bound_.key)||d.action==Action::none)return;
+  if(!sameDecision(d,pending_))return;
+  pending_={};
   if(code!=Code::ok){hold(Reason::local_blocked);return;}
-  if(d.action==Action::stop)return;
-  if(!current(o)||o.now_us>=d.deadline){hold(Reason::stale_scope);return;}
+  if(!current(o)||o.now_us>=d.deadline||o.now_us<pending_at_||o.now_us<last_clock_||
+    o.state_id<pending_state_id_||o.acquired_us<pending_acquired_||
+    (o.state_id==pending_state_id_&&o.acquired_us!=pending_acquired_)){hold(Reason::stale_scope);return;}
   if(d.action==Action::local_start&&state_==State::local_ready){state_=State::local;result_.phase=Phase::local;}
+  else if(d.action==Action::stop&&state_==State::stop_pending)state_=State::stopping;
   else if(d.action==Action::path_velocity&&(state_==State::segment_ready||state_==State::tracking)){
     state_=State::tracking;result_.phase=Phase::tracking;previous_velocity_=d.velocity;
   }else return;
-  last_clock_=o.now_us;last_commit_=o.now_us;
+  last_clock_=o.now_us;last_commit_=o.now_us;last_state_id_=o.state_id;last_acquired_=o.acquired_us;
 }
 }

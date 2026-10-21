@@ -27,6 +27,10 @@ def owner(tmp_path_factory):
     'takeover', 'expiry', 'deviation', 'commit_refusal', 'complete', 'status_scope',
     'local_outage', 'local_reconnect', 'local_scope_fences', 'local_uncommitted', 'local_disallowed',
     'wire_rounding',
+    'stale_segment_success', 'stale_segment_failure', 'no_commit', 'unacknowledged_stop', 'zero_motion',
+    'decision_reordering', 'changed_decision', 'stale_stop', 'rejected_stop',
+    'duplicate_stop', 'invalidated_callbacks', 'completion_evidence', 'stop_ack_scope', 'decision_exhaustion',
+    'local_callbacks',
 ])
 def test_owner_transition(owner, scenario):
     result = subprocess.run([str(owner), scenario], capture_output=True, text=True, timeout=5)

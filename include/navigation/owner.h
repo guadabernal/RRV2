@@ -30,6 +30,9 @@ enum class Action:uint8_t { none, stop, path_velocity, local_start };
 struct Decision {
   Action action=Action::none;
   wire::Key key{};
+  uint64_t generation=0;
+  uint32_t index=0;
+  protocol::Hash digest{};
   protocol::Velocity velocity{};
   double position_error_m=0, yaw_error_rad=0, stopping_m=0;
   uint64_t deadline=0;
@@ -58,7 +61,8 @@ class Owner {
   const wire::Anchored *cachedAnchor(const wire::Header &)const;
   wire::Mode mode()const{return bind_.mode;}
  private:
-  enum class State:uint8_t { empty, bound, segment_ready, tracking, stopping, complete, held, cancelled, local_ready, local };
+  friend struct OwnerTestAccess;
+  enum class State:uint8_t { empty, bound, segment_ready, tracking, stop_pending, stopping, complete, held, cancelled, local_ready, local };
   struct Terminal { wire::Header source; wire::Status result; };
   wire::Header header_{};
   wire::Bind bind_{};
@@ -72,7 +76,9 @@ class Owner {
   protocol::RequestId request_{};
   protocol::RequestId anchor_request_{};
   Terminal terminal_[wire::recentResults]{};
-  uint64_t controller_=0,last_clock_=0,last_commit_=0;
+  Decision pending_{};
+  uint64_t controller_=0,last_clock_=0,last_commit_=0,last_state_id_=0,last_acquired_=0;
+  uint64_t decision_generation_=0,pending_at_=0,pending_state_id_=0,pending_acquired_=0;
   unsigned terminal_at_=0,terminal_count_=0,vertex_=0;
   uint32_t next_index_=0;
   double travelled_=0;
@@ -86,6 +92,7 @@ class Owner {
   void retain();
   void hold(wire::Reason);
   Decision stop(wire::Reason);
+  Decision issue(Decision,const Observation &);
   bool errors(const Observation &,const Policy &,double &,double &)const;
 };
 

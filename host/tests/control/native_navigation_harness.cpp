@@ -5,6 +5,11 @@
 
 namespace w=protocol::navigation;
 using protocol::Code;
+namespace navigation {
+struct OwnerTestAccess {
+  static void decisionGeneration(Owner &owner,uint64_t value){owner.decision_generation_=value;}
+};
+}
 static protocol::RequestId id(uint8_t value){protocol::RequestId out{};out.bytes[0]=value;out.bytes[15]=0x7f;return out;}
 static protocol::Hash hash(uint8_t value){protocol::Hash out{};out.bytes[0]=value;out.bytes[31]=0x7f;return out;}
 struct Scenario {
@@ -72,6 +77,37 @@ struct Scenario {
   w::Status status(){w::Header query=binding.header;query.id=id(31);w::Status out{};assert(owner.status(query,proof.key,out)==Code::ok);return out;}
 };
 
+static navigation::Decision finish(Scenario &s){
+  s.tick();const auto move=s.owner.advance(s.observation,s.policy);
+  assert(move.action==navigation::Action::path_velocity&&move.velocity.v_mps>0);
+  s.owner.committed(move,Code::ok,s.observation);
+  s.tick();s.observation.pose.x_m=.03;s.observation.stopped=false;
+  const auto stop=s.owner.advance(s.observation,s.policy);assert(stop.action==navigation::Action::stop);
+  s.owner.committed(stop,Code::ok,s.observation);
+  s.tick();s.observation.stopped=true;s.owner.advance(s.observation,s.policy);
+  assert(s.status().phase==w::Phase::complete);return move;
+}
+static void next(Scenario &s){
+  auto request=s.anchor_request;request.header.id=id(81);
+  auto anchor=s.anchor;anchor.id=id(82);anchor.state_id=s.observation.state_id;
+  anchor.acquired_us=s.observation.acquired_us;anchor.pose=s.observation.pose;
+  assert(s.owner.recordAnchor(request,anchor,s.observation)==Code::ok);
+  s.segment.header.id=id(83);s.segment.segment.scope.anchor=anchor.id;
+  s.segment.segment.index=1;s.segment.segment.grant=id(84);
+  s.segment.segment.deadline=s.observation.now_us+200000;
+  s.segment.segment.vertices[0].pose.x_m=.06;s.digest=hash(91);
+  s.grant.grant.scope=s.segment.segment.scope;s.grant.grant.index=1;
+  s.grant.grant.id=s.segment.segment.grant;s.grant.grant.digest=s.digest;
+  s.grant.grant.expires=s.segment.segment.deadline;
+  assert(s.owner.install(s.grant,s.observation)==Code::ok);s.accept();
+}
+static void unchanged(const w::Status &before,const w::Status &after){
+  assert(w::same(before.key,after.key)&&before.original_session==after.original_session&&before.phase==after.phase&&
+    before.reason==after.reason&&before.index==after.index&&protocol::equal(before.grant,after.grant)&&
+    before.deadline==after.deadline&&before.state_id==after.state_id&&before.acquired_us==after.acquired_us&&
+    before.pose.x_m==after.pose.x_m&&before.pose.y_m==after.pose.y_m&&before.pose.yaw_rad==after.pose.yaw_rad);
+}
+
 int main(int argc,char **argv){
   assert(argc==2);const std::string name=argv[1];Scenario s;
   if(name=="policy"){
@@ -98,6 +134,17 @@ int main(int argc,char **argv){
     assert(s.owner.local(s.local,s.digest,s.observation,s.policy)==Code::ok);
     assert(s.status().deadline==s.local.local.deadline);s.tick(50000);
     d=s.owner.advance(s.observation,s.policy);assert(d.action==navigation::Action::stop&&d.reason==w::Reason::expired);return 0;
+  }
+  if(name=="local_callbacks"){
+    s.prepareLocal();const auto old=s.owner.advance(s.observation,s.policy);
+    s.tick();const auto current=s.owner.advance(s.observation,s.policy);
+    assert(current.generation>old.generation);
+    const auto before=s.status();s.owner.committed(old,Code::ok,s.observation);unchanged(before,s.status());
+    s.owner.committed(old,Code::not_ready,s.observation);unchanged(before,s.status());
+    s.owner.committed(current,Code::ok,s.observation);assert(s.status().phase==w::Phase::local);
+    s.policy.disconnected_local=true;s.owner.transportRetired(s.binding.header,s.policy);s.disconnect();
+    const auto local=s.status();s.owner.committed(current,Code::not_ready,s.observation);unchanged(local,s.status());
+    s.tick();assert(s.owner.advance(s.observation,s.policy).action==navigation::Action::none);return 0;
   }
   if(name=="local_outage"||name=="local_reconnect"||name=="local_scope_fences"||name=="local_uncommitted"||name=="local_disallowed"){
     s.prepareLocal();s.policy.disconnected_local=true;
@@ -174,7 +221,168 @@ int main(int argc,char **argv){
     assert(s.owner.segment(s.segment,hash(99),s.observation,s.policy)==Code::not_ready);
     ++s.grant.grant.expires;assert(s.owner.install(s.grant,s.observation)==Code::conflict);return 0;
   }
+  if(name=="zero_motion")s.segment.segment.vertices[0].pose=s.observation.pose;
   s.accept();
+  if(name=="stale_segment_success"||name=="stale_segment_failure"){
+    const auto old=finish(s);next(s);const auto before=s.status();
+    assert(before.phase==w::Phase::bound&&before.index==1);
+    s.owner.committed(old,name=="stale_segment_success"?Code::ok:Code::not_ready,s.observation);
+    unchanged(before,s.status());s.tick();const auto d=s.owner.advance(s.observation,s.policy);
+    assert(d.index==1&&protocol::equal(d.digest,s.digest)&&d.generation>old.generation);
+    s.owner.committed(d,Code::ok,s.observation);assert(s.status().phase==w::Phase::tracking);return 0;
+  }
+  if(name=="no_commit"||name=="unacknowledged_stop"||name=="zero_motion"){
+    if(name=="unacknowledged_stop"){
+      s.tick();s.owner.committed(s.owner.advance(s.observation,s.policy),Code::ok,s.observation);
+    }
+    s.tick();s.observation.pose=s.segment.segment.vertices[0].pose;s.observation.stopped=name!="unacknowledged_stop";
+    const auto stop=s.owner.advance(s.observation,s.policy);assert(stop.action==navigation::Action::stop);
+    if(name=="zero_motion")s.owner.committed(stop,Code::ok,s.observation);
+    s.tick();s.observation.stopped=true;s.owner.advance(s.observation,s.policy);
+    assert((s.status().phase==w::Phase::complete)==(name=="zero_motion"));return 0;
+  }
+  if(name=="decision_reordering"){
+    s.tick();const auto old=s.owner.advance(s.observation,s.policy);
+    s.tick();const auto current=s.owner.advance(s.observation,s.policy);assert(current.generation>old.generation);
+    const auto before=s.status();
+    s.owner.committed(old,Code::ok,s.observation);unchanged(before,s.status());
+    s.owner.committed(old,Code::not_ready,s.observation);unchanged(before,s.status());
+    s.owner.committed(current,Code::ok,s.observation);const auto tracking=s.status();assert(tracking.phase==w::Phase::tracking);
+    s.owner.committed(current,Code::not_ready,s.observation);unchanged(tracking,s.status());
+    s.owner.committed(current,Code::ok,s.observation);unchanged(tracking,s.status());return 0;
+  }
+  if(name=="changed_decision"){
+    s.tick();const auto current=s.owner.advance(s.observation,s.policy);const auto before=s.status();
+    for(unsigned field=0;field<14;++field){
+      auto changed=current;
+      switch(field){
+        case 0: changed.action=navigation::Action::stop;break;
+        case 1: changed.key.operation=id(99);break;
+        case 2: ++changed.key.controller;break;
+        case 3: ++changed.key.token;break;
+        case 4: ++changed.generation;break;
+        case 5: ++changed.index;break;
+        case 6: changed.digest=hash(99);break;
+        case 7: ++changed.deadline;break;
+        case 8: changed.reason=w::Reason::stopped;break;
+        case 9: changed.velocity.v_mps+=.01;break;
+        case 10: changed.velocity.w_radps+=.01;break;
+        case 11: changed.position_error_m+=.01;break;
+        case 12: changed.yaw_error_rad+=.01;break;
+        default: changed.stopping_m+=.01;
+      }
+      s.owner.committed(changed,Code::ok,s.observation);unchanged(before,s.status());
+      s.owner.committed(changed,Code::not_ready,s.observation);unchanged(before,s.status());
+    }
+    s.owner.committed(current,Code::ok,s.observation);assert(s.status().phase==w::Phase::tracking);return 0;
+  }
+  if(name=="stale_stop"||name=="rejected_stop"||name=="duplicate_stop"){
+    s.tick();s.observation.pose.x_m=.03;
+    const auto old=s.owner.advance(s.observation,s.policy);assert(old.action==navigation::Action::stop);
+    s.tick();const auto current=s.owner.advance(s.observation,s.policy);assert(current.generation>old.generation);
+    const auto before=s.status();s.owner.committed(old,Code::ok,s.observation);unchanged(before,s.status());
+    s.owner.committed(old,Code::not_ready,s.observation);unchanged(before,s.status());
+    if(name=="rejected_stop"){
+      s.owner.committed(current,Code::not_ready,s.observation);const auto held=s.status();assert(held.phase==w::Phase::held);
+      s.owner.committed(current,Code::ok,s.observation);s.tick();s.owner.advance(s.observation,s.policy);
+      unchanged(held,s.status());return 0;
+    }
+    if(name=="duplicate_stop"){
+      s.owner.committed(current,Code::ok,s.observation);
+      s.tick();s.owner.committed(current,Code::not_ready,s.observation);
+      s.owner.committed(current,Code::ok,s.observation);s.owner.advance(s.observation,s.policy);
+      assert(s.status().phase==w::Phase::complete);return 0;
+    }
+    s.tick();s.owner.advance(s.observation,s.policy);assert(s.status().phase!=w::Phase::complete);return 0;
+  }
+  if(name=="invalidated_callbacks"){
+    for(unsigned cause=0;cause<6;++cause){
+      Scenario trial;trial.prepare();trial.accept();trial.tick();const auto old=trial.owner.advance(trial.observation,trial.policy);
+      navigation::Decision stop;
+      if(cause==0)assert(trial.owner.cancel(trial.binding.header,trial.proof.key,w::Reason::cancelled,stop)==Code::ok);
+      else if(cause==1)stop=trial.owner.fence(w::Reason::takeover);
+      else if(cause==2)stop=trial.owner.fence(w::Reason::partition);
+      else if(cause==3)assert(trial.owner.releaseGrant(trial.binding.header,{trial.proof.key,trial.grant.grant.id},stop)==Code::ok);
+      else if(cause==4){trial.observation.pose.y_m=.1;stop=trial.owner.advance(trial.observation,trial.policy);}
+      else finish(trial);
+      const auto before=trial.status();
+      trial.owner.committed(old,Code::ok,trial.observation);trial.owner.committed(old,Code::not_ready,trial.observation);
+      trial.owner.committed(stop,Code::not_ready,trial.observation);unchanged(before,trial.status());
+      trial.binding.header.id=id(41);trial.binding.bind.operation=id(42);
+      trial.binding.bind.expected_controller=trial.owner.generation();
+      trial.proof.key={trial.binding.bind.operation,trial.owner.generation()+1,43};trial.bind();
+      const auto successor=trial.status();trial.owner.committed(old,Code::ok,trial.observation);
+      trial.owner.committed(old,Code::not_ready,trial.observation);trial.owner.committed(stop,Code::not_ready,trial.observation);
+      unchanged(successor,trial.status());
+    }
+    return 0;
+  }
+  if(name=="completion_evidence"){
+    for(unsigned evidence=0;evidence<9;++evidence){
+      Scenario trial;trial.prepare();trial.accept();trial.tick();trial.observation.pose.x_m=.03;
+      const auto stop=trial.owner.advance(trial.observation,trial.policy);
+      trial.observation.now_us+=5000;trial.owner.committed(stop,Code::ok,trial.observation);
+      const auto committed=trial.observation;trial.tick();
+      if(evidence==0)trial.observation.stopped=false;
+      else if(evidence==1)trial.observation.acquired_us=committed.now_us;
+      else if(evidence==2)trial.observation.acquired_us=committed.acquired_us;
+      else if(evidence==3)trial.observation.state_id=committed.state_id;
+      else if(evidence==4)trial.observation.state_id=committed.state_id-1;
+      else if(evidence==5)trial.observation.pose.x_m=0;
+      else if(evidence==6)trial.observation.pose.yaw_rad=.2;
+      else if(evidence==7)++trial.observation.odom;
+      else trial.observation.now_us=trial.grant.grant.expires;
+      trial.owner.advance(trial.observation,trial.policy);assert(trial.status().phase!=w::Phase::complete);
+      if(evidence<7){
+        trial.observation=committed;trial.tick(20000);trial.owner.advance(trial.observation,trial.policy);
+        assert(trial.status().phase==w::Phase::complete);
+      }else assert(trial.status().phase==w::Phase::held);
+    }
+    return 0;
+  }
+  if(name=="stop_ack_scope"){
+    for(unsigned evidence=0;evidence<7;++evidence){
+      Scenario trial;trial.prepare();trial.accept();trial.tick();trial.observation.pose.x_m=.03;
+      const auto stop=trial.owner.advance(trial.observation,trial.policy);
+      if(evidence==0)++trial.observation.token;
+      else if(evidence==1)++trial.observation.link;
+      else if(evidence==2)trial.observation.now_us=trial.grant.grant.expires;
+      else if(evidence==3){--trial.observation.now_us;--trial.observation.acquired_us;}
+      else if(evidence==4)--trial.observation.state_id;
+      else if(evidence==5)--trial.observation.acquired_us;
+      else {++trial.observation.now_us;++trial.observation.acquired_us;}
+      trial.owner.committed(stop,Code::ok,trial.observation);assert(trial.status().phase==w::Phase::held);
+      trial.tick();trial.owner.advance(trial.observation,trial.policy);assert(trial.status().phase!=w::Phase::complete);
+    }
+    return 0;
+  }
+  if(name=="decision_exhaustion"){
+    navigation::OwnerTestAccess::decisionGeneration(s.owner,UINT64_MAX-1);s.tick();
+    const auto last=s.owner.advance(s.observation,s.policy);assert(last.generation==UINT64_MAX);
+    s.owner.committed(last,Code::ok,s.observation);assert(s.status().phase==w::Phase::tracking);
+    s.tick();const auto stop=s.owner.advance(s.observation,s.policy);
+    assert(stop.action==navigation::Action::stop&&stop.generation==0&&stop.reason==w::Reason::output_full);
+    const auto held=s.status();assert(held.phase==w::Phase::held);
+    s.owner.committed(last,Code::not_ready,s.observation);s.owner.committed(stop,Code::ok,s.observation);unchanged(held,s.status());
+    s.binding.header.id=id(41);s.binding.bind.operation=id(42);s.binding.bind.expected_controller=s.owner.generation();
+    s.proof.key={s.binding.bind.operation,s.owner.generation()+1,43};s.bind();s.anchorNow();
+    s.segment.segment.scope.operation=s.proof.key.operation;s.segment.segment.scope.controller=s.proof.key.controller;
+    s.segment.segment.scope.token=s.proof.key.token;
+    assert(s.owner.segment(s.segment,s.digest,s.observation,s.policy)==Code::full);
+    Scenario local;navigation::OwnerTestAccess::decisionGeneration(local.owner,UINT64_MAX-1);local.prepareLocal();
+    const auto start=local.owner.advance(local.observation,local.policy);assert(start.generation==UINT64_MAX);
+    const auto refusal=local.owner.advance(local.observation,local.policy);assert(refusal.action==navigation::Action::stop);
+    local.owner.committed(start,Code::ok,local.observation);assert(local.status().phase==w::Phase::held);
+    local.binding.header.id=id(41);local.binding.bind.operation=id(42);local.binding.bind.expected_controller=local.owner.generation();
+    local.proof.key={local.binding.bind.operation,local.owner.generation()+1,43};local.bind();
+    local.local.local.key=local.proof.key;
+    assert(local.owner.local(local.local,local.digest,local.observation,local.policy)==Code::full);
+    Scenario endpoint;endpoint.prepare();endpoint.accept();endpoint.tick();endpoint.observation.pose.x_m=.03;
+    navigation::OwnerTestAccess::decisionGeneration(endpoint.owner,UINT64_MAX-1);
+    const auto last_stop=endpoint.owner.advance(endpoint.observation,endpoint.policy);assert(last_stop.generation==UINT64_MAX);
+    endpoint.owner.committed(last_stop,Code::ok,endpoint.observation);endpoint.tick();
+    endpoint.owner.advance(endpoint.observation,endpoint.policy);assert(endpoint.status().phase==w::Phase::complete);return 0;
+  }
   if(name=="status_scope"){
     auto query=s.binding.header;query.id=id(70);++query.identity.session_id;w::Status status{};
     assert(s.owner.status(query,s.proof.key,status)==Code::ok&&status.original_session==s.binding.header.identity.session_id);
