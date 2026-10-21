@@ -105,6 +105,7 @@ HARNESS = r'''
 #include "control/service.h"
 #include "fleet_network.h"
 #include "network/fleet_network.h"
+#include "network/diagnostics.h"
 #include "camera_stream.h"
 #include "camera/camera_stream.h"
 #include "fleet_wire.h"
@@ -163,6 +164,7 @@ uint32_t busHz() { return 400000; }
 uint32_t sequence() { return 42; }
 const imu::Sample &lastImu() { return sample; }
 }
+namespace diagnostics { Health snapshot() { return {}; } }
 namespace estimation {
 void begin() { events.push_back("estimation-begin"); }
 void service() { events.push_back("estimation-service"); if(profileExercise)nowMs+=17; }
@@ -186,6 +188,7 @@ bool readRevision(protocol::Revision &out) { out.config_epoch = 42; return true;
 bool configurationMatches(const protocol::Revision&){return false;}
 namespace local {protocol::Result safetyEpoch(uint64_t&){return {protocol::Code::not_ready};}}
 bool readPolicyConfig(protocol::PolicyConfig &out) { out.robot_id = 99; return true; }
+protocol::Result readLocalConfig(configuration::LocalConfig &) { return {protocol::Code::not_ready}; }
 bool captureState(protocol::StateSample &out) { out.encoder_left = 1234; return true; }
 bool preOriginAvailable() { return false; }
 void createMotorMutex() { events.push_back("mutex"); }

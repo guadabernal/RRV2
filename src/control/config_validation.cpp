@@ -346,6 +346,7 @@ protocol::Result DocumentValidation::project(const Snapshot &snapshot,LocalConfi
     next.wheels[i].encoder_sign=int8_t(j.val(wheel,"encoder_sign"));}
   next.track_width_m=j.val(drive,"track_width_m");next.swap_sides=j.literal(j.get(drive,"swap_sides"),"true");
   next.tof_hz=j.val(j.get(policy,"streams"),"tof_hz");
+  next.observation_buffer_bytes=uint32_t(j.val(j.get(policy,"memory"),"observation_buffer_bytes"));
   next.local_grid_bytes=uint32_t(j.val(j.get(policy,"memory"),"local_grid_bytes"));
   next.obstacle_freshness_ms=uint16_t(j.val(j.get(policy,"motion"),"obstacle_freshness_ms"));
   const auto sensors=j.get(calibration,"sensors");

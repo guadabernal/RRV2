@@ -596,6 +596,9 @@ class ConnectionServer:
 
     @staticmethod
     def _feature_identity(value):
+        from rrv2.protocol.replay import ReplayObservation, ReplayGap
+        if type(value) in (ReplayObservation, ReplayGap):
+            return value.delivery
         return (getattr(getattr(value, 'meta', None), 'identity', None)
                 or getattr(getattr(value, 'stamp', None), 'identity', None)
                 or getattr(value, 'identity', None))

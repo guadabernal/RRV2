@@ -10,6 +10,10 @@
 #include <esp_timer.h>
 #include "control/local_safety.h"
 #include "sensors/service.h"
+#include "sensors/retention.h"
+#include "sensors/demand.h"
+#include "network/diagnostics.h"
+#include "control/configuration.h"
 #include "estimation/service.h"
 #include "navigation/service.h"
 #include "camera_stream.h"
@@ -55,7 +59,7 @@ static protocol::NegotiatedState protocolState;
 static bool configureProtocol(protocol::SessionPolicy &policy) {
   protocol::PolicyOptions options;
   options.mode = RRV2_PROTOCOL_MODE == 1 ? protocol::NegotiationMode::prefer_v2 : protocol::NegotiationMode::require_v2;
-  options.supported |= fleet_contract::KEEPALIVE_FEATURE; // implemented protocol-only v2 handler
+  options.supported |= fleet_contract::KEEPALIVE_FEATURE | fleet_contract::REPLAY_FEATURE | 32;
   // Only the compiled owner may declare its implemented configuration features.
 #ifdef RRV2_CONTROL_CONFIG_FEATURES
   options.supported |= uint64_t(RRV2_CONTROL_CONFIG_FEATURES);
@@ -112,6 +116,28 @@ static bool captureProof(sensors::capture::Context &out) {
 static void refreshCapture(){
   auto &broker=sensors::capture::broker();const auto observed=broker.proof();sensors::capture::Context current;
   if(captureProof(current))broker.publish(observed,current);
+}
+static void refreshRetention(){
+  static control::configuration::LocalConfig config;
+  auto &owner=sensors::retention::owner();
+  const auto observed=sensors::retention::fence().get();
+  if(!control::readLocalConfig(config).ok())return;
+  owner.configure(config.observation_buffer_bytes);
+  if(!owner.enabled())return;
+  const auto identity=diagnostics::snapshot().identity;protocol::ReplaySource source={};
+  if(identity.kind==protocol::IdentityKind::boot){source.robot=identity.boot.robot_id;source.boot=identity.boot.boot_id;}
+  else if(identity.kind==protocol::IdentityKind::connected){source.robot=identity.connected.robot_id;source.boot=identity.connected.boot_id;}
+  else return;
+  source.kind=2;
+  protocol::Revision applied;uint64_t generation=0,reset=0,epoch=0,cutoff=0;
+  if(control::configurationMatches(config.revision)&&control::local::safetyEpoch(reset).ok()&&
+     sensors::captureConfiguration(applied,generation)&&control::lifecycle::revisionEqual(config.revision,applied)&&
+     control::lifecycle::owner().capture(epoch,cutoff)){
+    source.flags=7;source.revision=config.revision;source.generation=generation;source.native_epoch=epoch;
+  }
+  owner.publish(observed,source,reset,cutoff);
+  const int64_t now=esp_timer_get_time();if(now>0&&uint64_t(now)<UINT64_MAX-1000000)
+    sensors::setDemand({UINT64_MAX,sensors::DemandKind::recording,uint64_t(now)+1000000,0});
 }
 static bool resolveCapture(const sensors::capture::Observation &sample,protocol::SampleStamp &out){
   sensors::capture::Context current,captured;
@@ -233,6 +259,7 @@ void loop() {
   protocol::Identity lifecycleIdentity;uint64_t lifecycleConnection=0;
   if(fleetCurrentSession(lifecycleIdentity,lifecycleConnection))control::lifecycle::owner().session(lifecycleIdentity,lifecycleConnection);
   refreshCapture();
+  refreshRetention();
   sensors::pollImu();
   sensors::acquire(profTofUs);
   uint32_t stageStart=micros();
@@ -242,6 +269,7 @@ void loop() {
     for(unsigned i=0;i<2&&control::lifecycle::owner().next(lifecycleIdentity,event);++i)
       if(!fleetEmitFeature(event).accepted)break;
   }
+  if(fleetCurrentSession(lifecycleIdentity,lifecycleConnection))sensors::retention::owner().offerBatch(lifecycleIdentity,lifecycleConnection,fleetEmitFeature);
   profEstimateUs+=micros()-stageStart;
 #if defined(RRV2_CONTROL_LOCAL_API) && RRV2_CONTROL_LOCAL_API == 1
   stageStart=micros();

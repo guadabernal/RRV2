@@ -10,6 +10,7 @@ from .types import (Identity, BootIdentity, Revision, Stamp, Pose2, Velocity, Re
                     Code, Error, uint, sint, finite, require, identifier, octets, collection, LegacyIdentity)
 from .contracts import Frame, decode_offer
 from .lifecycle import LifecycleRequest, LifecycleEvent, PreOriginState, EVENT_SIZES
+from .replay import ReplayObservation, ReplayGap
 
 ZERO_HASH = bytes(32)
 
@@ -198,11 +199,13 @@ class Event:
 
 
 FeatureRequest = ConfigRequest | AuthorityRequest | MotionRequest | WireReservation | LifecycleRequest
-FeatureEvent = CommandResult | ConfigResult | Event | Sample | WireReservation | LifecycleEvent | PreOriginState
+FeatureEvent = CommandResult | ConfigResult | Event | Sample | WireReservation | LifecycleEvent | PreOriginState | ReplayObservation | ReplayGap
 
 
 def event_size(event):
     """Exact v2 frame size, or invalid if not a wire-representable event."""
+    if type(event) is ReplayObservation: return 130 + len(event.payload)
+    if type(event) is ReplayGap: return 162
     if type(event) is PreOriginState: return 118
     if type(event) is LifecycleEvent: return 34 + EVENT_SIZES[("time", "reset", "status", "epoch").index(event.kind)]
     if type(event) is CommandResult: return 39

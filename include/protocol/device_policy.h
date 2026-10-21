@@ -185,7 +185,8 @@ class NegotiatedState {
     if(e.kind==FeatureKind::pre_origin_state)return {Code::unsupported};
     if(e.kind==FeatureKind::sample&&((selected_.supported&fleet_contract::LIFECYCLE_FEATURE)||e.sample.stamp.native_epoch.present))return {Code::unsupported};
     Identity id={};uint64_t bit=0;
-    switch(e.kind){case FeatureKind::lifecycle:id=e.lifecycle.identity;bit=fleet_contract::LIFECYCLE_FEATURE;break;case FeatureKind::command:id=e.command.meta.identity;break;case FeatureKind::config:id=e.config.meta.identity;bit=2;break;
+    switch(e.kind){case FeatureKind::replay_observation:id=e.replay_observation.delivery;bit=fleet_contract::REPLAY_FEATURE;break;
+      case FeatureKind::replay_gap:id=e.replay_gap.delivery;bit=fleet_contract::REPLAY_FEATURE;break;case FeatureKind::lifecycle:id=e.lifecycle.identity;bit=fleet_contract::LIFECYCLE_FEATURE;break;case FeatureKind::command:id=e.command.meta.identity;break;case FeatureKind::config:id=e.config.meta.identity;bit=2;break;
       case FeatureKind::reservation:id=e.reservation.meta.identity;bit=128;break;case FeatureKind::diagnostic:
         if(e.diagnostic.identity.kind!=IdentityKind::connected)return {Code::invalid};id=e.diagnostic.identity.connected;bit=8;break;
       case FeatureKind::sample:if(e.sample.stamp.identity.kind!=IdentityKind::connected)return {Code::invalid};id=e.sample.stamp.identity.connected;bit=1;break;default:return {Code::invalid};}

@@ -4,7 +4,8 @@ import math
 import struct
 import fleet_protocol as legacy
 from . import config_transaction as config
-from . import lifecycle_wire
+from . import lifecycle_wire, replay
+from .replay import ReplayObservation, ReplayGap
 from .lifecycle import LifecycleRequest, LifecycleEvent, PreOriginState, ZERO_REVISION
 from .contracts import ContractError, Frame
 from .features import (RequestMeta, MotionRequest, AuthorityRequest, WireReservation,
@@ -163,6 +164,8 @@ def encode_measurement(kind, payload, stamp, *, lifecycle=False):
 @checked
 def encode_event(value):
     event_size(value)
+    if type(value) in (ReplayObservation, ReplayGap):
+        return 13, replay.encode(value)
     if type(value) is PreOriginState:
         validate_measurement(2, value.payload)
         return 2, MEASUREMENT.pack(value.acquisition_id, value.acquired_us, 0, 0, bytes(32)) + bytes(8) + value.payload
@@ -192,6 +195,8 @@ def encode_event(value):
 def decode_event(frame, identity, received_ns=None, *, lifecycle=False):
     m = meta(frame, identity)
     raw = frame.payload
+    if frame.kind == 13:
+        return replace(replay.decode(raw, identity), received_ns=received_ns)
     if frame.kind == 14:
         return replace(lifecycle_wire.decode_event(raw, identity), received_ns=received_ns)
     if frame.kind == 9:

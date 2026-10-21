@@ -78,7 +78,7 @@ int main(int argc,char **argv){
  assert(protocol::valid(options));for(unsigned b=0;b<4;++b){auto missing=options;missing.supported&=~(uint64_t(1)<<b);assert(!protocol::valid(missing));}
  protocol::NegotiatedState unbound;protocol::FeatureHooks hooks;options.required=fleet_contract::LIFECYCLE_FEATURE;
  assert(!unbound.configure(options,{authenticated,sealed},hooks,&unbound));
- assert(!(fleet_contract::KNOWN_FEATURES&(uint64_t(1)<<10)));
+ assert(fleet_contract::KNOWN_FEATURES&(uint64_t(1)<<10));assert(protocol::dependencies(10)==35);
  for(size_t i=0;i<n;++i)printf("%02x",out[i]);puts("");
 }
 ''')

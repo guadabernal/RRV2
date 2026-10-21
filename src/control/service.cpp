@@ -1,3 +1,4 @@
+#include "sensors/retention.h"
 #include "control/service.h"
 #include "control/lifecycle.h"
 #include "control/build_facts.h"
@@ -47,7 +48,7 @@ struct MotorPublication : Publication {
     committedRevision.release();
     return false; // Failed entry preserves the previous committed proof.
   }
-  bool publish(const Snapshot *snapshot) override { sensors::capture::retire();return publishConfiguration(snapshot); }
+  bool publish(const Snapshot *snapshot) override { sensors::capture::retire();sensors::retention::retire();return publishConfiguration(snapshot); }
   void leave() override {
     // publish(candidate) precedes durable selection. Only the final Engine
     // state after commit/recovery/rollback may become a reader-visible proof.
@@ -227,6 +228,7 @@ bool preOriginAvailable() {
 bool captureState(protocol::StateSample &out) {
   if(!engine || !recovered || acquisition==UINT64_MAX)return false;
   protocol::StateSample sample={};
+  const auto retained=sensors::retention::stateAux().ready?sensors::retention::begin(0):sensors::retention::Ticket{};
   if(!captureMotorState(sample,[](protocol::StateSample &value){
     const auto *snapshot=activeConfiguration();const int64_t at=esp_timer_get_time();
     if(at<=0||uint64_t(at)<lastStateUs||acquisition==UINT64_MAX)return false;
@@ -235,14 +237,16 @@ bool captureState(protocol::StateSample &out) {
     lastStateUs=uint64_t(at);
     value.stamp={++acquisition,lastStateUs,snapshot?snapshot->revision:protocol::Revision{},lifecycle::owner().epoch()};
     if(!preOrigin)authorityObserve(value.stamp.acquisition_id,value.stamp.acquired_us);return true;
-  }))return false;
+  })){sensors::retention::cancel(0,retained);return false;}
+  sensors::retention::stateBody(sample);
+  sensors::retention::record(0,retained,sample.stamp.acquisition_id,sample.stamp.acquired_us,{sample.body,20});
   out=sample;return true;
 }
 protocol::Result beginReset(protocol::ResetBarrier &barrier) {
   return withStoppedMotorProof([](bool stopped,void *value){
     if(safetyResetEpoch==UINT64_MAX||!lifecycle::owner().canBegin()||esp_timer_get_time()<=0)return protocol::Result{protocol::Code::full};
     auto result=arbiter.begin_reset(stopped,*static_cast<protocol::ResetBarrier*>(value));
-    if(result.ok()) {sensors::capture::retire();lifecycle::owner().began(*static_cast<protocol::ResetBarrier*>(value),uint64_t(esp_timer_get_time()));++safetyResetEpoch;safetyPermit={};commandActive=false;
+    if(result.ok()) {sensors::capture::retire();sensors::retention::retire();lifecycle::owner().began(*static_cast<protocol::ResetBarrier*>(value),uint64_t(esp_timer_get_time()));++safetyResetEpoch;safetyPermit={};commandActive=false;
       rejectedGeneration=lastSafetyGeneration;rejectedOdom=lastSafetyOdom;}
     return result;
   },&barrier);

@@ -228,7 +228,9 @@ struct Backing {
   Id copy(Id id) { return {reinterpret_cast<const char *>(copy(id.data, id.size)), id.size}; }
   void event(FeatureEvent &out, const FeatureEvent &source, size_t slot) {
     out = source;
-    if (out.kind == FeatureKind::sample) {
+    if (out.kind == FeatureKind::replay_observation) {
+      out.replay_observation.body.data=copy(source.replay_observation.body.data,source.replay_observation.body.size);
+    } else if (out.kind == FeatureKind::sample) {
       out.sample.stamp.stream = copy(source.sample.stamp.stream);
       out.sample.payload.data = copy(source.sample.payload.data, source.sample.payload.size);
     } else if (out.kind == FeatureKind::pre_origin_state) {
@@ -247,6 +249,8 @@ struct Backing {
 };
 inline bool external(const FeatureEvent &e, const void *owner, size_t extent) {
   if (overlaps(&e, sizeof(e), owner, extent)) return false;
+  if(e.kind==FeatureKind::replay_observation)
+    return !overlaps(e.replay_observation.body.data,e.replay_observation.body.size,owner,extent);
   if (e.kind == FeatureKind::sample)
     return !overlaps(e.sample.stamp.stream.data, e.sample.stamp.stream.size, owner, extent) &&
       !overlaps(e.sample.payload.data, e.sample.payload.size, owner, extent);

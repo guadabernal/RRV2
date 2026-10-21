@@ -1,3 +1,4 @@
+#include "sensors/retention_fence.h"
 #pragma once
 #include "protocol/features.h"
 #include "sensors/capture.h"
@@ -66,7 +67,7 @@ class Owner {
   }
   void failed(Code code=Code::failed){
     if(!bound())return;
-    sensors::capture::retire();admitted_=false;
+    sensors::capture::retire();sensors::retention::retire();admitted_=false;
     current_.code=code;current_.completed_us=0;phase_=ResetPhase::failed;dirty_=true;terminal(code);
   }
   void configuration(const Revision &revision){
@@ -75,7 +76,7 @@ class Owner {
   void completed(const ResetBarrier &barrier,const Revision &revision,uint64_t at){
     if(!bound())return;
     if(phase_!=ResetPhase::pending||barrier.id!=barrier_.id||!at||at<current_.began_us){failed();return;}
-    sensors::capture::retire();
+    sensors::capture::retire();sensors::retention::retire();
     current_.code=Code::ok;current_.completed_us=at;current_.revision=revision;
     phase_=ResetPhase::complete;admitted_=false;dirty_=true;terminal(Code::ok);
   }

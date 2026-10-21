@@ -73,7 +73,8 @@ bool revision(protocol::Revision &out) { out={};out.config_epoch=7;return true; 
 bool config(protocol::PolicyConfig &out) { ++fake::configReads;out={};out.robot_id=123;out.connect_timeout_ms=4567;return true; }
 protocol::Result state(protocol::StateSample &out) {
   ++fake::stateReads;
-  out={101,-202,fake::statePwm,-26,{9001,876543,{7,8,{}}}}; return {protocol::Code::ok};
+  out={};out.encoder_left=101;out.encoder_right=-202;out.pwm_left=fake::statePwm;out.pwm_right=-26;
+  out.stamp={9001,876543,{7,8,{}}};sensors::retention::stateBody(out);return {protocol::Code::ok};
 }
 bool stamp(uint8_t kind,uint8_t sensor,uint32_t seq,protocol::SampleStamp &out) {
   ++fake::stampReads;fake::lastSampleSeq=seq;fake::lastSampleKind=kind;fake::lastSensor=sensor;

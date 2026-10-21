@@ -101,7 +101,8 @@ void samplesAndDiagnostics() {
   s.kind=SampleKind::imu; s.stamp.stream={"imu",3}; s.payload.size=45; assert(valid(s));
   s.payload.size=44; assert(!valid(s)); s.kind=SampleKind(255); assert(!valid(s));
   SampleStamp sampleStamp = {UINT64_MAX,0,revision()}; assert(valid(sampleStamp));
-  StateSample state = {INT32_MIN,INT32_MAX,-100,100,sampleStamp}; assert(valid(state));
+  StateSample state={};state.encoder_left=INT32_MIN;state.encoder_right=INT32_MAX;
+  state.pwm_left=-100;state.pwm_right=100;state.stamp=sampleStamp;assert(valid(state));
   sampleStamp.acquisition_id=0; assert(!valid(sampleStamp));
   Event e = {}; e.identity.kind=IdentityKind::boot; e.identity.boot={1,2}; e.event_id=1; e.source=3; e.sdk_code=INT32_MIN; assert(valid(e));
   FeatureEvent event = {}; event.kind=FeatureKind::diagnostic; event.diagnostic=e;
