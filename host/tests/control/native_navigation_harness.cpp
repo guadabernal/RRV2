@@ -1,6 +1,7 @@
 #include "navigation/owner.h"
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <string>
 
 namespace w=protocol::navigation;
@@ -264,6 +265,143 @@ int main(int argc,char **argv){
       assert(stop.action==navigation::Action::stop&&!stop.generation&&trial.status().phase==w::Phase::held);
     }
     return 0;
+  }
+  if(name=="terminal_observations"){
+    for(unsigned phase=0;phase<3;++phase)for(unsigned rollback=0;rollback<2;++rollback){
+      Scenario trial;trial.prepare();trial.accept();finish(trial);
+      if(phase==1)trial.owner.fence(w::Reason::takeover);
+      else if(phase==2){navigation::Decision stop;
+        assert(trial.owner.cancel(trial.binding.header,trial.proof.key,w::Reason::cancelled,stop)==Code::ok);
+      }
+      const auto terminal=trial.status();const auto old=trial.observation;
+      trial.tick(70000);trial.observation.state_id=30;trial.observation.stopped=false;
+      assert(trial.owner.advance(trial.observation,trial.policy).action==navigation::Action::none);
+      unchanged(terminal,trial.status());const auto high=trial.observation;
+      ++trial.observation.now_us;trial.observation.stopped=true;
+      assert(trial.owner.advance(trial.observation,trial.policy).action==navigation::Action::none);
+      unchanged(terminal,trial.status());
+      trial.observation=old;trial.observation.now_us=rollback?old.now_us:high.now_us+10000;
+      replacement(trial);
+      assert(trial.owner.recordBinding(trial.binding,trial.proof,trial.observation,trial.policy)==Code::stale);
+      trial.observation=high;trial.tick(20000);trial.observation.stopped=true;trial.prepare();
+      trial.segment.segment.vertices[0].pose=trial.observation.pose;trial.accept();
+      const auto stop=trial.owner.advance(trial.observation,trial.policy);
+      assert(stop.action==navigation::Action::stop&&stop.generation);
+      trial.owner.committed(stop,Code::ok,trial.observation);
+      ++trial.observation.now_us;trial.owner.advance(trial.observation,trial.policy);
+      assert(trial.status().phase!=w::Phase::complete);
+      trial.tick();trial.owner.advance(trial.observation,trial.policy);
+      assert(trial.status().phase==w::Phase::complete&&trial.status().state_id>high.state_id);
+    }
+    return 0;
+  }
+  if(name=="terminal_scope_observations"||name=="active_scope_observations"){
+    for(unsigned phase=0;phase<(name=="terminal_scope_observations"?4u:1u);++phase)for(unsigned field=0;field<12;++field){
+      Scenario trial;trial.prepare();trial.accept();
+      if(name=="terminal_scope_observations"){
+        finish(trial);
+        if(phase==1)trial.owner.fence(w::Reason::takeover);
+        else if(phase==2){navigation::Decision stop;
+          assert(trial.owner.cancel(trial.binding.header,trial.proof.key,w::Reason::cancelled,stop)==Code::ok);
+        }else if(phase==3)trial.owner.transportRetired(trial.binding.header,trial.policy);
+      }
+      const auto before=trial.status();const auto old=trial.observation;
+      trial.tick(70000);trial.observation.state_id=30;trial.observation.stopped=false;
+      if(field==0)++trial.observation.revision.config_epoch;
+      else if(field==1)trial.observation.revision.active_hash=hash(44);
+      else if(field==2)++trial.observation.reset;
+      else if(field==3)++trial.observation.odom;
+      else if(field==4)++trial.observation.sensor;
+      else if(field==5)++trial.observation.controller;
+      else if(field==6)++trial.observation.token;
+      else if(field==7)++trial.observation.authority;
+      else if(field==8)++trial.observation.identity.session_id;
+      else if(field==9)++trial.observation.link;
+      else if(field==10)trial.disconnect();
+      else ++trial.observation.revision.calibration_revision;
+      const auto high=trial.observation;const auto decision=trial.owner.advance(high,trial.policy);
+      if(name=="terminal_scope_observations"){
+        assert(decision.action==navigation::Action::none);unchanged(before,trial.status());
+      }else assert(decision.action==navigation::Action::stop&&!decision.generation&&trial.status().phase==w::Phase::held);
+      trial.observation=old;trial.observation.now_us=high.now_us+10000;replacement(trial);
+      assert(trial.owner.recordBinding(trial.binding,trial.proof,trial.observation,trial.policy)==Code::stale);
+      trial.observation=high;trial.tick(20000);trial.observation.stopped=true;
+      if(field==10){trial.observation.transport_present=true;trial.observation.identity.session_id=4;trial.observation.link=6;}
+      trial.binding.header.identity=trial.observation.identity;trial.binding.header.link=trial.observation.link;
+      trial.binding.bind.revision=trial.policy.revision=trial.observation.revision;
+      trial.binding.bind.reset=trial.proof.reset=trial.observation.reset;
+      trial.proof.odom=trial.observation.odom;trial.proof.sensor=trial.observation.sensor;trial.proof.authority=trial.observation.authority;
+      trial.prepare();trial.segment.segment.vertices[0].pose=trial.observation.pose;trial.accept();
+      const auto stop=trial.owner.advance(trial.observation,trial.policy);
+      assert(stop.action==navigation::Action::stop&&stop.generation);
+      trial.owner.committed(stop,Code::ok,trial.observation);trial.tick();trial.owner.advance(trial.observation,trial.policy);
+      assert(trial.status().phase==w::Phase::complete);
+    }
+    return 0;
+  }
+  if(name=="terminal_request_observations"){
+    for(unsigned entry=0;entry<6;++entry){
+      Scenario trial;
+      if(entry==5){trial.prepareLocal();trial.owner.fence(w::Reason::takeover);}
+      else {trial.prepare();trial.accept();finish(trial);}
+      const auto terminal=trial.status();const auto old=trial.observation;
+      trial.tick(50000);trial.observation.state_id=30;trial.observation.stopped=false;
+      trial.owner.advance(trial.observation,trial.policy);
+      const auto high=trial.observation;trial.observation=old;trial.observation.now_us=high.now_us+10000;
+      if(entry==0)assert(trial.owner.recordBinding(trial.binding,trial.proof,trial.observation,trial.policy)==Code::stale);
+      else if(entry==1)assert(trial.owner.recordAnchor(trial.anchor_request,trial.anchor,trial.observation)==Code::stale);
+      else if(entry==2){
+        trial.anchor_request.header.id=id(81);trial.anchor.id=id(82);trial.anchor.state_id=old.state_id;
+        trial.anchor.acquired_us=old.acquired_us;trial.anchor.pose=old.pose;
+        assert(trial.owner.recordAnchor(trial.anchor_request,trial.anchor,trial.observation)==Code::stale);
+      }else if(entry==3)assert(trial.owner.install(trial.grant,trial.observation)==Code::stale);
+      else if(entry==4)assert(trial.owner.segment(trial.segment,trial.digest,trial.observation,trial.policy)==Code::stale);
+      else assert(trial.owner.local(trial.local,trial.digest,trial.observation,trial.policy)==Code::stale);
+      unchanged(terminal,trial.status());
+    }
+    return 0;
+  }
+  if(name=="untrusted_observations"){
+    for(unsigned phase=0;phase<3;++phase)for(unsigned field=0;field<11;++field){
+      Scenario trial;
+      if(phase){trial.prepare();trial.accept();if(phase==2)finish(trial);}
+      const auto before=phase?trial.status():w::Status{};
+      const auto old=trial.observation;trial.tick(100000);trial.observation.state_id=100;
+      if(field==0)++trial.observation.identity.boot_id;
+      else if(field==1)++trial.observation.identity.robot_id;
+      else if(field==2)trial.observation.state_id=0;
+      else if(field==3)trial.observation.acquired_us=0;
+      else if(field==4)++trial.observation.acquired_us;
+      else if(field==5)trial.observation.pose.x_m=std::numeric_limits<double>::quiet_NaN();
+      else if(field==6)trial.observation.reset=0;
+      else if(field==7)trial.observation.odom=0;
+      else if(field==8)trial.observation.sensor=0;
+      else if(field==9)trial.observation.revision.active_hash={};
+      else trial.observation.revision.config_epoch=0;
+      const auto decision=trial.owner.advance(trial.observation,trial.policy);
+      if(phase==1)assert(decision.action==navigation::Action::stop&&trial.status().phase==w::Phase::held);
+      else {assert(decision.action==navigation::Action::none);if(phase)unchanged(before,trial.status());}
+      trial.observation=old;trial.tick();if(phase)replacement(trial);
+      trial.bind();assert(trial.status().phase==w::Phase::bound);
+    }
+    Scenario empty;auto future=empty.observation;future.now_us=future.acquired_us=2000000;future.state_id=100;
+    assert(empty.owner.advance(future,empty.policy).action==navigation::Action::none);empty.bind();return 0;
+  }
+  if(name=="terminal_obsolete_observations"){
+    s.prepare();s.accept();const auto obsolete=finish(s);const auto terminal=s.status();
+    auto future=s.observation;future.now_us=future.acquired_us=2000000;future.state_id=100;
+    s.owner.committed(obsolete,Code::ok,future);s.owner.committed(obsolete,Code::not_ready,future);
+    auto malformed=s.segment;malformed.segment.count=0;
+    assert(s.owner.segment(malformed,s.digest,future,s.policy)==Code::invalid);
+    auto stale=s.segment;++stale.header.link;
+    assert(s.owner.segment(stale,s.digest,future,s.policy)==Code::stale);
+    auto binding=s.binding;++binding.header.link;
+    assert(s.owner.recordBinding(binding,s.proof,future,s.policy)==Code::stale);
+    auto anchor=s.anchor_request;++anchor.header.link;
+    assert(s.owner.recordAnchor(anchor,s.anchor,future)==Code::stale);
+    auto grant=s.grant;++grant.header.link;
+    assert(s.owner.install(grant,future)==Code::stale);
+    unchanged(terminal,s.status());s.tick();replacement(s);s.bind();return 0;
   }
   s.prepare();
   if(name=="wire_rounding"){

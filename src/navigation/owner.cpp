@@ -80,8 +80,10 @@ Reason Owner::observationFailure(const Observation &o)const{
   return Reason::none;
 }
 Reason Owner::observe(const Observation &o){
-  const auto reason=observationFailure(o);
-  observed_.now_us=std::max(observed_.now_us,o.now_us);
+  const bool trusted=sensorObserved(o)&&(!observed_.boot.robot_id||
+    (o.identity.robot_id==observed_.boot.robot_id&&o.identity.boot_id==observed_.boot.boot_id));
+  const auto reason=trusted?observationFailure(o):Reason::stale_scope;
+  if(trusted)observed_.now_us=std::max(observed_.now_us,o.now_us);
   if(reason==Reason::none){
     observed_.boot={o.identity.robot_id,o.identity.boot_id};observed_.state_id=o.state_id;observed_.acquired_us=o.acquired_us;
   }else if(state_!=State::empty&&state_!=State::held&&state_!=State::cancelled&&state_!=State::complete)hold(reason);
@@ -290,10 +292,12 @@ bool Owner::errors(const Observation &o,const Policy &p,double &position,double 
 }
 
 Decision Owner::advance(const Observation &o,const Policy &p){
-  if(state_==State::empty||state_==State::held||state_==State::cancelled||state_==State::complete)return {};
-  if(!current(o,true)){hold(Reason::stale_scope);return stop(Reason::stale_scope);}
+  if(state_==State::empty)return {};
+  const bool terminal=state_==State::held||state_==State::cancelled||state_==State::complete;
   const bool fresh=o.state_id>observed_.state_id&&o.acquired_us>observed_.acquired_us;
-  const auto reason=observe(o);if(reason!=Reason::none)return stop(reason);
+  const auto reason=observe(o);if(terminal)return {};
+  if(reason!=Reason::none)return stop(reason);
+  if(!current(o,true)){hold(Reason::stale_scope);return stop(Reason::stale_scope);}
   if(state_==State::bound)return {};
   if(o.now_us>=result_.deadline){hold(Reason::expired);return stop(Reason::expired);}
   if(!wire::same(p.revision,o.revision)){hold(Reason::missing_policy);return stop(Reason::missing_policy);}

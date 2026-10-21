@@ -34,6 +34,8 @@ def owner(tmp_path_factory):
     'clock_pending', 'clock_wait', 'stale_after_moving', 'observation_order', 'duplicate_observation',
     'callback_after_observation', 'obsolete_observations', 'observation_exhaustion', 'observation_acceleration',
     'binding_observations', 'boot_pinned', 'ingress_observations',
+    'terminal_observations', 'terminal_scope_observations', 'active_scope_observations',
+    'terminal_request_observations', 'untrusted_observations', 'terminal_obsolete_observations',
 ])
 def test_owner_transition(owner, scenario):
     result = subprocess.run([str(owner), scenario], capture_output=True, text=True, timeout=5)
