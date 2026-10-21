@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import json
 import math
+import os
 import time
 
 import pytest
@@ -18,15 +19,17 @@ from rrv2.protocol.types import Code, Identity, Ok, Pose2, Revision
 
 
 def request(cells=None, *, width=20, height=20, start=(.25, .25), goal=(1.75, .25),
-            radius=.01, conflicts=None, proofs=(), now=1000, limits=SearchLimits()):
+            radius=.01, conflicts=None, proofs=(), now=1000, limits=SearchLimits(), origin=(0., 0.)):
     raw = bytes(width * height) if cells is None else bytes(cells)
     manifest = b'synthetic historical manifest with explicit test bounds'
     identity = MapIdentity('test', 1, b's' * 32, hashlib.sha256(manifest).digest(), proof_digest(proofs))
-    captured = CapturedMap(identity, Query('world', 1, 0., 0., width, height, .1), raw,
+    captured = CapturedMap(identity, Query('world', 1, *origin, width, height, .1), raw,
         bytes(width * height) if conflicts is None else bytes(conflicts), manifest, proofs)
-    origin = OriginScope(b'r' * 16, 1, 3, 2, 1, Revision(1, 1, b'h' * 32))
-    return SearchRequest(b'j' * 16, Identity(1, 2, 3), origin, b'c' * 32, captured,
-        Pose2(*start, 0.), Pose2(*goal, 0.), FootprintPolicy(radius, 0., 0., 0., b'p' * 32), now, limits)
+    scope = OriginScope(b'r' * 16, 1, 3, 2, 1, Revision(1, 1, b'h' * 32))
+    return SearchRequest(b'j' * 16, Identity(1, 2, 3), scope, b'c' * 32, captured,
+        Pose2(start[0] + origin[0], start[1] + origin[1], 0.),
+        Pose2(goal[0] + origin[0], goal[1] + origin[1], 0.),
+        FootprintPolicy(radius, 0., 0., 0., b'p' * 32), now, limits)
 
 
 def assert_clear(proposal, job):
@@ -154,6 +157,111 @@ def test_time_budget_and_stale_capture_refuse():
     assert search(request(goal=(2.1, .25)), now_ns=1000).reason == 'region_limit'
 
 
+def test_yaw_uncertainty_refuses_the_independent_complete_segment_collision():
+    cells = bytearray(400)
+    cells[210] = 100
+    proof = TransformProof('map/1', 'world', 1, Pose2(0., 0., 0.), 0., .5, b'yaw-bound')
+    job = request(cells, start=(.3, .45), goal=(1.7, .45), proofs=(proof,))
+    x = 1.05 * (math.cos(-.5) - math.sin(-.5))
+    inverse = (x * math.cos(.5) - .45 * math.sin(.5), x * math.sin(.5) + .45 * math.cos(.5))
+    assert all(1.0 < v < 1.1 for v in inverse)
+    outcome = search(job, now_ns=1000)
+    assert outcome.code is Code.NOT_READY and outcome.proposal is None
+
+
+def segment_distance(a, b, c, d):
+    def cross(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    def point_distance(p, q, r):
+        dx, dy = r[0] - q[0], r[1] - q[1]
+        length = dx * dx + dy * dy
+        t = max(0., min(1., ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / length)) if length else 0.
+        return math.hypot(p[0] - q[0] - t * dx, p[1] - q[1] - t * dy)
+
+    if (cross(a, b, c) * cross(a, b, d) < 0 and cross(c, d, a) * cross(c, d, b) < 0):
+        return 0.
+    return min(point_distance(a, c, d), point_distance(b, c, d),
+               point_distance(c, a, b), point_distance(d, a, b))
+
+
+@pytest.mark.parametrize('origin', ((0., 0.), (100., -50.)))
+@pytest.mark.parametrize('chained', (False, True))
+@pytest.mark.parametrize('yaw', (0., .01))
+def test_supported_uncertainty_preserves_routes_clear_of_full_transformed_cells(origin, chained, yaw):
+    outer = TransformProof('map/1', 'world', 1, Pose2(origin[0] + .4, origin[1] - .3, .4),
+                           .005, yaw, b'outer')
+    inner = TransformProof('odom/1', 'map/1', 1, Pose2(.5, -.4, -.2), .005, yaw, b'inner')
+    chain = (inner, outer) if chained else (outer,)
+    cells = bytearray(400)
+    cells[210] = 100
+    job = request(cells, start=(.3, .45), goal=(1.7, .45), proofs=chain, origin=origin)
+    outcome = search(job, now_ns=1000)
+    assert outcome.proposal is not None
+    assert search(job, now_ns=1000) == outcome
+    if chained:
+        reversed_job = request(cells, start=(.3, .45), goal=(1.7, .45), proofs=chain[::-1], origin=origin)
+        assert search(reversed_job, now_ns=1000).proposal.points == outcome.proposal.points
+    nominal = [(origin[0] + x, origin[1] + y) for x, y in ((1., 1.), (1.1, 1.), (1.1, 1.1), (1., 1.1))]
+    for sign in (-1, 1):
+        actual = nominal
+        for proof in chain[::-1]:
+            c, s = math.cos(proof.pose.yaw_rad), math.sin(proof.pose.yaw_rad)
+            actual = [(c * (x - proof.pose.x_m) + s * (y - proof.pose.y_m),
+                       -s * (x - proof.pose.x_m) + c * (y - proof.pose.y_m)) for x, y in actual]
+        for proof in chain:
+            c = math.cos(proof.pose.yaw_rad + sign * proof.yaw_error_rad)
+            s = math.sin(proof.pose.yaw_rad + sign * proof.yaw_error_rad)
+            actual = [(c * x - s * y + proof.pose.x_m + sign * proof.position_error_m,
+                       s * x + c * y + proof.pose.y_m) for x, y in actual]
+        for point in outcome.proposal.points:
+            assert any((d[0] - c[0]) * (point.y_m - c[1]) -
+                       (d[1] - c[1]) * (point.x_m - c[0]) < 0
+                       for c, d in zip(actual, actual[1:] + actual[:1]))
+        for a, b in zip(outcome.proposal.points, outcome.proposal.points[1:]):
+            for c, d in zip(actual, actual[1:] + actual[:1]):
+                assert segment_distance((a.x_m, a.y_m), (b.x_m, b.y_m), c, d) >= job.footprint.inflation_m
+
+
+@pytest.mark.parametrize('edges', (
+    (('map/1', 'other'),),
+    (('map/1', 'world'), ('map/2', 'world')),
+    (('map/1', 'world'), ('world', 'map/1')),
+    (('map/1', 'world'), ('map/1', 'other')),
+))
+def test_unsupported_proof_composition_refuses(edges):
+    proofs = tuple(TransformProof(a, b, 1, Pose2(0., 0., 0.), 0., .01, b'proof') for a, b in edges)
+    outcome = search(request(proofs=proofs), now_ns=1000)
+    assert outcome.reason == 'transform_uncertainty' and outcome.proposal is None
+    assert SearchResult.read(outcome.encode()) == outcome
+
+
+@pytest.mark.parametrize('pose,position,yaw', (
+    (Pose2(0., 0., 0.), 0., 1000000.),
+    (Pose2(0., 0., 0.), 1000000., 0.),
+    (Pose2(1e308, 1e308, 1e308), 0., 1.),
+))
+def test_finite_extreme_transform_bounds_refuse_without_a_route(pose, position, yaw):
+    proof = TransformProof('map/1', 'world', 1, pose, position, yaw, b'extreme')
+    outcome = search(request(proofs=(proof,)), now_ns=1000)
+    assert outcome.code is Code.NOT_READY and outcome.proposal is None
+
+
+def test_yaw_bound_covers_the_complete_query_and_translated_rotation_origin():
+    proof = TransformProof('map/1', 'world', 1, Pose2(0., 0., 0.), 0., .05, b'whole-query')
+    assert search(request(proofs=(proof,)), now_ns=1000).proposal is not None
+    assert search(request(width=100, proofs=(proof,)), now_ns=1000).proposal is None
+    far_origin = replace(proof, pose=Pose2(-100., 0., 0.), yaw_error_rad=.005)
+    assert search(request(proofs=(far_origin,)), now_ns=1000).proposal is None
+
+
+def test_chained_correlated_uncertainties_are_added_conservatively():
+    outer = TransformProof('map/1', 'world', 1, Pose2(0., 0., 0.), .05, .02, b'outer')
+    inner = TransformProof('odom/1', 'map/1', 1, Pose2(0., 0., 0.), .05, .02, b'inner')
+    assert search(request(proofs=(outer,)), now_ns=1000).proposal is not None
+    assert search(request(proofs=(inner, outer)), now_ns=1000).proposal is None
+
+
 class SleepingChild:
     def __init__(self, options):
         pass
@@ -170,6 +278,19 @@ class SpinningChild:
     def __call__(self, raw):
         while True:
             pass
+
+
+class OversizedChild:
+    def __init__(self, options):
+        pass
+
+    def __call__(self, raw):
+        return b'x' * 262144
+
+
+def assert_pid_absent(pid):
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
 
 
 def test_search_worker_runs_real_child_and_correlates_result(tmp_path):
@@ -191,7 +312,8 @@ def test_search_worker_runs_real_child_and_correlates_result(tmp_path):
             assert (await owner.close()).settled
         assert owner.inventory['children'] == 0
         assert owner.inventory['pid'] == pid and owner.inventory['exitcode'] is not None
-        (tmp_path / 'process.json').write_text(json.dumps(owner.inventory))
+        assert_pid_absent(pid)
+        (tmp_path / 'process.json').write_text(json.dumps(dict(owner.inventory, pid_absent=True)))
     asyncio.run(scenario())
 
 
@@ -217,7 +339,8 @@ def test_search_worker_timeout_preserves_parent_progress_and_settles(factory, tm
             assert (await owner.close()).settled
         assert owner.inventory['children'] == 0
         assert owner.inventory['pid'] == pid and owner.inventory['exitcode'] is not None
-        (tmp_path / 'process.json').write_text(json.dumps(dict(owner.inventory, parent_ticks=ticks)))
+        assert_pid_absent(pid)
+        (tmp_path / 'process.json').write_text(json.dumps(dict(owner.inventory, parent_ticks=ticks, pid_absent=True)))
     asyncio.run(scenario())
 
 
@@ -239,5 +362,32 @@ def test_search_worker_keeps_cancelled_jobs_in_bounded_inventory_until_settled(t
         assert results[0].reason == 'cancelled'
         assert owner.inventory['pending'] == 0
         assert owner.inventory['pid'] == pid and owner.inventory['exitcode'] is not None
-        (tmp_path / 'process.json').write_text(json.dumps(owner.inventory))
+        assert_pid_absent(pid)
+        (tmp_path / 'process.json').write_text(json.dumps(dict(owner.inventory, pid_absent=True)))
+    asyncio.run(scenario())
+
+
+def test_search_worker_rejects_actual_hostile_reply_before_payload_buffering(tmp_path):
+    async def scenario():
+        results = []
+        owner = SearchWorker(results.append, factory=OversizedChild)
+        peak = 0
+        try:
+            assert type(owner.submit(request(now=time.monotonic_ns()))) is Ok
+            pid = owner.inventory['pid']
+            deadline = time.monotonic() + 4
+            while not results and time.monotonic() < deadline:
+                peak = max(peak, owner.inventory['worker']['result_bytes'])
+                await asyncio.sleep(.0005)
+            assert results and results[0].reason == 'worker_failed'
+            assert owner.failed and owner.inventory['pid'] == pid
+            assert peak <= 4
+            assert owner.submit(request(now=time.monotonic_ns())).code is Code.CLOSED
+        finally:
+            assert (await owner.close()).settled
+        assert owner.inventory['children'] == owner.inventory['pending'] == 0
+        assert not owner.inventory['retiring']
+        assert_pid_absent(pid)
+        (tmp_path / 'process.json').write_text(json.dumps(dict(owner.inventory,
+            peak_result_buffer_bytes=peak, supplied_reply_bytes=262144, pid_absent=True)))
     asyncio.run(scenario())

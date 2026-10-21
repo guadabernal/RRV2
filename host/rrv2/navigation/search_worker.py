@@ -6,7 +6,7 @@ import time
 from rrv2.mapping.values import CloseResult
 from rrv2.protocol.types import Code, Error, Ok, require
 from rrv2.workers import Worker
-from .planning_values import MAX_BYTES, SearchRequest, SearchResult
+from .planning_values import MAX_BYTES, MAX_REPLY_BYTES, SearchRequest, SearchResult
 from .search import search
 
 
@@ -82,7 +82,7 @@ class SearchWorker:
         if self.worker is None:
             self.worker = Worker(self.factory, {}, self._received, entries=self.limits.requests,
                 byte_limit=self.limits.bytes, timeout=self.limits.timeout_s,
-                startup_timeout=self.limits.startup_s)
+                startup_timeout=self.limits.startup_s, incoming_limit=MAX_REPLY_BYTES)
             self.task = asyncio.create_task(self._monitor())
         submitted = self.worker.submit(raw)
         if type(submitted) is Error:

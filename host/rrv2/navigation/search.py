@@ -11,6 +11,35 @@ class _Limit(Exception):
     pass
 
 
+def _transform_error(captured):
+    grid = captured.query
+    remaining = {proof.target: proof for proof in captured.transforms}
+    if len(remaining) != len(captured.transforms):
+        return None
+    corners = tuple((x, y)
+        for x in (grid.x0_m, grid.x0_m + grid.width * grid.resolution_m)
+        for y in (grid.y0_m, grid.y0_m + grid.height * grid.resolution_m))
+    frame, visited, errors = grid.frame, set(), []
+    while frame in remaining:
+        if frame in visited:
+            return None
+        visited.add(frame)
+        proof = remaining.pop(frame)
+        cosine, sine = math.cos(proof.pose.yaw_rad), math.sin(proof.pose.yaw_rad)
+        offsets = tuple((x - proof.pose.x_m, y - proof.pose.y_m) for x, y in corners)
+        radius = max(math.hypot(x, y) for x, y in offsets)
+        error = proof.position_error_m + 2 * radius * math.sin(min(proof.yaw_error_rad, math.pi) / 2)
+        if not math.isfinite(error):
+            return None
+        errors.append(error)
+        corners = tuple((cosine * x + sine * y, -sine * x + cosine * y) for x, y in offsets)
+        if not all(math.isfinite(value) for corner in corners for value in corner):
+            return None
+        frame = proof.source
+    total = sum(errors)
+    return None if remaining or frame in visited or not math.isfinite(total) else total
+
+
 def _distance_line(values):
     n = len(values)
     sites = array('i', [0]) * n
@@ -35,9 +64,12 @@ def _distance_line(values):
     return result
 
 
-def _blocked(request, check):
-    grid, policy = request.captured, request.footprint
+def _blocked(request, radius, check):
+    grid = request.captured
     width, height = grid.query.width, grid.query.height
+    resolution = grid.query.resolution_m
+    if radius >= min(width, height) * resolution:
+        return bytearray([1]) * (width * height)
     distances = array('d', [0]) * (width * height)
     for y in range(height):
         check()
@@ -50,10 +82,8 @@ def _blocked(request, check):
         column = _distance_line(array('d', (distances[y * width + x] for y in range(height))))
         for y, value in enumerate(column):
             distances[y * width + x] = value
-    radius = policy.inflation_m + sum(p.position_error_m for p in grid.transforms)
-    resolution = grid.query.resolution_m
-    # Both cell squares, not only their centers, must clear the circular footprint.
-    threshold = (radius / resolution + math.sqrt(2)) ** 2
+    full_cell_margin = math.sqrt(2)
+    threshold = (radius / resolution + full_cell_margin) ** 2
     blocked = bytearray(width * height)
     for y in range(height):
         check()
@@ -155,6 +185,9 @@ def search(request: SearchRequest, *, now_ns=None, clock=time.monotonic_ns):
     count = width * height
     if count > request.limits.cells:
         return result(Code.FULL, 'cell_limit')
+    transform_error = _transform_error(request.captured)
+    if transform_error is None:
+        return result(Code.NOT_READY, 'transform_uncertainty')
 
     def cell(pose):
         x = math.floor((pose.x_m - grid.x0_m) / grid.resolution_m)
@@ -165,7 +198,7 @@ def search(request: SearchRequest, *, now_ns=None, clock=time.monotonic_ns):
     if start is None or goal is None:
         return result(Code.NOT_READY, 'region_limit')
     try:
-        blocked = _blocked(request, check)
+        blocked = _blocked(request, request.footprint.inflation_m + transform_error, check)
         if blocked[start] or blocked[goal]:
             return result(Code.NOT_READY, 'blocked_endpoint')
         costs = array('d', [math.inf]) * count

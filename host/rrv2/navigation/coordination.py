@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 from rrv2.protocol.types import Code, Error, Identity, Ok, Stamp, finite, identifier, require, uint
+from rrv2.runtime.timing import Timing
 from .planning_values import OriginScope, fixed_bytes
 
 
@@ -63,10 +64,11 @@ class Authorization:
     origin: OriginScope
     generation: int
     id: bytes
+    timing: Timing
 
     def __post_init__(self):
         require(type(self.coordinator) is CoordinatorIdentity and type(self.source) is Identity)
-        require(type(self.origin) is OriginScope)
+        require(type(self.origin) is OriginScope and type(self.timing) is Timing)
         uint(self.generation, 64)
         require(self.generation > 0)
         fixed_bytes(self.id, 16)
@@ -84,19 +86,26 @@ class IntentKey:
 
 @dataclass(frozen=True, slots=True)
 class OccupancyEvidence:
-    """Original STATE provenance and host bounds supplied by the timing owner."""
+    """Original STATE and origin bound to an in-process Timing owner by identity.
+
+    The supplied lower bound must remain conservative under its current anchors.
+    The envelope validity deadline is supplied by the trusted evidence producer.
+    """
     stamp: Stamp
     envelope: Envelope
     stopped: bool
     proven_after_ns: int
     valid_until_ns: int
     proof: bytes
+    origin: OriginScope
+    timing: Timing
 
     def __post_init__(self):
         require(type(self.stamp) is Stamp and type(self.stamp.identity) is Identity)
         require(self.stamp.stream == 'state' and self.stamp.acquired_us is not None)
         require(self.stamp.received_ns is not None and self.stamp.revision is not None)
         require(type(self.envelope) is Envelope and type(self.stopped) is bool)
+        require(type(self.origin) is OriginScope and type(self.timing) is Timing)
         uint(self.proven_after_ns, 64)
         uint(self.valid_until_ns, 64)
         require(self.proven_after_ns <= self.stamp.received_ns <= self.valid_until_ns)
@@ -242,7 +251,7 @@ class CentralCoordinator:
         self._now = now
         for key, grant in tuple(self._grants.items()):
             robot = self._robots[key.intent.authorization.source.robot_id]
-            if now >= grant.expires_ns or now > robot.evidence.valid_until_ns:
+            if now >= grant.expires_ns or not self._valid_evidence(robot.evidence, robot.authorization, now):
                 del self._grants[key]
                 row = self._requests[key.intent]
                 row.decision = Decision(key.intent, 'held',
@@ -250,11 +259,23 @@ class CentralCoordinator:
         return None
 
     def _valid_evidence(self, evidence, authorization, now):
-        return (type(evidence) is OccupancyEvidence and evidence.stamp.identity == authorization.source
+        if not (type(evidence) is OccupancyEvidence and evidence.stamp.identity == authorization.source
+            and evidence.origin == authorization.origin and evidence.timing is authorization.timing
             and evidence.stamp.revision == authorization.origin.revision
             and evidence.stamp.native_epoch == authorization.origin.native_reset_epoch
             and evidence.envelope.space == self.space
-            and evidence.stamp.received_ns <= now <= evidence.valid_until_ns)
+            and evidence.stamp.received_ns <= now <= evidence.valid_until_ns):
+            return False
+        timing = authorization.timing
+        if (timing.source.identity != authorization.source
+                or bytes.fromhex(timing.source.runtime) != authorization.origin.runtime_instance
+                or timing.source.generation != authorization.origin.connection_generation
+                or timing.revision != authorization.origin.revision
+                or timing.epoch != authorization.origin.native_reset_epoch):
+            return False
+        interval = timing.interval(evidence.stamp.acquired_us, now,
+            uncertainty_us=evidence.stamp.uncertainty_us or 0, receipt_ns=evidence.stamp.received_ns)
+        return type(interval) is Ok and evidence.proven_after_ns <= interval.value[0]
 
     def _current(self, authorization):
         if type(authorization) is not Authorization or authorization.coordinator != self.identity:

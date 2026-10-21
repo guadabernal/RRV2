@@ -9,6 +9,7 @@ from rrv2.storage.codec import decode, encode
 MAX_CELLS = 65536
 MAX_BYTES = 1024 * 1024
 MAX_NODES = 16384
+MAX_REPLY_BYTES = 65536
 
 
 def fixed_bytes(value, size):
@@ -35,7 +36,11 @@ class OriginScope:
 
 @dataclass(frozen=True, slots=True)
 class TransformProof:
-    """Structural proof supplied by the map owner, never inferred from authority text."""
+    """Source-to-target rigid pose with target-frame translation and yaw error bounds.
+
+    Translation error bounds the pose origin; yaw error rotates about that origin.
+    Errors may be correlated. Captured cells use the nominal transform chain.
+    """
     source: str
     target: str
     generation: int
@@ -73,6 +78,11 @@ class MapIdentity:
 
 @dataclass(frozen=True, slots=True)
 class CapturedMap:
+    """One nominal query with a single transform chain ending in its frame, or none.
+
+    Search refuses disconnected, branching or cyclic proof sets. The map owner
+    binds every full nominal cell to this chain, including its evidence and bounds.
+    """
     identity: MapIdentity
     query: Query
     cells: bytes
@@ -226,7 +236,8 @@ class SearchResult:
         fixed_bytes(self.request_digest, 32)
         require(self.code is None or type(self.code) is Code)
         require(self.reason in ('route', 'no_path', 'blocked_endpoint', 'region_limit',
-            'cell_limit', 'search_limit', 'path_limit', 'stale_query', 'cancelled', 'worker_failed'))
+            'cell_limit', 'search_limit', 'path_limit', 'stale_query', 'cancelled', 'worker_failed',
+            'transform_uncertainty'))
         uint(self.expanded, 32)
         require(self.expanded <= MAX_CELLS)
         require((self.code is None) == (self.proposal is not None))
@@ -238,11 +249,11 @@ class SearchResult:
     def encode(self):
         row = asdict(self)
         row['code'] = None if self.code is None else self.code.value
-        return encode(row, 65536, MAX_NODES)
+        return encode(row, MAX_REPLY_BYTES, MAX_NODES)
 
     @classmethod
     def read(cls, raw):
-        row = decode(raw, 65536, MAX_NODES)
+        row = decode(raw, MAX_REPLY_BYTES, MAX_NODES)
         proposal = row['proposal']
         if proposal is not None:
             proposal = RouteProposal(**{**proposal, 'map': MapIdentity(**proposal['map']),
