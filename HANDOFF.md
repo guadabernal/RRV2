@@ -4,6 +4,18 @@ The delivered software reaches standalone teleop. See [STATUS.md](STATUS.md) for
 capabilities and unresolved limits, and [architecture](docs/architecture.md) for code locations.
 No physical robot was operated during this host publication increment.
 
+## ACK completion and fair delivery, 2026-10-21
+
+Authority requires timely admitted ACK or HEALTH evidence and successful provider
+settlement. Drive success also requires a current unexpired grant at return.
+Logical timeout preserves captured writes and the first coalesced STOP deadline.
+Optional consumers share one bounded cooperative runner with charged active items.
+Current-root Authority, transport, API, protocol, native navigation and legacy ACK
+checks passed 620 tests in finite batches with settled children and frozen inputs.
+Native Authority setup first exposed a test-harness include-order ambiguity; a
+separate fixture correction passed both SDK and non-SDK cases. Independent review,
+final display composition and physical qualification remain pending.
+
 ## Offline storage correction, 2026-10-20
 
 Capture interchange version 2 preserves source-scoped delivery aggregates and

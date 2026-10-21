@@ -91,6 +91,14 @@ own acquisition demand. Cleanup from an old control generation cannot target a
 replacement with repeated wire identity. Delayed operations settle before the
 client slot is released; disconnect does not cancel an assigned robot write.
 
+Authority uses the original 350 ms operation deadline for ACK admission and
+successful provider settlement. An available original receipt must fall between
+command assignment and Authority admission. Missing receipts remain absent.
+Timely recorded completion survives a delayed caller, subject to current ownership
+and grant expiry. HEALTH grants and stopped proof stay provisional until send
+success. Coalesced STOP callers share the first deadline. A queued safety STOP
+may still send after timeout without restoring success, proof or a grant.
+
 `demand(robot_id, ttl_ms=1000)` creates/renews that client's viewer acquisition
 lease. `ttl_ms=0` releases it. Bounds are1–5000 ms; this is separate from motion.
 Closing or releasing motion cannot turn off another viewer/mapping/recording
@@ -283,6 +291,12 @@ source fencing and bounds.
   client futures and stops heartbeat. It does not cancel assigned robot writes.
   Native leases still bound motion. All state is event-loop owned; no synchronous
   CPU/disk isolation or physical timing certification is claimed.
+
+The transport rotates optional consumer contexts through one cooperative runner.
+It executes one synchronous delivery callback between yields. Per-context FIFO,
+LATEST replacement position, loss reporting and active byte charges remain owned
+by each mailbox. Retiring one context does not cancel another context's delivery.
+A callback's own synchronous work remains non-preemptible.
 
 Wire API v1 is a four-byte big-endian byte length followed by finite UTF-8 JSON.
 Authenticate first with `{id:0, op:'auth', args:{credential:...}}`; subsequent

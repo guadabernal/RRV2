@@ -215,7 +215,7 @@ def decode_event(frame, identity, received_ns=None, *, lifecycle=False):
     if frame.kind == 4:
         require(len(raw) == 5)
         seq, status = legacy.ACK_DATA.unpack(raw); require(status <= 4)
-        return CommandResult(RequestMeta(identity, seq), status)
+        return CommandResult(RequestMeta(identity, seq), status, received_ns)
     if frame.kind == 12:
         return decode_request(frame, identity, lambda _: True)
     if frame.kind in (2, 3, 7):

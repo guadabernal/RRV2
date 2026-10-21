@@ -89,8 +89,10 @@ class WireReservation:
 @dataclass(frozen=True, slots=True)
 class CommandResult:
     meta: RequestMeta; result: int
+    received_ns: int | None = None
     def __post_init__(self):
         require(type(self.meta) is RequestMeta); uint(self.result, 8)
+        if self.received_ns is not None: uint(self.received_ns, 64)
 
 
 @dataclass(frozen=True, slots=True)

@@ -442,14 +442,13 @@ class DeliverySchedule:
         handle = self.Handle(callback, args)
         self.pending.append(handle)
         return handle
-    async def flush(self, consumer=None):
-        while True:
-            selected = next((h for h in self.pending if consumer is None or h.args[0][-1] == consumer), None)
-            if selected is None: break
-            self.pending.remove(selected)
+    async def flush(self):
+        while self.pending:
+            selected = self.pending.pop(0)
             if not selected.cancelled:
                 selected.callback(*selected.args)
-                for _ in range(8): await asyncio.sleep(0)
+                task = selected.callback.__self__._task
+                if task is not None: await asyncio.shield(task)
 
 
 def pause_consumers(server, **kwargs):
@@ -572,9 +571,8 @@ def test_runtime_subscriber_queues_coalesce_per_consumer_and_cancel_without_cros
             assert snap.dropped==4 and snap.oldest_age_ns>=1_000_000
             assert 4*2048<snap.retained_bytes<4*(2048+1024)
             assert not one and not two
-            await schedule.flush(2)
-            assert [e.data['acquisition_id'] for e in two]==[2,3] and not one
             cancel();await schedule.flush()
+            assert [e.data['acquisition_id'] for e in two]==[2,3] and not one
             assert not one and server.transport.consumers.snapshot(s).contexts==0
             assert server.transport.consumers.snapshot(s).failed==2
             # Continuous subscription churn leaves no retained empty contexts.
@@ -695,7 +693,7 @@ def test_retirement_releases_queued_guards_with_charge_and_pins_active(tmp_path,
             if not active:
                 handle=schedule.pending.pop();handle.callback(*handle.args)
                 # The task exists, but its initial suspension precedes receive.
-                assert context.task is not None and queues.snapshot(s).active==0
+                assert queues._task is not None and queues.snapshot(s).active==0
                 queues.retire(s)
                 assert not context.callbacks and queues.snapshot(s).retained_bytes==0
                 await queues.quiesce(s)
@@ -717,7 +715,7 @@ def test_retirement_releases_queued_guards_with_charge_and_pins_active(tmp_path,
                 server._publish_optional(s,'tof',{'i':2},received_ns=time.monotonic_ns())
                 server._publish_optional(s,'tof',{'i':3},received_ns=time.monotonic_ns())
                 context=next(c for k,c in queues._contexts.items() if k[-1]==2)
-                await schedule.flush(2)
+                await schedule.flush()
                 assert len(seen)==1 and queues.snapshot(s).contexts==0
                 cancel()
         finally:await finish(server,peer)

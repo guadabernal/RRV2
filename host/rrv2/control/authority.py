@@ -23,20 +23,41 @@ class _Peer:
     grant: Grant | None = None
     mode: str = 'idle'
     expires: int = 0
-    pending: object = None
-    sequence: int | None = None
-    assigned_ns: int = 0
-    operation: str = ''
-    owner: int = 0
-    lease: int = 0
+    active: _Operation | None = None
+    stopping: _Operation | None = None
+    stop_assigned_ns: int = 0
     event_id: int = 0
     last_epoch: int = 0
     barrier: ResetBarrier | None = None
     stop_us: int | None = None
-    inflight: object = None
-    inflight_operation: str = ""
-    stopping: object = None
-    stopping_proof: bool = False
+
+
+@dataclass(slots=True)
+class _Operation:
+    peer: _Peer
+    kind: str
+    deadline_ns: int
+    loop_deadline: float
+    ready: asyncio.Future
+    cleaned: asyncio.Future
+    owner: int = 0
+    lease: int = 0
+    sequence: int | None = None
+    assigned_ns: int = 0
+    received_ns: int | None = None
+    admitted_ns: int | None = None
+    evidence: Ok | Error | None = None
+    grant: Grant | None = None
+    expires: int = 0
+    event_id: int = 0
+    stop_us: int | None = None
+    sent: Ok | Error | None = None
+    settled_ns: int | None = None
+    terminal: Ok | Error | None = None
+    revoked: bool = False
+    send: asyncio.Task | None = None
+    task: asyncio.Task | None = None
+    waiter_done: bool = False
 
 class Authority:
     def __init__(self, *, now_ns=time.monotonic_ns):
@@ -68,13 +89,19 @@ class Authority:
         peer = self._peers.get(identity.robot_id)
         if not peer or peer.identity != identity or not self._current(peer): return None
         if peer.grant and self._now() >= peer.expires:
-            self._invalidate(peer)
+            self._clear(peer)
         return peer
 
-    def _invalidate(self, peer):
+    def _clear(self, peer):
         peer.grant = None; peer.mode = 'idle'; peer.expires = 0
         peer.barrier = None; peer.stop_us = None
-        if peer.pending and not peer.pending.done(): peer.pending.set_result(Error(Code.STALE))
+
+    def _invalidate(self, peer):
+        self._clear(peer)
+        for operation in (peer.active, peer.stopping):
+            if operation is not None and not isinstance(operation.terminal, Error):
+                operation.revoked = True
+                if not operation.ready.done(): operation.ready.set_result(None)
 
     def retire(self, identity):
         peer = self._peers.get(identity.robot_id)
@@ -90,56 +117,126 @@ class Authority:
         peer = self._peer(identity)
         return Error(Code.STALE) if not peer else Ok((peer.mode,peer.grant))
 
-    async def _exchange(self, peer, request, operation, owner=0, lease=0):
-        if peer.pending is not None or peer.inflight is not None or (peer.stopping is not None and operation not in ("stop", "stop_proof")): return Error(Code.BUSY)
+    def _operation(self, peer, kind, owner=0, lease=0):
+        loop = asyncio.get_running_loop()
+        return _Operation(peer, kind, self._now()+FRESH_NS, loop.time()+.35,
+                          loop.create_future(), loop.create_future(), owner, lease,
+                          grant=peer.grant if kind == 'drive' else None,
+                          expires=peer.expires if kind == 'drive' else 0)
+
+    def _result(self, operation, *, timeout=False):
+        peer = operation.peer
+        if operation.revoked or not self._current(peer):
+            return Error(Code.STALE)
+        if operation.terminal is None:
+            if isinstance(operation.sent, Error):
+                operation.terminal = operation.sent
+            elif operation.sent is not None and operation.evidence is not None:
+                if operation.settled_ns < operation.deadline_ns:
+                    operation.terminal = operation.evidence
+                else:
+                    operation.terminal = Error(Code.TIMEOUT)
+            elif timeout or self._now() >= operation.deadline_ns:
+                operation.terminal = Error(Code.TIMEOUT)
+            if isinstance(operation.terminal, Ok):
+                if operation.kind in ('acquire', 'renew'):
+                    peer.grant = operation.terminal.value
+                    peer.expires = operation.expires
+                    peer.last_epoch = peer.grant.epoch
+                if operation.stop_us is not None:
+                    peer.stop_us = operation.stop_us
+                    peer.stop_assigned_ns = operation.assigned_ns
+                peer.event_id = max(peer.event_id, operation.event_id)
+            if isinstance(operation.terminal, Error):
+                self._clear(peer)
+            if operation.terminal is not None and not operation.ready.done():
+                operation.ready.set_result(None)
+        result = operation.terminal
+        if isinstance(result, Ok) and operation.kind in ('acquire', 'renew'):
+            if peer.grant is not result.value or self._now() >= peer.expires:
+                self._clear(peer)
+                return Error(Code.TIMEOUT)
+        if isinstance(result, Ok) and operation.kind == 'drive':
+            expired = self._now() >= operation.expires
+            if peer.grant is not operation.grant and (peer.grant is not None or not expired):
+                return Error(Code.STALE)
+            if expired:
+                if peer.grant is operation.grant: self._clear(peer)
+                return Error(Code.TIMEOUT)
+        return result
+
+    async def _await_result(self, operation):
+        result = self._result(operation)
+        if result is not None: return result
+        remaining = operation.loop_deadline-asyncio.get_running_loop().time()
+        if remaining > 0:
+            try:
+                await asyncio.wait_for(asyncio.shield(operation.ready), remaining)
+            except asyncio.TimeoutError:
+                pass
+        return self._result(operation, timeout=True)
+
+    def _cleanup(self, operation):
+        if not operation.waiter_done or operation.send is not None and not operation.send.done():
+            return
+        peer = operation.peer
+        if peer.active is operation: peer.active = None
+        if not operation.cleaned.done(): operation.cleaned.set_result(None)
+
+    def _start_send(self, operation, request):
+        peer = operation.peer
+        peer.active = operation
+        def assigned(meta):
+            safety = operation.kind in ('stop', 'stop_proof')
+            if (not self._current(peer) or operation.revoked or meta.identity != peer.identity
+                    or operation.sequence is not None
+                    or not safety and self._now() >= operation.deadline_ns):
+                return Error(Code.STALE)
+            operation.sequence = meta.command_seq
+            operation.assigned_ns = self._now()
+            return Ok(None)
+        async def send():
+            try:
+                result = await peer.send(request, assigned=assigned)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                result = Error(Code.FAILED)
+            operation.sent = result
+            operation.settled_ns = self._now()
+            self._result(operation)
+            return result
+        task = asyncio.create_task(send())
+        operation.send = task
+        self._sends.add(task)
+        def completed(done):
+            self._sends.discard(done)
+            if not done.cancelled(): done.exception()
+            self._cleanup(operation)
+        task.add_done_callback(completed)
+
+    async def _cancel(self, operation):
+        operation.revoked = True
+        self._clear(operation.peer)
+        if not operation.ready.done(): operation.ready.set_result(None)
+        if operation.send is not None:
+            operation.send.cancel()
+            await asyncio.gather(operation.send, return_exceptions=True)
+
+    async def _exchange(self, peer, request, kind, owner=0, lease=0):
+        if peer.active is not None or peer.stopping is not None: return Error(Code.BUSY)
         if not self._current(peer): return Error(Code.STALE)
         if len(self._sends) >= MAX_PEERS: return Error(Code.FULL)
-        future = asyncio.get_running_loop().create_future()
-        peer.pending=future;peer.sequence=None;peer.operation=operation;peer.owner=owner;peer.lease=lease
-        def assigned(meta):
-            if not self._current(peer) or peer.pending is not future or future.done() or meta.identity != peer.identity:
-                return Error(Code.STALE)
-            peer.sequence=meta.command_seq;peer.assigned_ns=self._now()
-            return Ok(None)
-        send=asyncio.create_task(peer.send(request,assigned=assigned))
-        peer.inflight=send;peer.inflight_operation=operation;self._sends.add(send)
-        def completed(task):
-            self._sends.discard(task)
-            if peer.inflight is task:peer.inflight=None;peer.inflight_operation=""
-            # A locally retired write still belongs to transport. Consume its
-            # outcome without touching a replacement or restoring authority.
-            if not task.cancelled():task.exception()
-        send.add_done_callback(completed)
-        deadline=asyncio.get_running_loop().time()+.35
+        operation = self._operation(peer, kind, owner, lease)
+        self._start_send(operation, request)
         try:
-            result=await asyncio.wait_for(asyncio.shield(send),.35)
-            if not self._current(peer) or peer.pending is not future: return Error(Code.STALE)
-            if isinstance(result,Error):
-                self._invalidate(peer);return result
-            remaining=deadline-asyncio.get_running_loop().time()
-            if remaining<=0:raise asyncio.TimeoutError
-            result=await asyncio.wait_for(asyncio.shield(future),remaining)
-            if not self._current(peer):return Error(Code.STALE)
-            if isinstance(result,Error):self._invalidate(peer)
-            if isinstance(result,Ok) and operation in ('acquire','renew') and (self._now()>=peer.expires or peer.grant is None):
-                self._invalidate(peer);return Error(Code.TIMEOUT)
-            return result
+            return await self._await_result(operation)
         except asyncio.CancelledError:
-            # Explicit caller cancellation retains the provider's captured-send
-            # fail-close rule. A local motion deadline never cancels this send.
-            send.cancel()
-            await asyncio.gather(send,return_exceptions=True)
-            if peer.pending is future:self._invalidate(peer)
+            await self._cancel(operation)
             raise
-        except asyncio.TimeoutError:
-            if peer.pending is future:self._invalidate(peer)
-            return Error(Code.TIMEOUT)
-        except Exception:
-            if peer.pending is future:self._invalidate(peer)
-            return Error(Code.FAILED)
         finally:
-            if peer.pending is future: peer.pending=None;peer.sequence=None;peer.operation=''
-            if not future.done(): future.cancel()
+            operation.waiter_done = True
+            self._cleanup(operation)
 
     async def acquire(self, identity, owner, mode='manual', lease_ms=300, *, takeover=False, suspend=None):
         try: uint(owner,64);uint(lease_ms,16)
@@ -148,7 +245,7 @@ class Authority:
         peer=self._peer(identity)
         if not peer:return Error(Code.STALE)
         if lease_ms>peer.lease_ms:return Error(Code.INVALID)
-        if peer.pending or peer.inflight or peer.stopping:return Error(Code.BUSY)
+        if peer.active or peer.stopping:return Error(Code.BUSY)
         if peer.grant and not takeover:return Error(Code.BUSY)
         if suspend is not None:suspend()
         if peer.grant:
@@ -181,35 +278,55 @@ class Authority:
         """
         peer=self._peer(identity)
         if not peer:return Error(Code.STALE)
-        if peer.stopping is not None and proof and not peer.stopping_proof:
-            return Error(Code.BUSY)  # an ordinary ACK cannot satisfy stopped proof
+        if peer.stopping is not None and proof and peer.stopping.kind != 'stop_proof':
+            return Error(Code.BUSY)
         if peer.stopping is None:
+            previous = peer.active
             self._invalidate(peer)
-            if peer.inflight is not None and peer.inflight_operation in ("stop", "stop_proof"):return Error(Code.TIMEOUT)
-            if len(self._stops)>=MAX_PEERS:return Error(Code.FULL)
+            if len(self._stops) >= MAX_PEERS: return Error(Code.FULL)
+            operation = self._operation(peer, 'stop_proof' if proof else 'stop')
+            peer.stopping = operation
             async def stopped():
-                # One priority STOP can wait behind the captured transport
-                # operation. Repeated calls share it; never cancel that write
-                # merely because the authority deadline has elapsed.
-                inflight=peer.inflight
-                if inflight is not None:
-                    try:await asyncio.shield(inflight)
-                    except Exception:pass
-                while peer.pending is not None and self._current(peer):await asyncio.sleep(0)
-                if not self._current(peer):return Error(Code.STALE)
-                request=MotionRequest(RequestMeta(identity,0),'stop',0,0,0,0,bytes(32))
-                return await self._exchange(peer,request,'stop_proof' if proof else 'stop')
-            task=asyncio.create_task(stopped());peer.stopping=task;peer.stopping_proof=proof;self._stops.add(task)
+                try:
+                    if previous is not None:
+                        await asyncio.shield(previous.cleaned)
+                    if not self._current(peer) or operation.revoked: return
+                    if len(self._sends) >= MAX_PEERS:
+                        operation.sent = Error(Code.FULL)
+                        self._result(operation)
+                        return
+                    request = MotionRequest(RequestMeta(identity,0),'stop',0,0,0,0,bytes(32))
+                    self._start_send(operation, request)
+                    await self._await_result(operation)
+                    await asyncio.shield(operation.send)
+                except asyncio.CancelledError:
+                    await self._cancel(operation)
+                    raise
+                finally:
+                    operation.waiter_done = True
+                    self._cleanup(operation)
+            task = asyncio.create_task(stopped())
+            operation.task = task
+            self._stops.add(task)
             def completed(done):
                 self._stops.discard(done)
-                if peer.stopping is done:peer.stopping=None
-                if not done.cancelled():done.exception()
+                if peer.stopping is operation: peer.stopping = None
+                if not done.cancelled(): done.exception()
             task.add_done_callback(completed)
-        task=peer.stopping
-        try:return await asyncio.wait_for(asyncio.shield(task),.35)
-        except asyncio.TimeoutError:return Error(Code.TIMEOUT)
+        operation = peer.stopping
+        try:
+            result = await self._await_result(operation)
+            if operation.sent is not None:
+                await asyncio.shield(operation.task)
+                result = self._result(operation, timeout=True)
+            return result
         except asyncio.CancelledError:
-            task.cancel();await asyncio.gather(task,return_exceptions=True);raise
+            operation.task.cancel()
+            await asyncio.gather(operation.task, return_exceptions=True)
+            await self._cancel(operation)
+            operation.waiter_done = True
+            self._cleanup(operation)
+            raise
 
     async def release(self, identity, owner, epoch):
         try: uint(owner,64);uint(epoch,64)
@@ -237,30 +354,42 @@ class Authority:
         if type(identity) is not Identity:return Error(Code.UNSUPPORTED)
         peer=self._peer(identity)
         if not peer:return Ok(None)  # no pending owner consumes unsolicited control evidence
-        future=peer.pending
-        if future is None or future.done() or peer.sequence is None:return Ok(None)
+        operation = peer.active
+        if (operation is None or operation.revoked or operation.terminal is not None
+                or operation.evidence is not None or operation.sequence is None): return Ok(None)
+        admitted = self._now()
+        receipt = event.received_ns
+        if not operation.assigned_ns <= admitted < operation.deadline_ns: return Ok(None)
+        if receipt is not None and not operation.assigned_ns <= receipt <= admitted: return Ok(None)
+        result = None
         if type(event) is CommandResult:
-            if event.meta.command_seq!=peer.sequence:return Ok(None)
+            if event.meta.command_seq != operation.sequence: return Ok(None)
             if event.result:
-                future.set_result(Error(Code.FAILED))
-                self._invalidate(peer)
-            elif peer.operation in ('drive','stop'):future.set_result(Ok(None))
-            return Ok(None)  # ordinary ACK never grants authority or proves stopped
-        if event.category!=5 or event.source!=0 or event.event_id<=peer.event_id:return Ok(None)
-        metrics={m.id:m.value for m in event.metrics}
-        if metrics.get(14)!=peer.sequence or metrics.get(15)!=peer.revision.config_epoch:return Ok(None)
-        if peer.operation in ('acquire','renew') and event.reason==9:
-            if metrics.get(11)!=peer.owner or not metrics.get(12) or metrics.get(13,0)<=event.occurred_us:return Error(Code.INVALID)
-            if metrics[13]-event.occurred_us>peer.lease*1000:return Error(Code.INVALID)
-            if peer.operation=='acquire' and metrics[12]<=peer.last_epoch:return Error(Code.STALE)
-            if peer.operation=='renew' and (not peer.grant or metrics[12]!=peer.grant.epoch):return Error(Code.STALE)
-            expiry=peer.assigned_ns+(metrics[13]-event.occurred_us)*1000
-            if self._now()>=expiry:future.set_result(Error(Code.TIMEOUT));return Ok(None)
-            grant=Grant(identity,peer.owner,metrics[12],metrics[13],peer.revision)
-            peer.grant=grant;peer.expires=expiry;peer.event_id=event.event_id;peer.last_epoch=grant.epoch
-            future.set_result(Ok(grant))
-        elif peer.operation in ('stop','stop_proof') and event.reason==2:
-            peer.stop_us=event.occurred_us;peer.event_id=event.event_id;future.set_result(Ok(None))
+                result = Error(Code.FAILED)
+                self._clear(peer)
+            elif operation.kind in ('drive', 'stop'): result = Ok(None)
+        else:
+            if event.category != 5 or event.source != 0 or event.event_id <= peer.event_id: return Ok(None)
+            metrics = {m.id:m.value for m in event.metrics}
+            if metrics.get(14) != operation.sequence or metrics.get(15) != peer.revision.config_epoch: return Ok(None)
+            if operation.kind in ('acquire', 'renew') and event.reason == 9:
+                if metrics.get(11) != operation.owner or not metrics.get(12) or metrics.get(13,0) <= event.occurred_us: return Error(Code.INVALID)
+                if metrics[13]-event.occurred_us > operation.lease*1000: return Error(Code.INVALID)
+                if operation.kind == 'acquire' and metrics[12] <= peer.last_epoch: return Error(Code.STALE)
+                if operation.kind == 'renew' and (not peer.grant or metrics[12] != peer.grant.epoch): return Error(Code.STALE)
+                operation.expires = operation.assigned_ns+(metrics[13]-event.occurred_us)*1000
+                result = (Error(Code.TIMEOUT) if admitted >= operation.expires else
+                          Ok(Grant(identity,operation.owner,metrics[12],metrics[13],peer.revision)))
+                operation.event_id = event.event_id
+            elif operation.kind in ('stop', 'stop_proof') and event.reason == 2:
+                operation.stop_us = event.occurred_us
+                operation.event_id = event.event_id
+                result = Ok(None)
+        if result is not None:
+            operation.received_ns = receipt
+            operation.admitted_ns = admitted
+            operation.evidence = result
+            self._result(operation)
         return Ok(None)
 
     async def begin_reset(self, identity):
@@ -274,7 +403,7 @@ class Authority:
         while self._current(peer) and peer.stop_us==stop_us and not peer.grant and asyncio.get_running_loop().time()<deadline:
             raw=peer.state()
             if (raw and raw.revision==peer.revision and raw.acquired_us>=stop_us
-                    and raw.received_ns>=peer.assigned_ns and 0<=self._now()-raw.received_ns<=peer.freshness_ms*1_000_000
+                    and raw.received_ns>=peer.stop_assigned_ns and 0<=self._now()-raw.received_ns<=peer.freshness_ms*1_000_000
                     and raw.pwm_left==raw.pwm_right==0):
                 if self._barrier_id==2**64-1:return Error(Code.FULL)
                 self._barrier_id+=1;peer.barrier=ResetBarrier(self._barrier_id,peer.revision)
@@ -284,7 +413,7 @@ class Authority:
 
     def validate_reset(self, identity, barrier):
         peer=self._peer(identity)
-        if not peer or type(barrier) is not ResetBarrier or peer.barrier!=barrier or peer.grant or peer.pending:
+        if not peer or type(barrier) is not ResetBarrier or peer.barrier!=barrier or peer.grant or peer.active:
             return Error(Code.STALE)
         raw=peer.state()
         if (raw is None or raw.revision!=barrier.old_revision or raw.pwm_left or raw.pwm_right

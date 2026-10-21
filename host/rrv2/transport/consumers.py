@@ -4,6 +4,7 @@ This schedules synchronous bounded callbacks cooperatively, not on threads. It
 cannot isolate arbitrary blocking callback CPU or disk work. No domain imports.
 """
 import asyncio
+from collections import OrderedDict
 from dataclasses import dataclass, field
 import inspect
 import json
@@ -35,8 +36,6 @@ class _Context:
     generation: int
     mailbox: Mailbox
     callbacks: dict = field(default_factory=dict)
-    handle: object = None
-    task: object = None
     retired: bool = False
 
 
@@ -58,7 +57,11 @@ class ConsumerQueues:
         self.max_connections, self.max_contexts = max_connections, max_contexts
         self.max_items, self.max_bytes = max_items, max_bytes
         self._schedule = schedule
-        self._contexts = {}
+        self._contexts = OrderedDict()
+        self._handle = None
+        self._task = None
+        self._active = None
+        self._active_settled = None
         self._totals = {}
         self._closed = False
 
@@ -134,30 +137,48 @@ class ConsumerQueues:
                                          previous_streams[message_id] == stream else 'overflow')
             context.callbacks = {k: v for k, v in context.callbacks.items() if k in retained}
             context.callbacks[id(message)] = (value[0], deliver)
-            self._arm(key, context)
-        elif not context.mailbox.snapshot().queued and context.task is None:
+            self._arm()
+        elif not context.mailbox.snapshot().queued and self._active is not context:
             self._contexts.pop(key, None)
         if not result.accepted and callable(getattr(deliver, 'discard', None)):
             deliver.discard('rejected')
         return result
 
-    def _arm(self, key, context):
-        if context.handle is None and context.task is None and not context.retired:
+    def _arm(self):
+        if self._handle is None and self._task is None and not self._closed:
             schedule = self._schedule or asyncio.get_running_loop().call_soon
-            context.handle = schedule(self._start, key, context)
+            self._handle = schedule(self._start)
 
-    def _start(self, key, context):
-        context.handle = None
-        if context.retired:
-            self._discard(key, context)
+    def _start(self):
+        self._handle = None
+        if self._closed:
             return
-        # call_soon admission boundary above also holds with eager task factories.
-        task = asyncio.create_task(self._one(key, context))
-        context.task = task
-        task.add_done_callback(lambda done: self._settled(key, context, done))
+        self._task = asyncio.create_task(self._run())
+        self._task.add_done_callback(self._settled)
+
+    async def _run(self):
+        # Publish runner ownership and arm delivery guards before eager execution.
+        await asyncio.sleep(0)
+        while self._contexts and not self._closed:
+            key, context = next(iter(self._contexts.items()))
+            if context.retired or not context.mailbox.snapshot().queued:
+                self._discard(key, context)
+                continue
+            self._active = context
+            self._active_settled = asyncio.get_running_loop().create_future()
+            try:
+                await self._one(key, context)
+            finally:
+                self._active = None
+                self._active_settled.set_result(None)
+                self._active_settled = None
+                if context.retired or not context.mailbox.snapshot().queued:
+                    self._discard(key, context)
+                elif self._contexts.get(key) is context:
+                    self._contexts.move_to_end(key)
+            await asyncio.sleep(0)
 
     async def _one(self, key, context):
-        await asyncio.sleep(0)  # publish task ownership before eager execution
         result = await context.mailbox.receive(time.monotonic_ns()+1_000_000_000)
         if type(result) is not Ok:
             return
@@ -192,13 +213,11 @@ class ConsumerQueues:
         if totals is not None:
             totals[2] += 1; totals[4] += 1
 
-    def _settled(self, key, context, task):
+    def _settled(self, task):
         if not task.cancelled(): task.exception()
-        context.task = None
-        if context.retired or not context.mailbox.snapshot().queued:
-            self._discard(key, context)
-        else:
-            self._arm(key, context)
+        self._task = None
+        if self._contexts and not self._closed:
+            self._arm()
 
     def _discard(self, key, context):
         for _, delivery in context.callbacks.values():
@@ -218,42 +237,42 @@ class ConsumerQueues:
             sum(c.retained_bytes for c in contexts), max((c.oldest_age_ns for c in contexts), default=0),
             *(sum(t[i] for t in totals) for i in range(5)))
 
-    def retire(self, session):
-        for key, context in list(self._contexts.items()):
-            if key[0] != id(session): continue
-            context.retired = True
-            context.mailbox.close()
-            # Release dropped guards with their queue charges. A running
-            # callback remains charged/retained until its exact completion.
-            retained = {id(m) for m in context.mailbox.retained_messages()}
-            for _, delivery in context.callbacks.values():
+    def _retire(self, key, context):
+        context.retired = True
+        context.mailbox.close()
+        retained = {id(m) for m in context.mailbox.retained_messages()}
+        for message_id, (_, delivery) in list(context.callbacks.items()):
+            if message_id not in retained:
+                context.callbacks.pop(message_id, None)
                 if callable(getattr(delivery, 'discard', None)):
                     delivery.discard('retired')
-            context.callbacks = {k: v for k, v in context.callbacks.items() if k in retained}
-            if context.handle is not None:
-                context.handle.cancel(); context.handle = None
-            if context.task is not None:
-                context.task.cancel()
-            else:
-                self._discard(key, context)
+        if self._active is not context:
+            self._discard(key, context)
+
+    def retire(self, session):
+        for key, context in list(self._contexts.items()):
+            if key[0] == id(session):
+                self._retire(key, context)
         for key in list(self._totals):
             if key[0] == id(session) and not any(k[:2] == key for k in self._contexts):
                 self._totals.pop(key)
 
     async def quiesce(self, session):
         self.retire(session)
-        tasks = [c.task for k,c in self._contexts.items() if k[0] == id(session) and c.task is not None]
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+        if self._active is not None and self._active.session() is session:
+            await asyncio.shield(self._active_settled)
 
     async def aclose(self):
         self.close()
-        tasks = [c.task for c in self._contexts.values() if c.task is not None]
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+        if self._task is not None:
+            await asyncio.gather(self._task, return_exceptions=True)
 
     def close(self):
         self._closed = True
-        for context in list(self._contexts.values()):
-            session = context.session()
-            if session is not None: self.retire(session)
+        if self._handle is not None:
+            self._handle.cancel()
+            self._handle = None
+        for key, context in list(self._contexts.items()):
+            self._retire(key, context)
+        self._totals = {key: value for key, value in self._totals.items()
+                        if any(k[:2] == key for k in self._contexts)}
