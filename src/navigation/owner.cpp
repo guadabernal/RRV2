@@ -72,8 +72,25 @@ bool Owner::scoped(const wire::Header &h,const wire::Scope &s)const{
     protocol::equal(s.coordinator,bind_.coordinator)&&s.coordinator_epoch==bind_.coordinator_epoch;
 }
 
+Reason Owner::observationFailure(const Observation &o)const{
+  if(o.now_us<observed_.now_us)return Reason::clock;
+  if(observed_.boot.robot_id&&(o.identity.robot_id!=observed_.boot.robot_id||o.identity.boot_id!=observed_.boot.boot_id))return Reason::stale_scope;
+  if(o.state_id<observed_.state_id||o.acquired_us<observed_.acquired_us||
+    (o.state_id==observed_.state_id&&o.acquired_us!=observed_.acquired_us))return Reason::stale_scope;
+  return Reason::none;
+}
+Reason Owner::observe(const Observation &o){
+  const auto reason=observationFailure(o);
+  observed_.now_us=std::max(observed_.now_us,o.now_us);
+  if(reason==Reason::none){
+    observed_.boot={o.identity.robot_id,o.identity.boot_id};observed_.state_id=o.state_id;observed_.acquired_us=o.acquired_us;
+  }else if(state_!=State::empty&&state_!=State::held&&state_!=State::cancelled&&state_!=State::complete)hold(reason);
+  return reason;
+}
+
 Code Owner::admitBinding(const wire::Request &r,const Observation &o,const Policy &p)const{
   if(r.kind!=15||r.subtype!=0||!wire::valid(r))return Code::invalid;
+  if(observationFailure(o)!=Reason::none)return Code::stale;
   if(state_!=State::empty&&wire::sameSource(header_,r.header)&&protocol::equal(bind_.operation,r.bind.operation)){
     if(state_==State::held||state_==State::cancelled||!current(o))return Code::stale;
     return sameBinding(bind_,r.bind)?Code::ok:Code::conflict;
@@ -91,10 +108,13 @@ Code Owner::admitBinding(const wire::Request &r,const Observation &o,const Polic
 
 Code Owner::recordBinding(const wire::Request &r,const wire::Bound &proof,const Observation &o,const Policy &p){
   auto code=admitBinding(r,o,p);if(code!=Code::ok)return code;
-  if(state_!=State::empty&&wire::sameSource(header_,r.header)&&protocol::equal(bind_.operation,r.bind.operation))return Code::ok;
+  if(state_!=State::empty&&wire::sameSource(header_,r.header)&&protocol::equal(bind_.operation,r.bind.operation)){
+    observe(o);return Code::ok;
+  }
   if(!wire::valid(proof)||proof.key.controller!=controller_+1||!protocol::equal(proof.key.operation,r.bind.operation)||
     proof.reset!=o.reset||proof.odom!=o.odom||proof.sensor!=o.sensor||proof.key.controller!=o.controller||
     proof.key.token!=o.token||proof.authority!=o.authority)return Code::invalid;
+  observe(o);
   if(state_!=State::empty){result_.phase=Phase::held;result_.reason=Reason::replaced;retain();}
   header_=r.header;bind_=r.bind;bound_=proof;controller_=proof.key.controller;
   state_=State::bound;anchored_=granted_=index_exhausted_=retired_=false;
@@ -109,15 +129,19 @@ Code Owner::recordAnchor(const wire::Request &r,const wire::Anchored &a,const Ob
   if(r.kind!=15||r.subtype!=1||!wire::valid(r)||!wire::valid(a))return Code::invalid;
   if(!scoped(r.header,r.anchor.key)||!current(o)||!wire::same(r.anchor.revision,bind_.revision)||
     r.anchor.reset!=bound_.reset||r.anchor.host_origin!=bind_.host_origin||r.anchor.host_odom!=bind_.host_odom)return Code::stale;
-  if(cachedAnchor(r.header))return wire::same(a.key,anchor_.key)&&protocol::equal(a.id,anchor_.id)&&wire::same(a.revision,anchor_.revision)&&
+  if(cachedAnchor(r.header)){
+    if(!(wire::same(a.key,anchor_.key)&&protocol::equal(a.id,anchor_.id)&&wire::same(a.revision,anchor_.revision)&&
     a.reset==anchor_.reset&&a.odom==anchor_.odom&&a.sensor==anchor_.sensor&&a.host_origin==anchor_.host_origin&&a.host_odom==anchor_.host_odom&&
     a.state_id==anchor_.state_id&&a.acquired_us==anchor_.acquired_us&&a.serialized_ms==anchor_.serialized_ms&&
     a.pose.x_m==anchor_.pose.x_m&&a.pose.y_m==anchor_.pose.y_m&&a.pose.yaw_rad==anchor_.pose.yaw_rad&&
-    memcmp(a.state,anchor_.state,20)==0?Code::ok:Code::conflict;
+      memcmp(a.state,anchor_.state,20)==0))return Code::conflict;
+    return observe(o)==Reason::none?Code::ok:Code::stale;
+  }
   if((state_!=State::bound&&state_!=State::complete)||!o.stopped)return Code::busy;
   if(!wire::same(a.key,bound_.key)||!wire::same(a.revision,bind_.revision)||a.reset!=o.reset||a.odom!=o.odom||a.sensor!=o.sensor||
     a.host_origin!=bind_.host_origin||a.host_odom!=bind_.host_odom||a.state_id!=o.state_id||a.acquired_us!=o.acquired_us||
     a.pose.x_m!=o.pose.x_m||a.pose.y_m!=o.pose.y_m||a.pose.yaw_rad!=o.pose.yaw_rad||a.state[8]||a.state[9])return Code::stale;
+  if(observe(o)!=Reason::none)return Code::stale;
   anchor_=a;anchor_request_=r.header.id;anchored_=true;granted_=false;travelled_=0;previous_pose_=o.pose;
   return Code::ok;
 }
@@ -134,9 +158,10 @@ Code Owner::install(const wire::Request &r,const Observation &o){
     if(!wire::same(grant_.scope,r.grant.scope)||grant_.index!=r.grant.index||grant_.expires!=r.grant.expires||
       !protocol::equal(grant_.digest,r.grant.digest)||grant_.count!=r.grant.count)return Code::conflict;
     for(unsigned i=0;i<grant_.count;++i)if(!protocol::equal(grant_.zones[i],r.grant.zones[i]))return Code::conflict;
-    return Code::ok;
+    return observe(o)==Reason::none?Code::ok:Code::stale;
   }
   if((state_!=State::bound&&state_!=State::complete)||!o.stopped)return Code::busy;
+  if(observe(o)!=Reason::none)return Code::stale;
   grant_=r.grant;granted_=true;return Code::ok;
 }
 
@@ -144,8 +169,10 @@ Code Owner::segment(const wire::Request &r,const protocol::Hash &digest,const Ob
   if(r.kind!=15||r.subtype!=2||!wire::valid(r)||protocol::zero(digest))return Code::invalid;
   const auto &s=r.segment;
   if(!current(o)||!scoped(r.header,s.scope)||bind_.mode!=wire::Mode::path)return Code::stale;
-  if(protocol::equal(request_,r.header.id)||(segment_.count&&s.index==segment_.index))
-    return protocol::equal(digest_,digest)?Code::ok:Code::conflict;
+  if(protocol::equal(request_,r.header.id)||(segment_.count&&s.index==segment_.index)){
+    if(!protocol::equal(digest_,digest))return Code::conflict;
+    return observe(o)==Reason::none?Code::ok:Code::stale;
+  }
   if((state_!=State::bound&&state_!=State::complete)||!o.stopped)return Code::busy;
   if(decision_generation_==UINT64_MAX)return Code::full;
   if(!validPathPolicy(p)||!wire::same(p.revision,o.revision)||!protocol::equal(p.digest,bind_.policy))return Code::not_ready;
@@ -163,6 +190,7 @@ Code Owner::segment(const wire::Request &r,const protocol::Hash &digest,const Ob
     if(i)length+=distance(s.vertices[i-1].pose,s.vertices[i].pose);
   }
   if(!std::isfinite(length)||length>p.max_travel_m)return Code::not_ready;
+  if(observe(o)!=Reason::none)return Code::stale;
   segment_=s;digest_=digest;request_=r.header.id;state_=State::segment_ready;vertex_=0;
   result_={};result_.key=bound_.key;result_.original_session=header_.identity.session_id;result_.phase=Phase::bound;
   result_.index=s.index;result_.grant=s.grant;result_.deadline=s.deadline;
@@ -175,7 +203,10 @@ Code Owner::local(const wire::Request &r,const protocol::Hash &digest,const Obse
   if(r.kind!=16||r.subtype!=0||!wire::valid(r)||protocol::zero(digest))return Code::invalid;
   const auto &s=r.local;
   if(!current(o)||!scoped(r.header,s.key)||bind_.mode==wire::Mode::path)return Code::stale;
-  if(protocol::equal(request_,r.header.id)||local_.deadline)return protocol::equal(digest_,digest)?Code::ok:Code::conflict;
+  if(protocol::equal(request_,r.header.id)||local_.deadline){
+    if(!protocol::equal(digest_,digest))return Code::conflict;
+    return observe(o)==Reason::none?Code::ok:Code::stale;
+  }
   if(state_!=State::bound||!o.stopped)return Code::busy;
   if(decision_generation_==UINT64_MAX)return Code::full;
   if(!wire::same(s.revision,bind_.revision)||s.reset!=bound_.reset||s.sensor!=bound_.sensor||
@@ -186,6 +217,7 @@ Code Owner::local(const wire::Request &r,const protocol::Hash &digest,const Obse
     if(!p.isolated_local||!protocol::zero(s.exclusion))return Code::not_ready;
   }else if(!granted_||!protocol::equal(grant_.id,s.exclusion)||!protocol::equal(grant_.digest,digest)||
     grant_.index||grant_.expires<s.deadline)return Code::not_ready;
+  if(observe(o)!=Reason::none)return Code::stale;
   local_=s;digest_=digest;request_=r.header.id;state_=State::local_ready;
   pending_={};
   result_={};result_.key=s.key;result_.original_session=header_.identity.session_id;result_.phase=Phase::bound;result_.deadline=s.deadline;result_.grant=s.exclusion;
@@ -258,9 +290,11 @@ bool Owner::errors(const Observation &o,const Policy &p,double &position,double 
 }
 
 Decision Owner::advance(const Observation &o,const Policy &p){
-  if(state_==State::empty||state_==State::held||state_==State::cancelled||state_==State::bound||state_==State::complete)return {};
+  if(state_==State::empty||state_==State::held||state_==State::cancelled||state_==State::complete)return {};
   if(!current(o,true)){hold(Reason::stale_scope);return stop(Reason::stale_scope);}
-  if(o.now_us<last_clock_){hold(Reason::clock);return stop(Reason::clock);}
+  const bool fresh=o.state_id>observed_.state_id&&o.acquired_us>observed_.acquired_us;
+  const auto reason=observe(o);if(reason!=Reason::none)return stop(reason);
+  if(state_==State::bound)return {};
   if(o.now_us>=result_.deadline){hold(Reason::expired);return stop(Reason::expired);}
   if(!wire::same(p.revision,o.revision)){hold(Reason::missing_policy);return stop(Reason::missing_policy);}
   if(retired_&&!p.disconnected_local){hold(Reason::missing_policy);return stop(Reason::missing_policy);}
@@ -272,7 +306,7 @@ Decision Owner::advance(const Observation &o,const Policy &p){
   if(!granted_||o.now_us>=grant_.expires){hold(Reason::expired);return stop(Reason::expired);}
   const auto &end=segment_.vertices[segment_.count-1];
   if(state_==State::stopping){
-    if(o.stopped&&o.state_id>last_state_id_&&o.acquired_us>last_acquired_&&o.acquired_us>last_commit_&&
+    if(fresh&&o.stopped&&o.state_id>last_state_id_&&o.acquired_us>last_acquired_&&o.acquired_us>last_commit_&&
       distance(o.pose,end.pose)+position<=end.tolerance&&
       std::abs(angle(o.pose.yaw_rad-end.pose.yaw_rad))+yaw<=p.endpoint_yaw_rad){
       result_.phase=Phase::complete;result_.reason=Reason::none;result_.state_id=o.state_id;result_.acquired_us=o.acquired_us;result_.pose=o.pose;
@@ -320,8 +354,10 @@ Decision Owner::advance(const Observation &o,const Policy &p){
 void Owner::committed(const Decision &d,Code code,const Observation &o){
   if(!sameDecision(d,pending_))return;
   pending_={};
+  if(!current(o)){hold(Reason::stale_scope);return;}
+  if(observe(o)!=Reason::none)return;
   if(code!=Code::ok){hold(Reason::local_blocked);return;}
-  if(!current(o)||o.now_us>=d.deadline||o.now_us<pending_at_||o.now_us<last_clock_||
+  if(o.now_us>=d.deadline||o.now_us<pending_at_||o.now_us<last_clock_||
     o.state_id<pending_state_id_||o.acquired_us<pending_acquired_||
     (o.state_id==pending_state_id_&&o.acquired_us!=pending_acquired_)){hold(Reason::stale_scope);return;}
   if(d.action==Action::local_start&&state_==State::local_ready){state_=State::local;result_.phase=Phase::local;}

@@ -64,6 +64,10 @@ class Owner {
   friend struct OwnerTestAccess;
   enum class State:uint8_t { empty, bound, segment_ready, tracking, stop_pending, stopping, complete, held, cancelled, local_ready, local };
   struct Terminal { wire::Header source; wire::Status result; };
+  struct ObservationBoundary {
+    protocol::BootIdentity boot{};
+    uint64_t now_us=0,state_id=0,acquired_us=0;
+  };
   wire::Header header_{};
   wire::Bind bind_{};
   wire::Bound bound_{};
@@ -77,6 +81,7 @@ class Owner {
   protocol::RequestId anchor_request_{};
   Terminal terminal_[wire::recentResults]{};
   Decision pending_{};
+  ObservationBoundary observed_{};
   uint64_t controller_=0,last_clock_=0,last_commit_=0,last_state_id_=0,last_acquired_=0;
   uint64_t decision_generation_=0,pending_at_=0,pending_state_id_=0,pending_acquired_=0;
   unsigned terminal_at_=0,terminal_count_=0,vertex_=0;
@@ -89,6 +94,8 @@ class Owner {
   bool current(const Observation &,bool retired=false)const;
   bool scoped(const wire::Header &,const wire::Scope &)const;
   bool scoped(const wire::Header &,const wire::Key &)const;
+  wire::Reason observationFailure(const Observation &)const;
+  wire::Reason observe(const Observation &);
   void retain();
   void hold(wire::Reason);
   Decision stop(wire::Reason);
