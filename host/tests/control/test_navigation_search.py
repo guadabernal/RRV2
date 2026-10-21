@@ -277,6 +277,86 @@ def test_chained_correlated_uncertainties_are_added_conservatively():
     assert search(request(proofs=(inner, outer)), now_ns=1000).proposal is None
 
 
+@pytest.mark.parametrize('sign', (-1, 1))
+@pytest.mark.parametrize('yaw', (0., .0001))
+def test_maximum_length_rotated_chain_preserves_clear_complete_segments(sign, yaw):
+    origin = (100., -50.)
+    proofs = tuple(TransformProof(f'frame/{i}', 'world' if not i else f'frame/{i - 1}', 1,
+        Pose2(origin[0] + .4, origin[1] - .3, .4) if not i else Pose2(sign * .02, -sign * .03, sign * .2),
+        .000001, yaw, b'small-error') for i in range(64))
+    cells = bytearray(400)
+    cells[210] = 100
+    job = request(cells, start=(.3, .45), goal=(1.7, .45), origin=origin, proofs=proofs)
+    outcome = search(job, now_ns=1000)
+    assert outcome.proposal is not None
+    assert outcome.expanded <= job.limits.expansions
+    assert len(outcome.proposal.points) <= job.limits.waypoints
+    nominal = [(origin[0] + x, origin[1] + y) for x, y in ((1., 1.), (1.1, 1.), (1.1, 1.1), (1., 1.1))]
+    for error_sign in (-1, 1):
+        actual = nominal
+        for proof in proofs:
+            c, s = math.cos(proof.pose.yaw_rad), math.sin(proof.pose.yaw_rad)
+            actual = [(c * (x - proof.pose.x_m) + s * (y - proof.pose.y_m),
+                       -s * (x - proof.pose.x_m) + c * (y - proof.pose.y_m)) for x, y in actual]
+        for proof in reversed(proofs):
+            c, s = math.cos(proof.pose.yaw_rad + error_sign * yaw), math.sin(proof.pose.yaw_rad + error_sign * yaw)
+            actual = [(c * x - s * y + proof.pose.x_m + error_sign * proof.position_error_m,
+                       s * x + c * y + proof.pose.y_m) for x, y in actual]
+        for point in outcome.proposal.points:
+            assert any((d[0] - c[0]) * (point.y_m - c[1]) -
+                       (d[1] - c[1]) * (point.x_m - c[0]) < 0
+                       for c, d in zip(actual, actual[1:] + actual[:1]))
+        for a, b in zip(outcome.proposal.points, outcome.proposal.points[1:]):
+            for c, d in zip(actual, actual[1:] + actual[:1]):
+                assert segment_distance((a.x_m, a.y_m), (b.x_m, b.y_m), c, d) >= job.footprint.inflation_m
+
+
+@pytest.mark.parametrize('translation', (-1e308, 1e308))
+@pytest.mark.parametrize('yaw', (0., math.ulp(0.), 1e-320))
+def test_extreme_translations_preserve_zero_and_subnormal_error_routes(translation, yaw):
+    proofs = (TransformProof('map', 'world', 1, Pose2(translation, translation, 1e308), 0., yaw, b'outer'),
+              TransformProof('odom', 'map', 1, Pose2(-translation, -translation, -1e308), 0., yaw, b'inner'))
+    cells = bytearray(400)
+    cells[210] = 100
+    job = request(cells, proofs=proofs)
+    outcome = search(job, now_ns=1000)
+    assert outcome.proposal is not None
+    assert_clear(outcome.proposal, job)
+
+
+def test_finite_chain_with_unrepresentable_displacement_refuses():
+    proofs = tuple(TransformProof(f'frame/{i}', 'world' if not i else f'frame/{i - 1}', 1,
+        Pose2(1e308, -1e308, 1e308), 0., 1., b'overflow') for i in range(64))
+    outcome = search(request(proofs=proofs), now_ns=1000)
+    assert outcome.code is Code.NOT_READY and outcome.reason == 'transform_uncertainty'
+    assert outcome.proposal is None and outcome.expanded == 0
+
+
+@pytest.mark.parametrize('origin', ((-1000000., -1000000.), (999744., 999744.)))
+def test_complete_maximum_query_domain_drives_uncertainty_refusal(origin):
+    base = request(width=256, height=256, start=(3.25, 3.25), goal=(5.75, 3.25), origin=origin,
+                   limits=SearchLimits(timeout_ns=1000000000))
+    captured = replace(base.captured, query=replace(base.captured.query, resolution_m=1.))
+    control = replace(base, captured=captured)
+    assert search(control, now_ns=1000).proposal is not None
+    proof = TransformProof('map', 'world', 1, Pose2(*origin, .4), 0., .02, b'full-domain')
+    captured = replace(captured, transforms=(proof,),
+        identity=replace(captured.identity, transforms=proof_digest((proof,))))
+    outcome = search(replace(base, captured=captured), now_ns=1000)
+    assert outcome.code is Code.NOT_READY and outcome.proposal is None
+
+
+@pytest.mark.parametrize('origin', ((-1000000., -1000000.), (999999., 999999.)))
+def test_small_cells_at_large_origins_preserve_useful_routes(origin):
+    proof = TransformProof('map', 'world', 1, Pose2(*origin, -.7), math.ulp(0.), .0001, b'small-cells')
+    base = request(width=256, height=20, start=(.025, .025), goal=(.075, .025), origin=origin,
+                   radius=.0001, proofs=(proof,))
+    captured = replace(base.captured, query=replace(base.captured.query, resolution_m=.005))
+    outcome = search(replace(base, captured=captured), now_ns=1000)
+    assert outcome.proposal is not None
+    assert outcome.proposal.points[0] == base.start and outcome.proposal.points[-1] == base.goal
+
+
 class SleepingChild:
     def __init__(self, options):
         pass

@@ -82,6 +82,10 @@ class CapturedMap:
 
     Search refuses disconnected, branching or cyclic proof sets. The map owner
     binds every full nominal cell to this chain, including its evidence and bounds.
+    Search bounds inverse rotations by norm invariance and translations by the
+    triangle inequality, using exact rational arithmetic before rounding upward.
+    Long translated chains can therefore refuse even when their nominal poses
+    cancel. Bounds beyond finite float range also refuse.
     """
     identity: MapIdentity
     query: Query

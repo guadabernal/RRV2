@@ -1,5 +1,6 @@
 """Deterministic bounded eight-neighbor historical route proposals."""
 from array import array
+from fractions import Fraction
 import math
 import time
 
@@ -11,32 +12,38 @@ class _Limit(Exception):
     pass
 
 
+def _upper_float(value):
+    try:
+        rounded = float(value)
+    except OverflowError:
+        return math.inf
+    return math.nextafter(rounded, math.inf) if rounded < value else rounded
+
+
+def _norm_bound(x, y):
+    a, b = sorted((abs(x), abs(y)))
+    return b + a / 2
+
+
 def _transform_error(captured):
     grid = captured.query
     remaining = {proof.target: proof for proof in captured.transforms}
     if len(remaining) != len(captured.transforms):
         return None
-    corners = tuple((x, y)
-        for x in (grid.x0_m, grid.x0_m + grid.width * grid.resolution_m)
-        for y in (grid.y0_m, grid.y0_m + grid.height * grid.resolution_m))
-    frame, visited, errors = grid.frame, set(), []
+    x0, y0, resolution = map(Fraction, (grid.x0_m, grid.y0_m, grid.resolution_m))
+    x1, y1 = x0 + grid.width * resolution, y0 + grid.height * resolution
+    frame, visited, total, radius = grid.frame, set(), Fraction(0), None
     while frame in remaining:
         if frame in visited:
             return None
         visited.add(frame)
         proof = remaining.pop(frame)
-        cosine, sine = math.cos(proof.pose.yaw_rad), math.sin(proof.pose.yaw_rad)
-        offsets = tuple((x - proof.pose.x_m, y - proof.pose.y_m) for x, y in corners)
-        radius = max(math.hypot(x, y) for x, y in offsets)
-        error = proof.position_error_m + 2 * radius * math.sin(min(proof.yaw_error_rad, math.pi) / 2)
-        if not math.isfinite(error):
-            return None
-        errors.append(error)
-        corners = tuple((cosine * x + sine * y, -sine * x + cosine * y) for x, y in offsets)
-        if not all(math.isfinite(value) for corner in corners for value in corner):
-            return None
+        tx, ty = Fraction(proof.pose.x_m), Fraction(proof.pose.y_m)
+        radius = (_norm_bound(max(abs(x0 - tx), abs(x1 - tx)), max(abs(y0 - ty), abs(y1 - ty)))
+                  if radius is None else radius + _norm_bound(tx, ty))
+        total += Fraction(proof.position_error_m) + radius * min(Fraction(proof.yaw_error_rad), 2)
         frame = proof.source
-    total = sum(errors)
+    total = _upper_float(total)
     return None if remaining or frame in visited or not math.isfinite(total) else total
 
 
@@ -198,7 +205,10 @@ def search(request: SearchRequest, *, now_ns=None, clock=time.monotonic_ns):
     if start is None or goal is None:
         return result(Code.NOT_READY, 'region_limit')
     try:
-        blocked = _blocked(request, request.footprint.inflation_m + transform_error, check)
+        footprint = request.footprint
+        inflation = _upper_float(sum(map(Fraction, (footprint.radius_m, footprint.position_error_m,
+            footprint.clearance_m, footprint.stopping_m, transform_error))))
+        blocked = _blocked(request, inflation, check)
         if blocked[start] or blocked[goal]:
             return result(Code.NOT_READY, 'blocked_endpoint')
         costs = array('d', [math.inf]) * count
