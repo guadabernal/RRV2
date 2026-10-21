@@ -14,6 +14,13 @@ from rrv2.storage.store import DurableStore, HistoryReader
 from test_durable_store import event, observation
 
 
+def imu_observation(number, boot):
+    import fleet_protocol as wire
+    value = observation(number, kind='state', boot=boot)
+    return replace(value, id=replace(value.id, stream='imu'), kind='imu',
+                   payload=wire.IMU_DATA.pack(number, 0., 0., 0., 1., 0., 0., 0., 0., 0., 9.8, 3))
+
+
 def test_admission_waits_for_durable_open_and_empty_close(tmp_path):
     async def run():
         recorder = Recorder(tmp_path)
@@ -51,17 +58,36 @@ def test_native_gap_intervals_checkpoint_and_legacy_ordinals():
     maps = Submaps()
     maps.apply(observation(10, kind='state', boot=2))
     maps.apply(observation(14, kind='state', boot=2))
-    assert maps.loss_count == 3
-    reason, (_, first, last) = maps.losses[-1]
-    assert (reason, first, last) == ('source_gap', 11, 13)
+    assert maps.loss_count == 0
     restored = Submaps.restore(maps.checkpoint().state)
     assert restored.checkpoint() == maps.checkpoint()
     restored.apply(observation(500, kind='state', boot=3))
-    assert restored.loss_count == 3
+    assert restored.loss_count == 0
     legacy = Submaps()
     legacy.apply(observation(1, kind='state'))
     legacy.apply(observation(10, kind='state'))
     assert legacy.loss_count == 0
+    imu = Submaps()
+    imu.apply(imu_observation(10, 2))
+    imu.apply(imu_observation(14, 2))
+    assert imu.loss_count == 3 and imu.losses[-1][0] == 'source_gap'
+
+
+def test_explicit_recorded_state_gap_remains_unprojected_in_canonical_replay(tmp_path):
+    store = DurableStore(tmp_path)
+    value = replace(observation(21, kind='state', boot=2), gap=True)
+    try:
+        store.commit(event(value))
+        store.commit(dict(kind='status', admission_loss=0, writer_loss=0))
+        with HistoryReader(tmp_path) as reader:
+            saved = next(record['observation'] for _, record in reader.events()
+                         if record['kind'] == 'observation')
+        assert saved['gap'] and saved['received_ns'] == value.received_ns
+        reconstructed = replay(tmp_path, value.id.robot, canonical=True)
+        assert reconstructed.live is None
+        assert any(reason == 'unprojected' for reason, _ in reconstructed.losses)
+    finally:
+        store.close()
 
 
 def test_export_round_trip_preserves_observations_and_archives_checkpoints(tmp_path):
@@ -157,10 +183,10 @@ def test_damaged_or_incomplete_export_never_imports_complete(tmp_path, damage):
 def test_canonical_rebuild_resolves_native_gap(tmp_path):
     store = DurableStore(tmp_path)
     for number in (1, 3):
-        store.commit(event(observation(number, kind='state', boot=10)))
+        store.commit(event(imu_observation(number, 10)))
     store.commit(dict(kind='status', admission_loss=0, writer_loss=0))
     assert replay(tmp_path, observation(1).id.robot, canonical=True).loss_count == 1
-    store.commit(event(observation(2, kind='state', boot=10), historical=True))
+    store.commit(event(imu_observation(2, 10), historical=True))
     rebuilt = replay(tmp_path, observation(1).id.robot, canonical=True)
     assert rebuilt.loss_count == 0 and rebuilt.number == 3
     store.close()
@@ -223,7 +249,7 @@ def test_oversize_input_is_bounded_before_json_decode(tmp_path, monkeypatch, ver
 def test_native_gap_inventory_is_bounded_and_survives_reset():
     maps = Submaps()
     for number in range(1, 401, 2):
-        value = replace(observation(number, kind='state', boot=20), reset=number // 10)
+        value = replace(imu_observation(number, 20), reset=number // 10)
         maps.apply(value)
         maps.sealed.clear()
     assert maps.loss_count == 199
@@ -282,5 +308,5 @@ def test_old_checkpoint_cannot_hide_native_gaps(tmp_path):
     store.commit(dict(kind='status', admission_loss=0, writer_loss=0))
     recovered = replay(tmp_path, value.id.robot)
     assert recovered.number == 2
-    assert ('source_gap', (next(iter(recovered.cursors)), 2, 2)) in recovered.losses
+    assert not any(reason == 'source_gap' for reason, _ in recovered.losses)
     store.close()

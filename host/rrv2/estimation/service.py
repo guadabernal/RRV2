@@ -127,7 +127,9 @@ class Estimator:
             if typed:
                 if stamp.acquisition_id <= old_id or tick <= old_tick:
                     return Error(Code.STALE)
-                if stamp.acquisition_id > old_id+1:
+                # STATE identities are shared with internal native captures.
+                # Only explicit loss or physical/time discontinuity proves a gap.
+                if sample.kind != 'state' and stamp.acquisition_id > old_id+1:
                     missing = [old_id+1, stamp.acquisition_id-1]
             else:
                 delta = (stamp.serialized_ms-old_raw) & 0xffffffff

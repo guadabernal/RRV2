@@ -113,12 +113,12 @@ def test_conflicts_stale_time_identity_rejected(change):
     assert type(result) is Error and est.snapshot() is first.value
 
 
-@pytest.mark.parametrize('case',['long','missing','jump'])
+@pytest.mark.parametrize('case',['long','sparse_jump','jump'])
 def test_gap_reanchors_without_integrating_unknown_motion(case):
     cfg=snapshot(); est=create_estimator(cfg); records=[]
     est.bind_record_sink(lambda value: records.append(value) or Ok(None))
     before=advance(est,cfg)
-    n=4 if case=='missing' else 2
+    n=4 if case=='sparse_jump' else 2
     time=6000000 if case=='long' else 1100000
     gap=advance(est,cfg,number=n,us=time,counts=100000)
     assert gap.status=='gap' and gap.pose==before.pose and gap.velocity.v_mps==0
@@ -127,7 +127,31 @@ def test_gap_reanchors_without_integrating_unknown_motion(case):
     assert after.pose.x_m==pytest.approx(100*math.pi*.065/1440) and after.status=='uncertain'
     detail=json.loads(records[-2].payload)
     assert detail['unknown_motion'] is True
-    assert detail['acquisition_loss']==([2,3] if case=='missing' else None)
+    assert detail['acquisition_loss'] is None
+    assert detail['reason'] == ('interval' if case == 'long' else 'encoder-jump')
+
+
+def test_sparse_shared_state_ids_preserve_cumulative_encoder_motion_and_original_stamp():
+    cfg = snapshot()
+    dense, sparse = create_estimator(cfg), create_estimator(cfg)
+    records = []
+    sparse.bind_record_sink(lambda value: records.append(value) or Ok(None))
+    original = None
+    for index, sparse_id in enumerate((21, 29, 36, 43)):
+        tick = 1_000_000 + index*50_000
+        for estimator in (dense, sparse):
+            estimator.observe(sample(cfg, kind='imu', number=index+1, us=tick-1_000))
+        a = dense.observe(sample(cfg, number=index+1, us=tick, counts=index*20)).value
+        original = sample(cfg, number=sparse_id, us=tick, counts=index*20)
+        b = sparse.observe(original).value
+        assert a.pose == b.pose and a.velocity == b.velocity and a.covariance == b.covariance
+        assert b.stamp is original.stamp and b.status == ('uncertain' if index == 0 else 'ready')
+    assert b.pose.x_m == pytest.approx(60*math.pi*.065/1440)
+    assert all(json.loads(record.payload)['acquisition_loss'] is None for record in records)
+    repeated = replace(original, stamp=replace(original.stamp, received_ns=2**64-1))
+    assert sparse.observe(repeated) == Ok(b) and sparse.snapshot().stamp is original.stamp
+    assert sparse.observe(replace(original, payload=sample(cfg, counts=61).payload)) == Error(Code.INVALID)
+    assert sparse.observe(sample(cfg, number=44, us=original.stamp.acquired_us, counts=61)) == Error(Code.STALE)
 
 
 @pytest.mark.parametrize('identity',[Identity(1,100,10), Identity(1,99,11)])
@@ -282,7 +306,8 @@ def test_real_runtime_measurement_and_captured_jsonl_provenance(tmp_path,monkeyp
                 assert row['revision']['active_hash']==cfg.revision.active_hash.hex()
                 detail=json.loads(bytes.fromhex(row['payload_hex']))
                 assert detail['source_namespace'] and detail['frames']['odom'].endswith(str(row['reset_epoch']))
-            assert json.loads(bytes.fromhex(rows[-1]['payload_hex']))['acquisition_loss']==[3,4]
+            assert json.loads(bytes.fromhex(rows[-1]['payload_hex']))['acquisition_loss'] is None
+            assert json.loads(bytes.fromhex(rows[-1]['payload_hex']))['reason'] == 'interval'
             # Existing legacy odometry was never used as negotiated continuity evidence.
             assert session.odom.previous is None
         finally:r.feed_eof();await t;await server.close()

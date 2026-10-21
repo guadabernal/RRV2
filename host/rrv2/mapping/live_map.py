@@ -120,6 +120,7 @@ class LiveMap:
         self.ref = None                                   # lagged blurred occupancy used for matching
         self.ref_ms = None
         self.last_key = None                              # corrected pose at the last integration
+        self.keyframes = {}                              # at most three sensor poses
         self.frames = self.rays = self.matches = self.rejected = self.skipped = 0
         self.last_gain = 0.0
         self.hits = [] if self.cfg.keep_hits else None
@@ -228,18 +229,24 @@ class LiveMap:
         if evidence is not None and self.integration is not None:
             self.integration(evidence, outcome, self._apply(self.corr, *odom), rays)
 
-    def _finish_pending(self, outcome):
-        for sensor, evidence in self.pending_evidence.items():
+    def _finish_pending(self, outcome, sensors=None):
+        for sensor in tuple(self.pending if sensors is None else sensors):
             odom, points = self.pending[sensor]
+            evidence = self.pending_evidence.pop(sensor, None)
             rays = ()
-            if outcome == "integrated":
+            if evidence is not None and outcome == "integrated":
                 pending = self.pending
                 self.pending = {sensor: (odom, points)}
                 rays = tuple(tuple(float(v) for v in ray) for ray in zip(*self._world_points(self.corr)))
                 self.pending = pending
             self._outcome(evidence, outcome, odom, rays)
-        self.pending_evidence.clear()
-        self.pending = {}
+            del self.pending[sensor]
+
+    def _remember_keyframes(self):
+        for sensor, (odom, _) in self.pending.items():
+            if type(sensor) is int and 0 <= sensor < 3:
+                self.keyframes[sensor] = self._apply(self.corr, *odom)
+        self.last_key = self._apply(self.corr, *next(iter(self.pending.values()))[0])
 
     def add_projected_frame(self, sensor, points, odom, acquired_ms):
         """Typed adapter: caller has proven bounded acquisition-time alignment."""
@@ -314,22 +321,31 @@ class LiveMap:
         if corrected or cfg.freeze:
             self._finish_pending("pose_settle" if corrected else "frozen")
             return   # let the pose settle before these points go into the map
-        # Keyframes: add to the map only after some travel, so the newest points do
-        # not dominate the reference the next match is made against.
-        if self.last_key is not None:
-            moved = math.hypot(centre[0] - self.last_key[0], centre[1] - self.last_key[1])
-            turned = abs(math.atan2(math.sin(centre[2] - self.last_key[2]), math.cos(centre[2] - self.last_key[2])))
-            if moved < cfg.keyframe_m and turned < math.radians(cfg.keyframe_deg):
-                self.skipped += 1
-                self._finish_pending("keyframe_skip")
-                return
-        self.last_key = centre
-        self._integrate(sx, sy, hx, hy, w)
-        self._finish_pending("integrated")
+        # Each sensor contributes once per pose region; repeated samples must not
+        # dominate matching, while complementary fields of view remain usable.
+        skipped = []
+        for sensor, (odom, _) in self.pending.items():
+            previous = self.keyframes.get(sensor)
+            pose = self._apply(self.corr, *odom)
+            if type(sensor) is not int or not 0 <= sensor < 3:
+                skipped.append(sensor)
+            elif previous is not None:
+                moved = math.hypot(pose[0] - previous[0], pose[1] - previous[1])
+                turned = abs(math.atan2(math.sin(pose[2] - previous[2]), math.cos(pose[2] - previous[2])))
+                if moved < cfg.keyframe_m and turned < math.radians(cfg.keyframe_deg):
+                    skipped.append(sensor)
+        if skipped:
+            self.skipped += 1
+            self._finish_pending("keyframe_skip", skipped)
+        if self.pending:
+            self._integrate(*self._world_points(self.corr))
+            self._remember_keyframes()
+            self._finish_pending("integrated")
 
     def _integrate_pending(self):
         if self.pending and not self.cfg.freeze:
             self._integrate(*self._world_points(self.corr))
+            self._remember_keyframes()
         self._finish_pending("frozen" if self.cfg.freeze else "integrated")
 
     def _blurred_prob(self):

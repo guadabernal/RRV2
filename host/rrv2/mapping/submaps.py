@@ -11,7 +11,7 @@ from .geometry import Geometry, SensorGeometry, Ray
 from .live_map import LiveMap, MapConfig
 from .values import Submap, Checkpoint, STATE_BYTES
 
-ALGORITHM = "rrv2-submaps-2"
+ALGORITHM = "rrv2-submaps-3"
 SCALARS = ("projection_rejected", "n", "origin", "touched", "corr", "pose",
            "last_match_ms", "last_accept_ms", "ref_ms", "last_key", "frames", "rays",
            "matches", "rejected", "skipped", "last_gain")
@@ -57,7 +57,8 @@ def map_state(live):
                 grid=live.grid.astype("<f4").tobytes(),
                 observed=live.observed.tobytes(),
                 ref=None if live.ref is None else live.ref.astype("<f4").tobytes(),
-                poses=plain(tuple(live.poses)), path=plain(tuple(live.path)), pending=tuple(pending))
+                poses=plain(tuple(live.poses)), path=plain(tuple(live.path)), pending=tuple(pending),
+                keyframes=tuple(sorted(live.keyframes.items())))
 
 
 def restore_map(value):
@@ -85,6 +86,22 @@ def restore_map(value):
     for sensor, pose, points in value["pending"]:
         live.pending[sensor] = (pose, tuple(Ray(**ray) for ray in points) if live.geometry
                                else tuple(np.asarray(array) for array in points))
+    if "keyframes" in value:
+        keys = value["keyframes"]
+        if (type(keys) is not tuple or len(keys) > 3
+                or any(type(row) is not tuple or len(row) != 2 for row in keys)):
+            raise ValueError("invalid sensor keyframes")
+        previous = -1
+        for sensor, pose in keys:
+            if (type(sensor) is not int or not previous < sensor < 3
+                    or type(pose) is not tuple or len(pose) != 3
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in pose)):
+                raise ValueError("invalid sensor keyframes")
+            live.keyframes[sensor] = pose
+            previous = sensor
+    elif live.last_key is not None:
+        # Older checkpoints used one shared keyframe; preserve their suppression.
+        live.keyframes = {slot: tuple(live.last_key) for slot in range(3)}
     return live
 
 
@@ -137,7 +154,7 @@ class Submaps:
             self.note_loss("source_cursor_limit", self.number)
             return "source_limit"
         previous = self.cursors.get(source)
-        if observation.id.boot is not None and previous is not None and observation.id.sequence > previous + 1:
+        if observation.kind != "state" and observation.id.boot is not None and previous is not None and observation.id.sequence > previous + 1:
             first, last = previous + 1, observation.id.sequence - 1
             self.losses.append(("source_gap", (source, first, last)))
             self.loss_count = min(2**64 - 1, self.loss_count + last - first + 1)
@@ -217,6 +234,8 @@ class Submaps:
             raise ValueError("unbounded checkpoint")
         for key, item in value.items():
             if key == "live":
+                if item is not None and "keyframes" not in item:
+                    raise ValueError("missing sensor keyframes")
                 result.live = None if item is None else restore_map(item)
             elif key == "sealed":
                 result.sealed = deque((Submap(**submap) for submap in item), maxlen=2)
