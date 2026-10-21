@@ -6,15 +6,17 @@
 #include <string>
 #include <vector>
 #include <stdexcept>
-using namespace control::configuration;
-using namespace protocol;
-using namespace protocol::config_wire;
 #ifdef RRV2_CONFIG_SDK_TEST
 #include "control/config_storage.h"
 #include "control/motors.h"
 #include "control/service.h"
 #include "Arduino.h"
 #include "esp_timer.h"
+#endif
+using namespace control::configuration;
+using namespace protocol;
+using namespace protocol::config_wire;
+#ifdef RRV2_CONFIG_SDK_TEST
 std::map<std::string,std::vector<uint8_t>> flash;
 size_t existingEntries=24;
 bool sdkFailCommit=false,sdkCorruptRead=false;
