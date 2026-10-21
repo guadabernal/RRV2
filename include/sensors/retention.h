@@ -151,20 +151,20 @@ public:
     }
     const bool ok=arena!=nullptr || !bytes;release();return ok;
   }
-  bool publish(const protocol::ReplaySource &source,uint64_t reset,uint64_t cutoff){
+  bool publish(uint32_t observed,const protocol::ReplaySource &source,uint64_t reset,uint64_t cutoff){
     if(!protocol::valid(source)||!acquire())return false;drain();
-    if(!arena||replacing){release();return false;}
+    if(!arena||replacing||observed&0x80000000u||fence().get()!=observed){release();return false;}
     for(unsigned i=0;i<5;++i){
-      const auto observed=disabled[i].load();
-      const auto count=observed-acknowledged[i];acknowledged[i]=observed;
+      const auto lost=disabled[i].load();
+      const auto count=lost-acknowledged[i];acknowledged[i]=lost;
       uncovered(source,i,count);uncovered(source,i,retired[i]);retired[i]=0;
     }
-    auto observed=fence().get();auto *current=context(observed);
+    auto *current=context(observed);
     if(current && current->reset==reset && current->cutoff==cutoff &&
        current->source.robot==source.robot && current->source.boot==source.boot && current->source.generation==source.generation &&
        current->source.native_epoch==source.native_epoch && current->source.flags==source.flags &&
-       controlRevisionEqual(current->source.revision,source.revision)){release();return true;}
-    if(observed&1){retire();observed=fence().get();}
+       controlRevisionEqual(current->source.revision,source.revision)){const bool ok=fence().select(observed);release();return ok;}
+    if(observed&1){observed=fence().retire(observed);if(!observed){release();return false;}}
     Context *slot=nullptr;
     for(unsigned attempt=0;attempt<=8;++attempt){
       for(auto &c:arena->contexts)if(!c.refs){slot=&c;break;}

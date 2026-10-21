@@ -284,6 +284,12 @@ The controller is separately bounded by 176 static bytes. Five monotonic
 saturating producer loss counters and publisher acknowledgments survive arena
 replacement; no payload is kept outside the arena.
 
+The application observes the retention fence before reading source facts and
+passes that proof to publication. Reusing a context requires the same token.
+Replacing a context retires only the observed token and publishes only its exact
+successor. A changed proof refuses publication until a later application pass
+collects new source facts.
+
 A producer attempts the owner guard once. A pinned completion uses its bounded
 mailbox on contention; unpinned loss retains exact boot/stream ID/time when
 available, otherwise conservative counts. Each owner turn drains five mailboxes,

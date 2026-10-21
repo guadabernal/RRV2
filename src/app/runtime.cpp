@@ -120,6 +120,7 @@ static void refreshCapture(){
 static void refreshRetention(){
   static control::configuration::LocalConfig config;
   auto &owner=sensors::retention::owner();
+  const auto observed=sensors::retention::fence().get();
   if(!control::readLocalConfig(config).ok())return;
   owner.configure(config.observation_buffer_bytes);
   if(!owner.enabled())return;
@@ -134,7 +135,7 @@ static void refreshRetention(){
      control::lifecycle::owner().capture(epoch,cutoff)){
     source.flags=7;source.revision=config.revision;source.generation=generation;source.native_epoch=epoch;
   }
-  owner.publish(source,reset,cutoff);
+  owner.publish(observed,source,reset,cutoff);
   const int64_t now=esp_timer_get_time();if(now>0&&uint64_t(now)<UINT64_MAX-1000000)
     sensors::setDemand({UINT64_MAX,sensors::DemandKind::recording,uint64_t(now)+1000000,0});
 }

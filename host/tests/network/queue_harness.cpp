@@ -58,7 +58,7 @@ int main(int argc,char**argv) {
     static_assert(sensors::retention::kOfferWireBytes==fleet_tx::kBytes-fleet_tx::kControlBytes,"existing noncontrol allowance");
     sensors::retention::Owner retained;assert(retained.configure(24576));
     protocol::ReplaySource source={};source.robot=guard.id;source.boot=bootId;source.kind=2;
-    assert(retained.publish(source,1,0));uint8_t state[20]={},imu[45]={},tof[1910]={};
+    assert(retained.publish(sensors::retention::fence().get(),source,1,0));uint8_t state[20]={},imu[45]={},tof[1910]={};
     tof[0]=tof[1]=1;tof[11]=64;tof[12]=2;tof[21]=32;
     for(unsigned turn=1;turn<=300;++turn){
       retained.record(0,retained.begin(0),turn,turn*10000,{state,sizeof(state)});
@@ -79,7 +79,7 @@ int main(int argc,char**argv) {
         if(value.source.kind==3&&(value.flags&16))for(unsigned i=0;i<4;++i)if(value.first<=3*(i+1)&&value.last>=3*(i+1))assert(offline[i]);}
     }
     assert(acknowledgments>=15);for(bool seen:offline)assert(seen);
-    while(!retained.configure(0)){}assert(retained.configure(24576));assert(retained.publish(source,1,0));
+    while(!retained.configure(0)){}assert(retained.configure(24576));assert(retained.publish(sensors::retention::fence().get(),source,1,0));
     uint8_t maximum[3190]={};maximum[0]=maximum[1]=1;maximum[11]=64;maximum[12]=4;maximum[21]=32;
     retained.record(2,retained.begin(2),400,4000000,{maximum,sizeof(maximum)},true);
     for(unsigned i=0;i<32;++i){batchCandidates=batchBytes=0;retained.offerBatch({guard.id,bootId,guard.session},2,batchEmit);drain();}
