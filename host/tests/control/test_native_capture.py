@@ -21,7 +21,7 @@ def composed(request, tmp_path_factory):
     return build_composed(*request.param, tmp_path_factory)
 
 
-def build_composed(driver_name, mode, tmp_path_factory, *, lifecycle=False):
+def build_composed(driver_name, mode, tmp_path_factory, *, lifecycle=False, runtime_source=None, harness_source=None):
     sensor = load('capture_sensor', 'host/tests/foundation/test_sensor_extraction.py')
     network = load('capture_network', 'host/tests/foundation/test_native_network_binding.py')
     control = load('capture_control', 'host/tests/control/test_config_activation.py')
@@ -80,6 +80,8 @@ protocol::SessionPolicy policy({authenticate, selectionSeal});''')
     (build / 'network').mkdir()
     (build / 'network/fleet_network.cpp').write_text(network_source)
     source = control.NATIVE_CONFIGURATION_CALLER.split('int main(int argc')[0]
+    if runtime_source is not None:
+        source = source.replace('#include "app/runtime.cpp"', f'#include "{runtime_source}"')
     source = source.replace('SerialPort Serial;', 'SerialType Serial;\nstd::vector<std::string> events;TwoWire Wire,Wire1;void(*taskFn)(void*)=nullptr;bool parkedRead=false,parkedImu=false;uint32_t forcedRandom=0;')
     source = source.replace('uint32_t millis(){return nowMs;}\nvoid pinMode(int,int){}void digitalWrite(int,int){}int digitalRead(int){return 0;}\n', '')
     source = source.replace('#include "local_safety_snapshots.h"', '')
@@ -100,7 +102,7 @@ extern void driverObservation();
         source='#include <atomic>\n#include "protocol/features.h"\n#include "sensors/capture.h"\n#define private public\n#include "control/lifecycle.h"\n#undef private\n'+source
         source=source.replace('o.supported=3;', 'o.supported=15|fleet_contract::LIFECYCLE_FEATURE;')
         source=source.replace('namespace estimation {void begin(){}void service(){}protocol::Result requestReset(){return {protocol::Code::unsupported};}}', '')
-    source += (ROOT / ('host/tests/control/native_lifecycle_harness.cpp' if lifecycle else 'host/tests/control/native_capture_harness.cpp')).read_text()
+    source += harness_source if harness_source is not None else (ROOT / ('host/tests/control/native_lifecycle_harness.cpp' if lifecycle else 'host/tests/control/native_capture_harness.cpp')).read_text()
     (build / 'composed.cpp').write_text(source)
     driver = '#include "Arduino.h"\n#include "Wire.h"\n#include "' + str(ROOT / ('src/sensors/imu_' + driver_name + '.cpp')) + '"\n'
     if driver_name == 'wt901':
@@ -123,7 +125,7 @@ extern void driverObservation();
     binary = build/'capture'
     if sys.platform!='darwin':
         command += ['-lcrypto']
-    result = subprocess.run([*command, *map(str,sources), '-o', str(binary)],capture_output=True,text=True)
+    result = subprocess.run([*command, *map(str,sources), '-o', str(binary)],capture_output=True,text=True,timeout=30)
     assert result.returncode == 0, result.stderr
     document = control.document('plus-' + driver_name)
     for sensor_config in document['calibration']['sensors']:
