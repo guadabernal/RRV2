@@ -238,7 +238,8 @@ def test_complete_membership_proof_is_required_for_true_eligibility(tmp_path, fa
     check = Eligibility(selected, revision)
     try:
         if conflict:
-            assert finish(check) is False
+            with pytest.raises(ValueError, match="^source seal does not match frozen build facts$"):
+                finish(check)
         else:
             with pytest.raises(ValueError):
                 finish(check)

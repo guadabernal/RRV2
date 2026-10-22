@@ -143,28 +143,37 @@ def checked_file(directory, expected, kind, size):
 
 
 def checked_page(value):
+    rows = page_rows(value)
+    keys = set()
+    for row in rows:
+        checked_page_row(row, keys)
+    return rows
+
+
+def page_rows(value):
     if (type(value) is not dict or set(value) != {"version", "rows"}
             or type(value["version"]) is not int or value["version"] != 1
             or type(value["rows"]) is not tuple or not 1 <= len(value["rows"]) <= PAGE_ROWS):
         raise ValueError("invalid historical page")
-    keys = set()
-    for row in value["rows"]:
-        if type(row) is not dict or set(row) != {"ordinal", "physical", "observation", "geometry", "definition"}:
-            raise ValueError("invalid historical projection row")
-        if not counter(row["ordinal"]):
-            raise ValueError("invalid historical source ordinal")
-        digest(row["physical"])
-        observation = Observation.read(row["observation"])
-        if (observation.pose is None or observation.gap or observation.id.key in keys
-                or type(row["definition"]) is not dict or row["definition"].get("algorithm") != HISTORICAL):
-            raise ValueError("invalid historical positive projection")
-        keys.add(observation.id.key)
-        validate_definition(observation, row["definition"])
-        if type(row["geometry"]) is not tuple or len(row["geometry"]) > 3:
-            raise ValueError("invalid historical geometry")
-        geometry_read(row["geometry"])
     encode(value, PAGE_BYTES, 32768)
     return value["rows"]
+
+
+def checked_page_row(row, keys):
+    if type(row) is not dict or set(row) != {"ordinal", "physical", "observation", "geometry", "definition"}:
+        raise ValueError("invalid historical projection row")
+    if not counter(row["ordinal"]):
+        raise ValueError("invalid historical source ordinal")
+    digest(row["physical"])
+    observation = Observation.read(row["observation"])
+    if (observation.pose is None or observation.gap or observation.id.key in keys
+            or type(row["definition"]) is not dict or row["definition"].get("algorithm") != HISTORICAL):
+        raise ValueError("invalid historical positive projection")
+    keys.add(observation.id.key)
+    validate_definition(observation, row["definition"])
+    if type(row["geometry"]) is not tuple or len(row["geometry"]) > 3:
+        raise ValueError("invalid historical geometry")
+    geometry_read(row["geometry"])
 
 
 def physical_row(history, key, through):
@@ -191,9 +200,21 @@ def physical_row(history, key, through):
     return row[0], observation, value
 
 
-def checked_projection(history, row, cut, robot):
+def checked_projection(history, row, cut, robot, *, source=None):
+    if source is None:
+        lookup = lambda key: physical_row(history, key, cut.through)
+    else:
+        from .portable import original_row
+        lookup = lambda key: original_row(history, source, key, cut.through)
     projected = Observation.read(row["observation"])
-    ordinal, original, _ = physical_row(history, projected.id.key, cut.through)
+    original = lookup(projected.id.key)
+    origin = checked_projection_source(row, original, robot)
+    checked_projection_anchor(row, original[1], lookup(origin[0]))
+
+
+def checked_projection_source(row, source, robot):
+    projected = Observation.read(row["observation"])
+    ordinal, original, _ = source
     if ordinal != row["ordinal"] or original.content_hash != row["physical"] or original.id.robot != robot:
         raise ValueError("historical projection source identity")
     for field in ("id", "revision", "reset", "acquired_us", "serialized_ms", "received_ns",
@@ -204,7 +225,12 @@ def checked_projection(history, row, cut, robot):
     origin = decode(row["definition"]["origin"])
     if type(origin) is not tuple or len(origin) != 3:
         raise ValueError("historical projection origin")
-    _, anchor, value = physical_row(history, origin[0], cut.through)
+    return origin
+
+
+def checked_projection_anchor(row, original, source):
+    origin = decode(row["definition"]["origin"])
+    _, anchor, value = source
     from .evidence import raw_evidence
     value = raw_evidence(value)
     anchor = Observation.read(value["observation"])
@@ -299,6 +325,7 @@ class BundleReader:
             self.history.db.rollback()
 
     def _check_cut(self, prefix):
+        self.portable_source = None
         cut = self.reference.source_cut
         row = self.history.db.execute(
             "SELECT e.epoch,e.state,e.healthy,e.mutation,e.through,i.source "
@@ -312,6 +339,14 @@ class BundleReader:
                     or row[1] == "sealed" and self.history.completeness !=
                         dict(state="complete", admission_loss=0, writer_loss=0)):
                 raise ValueError("historical bundle is outside the active cut")
+            return
+        if row is not None and cut.source != row[5]:
+            from .portable import installed
+            if (row[1:3] != ("sealed", 1) or row[4] != self.history.source_watermark
+                    or self.history.completeness != dict(state="complete", admission_loss=0, writer_loss=0)):
+                raise ValueError("portable bundle lacks a clean destination seal")
+            installed(self.history.db, self.reference, SourceCut(row[5], row[0], row[4], row[3]))
+            self.portable_source = cut.source
             return
         if (row is None or row[1:3] != ("sealed", 1)
                 or (row[5], row[0], row[3]) != (cut.source, cut.epoch, cut.mutation)
@@ -340,7 +375,8 @@ class BundleReader:
             raise ValueError("historical page is unavailable")
         rows = checked_page(checked_file(self.history.directory, expected, "page", row[0]))
         for value in rows:
-            checked_projection(self.history, value, self.reference.source_cut, self.reference.robot)
+            checked_projection(self.history, value, self.reference.source_cut, self.reference.robot,
+                               source=self.portable_source)
         return rows
 
     def checkpoint(self):
@@ -502,11 +538,14 @@ class BundleWriter:
         self._healthy(prefix)
         return prefix, int.from_bytes(row[1], "big"), row
 
-    def _file(self, kind, value):
-        from .store import chunk
+    def _file(self, kind, value, *, body=None):
+        from .store import HEADER, chunk, unchunk
         limit = PAGE_BYTES if kind == "page" else DESCRIPTOR_BYTES if kind == "descriptor" else STATE_BYTES
         raw = encode(value, limit, 32768)
-        body = chunk(raw)
+        preserved = body is not None
+        body = chunk(raw) if body is None else body
+        if preserved and (len(body) > limit + HEADER.size + 4096 or unchunk(body) != raw):
+            raise ValueError("preserved historical chunk does not match its value")
         expected = hashlib.sha256(body).digest()
         self.store.footprint.spend(1, "historical file intent")
         row = self.db.execute("SELECT kind,bytes,state FROM historical_files WHERE hash=?", (expected,)).fetchone()
@@ -550,7 +589,8 @@ class BundleWriter:
         if self.store.budget is not None and self.store.budget.remaining < 13:
             return None
         self.store.boundary("before_file")
-        actual, _, size = self.store._write(raw, prefix="history-" + kind + "-", exists=False)
+        actual, _, size = self.store._write(raw, prefix="history-" + kind + "-", exists=False,
+                                          body=body if preserved else None)
         if (actual, size) != (expected, len(body)):
             raise ValueError("historical file write identity")
         return None

@@ -616,7 +616,7 @@ def test_shared_worker_build_uses_bounded_source_phases(tmp_path, monkeypatch, c
             result = action()
         assert operation.authority.db is None or not operation.authority.db.in_transaction
         assert len(operation.authority.locks) <= 16
-        assert operation.reader is None or not hasattr(operation.reader, 'db')
+        assert all(not hasattr(reader, 'db') for reader in operation.evidence.readers)
         assert result['status'] == 'ok'
         if result['value'] is not None:
             assert len(result['value']['revision']['source_facts']) == count

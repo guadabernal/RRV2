@@ -285,7 +285,8 @@ def test_version_one_records_are_retryable_without_inventing_missing_aggregates(
 def test_existing_capture_upgrade_preserves_aggregate_and_assigns_identity_once(tmp_path):
     store, _ = capture(tmp_path / 'capture')
     original = aggregates(store)
-    with store.db:
+    from rrv2.storage.ownership import mutating
+    with mutating(store), store.db:
         store.db.execute('DROP TABLE source_evidence')
         store.db.execute('DROP TABLE capture_identity')
         store.db.execute('DROP TABLE import_receipts')

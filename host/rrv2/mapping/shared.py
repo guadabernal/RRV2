@@ -158,12 +158,18 @@ class SharedWorker:
                 for operation in (self.selection, self.build, self.eligibility):
                     if operation is not None and operation.authority.state != 'closed':
                         operation.authority.cancel('source operation replaced')
-                        operation._source_phase()
+                        operation.close()
                         return encode(dict(status='ok', value=None, source_progress=True,
                                            work_phase='source_drain'))
             if self.eligibility is not None and self.eligibility.result is False:
                 rejected, self.eligibility = self.eligibility, None
                 rejected.close()
+            if kind in ('recover', 'validate', 'begin') and self.build is not None:
+                self.build.close()
+                self.build = None
+            if kind in ('recover', 'begin') and self.eligibility is not None:
+                self.eligibility.close()
+                self.eligibility = None
             if kind == "select":
                 if self.selection is not None:
                     self.selection.close()
@@ -174,6 +180,7 @@ class SharedWorker:
                     self.selection.close()
                     self.selection = None
             elif kind == "recover":
+                self.scratch_bytes = value.get('scratch_bytes', self.limits.scratch_bytes)
                 self.eligibility_unavailable = False
                 self.prefixes = tuple(Prefix.read(p) for p in value.get("prefixes", ()))
                 self.recovery_workspace = workspace_read(value["workspace"])
@@ -199,7 +206,8 @@ class SharedWorker:
                     revision = self.recovery.popleft()
                     publication = self.publications.get(revision.number)
                     self.eligibility = Eligibility(self.recovery_workspace, revision,
-                        dependencies=() if publication is None else publication["dependencies"], prefixes=self.prefixes)
+                        dependencies=() if publication is None else publication["dependencies"], prefixes=self.prefixes,
+                        limits=self.limits, scratch_bytes=self.scratch_bytes)
                 if self.eligibility is None:
                     result = dict(revision=None, serial=self.recovery_serial)
                 else:
@@ -228,6 +236,7 @@ class SharedWorker:
                     self.build = None
                 (Path(self.recovery_workspace.directory) / ".shared-build.sqlite").unlink(missing_ok=True)
             elif kind == "validate":
+                self.scratch_bytes = value.get('scratch_bytes', self.limits.scratch_bytes)
                 self.eligibility_unavailable = False
                 self.prefixes = tuple(Prefix.read(p) for p in value.get("prefixes", ()))
                 self.publications = {number: publication for number, publication in self.publications.items()
@@ -244,7 +253,8 @@ class SharedWorker:
                     revision = self.validation.popleft()
                     publication = self.publications.get(revision.number)
                     self.eligibility = Eligibility(self.validation_workspace, revision,
-                        dependencies=() if publication is None else publication["dependencies"], prefixes=self.prefixes)
+                        dependencies=() if publication is None else publication["dependencies"], prefixes=self.prefixes,
+                        limits=self.limits, scratch_bytes=self.scratch_bytes)
                 if self.eligibility is not None:
                     eligible = self.eligibility.advance()
                     if eligible is not None:
@@ -776,18 +786,27 @@ class SharedMaps:
             if not self._refresh():
                 return
             self.build_started = now
-            self._submit("recover", workspace=asdict(self.workspace), prefixes=tuple(p.value() for p in self.prefixes))
+            self._reserve_scratch('recover_ready')
+        elif self.phase == 'recover_ready':
+            self._submit("recover", workspace=asdict(self.workspace), prefixes=tuple(p.value() for p in self.prefixes),
+                         scratch_bytes=self.scratch_bytes)
         elif self.phase == "recovering":
             self._submit("recover_advance")
         elif self.phase == "idle" and self.dirty:
+            if self.dependencies or self.selection_publication is not None:
+                self.phase = "aborting"
+                return
             if not self._refresh():
                 return
             self.serial += 1
             self.dirty = False
             self.build_started = now
-            self.phase = "validating"
+            self._reserve_scratch('validate_ready')
+        elif self.phase == 'validate_ready':
+            self.phase = 'validating'
             self._submit("validate", workspace=asdict(self.workspace),
                          prefixes=tuple(p.value() for p in self.prefixes),
+                         scratch_bytes=self.scratch_bytes,
                          retained=tuple(r.number for r in (self.published, self.previous) if r is not None))
         elif self.phase in ("preparing", "recovered"):
             self._submit("discard")
@@ -1078,8 +1097,15 @@ class SharedMaps:
             self.phase, self.dirty, self.refreshed = "aborting", True, False
             return
         self.selection_publication = publication
+        self._reserve_scratch('begin')
+
+    def _reserve_scratch(self, next_phase):
+        self.scratch_next = next_phase
         self.phase = "budget"
         self.commit_started = time.monotonic()
+        self._scratch_step()
+
+    def _scratch_step(self):
         generation = self.generation
         receipt = self.recorder.submit(dict(kind="shared_budget", directory=self.workspace.directory,
             scratch_bytes=self.limits.scratch_bytes),
@@ -1119,12 +1145,14 @@ class SharedMaps:
             return
         if generation != self.generation or not self._current():
             self.phase, self.dirty = "idle", True
+        elif value.get('progress'):
+            self._scratch_step()
         elif value["status"] != "ok":
             self.phase, self.error = "idle", value["status"]
             self.failures += 1
         else:
             self.scratch_bytes = value["scratch_bytes"]
-            self.phase = "begin"
+            self.phase = self.scratch_next
 
     def _stage_step(self, generation, page, members):
         receipt = self.recorder.submit(dict(kind="shared_membership",

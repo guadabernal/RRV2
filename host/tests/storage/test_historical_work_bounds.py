@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from rrv2.storage.codec import decode
+from rrv2.storage.codec import decode, encode
 from rrv2.storage.coverage import HISTORY_REQUESTS
 from rrv2.storage.shared import SharedStore, commit_page, commit_revision, read_revisions
 from rrv2.storage.store import SHARED_REQUESTS, StoreWorker
@@ -262,7 +262,9 @@ def test_actual_storage_lifecycle_obeys_independent_work_observer(tmp_path, monk
                              capture=owner.store.source, bundles=(reference.value(),)),)
         prepare = dict(kind="shared_prepare", directory=directory,
             attempt=uuid.uuid4().hex, dependencies=dependencies)
-        assert request(owner, prepare)["status"] == "full"
+        refreshing = decode(owner(encode(dict(prepare, ticket=owner.last_ticket + 1))))
+        assert refreshing["status"] == "ok" and refreshing["progress"]
+        assert "publication" not in refreshing
         assert owner.shared.db.execute("SELECT count(*) FROM shared_attempts").fetchone() == (0,)
         reconcile_footprint()
         publication = request(owner, prepare)["publication"]

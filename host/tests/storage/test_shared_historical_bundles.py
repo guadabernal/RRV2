@@ -4,6 +4,8 @@ import json
 import os
 import time
 
+import pytest
+
 from rrv2.mapping.shared import SharedMaps
 from rrv2.mapping.shared_values import Alignment, Source, Workspace
 from rrv2.mapping.values import Observation, ObservationId
@@ -72,17 +74,18 @@ async def historical_workspace(pipeline, directory, *, aliases=False):
         frames = tuple(row["observation"]["frame"] for row in rows) + ("odom/original",)
     sources = [Source("active", str(pipeline.recorder.path), prefix.source, prefix.through)]
     if aliases:
-        alias = directory / "source-alias"
-        alias.symlink_to(pipeline.recorder.path, target_is_directory=True)
+        alias = directory / "source-alias" if aliases == "symlink" else pipeline.recorder.path
+        if aliases == "symlink":
+            alias.symlink_to(pipeline.recorder.path, target_is_directory=True)
         sources.append(Source("alias", str(alias), prefix.source, prefix.through))
     return workspace(directory, sources, frames), prefix, reference, rows
 
 
-def test_actual_shared_bundle_alias_cache_and_late_gap_retraction(tmp_path):
+def test_actual_shared_bundle_cache_and_late_gap_retraction(tmp_path):
     async def run():
         pipeline, shared = Pipeline(tmp_path / "capture"), None
         try:
-            selected, prefix, reference, rows = await historical_workspace(pipeline, tmp_path, aliases=True)
+            selected, prefix, reference, rows = await historical_workspace(pipeline, tmp_path)
             shared = SharedMaps(pipeline.recorder, selected)
             shared.start()
             first = await until(lambda: shared.published, shared)
@@ -103,7 +106,7 @@ def test_actual_shared_bundle_alias_cache_and_late_gap_retraction(tmp_path):
             assert shared.cache
             assert type(pipeline.recorder.offer_replay(state(4))) is Ok
             assert type(await pipeline.recorder.flush()) is Ok
-            assert type(shared.query("occupancy", KEY, query)) is Ok
+            await until(lambda: type(shared.query("occupancy", KEY, query)) is Ok, shared)
             assert shared.workspace.sources[0].watermark == prefix.through
             late = replace(query, width=3)
             shared.query("occupancy", KEY, late)
@@ -130,6 +133,7 @@ def test_actual_unrelated_legacy_publication_survives_capture_quarantine(tmp_pat
         try:
             await pipeline.start()
             receipt = source_store.commit(legacy(1))
+            source_store.commit(dict(kind="status", admission_loss=0, writer_loss=0))
             source = Source("legacy", str(source_store.directory), source_store.source, receipt["ordinal"])
             selected = workspace(tmp_path, (source,), ("odom/legacy",))
             shared = SharedMaps(pipeline.recorder, selected)
@@ -141,7 +145,7 @@ def test_actual_unrelated_legacy_publication_survives_capture_quarantine(tmp_pat
             await until(lambda: type(shared.query("occupancy", KEY, query)) is Ok, shared)
             pipeline.recorder.coverage.quarantine("fixture_parent_loss")
             assert type(shared.readiness(KEY)) is Ok
-            assert type(shared.query("occupancy", KEY, query)) is Ok
+            await until(lambda: type(shared.query("occupancy", KEY, query)) is Ok, shared)
         finally:
             if shared is not None:
                 await close_shared(shared, tmp_path / "shared-settlement")
@@ -164,6 +168,7 @@ def test_actual_two_raw_only_successors_retire_historical_root_before_unpin(tmp_
             attempt = SharedAttempt.read(publication["attempt"])
             token = attempt.token(reference.digest)
             receipt = source_store.commit(legacy(1))
+            source_store.commit(dict(kind="status", admission_loss=0, writer_loss=0))
             source = Source("legacy", str(source_store.directory), source_store.source, receipt["ordinal"])
             raw_workspace = workspace(tmp_path, (source,), ("odom/legacy",))
             assert type(shared.select(raw_workspace)) is Ok
@@ -178,6 +183,7 @@ def test_actual_two_raw_only_successors_retire_historical_root_before_unpin(tmp_
             reconcile = shared._reconcile
             shared._reconcile = lambda: None
             receipt = source_store.commit(legacy(2))
+            source_store.commit(dict(kind="status", admission_loss=0, writer_loss=0))
             assert type(shared.notice("legacy", receipt["ordinal"])) is Ok
             third = await until(lambda: shared.published if shared.published is not None
                                 and shared.published.number > second.number else None, shared)
@@ -198,5 +204,23 @@ def test_actual_two_raw_only_successors_retire_historical_root_before_unpin(tmp_
             if shared is not None:
                 await close_shared(shared, tmp_path / "shared-settlement")
             source_store.close()
+            await pipeline.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("alias", ["symlink", "duplicate"])
+def test_actual_shared_source_aliases_refuse_before_publication(tmp_path, alias):
+    async def run():
+        pipeline, shared = Pipeline(tmp_path / "capture"), None
+        try:
+            selected, _, _, _ = await historical_workspace(pipeline, tmp_path, aliases=alias)
+            shared = SharedMaps(pipeline.recorder, selected)
+            shared.start()
+            await until(lambda: shared.failures, shared)
+            assert shared.published is None and shared.publications == 0
+            assert shared.error == "failed"
+        finally:
+            if shared is not None:
+                await close_shared(shared, tmp_path / "shared-settlement")
             await pipeline.close()
     asyncio.run(run())

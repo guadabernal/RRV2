@@ -12,7 +12,7 @@ from rrv2.protocol.types import Code, Error, Ok
 from rrv2.workers import Worker
 from .codec import encode, decode
 from .store import StoreWorker
-from .coverage import CaptureClose, Coverage, HISTORY_REQUESTS, MAX_COUNTER, Pending, Prefix
+from .coverage import CaptureClose, Coverage, HISTORY_REQUESTS, MARKER_EXCLUDED_REQUESTS, MAX_COUNTER, Pending, Prefix
 
 
 class Recorder:
@@ -155,12 +155,22 @@ class Recorder:
 
     def _enqueue(self, value, callback, limit):
         try:
+            prefixes = value.get("prefixes", ()) if value["kind"] == "shared_revision" else (
+                (value["prefix"],) if value["kind"] == "shared_pin" and value.get("prefix") is not None else ())
+            if type(prefixes) not in (tuple, list) or len(prefixes) > 1:
+                raise ValueError("invalid shared active prefix inventory")
+            for raw_prefix in prefixes:
+                prefix = Prefix.read(raw_prefix)
+                head = self.coverage.head
+                if (head is not None and (prefix.source, prefix.storage) == (head.source, head.storage)
+                        and not self.coverage.accepts(prefix)):
+                    return self._refused(value, Error(Code.NOT_READY))
             if self.count == MAX_COUNTER:
                 self.coverage.quarantine("counter_exhausted")
                 return Error(Code.FULL)
             ticket = self.count + 1
             request = dict(value, ticket=ticket)
-            if self.coverage.marker is not None:
+            if self.coverage.marker is not None and value["kind"] not in MARKER_EXCLUDED_REQUESTS:
                 request["coverage_loss"] = self.coverage.marker
             raw = encode(request, limit, 32768 if limit > 65536 else 4096)
         except (ValueError, TypeError, RuntimeError, OSError):

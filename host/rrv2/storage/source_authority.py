@@ -98,6 +98,7 @@ class SourceAuthority:
         if not isinstance(deadline, (float, int)) or not math.isfinite(deadline):
             raise ValueError("invalid original source deadline")
         self._initialize(operation, bind_sources(workspace, revision, facts, publication, prefixes), deadline)
+        self.minimums = {source.directory: source.watermark for source in workspace.sources}
 
     @classmethod
     def for_reference(cls, operation, dependency, reference, deadline):
@@ -339,10 +340,16 @@ class SourceAuthority:
                 if self.reference < len(refs):
                     budget.require(12)
                     ref = refs[self.reference]
-                    if ((ref.source_cut.source, ref.source_cut.epoch, ref.source_cut.mutation) !=
-                            (fact.capture, fact.epoch, fact.mutation) or ref.source_cut.through > fact.through):
+                    foreign = ref.source_cut.source != fact.capture
+                    if not foreign and ((ref.source_cut.epoch, ref.source_cut.mutation) !=
+                            (fact.epoch, fact.mutation) or ref.source_cut.through > fact.through):
                         raise ValueError('reference is outside frozen source facts')
                     with self._read(budget):
+                        if foreign:
+                            from .portable import installed
+                            budget.take(1, 'portable original seal and destination installation')
+                            installed(self.db, ref, SourceCut(fact.capture, fact.epoch, fact.through, fact.mutation),
+                                      watermark=getattr(self, 'minimums', {}).get(fact.directory))
                         budget.take(8, 'inventory/descriptor opens, locks, closes, installed row and file')
                         with InventoryLock(fact.directory), InventoryLock(fact.directory, bundle=ref.digest):
                             row = self.db.execute(

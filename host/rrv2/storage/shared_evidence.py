@@ -1,17 +1,20 @@
 """Shared source evidence, with historical permission supplied separately."""
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 import sqlite3
 import time
 
-from rrv2.mapping.values import Observation, enrich, merge_projections, projection_evidence
-from .bundles import BundleReader, BundleRef, InventoryLock, SourceCut, WORK, checked_file, descriptor
-from .codec import decode
+from rrv2.mapping.values import Observation
+from .bundles import (BundleReader, BundleRef, InventoryLock, SourceCut, checked_file, descriptor,
+                      page_rows, checked_page_row, physical_row, checked_projection_source,
+                      checked_projection_anchor)
+from .codec import decode, encode
 from .coverage import Prefix
 from .evidence import raw_evidence
-from .publication import dependencies, object_id
-from .store import HistoryReader
+from .publication import DEPENDENCY_BYTES, object_id
+from .store import HistoryReader, PayloadUnavailable
 
 
 class SourceReadOperation:
@@ -30,18 +33,23 @@ class SourceReadOperation:
         self.source_progress = True
         self.source_budget = None
 
-    def _source_phase(self):
+    def _source_phase(self, budget=None):
         from .accounting import Budget
-        self.source_budget = Budget(terminal=1)
+        self.source_budget = Budget(terminal=1) if budget is None else budget
         if self.authority.state in ('committed_draining', 'refused_draining', 'closed'):
             self.authority.drain(self.source_budget)
         else:
             self.authority.advance(self.source_operation, self.source_budget)
         self.source_budget.receipt()
 
-    def _source_close(self):
+    def _source_close(self, cleanup=None):
+        from .accounting import Budget
+        budget = Budget(terminal=1)
+        if cleanup is not None:
+            budget.take(2, 'scratch close and removal')
+            cleanup()
         self.authority.cancel()
-        self._source_phase()
+        self._source_phase(budget)
         return self.authority.state == 'closed'
 
 
@@ -61,6 +69,8 @@ def source_step(method):
             if hasattr(self, 'result'):
                 self.result = self.source_result
             return self.source_result
+        from .accounting import Budget
+        self.source_budget = Budget(terminal=1)
         try:
             result = method(self)
             if self._source_finished(result):
@@ -70,9 +80,14 @@ def source_step(method):
             return result
         except (ValueError, TypeError, KeyError, OSError, sqlite3.Error, OverflowError) as error:
             self.source_error = error
+            evidence = getattr(self, 'evidence', None)
+            if evidence is not None:
+                evidence.close()
             self.authority.cancel(str(error))
             self.source_progress = True
             return None
+        finally:
+            self.source_budget.receipt()
     return advance
 
 
@@ -116,12 +131,14 @@ class Selection(SourceReadOperation):
     @source_step
     def advance(self):
         if self.index == len(self.workspace.sources):
-            return dependencies(tuple(dict(directory=value[0], storage=key[1], capture=key[0],
+            selected = tuple(dict(directory=value[0], storage=key[1], capture=key[0],
                 bundles=tuple(reference.value() for _, reference in sorted(value[1].items())))
-                for key, value in self.sources.items()))
+                for key, value in self.sources.items())
+            encode(selected, DEPENDENCY_BYTES, 32768)
+            return selected
         source = self.workspace.sources[self.index]
         if self.reader is None:
-            self.reader = EvidenceReader(source, (), self.prefixes, self.authority)
+            self.reader = EvidenceReader(source, (), self.prefixes, self.authority, self.source_budget)
             self.storage = self.reader.source_fact().storage
             prefix = self.reader.prefix
             if self.reader.watermark < source.watermark:
@@ -132,27 +149,46 @@ class Selection(SourceReadOperation):
             else:
                 fact = self.reader.source_fact()
                 self.cut = SourceCut(source.capture, fact.epoch, fact.through, fact.mutation)
+            return None
+        self.reader.budget = self.source_budget
         rows = ()
         if self.cut is not None:
             try:
                 with self.reader.content() as history:
-                    rows = history.db.execute("SELECT digest,cut,robot FROM historical_bundles "
-                        "WHERE state='installed' AND digest>? ORDER BY digest LIMIT ?", (self.cursor, WORK)).fetchall()
+                    try:
+                        rows = history.db.execute("SELECT b.digest,b.cut,b.robot,s.seal,s.state,s.destination,"
+                            "s.mutation,s.through,s.digest,s.mapping,s.inventory FROM historical_bundles b "
+                            "LEFT JOIN portable_bundles p ON p.digest=b.digest LEFT JOIN portable_sources s ON s.source=p.source "
+                            "WHERE b.state='installed' AND b.digest>? ORDER BY b.digest LIMIT ?", (self.cursor, 8)).fetchall()
+                    except sqlite3.OperationalError as error:
+                        if "no such table" not in str(error):
+                            raise
+                        rows = history.db.execute("SELECT digest,cut,robot FROM historical_bundles "
+                            "WHERE state='installed' AND digest>? ORDER BY digest LIMIT ?", (self.cursor, 8)).fetchall()
             except sqlite3.OperationalError as error:
                 if "no such table" not in str(error):
                     raise
-        for digest, raw, robot in rows:
+        self.source_budget.take(max(1, len(rows)) + len(rows), 'selection rows and lineage validation')
+        for row in rows:
+            digest, raw, robot = row[:3]
             self.cursor = digest
             cut, robot = SourceCut.read(decode(raw)), int.from_bytes(robot, "big")
-            if (robot not in self.robots or (cut.source, cut.epoch, cut.mutation) !=
-                    (self.cut.source, self.cut.epoch, self.cut.mutation)
-                    or cut.through > min(source.watermark, self.cut.through)):
+            if robot not in self.robots:
                 continue
             reference = BundleRef(digest, robot, cut)
-            old = self.best.get(robot)
+            if cut.source != self.cut.source:
+                if self.reader.prefix is not None:
+                    continue
+                from .portable import installation
+                installation(row[3:] or None, reference, self.cut, watermark=source.watermark)
+            elif ((cut.epoch, cut.mutation) != (self.cut.epoch, self.cut.mutation)
+                    or cut.through > min(source.watermark, self.cut.through)):
+                continue
+            lineage = (cut.source, cut.epoch, cut.mutation, robot)
+            old = self.best.get(lineage)
             if old is None or (cut.through, digest) > (old.source_cut.through, old.digest):
-                self.best[robot] = reference
-        if len(rows) < WORK:
+                self.best[lineage] = reference
+        if len(rows) < 8:
             if self.best:
                 key = source.capture, self.storage
                 _, refs = self.sources.setdefault(key, (source.directory, {}))
@@ -165,45 +201,55 @@ class Selection(SourceReadOperation):
 
 
 class EvidenceReader:
-    def __init__(self, source, sources, prefixes, authority):
-        self.source, self.authority = source, authority
+    def __init__(self, source, sources, prefixes, authority, budget=None):
+        self.source, self.authority, self.budget = source, authority, budget
+        self.spend(1, 'active prefix installation identity')
         self.prefix = active_prefix(source, prefixes)
-        self.references = {}
-        storage = self.source_fact().storage
-        for dependency in sources:
-            if (dependency['capture'], dependency['storage']) != (source.capture, storage):
-                continue
-            for value in dependency['bundles']:
-                reference = BundleRef.read(value)
-                old = self.references.get(reference.robot)
-                if reference.source_cut.through <= source.watermark and (old is None or
-                        (reference.source_cut.through, reference.digest) > (old.source_cut.through, old.digest)):
-                    self.references[reference.robot] = reference
+        self.fact = None
+        self.references = tuple(sorted((value
+            for dependency in sources if dependency['directory'] == source.directory
+            for value in dependency['bundles']),
+            key=lambda ref: (ref['source_cut']['source'], ref['source_cut']['epoch'],
+                             ref['source_cut']['mutation'], ref['robot'], ref['digest'])))
+        self.phase = "descriptor"
+        self.reference_index = self.slot = self.row_index = self.emit_index = 0
+        self.page = self.original = self.anchor = None
+        self.keys = set()
+
+    def spend(self, count, reason):
+        if self.budget is not None:
+            self.budget.take(count, reason)
 
     @contextmanager
     def content(self):
         if self.prefix is None:
+            self.spend(4, 'source connection, begin, rollback and close')
             with self.authority.content(self.source) as history:
                 yield history
         else:
+            self.spend(9, 'active source connection, snapshot queries, identity and close')
             self.authority._current(self.authority.operation)
             with HistoryReader(self.source.directory, prefix=self.prefix.value()) as history:
                 yield history
 
     def source_fact(self):
         from .source_authority import SourceFact
-        if self.prefix is None:
-            return self.authority.fact(self.source)
-        with self.content() as history:
-            row = history.db.execute(
-                'SELECT i.source,e.epoch,e.mutation,e.through FROM capture_identity i '
-                'JOIN capture_current c ON c.id=1 JOIN capture_epochs e ON e.epoch=c.epoch '
-                'WHERE i.id=1').fetchone()
-            if row is None or row[0] != self.source.capture or row[3] < history.source_watermark:
-                raise ValueError('build source facts do not match observed raw maximum')
-            return SourceFact(self.source.name, self.source.directory, row[0],
-                              object_id(self.source.directory),
-                              object_id(Path(self.source.directory) / 'capture.sqlite'), *row[1:])
+        if self.fact is None:
+            if self.prefix is None:
+                self.fact = self.authority.fact(self.source)
+            else:
+                with self.content() as history:
+                    self.spend(3, 'active source fact and installation identities')
+                    row = history.db.execute(
+                        'SELECT i.source,e.epoch,e.mutation,e.through FROM capture_identity i '
+                        'JOIN capture_current c ON c.id=1 JOIN capture_epochs e ON e.epoch=c.epoch '
+                        'WHERE i.id=1').fetchone()
+                    if row is None or row[0] != self.source.capture or row[3] < history.source_watermark:
+                        raise ValueError('build source facts do not match observed raw maximum')
+                    self.fact = SourceFact(self.source.name, self.source.directory, row[0],
+                        object_id(self.source.directory),
+                        object_id(Path(self.source.directory) / 'capture.sqlite'), *row[1:])
+        return self.fact
 
     @property
     def watermark(self):
@@ -216,60 +262,216 @@ class EvidenceReader:
         with self.content() as history:
             return history.completeness
 
-    def event(self, key, through):
+    def raw(self, after):
         with self.content() as history:
-            return history.db.execute(
-                'SELECT e.digest,c.hash,c.path,c.bytes,coalesce(f.count,0),e.ordinal '
-                'FROM events e JOIN chunks c ON c.hash=e.chunk '
-                'LEFT JOIN conflicts f ON f.key=e.key WHERE e.key=? AND e.ordinal<=?',
-                (key, through)).fetchone()
-
-    def _read(self, *row):
-        with self.content() as history:
-            return self.evidence(history, history._read(*row))
-
-    def observation_page(self, **query):
-        with self.content() as history:
-            cursor, rows = history.observation_page(**query)
-            return cursor, tuple((ordinal, self.evidence(history, value), conflicts) for ordinal, value, conflicts in rows)
-
-    def evidence(self, history, value):
-        value = raw_evidence(value)
-        original = Observation.read(value["observation"])
-        reference = self.references.get(original.id.robot)
-        if reference is None:
-            return value
-        with InventoryLock(self.source.directory), InventoryLock(self.source.directory, bundle=reference.digest):
-            bundle = BundleReader.__new__(BundleReader)
-            bundle.reference, bundle.history = reference, history
-            bundle.directory = history.directory
+            self.spend(1, 'raw observation seek')
             row = history.db.execute(
-                "SELECT b.cut,b.robot,f.bytes FROM historical_bundles b JOIN historical_files f ON f.hash=b.digest "
-                "WHERE b.digest=? AND b.state='installed' AND f.kind='descriptor' AND f.state='ready'",
-                (reference.digest,)).fetchone()
+                "SELECT e.ordinal,c.hash,c.path,c.bytes,coalesce(f.count,0),e.key FROM events e "
+                "JOIN chunks c ON c.hash=e.chunk LEFT JOIN conflicts f ON f.key=e.key "
+                "WHERE e.kind='observation' AND e.ordinal>? AND e.ordinal<=? "
+                "ORDER BY e.ordinal LIMIT 1", (after, self.source.watermark)).fetchone()
             if row is None:
-                raise ValueError('historical bundle is not installed')
-            bundle.value = checked_file(history.directory, reference.digest, 'descriptor', row[2])
-            cut = descriptor(bundle.value)
-            if (cut != reference.source_cut or bundle.value['robot'] != reference.robot
-                    or decode(row[0]) != cut.value() or int.from_bytes(row[1], 'big') != reference.robot):
-                raise ValueError('historical descriptor identity')
-            bundle._check_cut(self.prefix)
-            row = history.db.execute('SELECT k.slot FROM historical_bundles b JOIN historical_keys k '
-                'ON k.owner=b.owner WHERE b.digest=? AND k.key=?', (reference.digest, original.id.key)).fetchone()
-            rows = () if row is None else bundle._page(row[0])
-        if not rows:
-            return value
-        matches = [item for item in rows if Observation.read(item["observation"]).id == original.id]
-        if len(matches) != 1 or matches[0]["physical"] != original.content_hash:
-            raise ValueError("shared historical physical identity")
-        historical = matches[0]
-        projected = Observation.read(historical["observation"])
-        combined = enrich(original, projected)
-        projections, _ = merge_projections(value["projections"], projection_evidence(projected, historical["geometry"]))
-        chosen = original.pose is None and combined.pose is not None
-        return dict(value, observation=combined.value(),
-                    geometry=historical["geometry"] if chosen else value["geometry"], projections=projections)
+                return None
+            self.spend(4, 'raw file open, read, close and evidence validation')
+            try:
+                value = raw_evidence(history._read(*row[1:4]))
+            except (ValueError, TypeError, KeyError, OSError) as error:
+                return UnavailableRawContribution(self.source, row[0], row[5], error)
+            return RawContribution(self.source, row[0], value, row[4])
+
+    @contextmanager
+    def bundle(self):
+        reference = BundleRef.read(self.references[self.reference_index])
+        with self.content() as history:
+            self.spend(6, 'inventory and bundle lock open, acquire and close')
+            with InventoryLock(self.source.directory), InventoryLock(self.source.directory, bundle=reference.digest):
+                bundle = BundleReader.__new__(BundleReader)
+                bundle.reference, bundle.history = reference, history
+                bundle.directory = history.directory
+                self.spend(5, 'descriptor metadata, file open/read/close and identity')
+                row = history.db.execute(
+                    "SELECT b.cut,b.robot,f.bytes FROM historical_bundles b JOIN historical_files f ON f.hash=b.digest "
+                    "WHERE b.digest=? AND b.state='installed' AND f.kind='descriptor' AND f.state='ready'",
+                    (reference.digest,)).fetchone()
+                if row is None:
+                    raise ValueError('historical bundle is not installed')
+                bundle.value = checked_file(history.directory, reference.digest, 'descriptor', row[2])
+                cut = descriptor(bundle.value)
+                if (cut != reference.source_cut or bundle.value['robot'] != reference.robot
+                        or decode(row[0]) != cut.value() or int.from_bytes(row[1], 'big') != reference.robot):
+                    raise ValueError('historical descriptor identity')
+                self.spend(1 if self.prefix is not None or cut.source == self.source.capture else 2,
+                           'current source cut and portable installation')
+                bundle._check_cut(self.prefix)
+                yield bundle
+
+    def historical(self):
+        if self.reference_index == len(self.references):
+            return Complete()
+        with self.bundle() as bundle:
+            if self.slot == len(bundle.value['pages']):
+                self.reference_index += 1
+                self.slot = 0
+                self.phase = 'descriptor'
+                return Pending()
+            expected = bundle.value['pages'][self.slot]
+            self.spend(4, 'page metadata and exact file open/read/close')
+            metadata = bundle.history.db.execute(
+                "SELECT bytes FROM historical_files WHERE hash=? AND kind='page' AND state='ready'",
+                (expected,)).fetchone()
+            if metadata is None:
+                raise ValueError('historical page is unavailable')
+            value = checked_file(bundle.directory, expected, 'page', metadata[0])
+            if self.page is None:
+                self.spend(1, 'provisional page envelope')
+                self.page = page_rows(value)
+                self.phase = 'row'
+                self.row_index = self.emit_index = 0
+                self.keys.clear()
+                return Pending()
+            if value != dict(version=1, rows=self.page):
+                raise ValueError('historical page changed during proof')
+            row = self.page[self.row_index] if self.row_index < len(self.page) else None
+            if self.phase == 'row':
+                self.spend(1, 'historical row schema and geometry')
+                checked_page_row(row, self.keys)
+                self.phase = 'original'
+            elif self.phase in ('original', 'anchor'):
+                key = (Observation.read(row['observation']).id.key if self.phase == 'original'
+                       else decode(row['definition']['origin'])[0])
+                try:
+                    if bundle.portable_source is None:
+                        self.spend(5, 'original physical row, file open/read/close and validation')
+                        found = physical_row(bundle.history, key, bundle.reference.source_cut.through)
+                    else:
+                        from .portable import original_row
+                        self.spend(9, 'portable mapping, receipt, physical row, file and identity proofs')
+                        found = original_row(bundle.history, bundle.portable_source, key,
+                                             bundle.reference.source_cut.through)
+                except PayloadUnavailable as error:
+                    self.close()
+                    return UnavailableHistoricalContribution(error)
+                if self.phase == 'original':
+                    self.original, self.phase = found, 'source'
+                else:
+                    self.anchor, self.phase = found, 'origin'
+            elif self.phase == 'source':
+                self.spend(1, 'projection original source facts')
+                checked_projection_source(row, self.original, bundle.reference.robot)
+                self.phase = 'anchor'
+            elif self.phase == 'origin':
+                self.spend(1, 'projection original anchor evidence')
+                checked_projection_anchor(row, self.original[1], self.anchor)
+                self.original = self.anchor = None
+                self.row_index += 1
+                self.phase = 'emit' if self.row_index == len(self.page) else 'row'
+            elif self.phase == 'emit':
+                self.spend(1, 'checked historical contribution')
+                row = self.page[self.emit_index]
+                self.emit_index += 1
+                if self.emit_index == len(self.page):
+                    self.page = None
+                    self.slot += 1
+                    self.phase = 'descriptor'
+                return HistoricalContribution(self.source, bundle.reference, row)
+        return Pending()
 
     def close(self):
-        self.references.clear()
+        self.page = self.original = self.anchor = None
+        self.keys.clear()
+
+
+@dataclass(frozen=True)
+class Pending:
+    pass
+
+
+@dataclass(frozen=True)
+class Complete:
+    pass
+
+
+@dataclass(frozen=True)
+class RawContribution:
+    source: object
+    ordinal: int
+    value: dict
+    conflicts: int
+
+
+@dataclass(frozen=True)
+class UnavailableRawContribution:
+    source: object
+    ordinal: int
+    key: bytes
+    error: Exception
+
+
+@dataclass(frozen=True)
+class HistoricalContribution:
+    source: object
+    reference: BundleRef
+    row: dict
+
+
+@dataclass(frozen=True)
+class UnavailableHistoricalContribution:
+    error: PayloadUnavailable
+
+
+class EvidenceStream:
+    def __init__(self, workspace, dependencies, prefixes, authority):
+        self.workspace, self.dependencies, self.prefixes, self.authority = workspace, dependencies, prefixes, authority
+        self.readers = []
+        self.index = self.cursor = 0
+        self.phase = 'open'
+        self.facts, self.sources = [], []
+
+    def advance(self, budget):
+        if self.phase == 'open':
+            if self.index < len(self.workspace.sources):
+                source = self.workspace.sources[self.index]
+                reader = EvidenceReader(source, self.dependencies, self.prefixes, self.authority, budget)
+                if source.watermark > reader.watermark:
+                    raise ValueError('source identity or watermark unavailable')
+                self.facts.append(reader.source_fact())
+                self.readers.append(reader)
+                self.index += 1
+                return Pending()
+            self.index = 0
+            self.phase = 'metadata'
+        if self.phase == 'metadata':
+            if self.index < len(self.readers):
+                reader = self.readers[self.index]
+                reader.budget = budget
+                complete = reader.completeness
+                self.sources.append((reader.source.name, reader.source.capture, reader.source.watermark,
+                    complete['state'], complete['admission_loss'], complete['writer_loss']))
+                self.index += 1
+                return Pending()
+            self.index = 0
+            self.phase = 'raw'
+        if self.index == len(self.readers):
+            if self.phase == 'raw':
+                self.phase, self.index = 'historical', 0
+            else:
+                return Complete()
+        reader = self.readers[self.index]
+        reader.budget = budget
+        if self.phase == 'raw':
+            row = reader.raw(self.cursor)
+            if row is None:
+                self.index += 1
+                self.cursor = 0
+                return Pending()
+            self.cursor = row.ordinal
+            return row
+        result = reader.historical()
+        if isinstance(result, Complete):
+            self.index += 1
+            return Pending()
+        return result
+
+    def close(self):
+        for reader in self.readers:
+            reader.close()

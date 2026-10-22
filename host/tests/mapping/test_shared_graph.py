@@ -20,9 +20,8 @@ from rrv2.protocol.map_query import CostQuery, Query, TileRequest
 from rrv2.protocol.types import Code, Error, Ok
 from rrv2.runtime.server import DEMO_TOKEN, FleetServer
 from rrv2.storage.codec import decode
-from rrv2.storage.shared import read_revisions
-from test_shared_maps import finish_revision
-from rrv2.storage.store import DurableStore
+from rrv2.storage.shared import commit_revision, read_revisions
+from rrv2.storage.store import DurableStore, HistoryReader
 
 from test_shared_maps import (KEY, build, capture, cell, event, membership, observation,
                              crash_revision, response, until, workspace)
@@ -39,8 +38,17 @@ def fixture(tmp_path, robots=2):
     selection = workspace(tmp_path, sources, transforms=alignments)
     original = build(selection)
     store = DurableStore(selection.directory)
-    finish_revision(store, asdict(original))
-    store.close()
+    try:
+        request = dict(workspace=asdict(selection), deadline=time.monotonic() + 30)
+        for _ in range(512):
+            receipt = commit_revision(store, asdict(original), **request)
+            if not receipt.get("progress"):
+                assert receipt["status"] == "ok" and receipt["committed"]
+                break
+        else:
+            raise AssertionError("source publication exceeded finite proof allowance")
+    finally:
+        store.close()
     nodes = tuple(Node(*n) for n in original.nodes)
     by_robot = {n.robot: n for n in nodes}
     first = by_robot[1]
@@ -73,16 +81,28 @@ def test_graph_prefix_support_survives_append_and_rejects_changed_evidence(tmp_p
     selection = replace(selection, graph_plan=graph_plan(snapshot, source_prefix=original.sources))
     source = selection.sources[0]
     store = DurableStore(source.directory)
-    watermark = store.commit(event(observation(2, x=.1)))["ordinal"]
-    store.close()
+    try:
+        watermark = store.commit(event(observation(2, x=.1)))["ordinal"]
+        assert store.commit(dict(kind="status", admission_loss=0, writer_loss=0))["completeness"] == "complete"
+    finally:
+        store.close()
     appended = replace(selection, sources=(replace(source, watermark=watermark),) + selection.sources[1:])
     corrected = build(appended, 2)
     assert corrected.membership_count == 3
     assert cell(corrected, .5, .4) == 255
     assert corrected.graph and corrected.nodes != original.nodes
     store = DurableStore(source.directory)
-    store.commit(event(observation(1, distance=700)))
-    store.close()
+    try:
+        conflict = store.commit(event(observation(1, distance=700)))
+        assert conflict["status"] == "conflict" and conflict["ordinal"] == source.watermark
+        assert not conflict["inserted"] and conflict["changed"]
+        assert store.commit(dict(kind="status", admission_loss=0, writer_loss=0))["completeness"] == "complete"
+    finally:
+        store.close()
+    with HistoryReader(source.directory) as reader:
+        _, rows = reader.observation_page(after=0, through=watermark)
+        assert rows[0][0] == conflict["ordinal"] and rows[0][2] == 1
+        assert rows[0][1]["observation"] == replace(observation(1), pose=(.025, .025, 0.)).value()
     with pytest.raises(ValueError, match="stale_graph_nodes"):
         build(appended, 3)
 

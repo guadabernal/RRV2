@@ -8,6 +8,10 @@ SOURCE_KINDS = ("observation", "retention_gap", "coverage_loss")
 HISTORY_REQUESTS = ("history_begin", "history_page", "history_checkpoint", "history_verify",
                     "history_install", "history_pin", "history_release", "history_cancel", "history_collect")
 
+SHARED_REQUESTS = ("shared_revision", "shared_membership", "shared_budget", "shared_prepare",
+                   "shared_pin", "shared_abandon", "shared_reconcile", "shared_barrier")
+MARKER_EXCLUDED_REQUESTS = SHARED_REQUESTS + ("history_cancel", "history_release", "history_collect")
+
 
 def counter(value):
     if type(value) is not int or not 0 <= value <= MAX_COUNTER:

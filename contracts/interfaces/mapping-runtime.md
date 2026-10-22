@@ -113,8 +113,13 @@ the reserved metadata headroom; hard disk failure can still leave the prior
 loss marker. Otherwise a failed terminal loss marker adds one writer failure
 before the metadata attempt. This permits durable `incomplete` metadata when
 chunk writes fail but metadata remains writable. It does not acknowledge the
-missing chunk or certify its source prefix. Ordinary paired requests still
-require the loss marker to commit before their payload.
+missing chunk or certify its source prefix. Ordinary paired raw and positive
+historical requests still require the loss marker to commit before their payload.
+Shared requests and historical cancel, release and collect leave that local marker
+pending for the next eligible request or final status. They preserve their own
+source proofs and FIFO cut; success does not restore quarantined local Prefix
+permission or acknowledge the pending marker. Explicitly attaching a loss marker
+to those requests fails before mutation ownership, including revision recovery.
 `HistoryReader.completeness` exposes this evidence, and replay
 includes an explicit incomplete-capture loss when appropriate.
 
@@ -222,6 +227,60 @@ The supported legacy `rx` and event JSONL format remains accepted; give
 `source=<stable UUID hex>` for idempotent legacy retries. Omitting that argument
 for legacy input creates a distinct source. Legacy ordinals are shared among
 streams and imply no native acquisition gaps.
+
+Installed historical bundles use `rrv2-capture-3`. Export requires a clean durable
+seal and selects one original capture scope. `source=<scope>` is required when
+installed bundles have multiple origins. The header binds `source` and a
+`seal_hex` containing the original SourceCut and event watermark. Original
+`ordinal`/`value_hex` records cover every original ordinal from one through the
+seal watermark. Ordered delivery evidence follows its original observation.
+Each bundle carries its descriptor, ordered pages and checkpoint as exact
+`chunk_base64` bytes, preserving installed content hashes across compressor
+versions. A closure repeats the original seal and bundle count. The footer
+binds the exact preceding bytes and row count. Version1 physical hashes and
+version2 receipt meanings remain unchanged.
+
+Import retains encoded original records and explicit original-to-destination
+ordinal mappings. It validates source cuts, chunk hashes, physical projections,
+checkpoint evidence and framing before committing a FULL durable imported seal.
+That seal binds the original stream digest, destination mapping and bundle
+inventory to the destination capture identity, mutation and source watermark.
+It grants historical eligibility alongside the destination's clean seal, raw
+maximum and filesystem identity checks. It never grants an active Prefix.
+Opening a writer temporarily removes eligibility until a clean seal is restored;
+new raw writes or loss invalidate the installation. A sealed filesystem copy
+retains historical eligibility under fresh namespace and inode proof.
+
+Format3 uses the existing 4 MiB value, 1 MiB page, 32 projections per page,
+256 KiB descriptor, 4,096 page and 1,024 descriptor/root bounds and capture
+quota. Each encoded row is bounded by `2 * STATE_BYTES + 1024` bytes. Readers
+end snapshots after each bounded operation. Source proof retains its 32-event
+work turn and 16-source/lease limits. Import starts pessimistically. Interrupted
+or invalid streams keep accepted raw rows but cannot grant a portable seal.
+An exact retry can finish an interrupted installation without duplicating
+receipts. Divergent records or seals for the same source refuse conservatively.
+
+Shared maps select the newest historical cut within each original source, epoch,
+mutation, and robot lineage. Ordinals from different origins do not rank each
+other. One raw pass precedes the selected historical-reference pass. Both Build
+and Eligibility join validated contributions by physical observation key in one
+reserved scratch database. Missing raw pose is not a competing positive.
+Incompatible positive histories produce `projection_conflict` under the existing
+frame and alignment rules.
+
+The resumable proof retains at most one provisional page. Every row must pass
+its source and original-anchor proof before any page row contributes. Each
+source turn rechecks permission and exact bytes and ends its SQLite snapshot.
+Authority, selection, contribution, and reduction turns share a 32-event budget,
+including supporting work and cleanup. Existing graph, ray, and 128-member page
+limits remain separate. Eligibility keeps saved contribution watermarks separate
+from current conflict watermarks. Unavailable positive evidence remains unknown
+unless independently available evidence disproves the saved revision.
+Unreadable raw payload during original or anchor proof discards the provisional
+page. Eligibility then checks current negative evidence without comparing partial
+positive projections. Missing negative evidence leaves the result unknown. Build
+still refuses. Invalid metadata, schema, identity, bundle, authority, and capacity
+remain refusals; they do not enter this fallback.
 
 ## Native replay dependency
 

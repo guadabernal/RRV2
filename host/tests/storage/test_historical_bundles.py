@@ -98,7 +98,7 @@ def test_actual_writer_mapper_installs_complete_bundle_and_keeps_raw_facts(tmp_p
                 assert [row["observation"]["pose"][0] for row in rows] == pytest.approx([0., .1, .2])
                 assert reader.checkpoint() == result["checkpoint"]
                 assert reader.history.checkpoint(1) == (0, None)
-                with pytest.raises(ValueError, match="portable"):
+                with pytest.raises(ValueError, match="durable seal"):
                     reader.history.export_jsonl(tmp_path / "unsupported.jsonl")
                 assert not (tmp_path / "unsupported.jsonl").exists()
             with HistoryReader(pipeline.recorder.path) as reader:

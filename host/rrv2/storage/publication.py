@@ -36,8 +36,7 @@ def dependencies(value):
             raise ValueError("invalid historical source dependency identity")
         seen.add((source["capture"], storage))
         refs = tuple(BundleRef.read(item) for item in source["bundles"])
-        if (len({ref.digest for ref in refs}) != len(refs)
-                or any(ref.source_cut.source != source["capture"] for ref in refs)):
+        if len({ref.digest for ref in refs}) != len(refs):
             raise ValueError("invalid historical bundle dependency")
     encode(value, DEPENDENCY_BYTES, 32768)
     return value
@@ -501,6 +500,9 @@ class Preparation:
 
     def prepared(self, value):
         if self.finished:
+            return
+        if value.get("progress") and time.monotonic() >= self.deadline:
+            self.finish("expired")
             return
         if value.get("status") == "ok" and value.get("progress") and self.current():
             self.request("shared_prepare", self.prepared, attempt=self.requested, dependencies=self.sources)

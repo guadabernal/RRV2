@@ -22,10 +22,13 @@ class ImportFailure(ValueError):
                          f"{committed} rows committed, {inserted} inserted")
 
 
-def export_jsonl(history, destination):
+def export_jsonl(history, destination, *, source=None):
     if history.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_bundles'").fetchone():
         if history.db.execute("SELECT 1 FROM historical_bundles LIMIT 1").fetchone():
-            raise ValueError("historical bundles require a portable capture format")
+            from .portable import export_jsonl as export_portable
+            return export_portable(history, destination, source)
+    if source is not None:
+        raise ValueError("source selection requires portable historical bundles")
     def line(value):
         return (json.dumps(value, allow_nan=False, separators=(",", ":")) + "\n").encode()
     digest = hashlib.sha256()
@@ -90,6 +93,19 @@ def _status(value):
 
 @writing
 def import_jsonl(store, path, *, source=None):
+    try:
+        with Path(path).open("rb") as stream:
+            first = stream.readline(65537)
+    except OSError:
+        first = b""
+    if len(first) <= 65536:
+        try:
+            candidate = json.loads(first)
+        except (ValueError, RecursionError):
+            candidate = None
+        if type(candidate) is dict and candidate.get("format") == "rrv2-capture-3":
+            from .portable import import_jsonl as import_portable
+            return import_portable(store, path, source=source)
     chosen = source
     source = source or uuid.uuid4().hex
     if type(source) is not str or len(source) != 32:

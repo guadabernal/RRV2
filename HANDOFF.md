@@ -14,13 +14,13 @@ acknowledged FIFO cut. Worker intake consumes a response before dispatching its
 next bounded request. Landed ACK settlement, drive expiry, sparse STATE,
 per-sensor keyframes, FIFO and native safety remain intact.
 
-Current-base author checks passed 350 cases across nine finite batches,
-including source consumers, continuity, Worker intake, terminal status, storage,
-ACK/drive expiry, transport, history barriers and parent callbacks. Two cases ran
-in both focused and storage batches. Frozen source and helper hashes matched;
-processes and tasks settled. Independent combined review is pending. Native replay acceptance,
-portable-origin integration, display/client composition and physical qualification
-remain open. These prerequisites do not complete the original project cards.
+Independent replay-core acceptance passed at `12266abc49b9be6a878579be2ef18721a515452d`.
+The prior review at `c084e1d` ran 350 cases across nine finite batches and found
+two lifecycle fixture failures. The exact-head acceptance verified the test-only
+correction and passed all 15 lifecycle and root-inventory cases with settled
+processes and tasks. Native replay acceptance, portable-origin review, display
+composition and physical qualification remain open. These prerequisites do not
+complete the original project cards.
 
 ## ACK completion and fair delivery, 2026-10-21
 
@@ -31,8 +31,10 @@ Optional consumers share one bounded cooperative runner with charged active item
 Current-root Authority, transport, API, protocol, native navigation and legacy ACK
 checks passed 620 tests in finite batches with settled children and frozen inputs.
 Native Authority setup first exposed a test-harness include-order ambiguity; a
-separate fixture correction passed both SDK and non-SDK cases. Independent review,
-final display composition and physical qualification remain pending.
+separate fixture correction passed both SDK and non-SDK cases. Independent ACK
+review passed at `508989478e1fbfdeced1ebcdcd9ab8876f0cbaa3` with 496 tests and
+expiry/replacement probes. Final display composition and physical qualification
+remain pending.
 
 ## Offline storage correction, 2026-10-20
 

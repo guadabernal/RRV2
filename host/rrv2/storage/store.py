@@ -12,13 +12,15 @@ import zlib
 from rrv2.mapping.values import Observation, STATE_BYTES
 from .codec import encode, decode
 from .ownership import SourceOwnership, mutating, writing, authorize, prepare_directory
-from .coverage import HISTORY_REQUESTS, MAX_COUNTER, Prefix, counter, identity
+from .coverage import HISTORY_REQUESTS, SHARED_REQUESTS, MARKER_EXCLUDED_REQUESTS, MAX_COUNTER, Prefix, counter, identity
 
 HEADER = struct.Struct(">8sBII32s")
 MAGIC = b"RRV2CHK1"
 RESERVE = 262144
-SHARED_REQUESTS = ("shared_revision", "shared_membership", "shared_budget", "shared_prepare",
-                   "shared_pin", "shared_abandon", "shared_reconcile", "shared_barrier")
+
+
+class PayloadUnavailable(ValueError):
+    pass
 
 
 def chunk(raw):
@@ -37,7 +39,7 @@ def unchunk(raw):
     body = inflater.decompress(raw[HEADER.size:], size + 1)
     if (len(body) != size or not inflater.eof or inflater.unused_data or inflater.unconsumed_tail
             or hashlib.sha256(body).digest() != digest):
-        raise ValueError("corrupt chunk")
+        raise PayloadUnavailable("corrupt chunk")
     return body
 
 
@@ -259,8 +261,10 @@ class DurableStore:
             raise OSError(28, "synthetic full disk")
 
     @writing
-    def _write(self, raw, *, prefix="", admitted=False, exists=None):
-        file = chunk(raw)
+    def _write(self, raw, *, prefix="", admitted=False, exists=None, body=None):
+        file = chunk(raw) if body is None else body
+        if body is not None and (len(body) > STATE_BYTES + HEADER.size + 4096 or unchunk(body) != raw):
+            raise ValueError("preserved chunk does not match its value")
         digest = hashlib.sha256(file).digest()
         name = prefix + digest.hex() + ".chunk"
         path = self.directory / name
@@ -591,15 +595,16 @@ class StoreWorker:
         derived = value["kind"] in HISTORY_REQUESTS
         marker_required = value.get("coverage_loss") is not None
         marker_committed = False
+        marker_excluded = marker_required and value["kind"] in MARKER_EXCLUDED_REQUESTS
         try:
+            if marker_excluded:
+                raise ValueError("request cannot persist a capture loss marker")
             shared_request = value["kind"] in SHARED_REQUESTS
             external_pin = False
             if value['kind'] == 'shared_pin':
                 from .publication import dependency_target
                 source, _ = dependency_target(value['publication'], value['slot'])
                 external_pin = (source['capture'], source['storage']) != (self.store.source, self.store.storage)
-            if marker_required and shared_request and (self.shared is None or not self.shared.initialized):
-                raise OverflowError("coverage marker requires an opened shared writer")
             selected = (self.shared if shared_request and self.shared is not None
                         and hasattr(self.shared, "ownership") else None)
             raw_store = (self.store if not shared_request or marker_required or
@@ -680,6 +685,8 @@ class StoreWorker:
                           and self.shared.publications.pin_authority.state != 'closed'):
                         self.shared.publications.drain_pin(cancel=True)
                         result = self.shared.publications.receipt(progress=True)
+                    elif value["kind"] in ("shared_budget", "shared_prepare") and self.shared.footprint.refresh():
+                        result = dict(status="ok", ordinal=0, inserted=False, progress=True)
                     elif value["kind"] == "shared_budget":
                         result = self.shared.reserve_scratch(value["scratch_bytes"])
                     elif value["kind"] == "shared_revision":
@@ -726,7 +733,7 @@ class StoreWorker:
             result = dict(status="full" if "full" in str(error) else "failed", ordinal=0, inserted=False)
         except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
             result = dict(status="failed", ordinal=0, inserted=False)
-        if (value["kind"] == "shared_revision" and self.shared is not None
+        if (not marker_excluded and value["kind"] == "shared_revision" and self.shared is not None
                 and self.shared.revision_cursor is not None
                 and self.shared.revision_cursor["phase"] in ("committed", "repair", "recovery_membership")
                 and result["status"] != "ok"):
@@ -797,14 +804,17 @@ class HistoryReader:
         if type(name) is not str:
             raise ValueError("invalid chunk path")
         path = self.directory / name
-        with path.open("rb") as stream:
-            raw = stream.read(size + 1)
+        try:
+            with path.open("rb") as stream:
+                raw = stream.read(size + 1)
+        except OSError as error:
+            raise PayloadUnavailable(str(error)) from error
         if len(raw) != size or hashlib.sha256(raw).digest() != digest:
-            raise ValueError("corrupt chunk file")
+            raise PayloadUnavailable("corrupt chunk file")
         try:
             value = decode(unchunk(raw), STATE_BYTES, 32768)
         except zlib.error as error:
-            raise ValueError("corrupt compressed chunk") from error
+            raise PayloadUnavailable("corrupt compressed chunk") from error
         if type(value) is not dict:
             raise ValueError("invalid chunk value")
         return value
@@ -898,9 +908,9 @@ class HistoryReader:
                 next_cursor = cursor
         return next_cursor, tuple(result)
 
-    def export_jsonl(self, destination):
+    def export_jsonl(self, destination, *, source=None):
         from .interchange import export_jsonl
-        export_jsonl(self, destination)
+        export_jsonl(self, destination, source=source)
 
     def close(self):
         self.db.close()

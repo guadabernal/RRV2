@@ -93,6 +93,7 @@ def test_explicit_recorded_state_gap_remains_unprojected_in_canonical_replay(tmp
 
 
 def test_export_round_trip_preserves_observations_and_archives_checkpoints(tmp_path):
+    import fleet_protocol as wire
     source = DurableStore(tmp_path / 'source')
     maps = Submaps()
     originals = []
@@ -100,7 +101,7 @@ def test_export_round_trip_preserves_observations_and_archives_checkpoints(tmp_p
         value = replace(observation(number, number * .05, kind='state', boot=2**64 - 1),
                         acquired_us=2**64 - 10 + number, received_ns=2**64 - 1,
                         origin_session=2**64 - 1, utc_ns=2**64 - 1,
-                        payload=b'\x00\xffpayload')
+                        payload=wire.STATE_DATA.pack(0, 0, 0, 0, -50, 3, 100000, 0))
         if number == 3:
             value = replace(value, id=replace(value.id, sequence=2**64 - 1))
         originals.append(event(value))
