@@ -1,6 +1,6 @@
 import asyncio
 from collections import OrderedDict, deque
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import os
 from pathlib import Path
@@ -29,6 +29,12 @@ from .values import STATE_BYTES
 def workspace_read(value):
     return Workspace(**{**value, "sources": tuple(Source(**s) for s in value["sources"]),
                         "alignments": tuple(Alignment(**a) for a in value["alignments"])})
+
+
+@dataclass(frozen=True)
+class BuildAttempt:
+    workspace: Workspace
+    prefixes: tuple[Prefix, ...]
 
 
 class QueryLease:
@@ -350,6 +356,7 @@ class SharedMaps:
         self.phase = "recover"
         self.job = None
         self.candidate = None
+        self.commit_receipt = None
         self.pending_page = None
         self.published = None
         self.previous = None
@@ -367,10 +374,12 @@ class SharedMaps:
         self.publications = self.failures = 0
         self.task = None
         self.prefixes = ()
+        self.attempt = BuildAttempt(workspace, ())
         self.dependencies = ()
         self.stamps = {}
         self.grants = {}
         self.query_lease = None
+        self.query_turn = False
         self.graph_request = None
         self.graph_deadline = 0.
         self.deferred_abandon = deque(maxlen=2)
@@ -494,6 +503,7 @@ class SharedMaps:
         if local and self.recorder.coverage.state == "healthy":
             self.refresh_pending = True
             generation = self.generation
+            workspace = self.workspace
             def received(value):
                 self.refresh_pending = False
                 if self.closed or generation != self.generation:
@@ -504,6 +514,7 @@ class SharedMaps:
                 prefix = Prefix.read(value["certificate"])
                 if self.recorder.coverage.accepts(prefix):
                     self.prefixes = (prefix,)
+                    self.attempt = BuildAttempt(workspace, self.prefixes)
                     self._stamp_sources()
                     self.refreshed = True
             result = self.recorder.history_barrier(received)
@@ -511,6 +522,7 @@ class SharedMaps:
                 self.refresh_pending = False
             return False
         self.prefixes = ()
+        self.attempt = BuildAttempt(self.workspace, ())
         self._stamp_sources()
         self.refreshed = True
         return True
@@ -706,6 +718,18 @@ class SharedMaps:
                 lease.cancel()
             self._query_step(lease)
             return
+        if self.commit_receipt is not None:
+            value, generation, revision, prefixes = self.commit_receipt
+            self.commit_receipt = None
+            if generation != self.generation or self.candidate is not revision:
+                self.reconcile_needed = True
+                self.phase, self.dirty = "aborting", True
+            else:
+                if value is None:
+                    self._commit_step(generation, revision, prefixes)
+                else:
+                    self._committed(value, generation, revision, prefixes)
+            return
         while self.deferred_abandon:
             self._abandon(self.deferred_abandon.popleft())
         self._reconcile()
@@ -742,7 +766,7 @@ class SharedMaps:
             self.worker.result = lambda raw, worker=self.worker: self._received(raw, worker)
         if self.job is not None or not self.worker.ready:
             return
-        if self.phase == 'idle' and not self.dirty and (self.queries or self.graph_request is not None):
+        if self.phase == 'idle' and (not self.dirty or self.query_turn) and (self.queries or self.graph_request is not None):
             key = next(iter(self.queries)) if self.queries else self.graph_request
             deadline = self.queries[key][1] if key in self.queries else self.graph_deadline
             if key[0] in ('graph', 'optimize'):
@@ -752,6 +776,13 @@ class SharedMaps:
                 number = query.revision
             revision = next((revision for revision in (self.published, self.previous)
                              if revision is not None and revision.number == number), None)
+            grant = self.grants.get(number)
+            if (revision is not None and revision.selection == self.workspace.selection
+                    and grant is not None and grant[1] and now < deadline
+                    and all(self.recorder.coverage.matches(prefix) for prefix in grant[1])
+                    and any(item.source for item in self.recorder.coverage.pending.values())):
+                return
+            self.query_turn = False
             try:
                 if revision is None or not self._revision_current(revision) or time.monotonic() >= deadline:
                     raise ValueError('query revision is unavailable')
@@ -788,7 +819,7 @@ class SharedMaps:
             self.build_started = now
             self._reserve_scratch('recover_ready')
         elif self.phase == 'recover_ready':
-            self._submit("recover", workspace=asdict(self.workspace), prefixes=tuple(p.value() for p in self.prefixes),
+            self._submit("recover", workspace=asdict(self.attempt.workspace), prefixes=tuple(p.value() for p in self.attempt.prefixes),
                          scratch_bytes=self.scratch_bytes)
         elif self.phase == "recovering":
             self._submit("recover_advance")
@@ -799,13 +830,13 @@ class SharedMaps:
             if not self._refresh():
                 return
             self.serial += 1
-            self.dirty = False
+            self.dirty = self.workspace != self.attempt.workspace
             self.build_started = now
             self._reserve_scratch('validate_ready')
         elif self.phase == 'validate_ready':
             self.phase = 'validating'
-            self._submit("validate", workspace=asdict(self.workspace),
-                         prefixes=tuple(p.value() for p in self.prefixes),
+            self._submit("validate", workspace=asdict(self.attempt.workspace),
+                         prefixes=tuple(p.value() for p in self.attempt.prefixes),
                          scratch_bytes=self.scratch_bytes,
                          retained=tuple(r.number for r in (self.published, self.previous) if r is not None))
         elif self.phase in ("preparing", "recovered"):
@@ -817,11 +848,11 @@ class SharedMaps:
                 self.phase, self.dirty, self.refreshed = "aborting", True, False
                 return
             self.phase = "building"
-            self._submit("begin", workspace=asdict(self.workspace), number=self.serial,
+            self._submit("begin", workspace=asdict(self.attempt.workspace), number=self.serial,
                          scratch_bytes=self.scratch_bytes, dependencies=self.dependencies,
                          prefixes=tuple(p.value() for p in self.prefixes))
         elif self.phase == "select":
-            self._submit("select", workspace=asdict(self.workspace), prefixes=tuple(p.value() for p in self.prefixes))
+            self._submit("select", workspace=asdict(self.attempt.workspace), prefixes=tuple(p.value() for p in self.attempt.prefixes))
         elif self.phase == "selecting":
             self._submit("select_advance")
         elif self.phase == "published":
@@ -973,9 +1004,8 @@ class SharedMaps:
                     self.dirty = True
                 if result["status"] == "graph_rejected":
                     if result["reason"] == "graph_node_set_changed":
-                        self.workspace = replace(self.workspace, graph_plan=b"",
-                                                 graph_reason="graph_node_set_changed")
-                        self.dirty = True
+                        self.select(replace(self.workspace, graph_plan=b"",
+                                            graph_reason="graph_node_set_changed"))
                     elif result["reason"] == "stale_graph_nodes":
                         self._retract()
                         self.dirty = False
@@ -1127,9 +1157,19 @@ class SharedMaps:
         self._commit_step(generation, revision, self.prefixes)
 
     def _commit_step(self, generation, revision, prefixes):
+        if time.monotonic() - self.commit_started > 30:
+            self.reconcile_needed |= self.phase in ("draining", "committed_timeout")
+            self.phase, self.error = "aborting", "commit_deadline"
+            self.failures += 1
+            return
+        if (not self.recorder.worker.failed and prefixes
+                and all(self.recorder.coverage.matches(prefix) for prefix in prefixes)
+                and any(item.source for item in self.recorder.coverage.pending.values())):
+            self.commit_receipt = (None, generation, revision, prefixes)
+            return
         receipt = self.recorder.submit(dict(kind="shared_revision", directory=self.workspace.directory,
             revision=asdict(revision), publication=self.candidate_publication,
-            workspace=asdict(self.workspace), deadline=self.commit_started + 30,
+            workspace=asdict(self.attempt.workspace), deadline=self.commit_started + 30,
             prefixes=tuple(prefix.value() for prefix in prefixes)),
             lambda value: self._committed(value, generation, revision, prefixes), limit=STATE_BYTES)
         if type(receipt) is Error:
@@ -1197,18 +1237,25 @@ class SharedMaps:
             return
         expired = (time.monotonic() - self.commit_started > 30
                    or self.phase in ("commit_timeout", "committed_timeout"))
+        if (not expired and not self.recorder.worker.failed
+                and prefixes and all(self.recorder.coverage.matches(prefix) for prefix in prefixes)
+                and any(item.source for item in self.recorder.coverage.pending.values())):
+            self.commit_receipt = (dict(value), generation, revision, prefixes)
+            if committed:
+                self.phase = "draining"
+            return
         current = self._current() and (prefixes is None or prefixes == self.prefixes)
         if committed:
             self.phase = "committed_timeout" if expired else "draining"
             if expired:
                 self.error = "committed_timeout"
-            if value.get("progress"):
-                self._commit_step(generation, revision, self.prefixes if prefixes is None else prefixes)
-                return
             if expired or not current:
                 self.phase, self.dirty = "aborting", True
                 self.error = "committed_timeout" if expired else "committed_stale"
                 self.reconcile_needed = True
+                return
+            if value.get("progress"):
+                self._commit_step(generation, revision, self.prefixes if prefixes is None else prefixes)
                 return
         elif self.phase in ("draining", "committed_timeout"):
             self.phase, self.error = "committed_timeout", "committed_unacknowledged"
@@ -1235,6 +1282,9 @@ class SharedMaps:
             return
         self.grants[revision.number] = (sources, self.prefixes, dict(self.stamps))
         self.previous, self.published = self.published, revision
+        self.query_turn = True
+        if self.graph_request is not None and self.graph_request[1] != revision.number:
+            self.graph_request = None
         self.publications += 1
         self.error = None
         retained = {r.number for r in (self.published, self.previous) if r is not None}
@@ -1260,6 +1310,7 @@ class SharedMaps:
 
     def retire(self):
         self.closed = True
+        self.commit_receipt = None
         if self.query_lease is not None:
             self.query_lease.cancel()
         if self.recorder.coverage_changed == self._coverage_changed:

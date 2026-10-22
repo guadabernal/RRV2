@@ -12,7 +12,7 @@ from rrv2.protocol.types import Code, Error, Ok
 from rrv2.workers import Worker
 from .codec import encode, decode
 from .store import StoreWorker
-from .coverage import CaptureClose, Coverage, HISTORY_REQUESTS, MARKER_EXCLUDED_REQUESTS, MAX_COUNTER, Pending, Prefix
+from .coverage import CaptureClose, Coverage, HISTORY_REQUESTS, SHARED_REQUESTS, MARKER_EXCLUDED_REQUESTS, MAX_COUNTER, Pending, Prefix
 from .domains import admission_effect, harmless, metadata_bytes, TrustedNativeBuild
 
 
@@ -158,6 +158,8 @@ class Recorder:
             return self._refused(value, Error(Code.INVALID))
 
     def _refused(self, value, result):
+        if value.get("kind") in SHARED_REQUESTS:
+            return result
         self.dropped += 1
         if value.get("kind") not in (*HISTORY_REQUESTS, "history_barrier"):
             self.admission_loss = min(self.admission_loss + 1, MAX_COUNTER)

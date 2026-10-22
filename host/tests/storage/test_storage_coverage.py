@@ -13,7 +13,7 @@ import pytest
 from rrv2.protocol.replay import ReplayGap, Source, encode as replay_bytes
 from rrv2.protocol.types import Code, Error, Identity, Ok
 from rrv2.storage.codec import decode, encode
-from rrv2.storage.coverage import MAX_COUNTER, Prefix
+from rrv2.storage.coverage import MAX_COUNTER, Prefix, SHARED_REQUESTS
 from rrv2.storage.ownership import mutating
 from rrv2.storage.recorder import Recorder
 from rrv2.storage.store import DurableStore, HistoryReader, StoreWorker, usage
@@ -143,6 +143,34 @@ async def certified(recorder):
     receipt = await asyncio.wait_for(future, 2)
     assert receipt["status"] == "ok"
     return Prefix.read(receipt["certificate"])
+
+
+def test_shared_maintenance_refusal_preserves_complete_source_capture(tmp_path):
+    async def run():
+        recorder = Recorder(tmp_path)
+        try:
+            assert type(await recorder.astart()) is Ok
+            assert type(recorder.offer_replay(state(1))) is Ok
+            assert type(await recorder.flush()) is Ok
+            prefix = await certified(recorder)
+            assert type(recorder.offer_replay(state(2))) is Ok
+            assert not recorder.coverage.accepts(prefix)
+            assert recorder.submit(dict(kind='shared_revision', prefixes=(prefix.value(),))) == Error(Code.NOT_READY)
+            assert recorder.admission_loss == recorder.dropped == 0
+            assert type(await recorder.flush()) is Ok
+            assert recorder.coverage.accepts(prefix)
+            for number in range(256):
+                assert type(recorder.submit(dict(kind='event', record=dict(number=number)))) is Ok
+            for kind in SHARED_REQUESTS:
+                assert recorder.submit(dict(kind=kind)) == Error(Code.FULL)
+            assert recorder.admission_loss == recorder.dropped == 0
+            assert type(await recorder.flush()) is Ok
+        finally:
+            result = await recorder.aclose()
+            assert result.settled and result.complete and recorder.worker.task.done()
+        with HistoryReader(recorder.path) as reader:
+            assert reader.completeness == dict(state='complete', admission_loss=0, writer_loss=0)
+    asyncio.run(run())
 
 
 def test_actual_writer_pending_classification_and_clean_close(tmp_path):
