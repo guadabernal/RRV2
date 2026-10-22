@@ -129,7 +129,8 @@ class _ConsumerDelivery:
 class FleetServer:
     def __init__(self, token: str, profiles: dict[str, Profile] | None = None,
                  capture_dir: Path = ROOT / "data", max_robots: int = 4, *, protocol_options=None,
-                 capture_quota_bytes=1024**3, shared_workspace=None, timing_policy=None):
+                 capture_quota_bytes=1024**3, shared_workspace=None, timing_policy=None,
+                 navigation_evidence=None):
         if not re.fullmatch(r"[0-9a-fA-F]{32}", token):
             raise ValueError("RRV2_FLEET_TOKEN must be exactly 32 hex characters")
         if type(max_robots) is not int or not 1 <= max_robots <= 16:
@@ -138,6 +139,12 @@ class FleetServer:
             raise ValueError('invalid protocol options')
         self._protocol_options = protocol_options
         self._observation_source = uuid.uuid4().hex
+        from rrv2.navigation.evidence import read_evidence
+        from rrv2.runtime.navigation import NavigationRuntime
+        evidence = None if navigation_evidence is None else read_evidence(navigation_evidence)
+        self.navigation_runtime = NavigationRuntime(self, evidence)
+        if timing_policy is None and evidence is not None:
+            timing_policy = evidence.timing
         self._config_publication = False
         self.consumer_dropped = 0
         self.profiles = profiles or {}
@@ -183,6 +190,18 @@ class FleetServer:
                             lambda credentials: create_policy(credentials, protocol_options)))
         self.control.bind_features(self._feature_sender)
 
+    def navigation_evidence_status(self):
+        from .navigation_supervisor import status
+        return status(self)
+
+    def reload_navigation_evidence(self, path, *, expected=None):
+        from .navigation_supervisor import reload
+        return reload(self, path, expected)
+
+    def reenroll_navigation_unchanged(self, path, *, expected):
+        from .navigation_supervisor import reenroll_unchanged
+        return reenroll_unchanged(self, path, expected)
+
     async def start(self, bind: str = "0.0.0.0", port: int = 7447):
         try:
             if type(await self.recorder.astart()) is not Ok:
@@ -208,7 +227,8 @@ class FleetServer:
                 ('explore', 'stop', 'reset_map', 'reset_maps', 'forward', 'waypoint', 'sensors')})
             from rrv2.api.resets import ResetPorts
             await self._services.start(client, self._config_for, self._service_command, self._map_queries,
-                                       self._client_read_ports(), ResetPorts(self.lifecycle.begin, self.lifecycle.status))
+                                       self._client_read_ports(), ResetPorts(self.lifecycle.begin, self.lifecycle.status),
+                                       self.navigation_runtime)
         except BaseException:
             try:
                 await self.close()
@@ -236,7 +256,9 @@ class FleetServer:
             lambda: self._diagnostic_read('epochs'),
             lambda epoch: self._diagnostic_read('snapshot', epoch),
             lambda epoch, after_id, limit: self._diagnostic_read('replay', epoch, after_id, limit),
-            lambda: self._diagnostic_read('usage'))
+            lambda: self._diagnostic_read('usage'),
+            self._robot_views, self._active_configuration, self._check_scope,
+            self._graph_catalog, self._optimize_graph)
 
     def _diagnostic_read(self, operation, epoch=None, after_id=None, limit=None):
         if self.closing or self._services._closed:
@@ -287,6 +309,136 @@ class FleetServer:
                 bool(connected), bool(connected and origin_ready and self._control_handle(session).ready),
                 revision, session.capabilities, configuration))
         return Ok(tuple(values))
+
+    def _client_scope(self, session, summary):
+        from rrv2.api.framing import value
+        from rrv2.api.views import scope_read
+        peer = self.lifecycle.peer(session)
+        origin = peer.origin if peer is not None and peer.current() else None
+        epochs = None
+        if origin is not None and origin.native.revision == summary.revision:
+            epochs = dict(native_epoch=origin.native.epoch, host_odom_epoch=origin.host_odom_epoch)
+        return scope_read(dict(host_scope=self._observation_source, generation=summary.generation,
+            identity=value(summary.identity), revision=value(summary.revision), origin=epochs))
+
+    def _client_source(self, robot_id):
+        summaries = self._robot_summaries()
+        if type(summaries) is Error:
+            return summaries
+        summary = next((item for item in summaries.value if item.robot_id == robot_id), None)
+        if summary is None or not summary.connected:
+            return Error(Code.STALE)
+        session = self.sessions[wire.robot_key(robot_id)]
+        return Ok((session, summary, self._client_scope(session, summary)))
+
+    def _check_scope(self, binding, expected):
+        if self.closing or self._services._closed:
+            return Error(Code.CLOSED)
+        if not self.control.client_commands.current(binding):
+            return Error(Code.STALE)
+        source = self._client_source(binding.identity.robot_id)
+        if type(source) is Error:
+            return source
+        _, summary, scope = source.value
+        return Ok(None) if summary.identity == binding.identity and scope == expected else Error(Code.STALE)
+
+    def _active_configuration(self, robot_id, expected):
+        from rrv2.api.views import configuration_projection
+        source = self._client_source(robot_id)
+        if type(source) is Error:
+            return source
+        session, summary, scope = source.value
+        if scope != expected:
+            return Error(Code.STALE)
+        if type(summary.identity) is not Identity:
+            return Error(Code.UNSUPPORTED)
+        if summary.revision is None:
+            return Error(Code.NOT_READY)
+        return Ok(configuration_projection(session.config_snapshot, scope))
+
+    def _client_stream_token(self, session):
+        generation = self.transport.connection_generation(session)
+        return (generation, session.config_snapshot, getattr(session, '_consumer_epoch', 0))
+
+    def _robot_views(self):
+        from rrv2.api.framing import value
+        from rrv2.api.service import RuntimeService
+        from rrv2.api.views import robot_batch
+        summaries = self._robot_summaries()
+        if type(summaries) is Error:
+            return summaries
+        evaluated_ns = time.monotonic_ns()
+        losses = tuple(entry for owner in self._services._started if isinstance(owner, RuntimeService)
+                       for entry in owner.ports.loss())
+        views = []
+        for summary in summaries.value:
+            session = self.sessions[wire.robot_key(summary.robot_id)]
+            scope = self._client_scope(session, summary)
+            peer = self.lifecycle.peer(session)
+            origin = peer.origin if peer is not None and peer.current() else None
+            estimate = session.estimation.snapshot_estimate() if summary.connected else None
+            if estimate is not None and (estimate.stamp.identity != summary.identity
+                    or estimate.stamp.revision != summary.revision
+                    or origin is not None and (estimate is not origin.estimator.snapshot()
+                        or estimate.stamp.native_epoch != origin.native.epoch)):
+                estimate = None
+            age = Error(Code.UNSUPPORTED if peer is None else Code.NOT_READY)
+            if estimate is not None and peer is not None:
+                age = peer.acquisition_age_ns(estimate.stamp, evaluated_ns)
+            saved = getattr(session, '_client_stream_facts', None)
+            token = self._client_stream_token(session)
+            if saved is None or (saved[0][0] != token[0] or saved[0][1] is not token[1] or saved[0][2] != token[2]) or not summary.connected:
+                session._client_stream_facts = (token, {})
+            streams = tuple(session._client_stream_facts[1][key]
+                            for key in sorted(session._client_stream_facts[1]))
+            receipt = estimate.stamp.received_ns if estimate is not None else None
+            views.append(dict(summary=value(summary), scope=scope, evaluated_ns=evaluated_ns,
+                origin=None if origin is None else dict(native=value(origin.native),
+                    host_odom_epoch=origin.host_odom_epoch),
+                native_status=value(peer.current_status) if peer is not None and peer.current() else None,
+                estimate=value(estimate), pose_age=dict(upper_ns=age.value if type(age) is Ok else None,
+                    reason=None if type(age) is Ok else age.code.value,
+                    receipt_age_ns=evaluated_ns-receipt if receipt is not None and receipt <= evaluated_ns else None),
+                streams=streams, upstream_loss=tuple(dict(robot_key=robot, generation=generation,
+                    stream=stream, counts=counts) for robot, generation, stream, counts in losses
+                    if robot in (None, session.key))))
+        return robot_batch(Ok(tuple(views)))
+
+    def _graph_catalog(self):
+        from rrv2.api.views import detached
+        if self.closing or self._services._closed:
+            return Error(Code.CLOSED)
+        owner = self.shared_maps
+        if owner is None:
+            return Error(Code.UNSUPPORTED)
+        catalog = owner.graph_catalog()
+        if type(catalog) is Error:
+            return catalog
+        revision = owner.published
+        return detached(Ok(dict(expected=dict(workspace=owner.workspace.name,
+            selection=owner.workspace.selection.hex(), published_revision=revision.number,
+            source=catalog.value['source'].hex(), generation=catalog.value['generation']),
+            nodes=catalog.value['nodes'], phase=owner.phase, error=owner.error,
+            plan=hashlib.sha256(owner.workspace.graph_plan).hexdigest() if owner.workspace.graph_plan else None,
+            publication=dict(revision=revision.number, corrected=bool(revision.graph)),
+            last_request=getattr(self, '_client_graph_request', None))))
+
+    def _optimize_graph(self, expected, snapshot, pairs):
+        from rrv2.mapping.shared_values import graph_plan
+        catalog = self._graph_catalog()
+        if type(catalog) is Error:
+            result = catalog
+        elif catalog.value['expected'] != expected:
+            result = Error(Code.STALE)
+        else:
+            result = self.shared_maps.optimize(snapshot, pairs)
+        try:
+            digest = hashlib.sha256(graph_plan(snapshot, pairs)).hexdigest()
+        except (ValueError, TypeError, AttributeError):
+            digest = None
+        self._client_graph_request = freeze_json(dict(expected=expected, plan=digest,
+            admitted=type(result) is Ok, reason=result.code.value if type(result) is Error else None))
+        return result
 
     def _map_query_inventory(self):
         if self.closing or self._services._closed:
@@ -413,6 +565,15 @@ class FleetServer:
         return ordinal
 
     def _publish_observation(self, s, observation):
+        if observation.provenance.get('historical') or observation.provenance.get('source') not in ('v2', 'legacy'):
+            return
+        token = self._client_stream_token(s)
+        saved = getattr(s, '_client_stream_facts', None)
+        if saved is None or (saved[0][0] != token[0] or saved[0][1] is not token[1] or saved[0][2] != token[2]):
+            saved = s._client_stream_facts = (token, {})
+        saved[1][observation.stream] = freeze_json(dict(stream=observation.stream,
+            generation=observation.generation, ordinal=observation.ordinal,
+            sensor_id=observation.sensor_id, provenance=observation.provenance))
         self._publish_optional(s, observation.topic, observation.public(),
                                received_ns=observation.provenance['received_ns'] and
                                int(observation.provenance['received_ns']),
@@ -684,6 +845,9 @@ class FleetServer:
 
     async def _receive_feature(self, s, event):
         from rrv2.protocol.lifecycle import LifecycleEvent, PreOriginState
+        from rrv2.protocol.navigation import Event as NavigationEvent
+        if type(event) is NavigationEvent:
+            return await self._services.receive_feature(event)
         from rrv2.protocol.replay import ReplayObservation, ReplayGap
         if type(event) in (ReplayObservation, ReplayGap):
             identity = event.delivery
@@ -826,6 +990,7 @@ class FleetServer:
             self.events.append(f"Connection rejected: {str(exc) or type(exc).__name__}")
 
     async def _disconnect(self, s):
+        s._client_stream_facts = None
         self.lifecycle.retire(s)
         s.mapping.retire_runtime()
         generation = self.transport.connection_generation(s)

@@ -21,6 +21,7 @@ class HostOriginState:
     mapper: object
     host_odom_epoch: int
     planner: object
+    host_origin_generation: int
 
 
 @dataclass
@@ -201,6 +202,7 @@ class Lifecycle:
         self.operations = OrderedDict()
         self.closed = False
         self.loaded = False
+        self.origin_generation = 0
 
     async def start(self):
         result = await self.server.recorder.reset_journal('read')
@@ -306,6 +308,8 @@ class Lifecycle:
 
     def prepare(self, peer):
         s = peer.session
+        if self.origin_generation == 2**64 - 1:
+            raise ValueError('host origin generation exhausted')
         if s.config_snapshot is None or s.config_snapshot.readiness != 'active':
             raise ValueError('active configuration unavailable')
         estimator, commit_estimator = s.estimation.prepare_origin()
@@ -313,7 +317,8 @@ class Lifecycle:
         from rrv2.navigation.planner import Planner
         planner = Planner(s.config_snapshot, self.server._map_queries,
                           acquisition_age_ns=peer.acquisition_age_ns)
-        return estimator, commit_estimator, commit_mapping, planner, object()
+        self.origin_generation += 1
+        return estimator, commit_estimator, commit_mapping, planner, object(), self.origin_generation
 
     async def publish(self, peer, evidence, prepared=None, barrier=None):
         s = peer.session
@@ -323,11 +328,13 @@ class Lifecycle:
         if prepared is None:
             try: prepared = self.prepare(peer)
             except Exception: return Error(Code.NOT_READY)
-        estimator, commit_estimator, commit_mapping, planner, query_generation = prepared
-        origin = HostOriginState(peer.source, evidence, estimator, s.mapping, estimator.epoch, planner)
+        estimator, commit_estimator, commit_mapping, planner, query_generation, generation = prepared
+        origin = HostOriginState(peer.source, evidence, estimator, s.mapping, estimator.epoch, planner, generation)
         settled = await s.mapping.retire_origin()
         if not settled.settled: return Error(Code.BUSY)
         if not peer.current() or peer.evidence != evidence or s.config_snapshot.revision != evidence.revision:
+            return Error(Code.STALE)
+        if peer.origin is not None and generation <= peer.origin.host_origin_generation:
             return Error(Code.STALE)
         finish = None
         if barrier is not None:

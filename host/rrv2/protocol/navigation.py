@@ -377,6 +377,7 @@ class Event:
     code: Code | None
     reason: Reason
     body: Bound | Anchored | Status | Inspected | None = None
+    received_ns: int | None = None
 
     def __post_init__(self):
         uint(self.kind, 8)
@@ -384,6 +385,8 @@ class Event:
         require(type(self.header) is Header and type(self.reason) is Reason)
         positive(self.header.native_link)
         require(self.code is None or type(self.code) is Code)
+        if self.received_ns is not None:
+            uint(self.received_ns, 64)
         require((self.kind == 15 and 128 <= self.subtype <= 134) or
                 (self.kind == 16 and 128 <= self.subtype <= 131) or
                 (self.kind == 17 and 128 <= self.subtype <= 130))

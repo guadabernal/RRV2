@@ -117,6 +117,11 @@ class Authority:
         peer = self._peer(identity)
         return Error(Code.STALE) if not peer else Ok((peer.mode,peer.grant))
 
+    def navigation_busy(self, identity, generation):
+        peer = self._peer(identity)
+        return (peer is not None and peer.generation is generation
+                and (peer.active is not None or peer.stopping is not None or peer.grant is not None))
+
     def _operation(self, peer, kind, owner=0, lease=0):
         loop = asyncio.get_running_loop()
         return _Operation(peer, kind, self._now()+FRESH_NS, loop.time()+.35,

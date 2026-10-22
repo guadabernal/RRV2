@@ -33,7 +33,10 @@ def _protocol_options(args):
     if args.demo:
         raise ValueError("--demo supports only --protocol legacy")
     # Requiring v2 requires the exchange, not every optional feature or readiness.
-    return PolicyOptions(mode.replace("-", "_"), supported=_TELEOP_FEATURES, required=0)
+    supported = _TELEOP_FEATURES
+    if getattr(args, 'navigation_evidence', None) is not None:
+        supported |= (1 << 6) | (1 << 7)
+    return PolicyOptions(mode.replace("-", "_"), supported=supported, required=0)
 
 
 async def run(args, publish=None, ready=None, shutdown=None):
@@ -42,12 +45,22 @@ async def run(args, publish=None, ready=None, shutdown=None):
     profiles = demo_profiles(args.robots) if args.demo else load_profiles(args.config)
     extra = {} if options is None else {"protocol_options": options}
     extra["capture_quota_bytes"] = getattr(args, "capture_quota_mib", 1024) * 1024**2
+    if getattr(args, 'navigation_evidence', None) is not None:
+        extra['navigation_evidence'] = args.navigation_evidence
+    if getattr(args, 'navigation_workspace', None) is not None:
+        from .navigation_supervisor import workspace_read
+        extra['shared_workspace'] = workspace_read(args.navigation_workspace)
     server = FleetServer(DEMO_TOKEN if args.demo else args.token, profiles, args.capture_dir, args.max_robots, **extra)
     tasks = []
     result = 0
     web = None
+    supervisor = None
     try:
         await server.start(args.bind or ("127.0.0.1" if args.demo else "0.0.0.0"), args.port)
+        if getattr(args, 'navigation_socket', None) is not None:
+            from .navigation_supervisor import LocalControl
+            supervisor = LocalControl(server, args.navigation_socket)
+            await supervisor.start()
         if ready:
             ready(server)
         print(f"Fleet listening on {server.address}; capture: {server.recorder.path}", flush=True)
@@ -83,6 +96,8 @@ async def run(args, publish=None, ready=None, shutdown=None):
                     result = 1
                     break
     finally:
+        if supervisor is not None:
+            await supervisor.close()
         if web:
             await web.close()
         await server.close()
@@ -104,6 +119,10 @@ def main():
     parser.add_argument("--bind")
     parser.add_argument("--port", type=int, default=7447)
     parser.add_argument("--config", type=Path)
+    parser.add_argument('--navigation-evidence', type=Path,
+                        help='validated host navigation calibration file; grants no motion by itself')
+    parser.add_argument('--navigation-workspace', type=Path)
+    parser.add_argument('--navigation-socket', type=Path)
     parser.add_argument("--token", default=os.getenv("RRV2_FLEET_TOKEN", ""), help="prefer the RRV2_FLEET_TOKEN environment variable")
     parser.add_argument("--capture-dir", type=Path, default=ROOT / "data")
     parser.add_argument("--capture-quota-mib", type=int, default=1024,

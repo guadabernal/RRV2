@@ -184,3 +184,21 @@ def test_stalled_worker_completion_cannot_publish_new_origin(tmp_path):
         assert await pending == Error(Code.STALE)
         assert peer.origin is old and not peer.open
     asyncio.run(run())
+
+
+def test_origin_generation_is_reserved_before_publication_and_never_reused():
+    async def run():
+        owner, peer, session, evidence = fixture()
+        abandoned = owner.prepare(peer)
+        prepared = owner.prepare(peer)
+        assert peer.origin is None
+        assert type(await owner.publish(peer, evidence, prepared)) is Ok
+        origin = peer.origin
+        assert origin.host_origin_generation == 2
+        assert origin.native.epoch == 1
+        assert await owner.publish(peer, evidence, abandoned) == Error(Code.STALE)
+        assert peer.origin is origin
+        owner.origin_generation = 2**64 - 1
+        assert await owner.publish(peer, evidence) == Error(Code.NOT_READY)
+        assert peer.origin is origin
+    asyncio.run(run())

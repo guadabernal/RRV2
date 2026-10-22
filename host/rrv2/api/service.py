@@ -378,6 +378,28 @@ class Peer:
 
     async def dispatch(self, op, a, version):
         reads = self.service.ports.reads
+        if op in ('navigate', 'navigation_readiness', 'navigation_status', 'navigation_cancel', 'assign'):
+            from .navigation import dispatch
+            return await dispatch(self.service.ports.navigation, op, a)
+        if op in ('robot_views', 'graph_catalog'):
+            if a:
+                return Error(Code.INVALID)
+            provider = getattr(reads, op, None)
+            if provider is None:
+                return Error(Code.UNSUPPORTED)
+            from .views import detached, robot_batch
+            return (robot_batch if op == 'robot_views' else detached)(provider())
+        if op == 'active_configuration':
+            if set(a) != {'robot_id', 'expected_scope'}:
+                return Error(Code.INVALID)
+            uint(a['robot_id'], 64)
+            from .views import detached, scope_read
+            scope = scope_read(a['expected_scope'])
+            provider = getattr(reads, op, None)
+            return detached(provider(a['robot_id'], scope), 16384) if provider else Error(Code.UNSUPPORTED)
+        if op == 'optimize_graph':
+            from .graphs import dispatch
+            return dispatch(getattr(reads, op, None), a)
         if op == 'list_robots' and not a:
             return reads.list_robots() if reads else Error(Code.UNSUPPORTED)
         if op == 'diagnostic_epochs' and not a:
@@ -452,7 +474,7 @@ class Peer:
             if set(a) != {'robot_id','topics'} or type(a['topics']) is not list or not 1<=len(a['topics'])<=8 or len(set(a['topics']))!=len(a['topics']) or not set(a['topics'])<=SERVICE_TOPICS:
                 return Error(Code.INVALID)
             if not set(a['topics'])<=PUBLIC_TOPICS:return Error(Code.UNSUPPORTED)
-            if len(self.subscriptions)>=8:return Error(Code.FULL)
+            if len(self.subscriptions)>=16:return Error(Code.FULL)
             sid=self.service.next_id();self.subscriptions[sid]=(wire.robot_key(robot),tuple(a['topics']))
             return Ok(sid)
         if op == 'configure':
@@ -490,11 +512,20 @@ class Peer:
             return result
         if op in ('acquire','stop'):
             if op=='stop' and set(a)!={'robot_id'}:return Error(Code.INVALID)
-            if op=='acquire' and (set(a)!={'robot_id','lease_ms','takeover'} or type(a['takeover']) is not bool):return Error(Code.INVALID)
+            if op=='acquire' and (set(a) not in ({'robot_id','lease_ms','takeover'},
+                    {'robot_id','lease_ms','takeover','expected_scope'}) or type(a['takeover']) is not bool):return Error(Code.INVALID)
             if op=='acquire' and len(self.grants)>=16 and robot not in self.grants:return Error(Code.FULL)
             captured=await self.capture(robot)
             if isinstance(captured,Error):return captured
             binding=captured.value
+            if op == 'acquire' and 'expected_scope' in a:
+                from .views import scope_read
+                expected = scope_read(a['expected_scope'])
+                if reads is None or reads.check_scope is None:
+                    return Error(Code.UNSUPPORTED)
+                checked = reads.check_scope(binding, expected)
+                if type(checked) is Error:
+                    return checked
             handle=self.service.next_id() if op=='acquire' else None
             payload=dict(action='begin') if op=='stop' else dict(owner_id=self.owner,mode='manual',lease_ms=a['lease_ms'],takeover=a['takeover'])
             result=await self.command(binding,op,payload)

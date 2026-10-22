@@ -188,6 +188,7 @@ class Solution:
     poses: tuple
     converged: bool
     iterations: int
+    marginals: tuple = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +199,7 @@ class Result:
     rejected: tuple = ()
     residuals: tuple = ()
     iterations: int = 0
+    marginals: tuple = ()
 
 
 class Backend(Protocol):
@@ -295,8 +297,16 @@ def solve(snapshot, backend):
         for anchor in gauges:
             r = log(between(anchor.pose, values[anchor.node]))
             require(float(r @ np.linalg.solve(np.asarray(anchor.covariance), r)) <= 25.)
+        require(type(solution.marginals) is tuple)
+        if solution.marginals:
+            require(len(solution.marginals) == len(values))
+            pending = set(values)
+            for key, matrix in solution.marginals:
+                require(key in pending)
+                pending.remove(key)
+                covariance(matrix)
         return Result(digest, "ok", tuple((key, frames[key], values[key]) for key in sorted(values)),
-                      rejected, tuple(diagnostics), solution.iterations)
+                      rejected, tuple(diagnostics), solution.iterations, solution.marginals)
     except (ValueError, TypeError, KeyError, OverflowError, np.linalg.LinAlgError):
         return Result(digest, "invalid")
     except Exception:
@@ -357,4 +367,14 @@ class GTSAM:
         for node in snapshot.nodes:
             value = result.atPose2(indices[node.key])
             poses.append((node.key, (value.x(), value.y(), value.theta())))
-        return Solution(snapshot.digest, tuple(poses), converged, used)
+        marginals = ()
+        if converged:
+            try:
+                posterior = gtsam.Marginals(graph, result)
+                marginals = tuple((node.key, tuple(tuple(float(v) for v in row)
+                    for row in posterior.marginalCovariance(indices[node.key]))) for node in snapshot.nodes)
+                for _, matrix in marginals:
+                    covariance(matrix)
+            except (RuntimeError, ValueError, np.linalg.LinAlgError):
+                marginals = ()
+        return Solution(snapshot.digest, tuple(poses), converged, used, marginals)

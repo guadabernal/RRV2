@@ -14,7 +14,7 @@ def load(name, path):
     return value
 
 
-def build_native_peer(driver_name, build, *, timeout=45):
+def build_native_peer(driver_name, build, *, timeout=45, navigation=False):
     if driver_name not in ('bno085', 'wt901') or type(timeout) is not int or not 1 <= timeout <= 45:
         raise ValueError('a supported synthetic IMU and bounded compiler timeout are required')
     sensor = load('capture_sensor', 'host/tests/foundation/test_sensor_extraction.py')
@@ -81,6 +81,10 @@ Result assignAll(Fleet&f,Print&,uint32_t,bool){for(int i=0;i<N;++i)f.present[i]=
 extern void driverObservation();
 '''
     source=source.replace('namespace estimation {void begin(){}void service(){}protocol::Result requestReset(){return {protocol::Code::unsupported};}}', '')
+    if navigation:
+        begin = source.index('namespace navigation {')
+        end = source.index('\n}', begin) + 2
+        source = source[:begin] + source[end:]
     source=source.replace('int esp_timer_create(const esp_timer_create_args_t*,esp_timer_handle_t*p){*p=(void*)1;return 0;}', 'static void(*fakeMotorTimer)(void*)=nullptr;int esp_timer_create(const esp_timer_create_args_t*args,esp_timer_handle_t*p){fakeMotorTimer=args->callback;*p=(void*)1;return 0;}')
     source += (ROOT / 'host/tests/native_peer_harness.cpp').read_text()
     (build / 'composed.cpp').write_text(source)
@@ -96,6 +100,8 @@ extern void driverObservation();
     control_source.write_text('#include "'+str(ROOT/'src/control/service.cpp')+'"\nuint8_t nativeMode(){return uint8_t(control::arbiter.mode());}\nuint64_t nativePermit(){return control::safetyPermit.valid_until;}\n')
     sources=[control_source if source==ROOT/'src/control/service.cpp' else source for source in sources]
     sources += [ROOT/'src/estimation/service.cpp', ROOT/'src/estimation/local_grid.cpp', ROOT/'src/navigation/owner.cpp']
+    if navigation:
+        sources.append(ROOT/'src/navigation/service.cpp')
     local_source=build/'local.cpp'
     local_source.write_text('#include "'+str(ROOT/'src/control/local.cpp')+'"\nuint8_t nativeReason(){return uint8_t(control::state.evidence.reason); }\n')
     sources=[local_source if source==ROOT/'src/control/local.cpp' else source for source in sources]

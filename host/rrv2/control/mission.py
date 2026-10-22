@@ -52,6 +52,8 @@ class MissionControl:
         self._closing = closing
         self._config_handles = {}
         self.authority = Authority()
+        self._navigation_suspend = None
+        self._acquiring = set()
         self.demands = Demands(self)
         self.client_commands = ClientCommands(self)
         self.configurations = ConfigTransactions(current=self._config_current, publish=self._publish_config)
@@ -132,6 +134,19 @@ class MissionControl:
         handle.control.explorer=None;handle.control.resume_explore=None;handle.control.explore_faulted=None
         handle.control.status='paused'
 
+    def bind_navigation_suspend(self, callback):
+        self._navigation_suspend = callback
+
+    def navigation_busy(self, identity, control):
+        return (id(control) in self._acquiring
+                or self.authority.navigation_busy(identity, control))
+
+    def _suspend_navigation(self, handle):
+        self._pause_authority_mission(handle)
+        self._acquiring.add(id(handle.control))
+        if self._navigation_suspend is not None:
+            self._navigation_suspend(handle.control)
+
     async def _authority_command(self, command):
         payload=command.payload
         if not isinstance(payload,Mapping):return Error(Code.INVALID)
@@ -152,8 +167,17 @@ class MissionControl:
         handle=bound.value;identity=handle.protocol_identity
         lease=payload.get('lease_ms',handle.config_snapshot.resolved['policy']['motion']['remote_lease_ms'] if handle.config_snapshot else 350)
         if command.kind=='acquire':
-            return await self.authority.acquire(identity,payload['owner_id'],payload.get('mode','manual'),lease,
-                                                takeover=payload.get('takeover',False),suspend=lambda:self._pause_authority_mission(handle))
+            suspended = False
+            def suspend():
+                nonlocal suspended
+                suspended = True
+                self._suspend_navigation(handle)
+            try:
+                return await self.authority.acquire(identity,payload['owner_id'],payload.get('mode','manual'),lease,
+                    takeover=payload.get('takeover',False),suspend=suspend)
+            finally:
+                if suspended:
+                    self._acquiring.discard(id(handle.control))
         if command.kind=='renew':return await self.authority.renew(identity,payload['owner_id'],payload['epoch'],lease)
         if command.kind=='release':
             self._pause_authority_mission(handle)

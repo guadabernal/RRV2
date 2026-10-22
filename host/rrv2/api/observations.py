@@ -66,7 +66,8 @@ def from_sample(sample: Sample, host_scope: str, generation: int, ordinal: int) 
                       boot_id=decimal(identity.boot_id), session_id=decimal(identity.session_id),
                       acquisition_id=decimal(stamp.acquisition_id), acquired_us=decimal(stamp.acquired_us),
                       serialized_ms=stamp.serialized_ms, received_ns=decimal(stamp.received_ns),
-                      utc_ns=decimal(stamp.utc_ns), reset_epoch=None, authority_epoch=None,
+                      utc_ns=decimal(stamp.utc_ns), reset_epoch=decimal(stamp.native_epoch),
+                      uncertainty_us=stamp.uncertainty_us, authority_epoch=None,
                       config_epoch=revision.config_epoch,
                       calibration_revision=revision.calibration_revision,
                       active_hash=revision.active_hash.hex())
@@ -85,7 +86,7 @@ def from_legacy(identity: LegacyIdentity, packet, received_ns: int | None,
     provenance = dict(source='legacy', robot_id=decimal(identity.robot_id), boot_id=None,
                       session_id=decimal(identity.session_id), legacy_wire_seq=packet.seq,
                       acquisition_id=None, acquired_us=None, serialized_ms=packet.uptime_ms,
-                      received_ns=decimal(received_ns), utc_ns=None, reset_epoch=None,
+                      received_ns=decimal(received_ns), utc_ns=None, reset_epoch=None, uncertainty_us=None,
                       authority_epoch=None, config_epoch=None, calibration_revision=None,
                       active_hash=None)
     return Observation(topic, f'tof:{sensor_id}' if topic == 'tof' else topic,

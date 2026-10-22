@@ -205,7 +205,7 @@ def decode_event(frame, identity, received_ns=None, *, lifecycle=False):
     m = meta(frame, identity)
     raw = frame.payload
     if frame.kind in (15, 16, 17):
-        return navigation_wire.decode_event(frame.kind, raw, identity)
+        return replace(navigation_wire.decode_event(frame.kind, raw, identity), received_ns=received_ns)
     if frame.kind == 13:
         return replace(replay.decode(raw, identity), received_ns=received_ns)
     if frame.kind == 14:

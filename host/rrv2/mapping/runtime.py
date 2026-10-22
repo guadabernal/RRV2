@@ -37,6 +37,10 @@ class PublishedMap:
 
 
 class RuntimeMapping:
+    def current_coverage(self, envelope, certificate, policy, timing, origin, now_ns):
+        from .navigation import current_coverage
+        return current_coverage(self, envelope, certificate, policy, timing, origin, now_ns)
+
     def configure_runtime(self, slots, recorder):
         self._slots, self._recorder = slots, recorder
         self._worker = None

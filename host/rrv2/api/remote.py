@@ -130,6 +130,50 @@ class Client:
             self._shutdown();return Error(Code.CLOSED)
 
     async def list_robots(self):return await self.request('list_robots')
+    async def navigation_readiness(self, robot_id):
+        return await self.request('navigation_readiness', robot_id=str(robot_id))
+
+    async def navigate(self, robot_id, operation_id, expected_source, goal, *, expected_context=None):
+        from dataclasses import asdict
+        try:
+            values = dict(expected_source), asdict(goal)
+        except (ValueError, TypeError):
+            return Error(Code.INVALID)
+        extra = {} if expected_context is None else dict(expected_context=expected_context)
+        return await self.request('navigate', robot_id=str(robot_id), operation_id=operation_id,
+                                  expected_source=values[0], goal=values[1], **extra)
+
+    async def navigation_status(self, robot_id, operation_id):
+        import uuid
+        return await self.request('navigation_status', robot_id=str(robot_id), operation_id=operation_id,
+                                  query_id=uuid.uuid4().hex)
+
+    async def navigation_cancel(self, robot_id, operation_id):
+        return await self.request('navigation_cancel', robot_id=str(robot_id), operation_id=operation_id)
+
+    async def assign(self, robots, required=('path',)):
+        return await self.request('assign', robots=[str(robot) for robot in robots], required=list(required))
+    async def robot_views(self):
+        from .views import robot_batch
+        return robot_batch(await self.request('robot_views'))
+    async def active_configuration(self, robot_id, expected_scope):
+        from .views import detached, scope_read
+        try:
+            scope = scope_read(expected_scope)
+        except (ValueError, TypeError):
+            return Error(Code.INVALID)
+        return detached(await self.request('active_configuration', robot_id=robot_id,
+                                           expected_scope=scope), 16384)
+    async def graph_catalog(self):
+        from .views import detached
+        return detached(await self.request('graph_catalog'))
+    async def optimize_graph(self, snapshot, pairs=(), *, expected):
+        from rrv2.mapping.shared_values import graph_plan
+        try:
+            raw = graph_plan(snapshot, pairs)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return Error(Code.INVALID)
+        return await self.request('optimize_graph', expected=expected, plan=raw.hex())
     async def subscribe(self,robot_id,topics):return await self.request('subscribe',robot_id=robot_id,topics=list(topics))
     async def unsubscribe(self,subscription):
         result = await self.request('unsubscribe',subscription=subscription)
@@ -171,9 +215,16 @@ class Client:
                            client_archived={name: str(count) for name, count in
                                             self.archived_sensor_loss.get(key[0], {}).items()}))
         return Ok(dict(event,client_dropped=self.dropped))
-    async def acquire(self,robot_id,mode='manual',lease_ms=300,*,takeover=False):
+    async def acquire(self,robot_id,mode='manual',lease_ms=300,*,takeover=False,expected_scope=None):
         if mode!='manual':return Error(Code.UNSUPPORTED)
-        result=await self.request('acquire',robot_id=robot_id,lease_ms=lease_ms,takeover=takeover)
+        args = dict(robot_id=robot_id,lease_ms=lease_ms,takeover=takeover)
+        if expected_scope is not None:
+            from .views import scope_read
+            try:
+                args['expected_scope'] = scope_read(expected_scope)
+            except (ValueError, TypeError):
+                return Error(Code.INVALID)
+        result=await self.request('acquire', **args)
         return Ok(grant(result.value)) if isinstance(result,Ok) else result
     async def renew(self,robot_id,authority,lease_ms=300):
         if type(authority) is not ClientGrant or authority.identity.robot_id!=robot_id:return Error(Code.INVALID)

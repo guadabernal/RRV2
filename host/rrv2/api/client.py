@@ -100,6 +100,11 @@ class ClientReads:
     diagnostic_snapshot: Callable
     diagnostic_replay: Callable
     diagnostic_usage: Callable
+    robot_views: Callable | None = None
+    active_configuration: Callable | None = None
+    check_scope: Callable | None = None
+    graph_catalog: Callable | None = None
+    optimize_graph: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +117,7 @@ class RuntimePorts:
     reads: ClientReads | None = None
     loss: Callable | None = None
     resets: object | None = None
+    navigation: object | None = None
 
 
 class RuntimeService(Protocol):

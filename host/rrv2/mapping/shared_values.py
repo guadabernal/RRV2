@@ -255,7 +255,7 @@ def validate_source_prefix(prefix):
 
 def validate_graph(raw):
     from rrv2.storage.codec import decode
-    from .graph import GRAPH_BYTES, pose, read_snapshot
+    from .graph import GRAPH_BYTES, covariance, pose, read_snapshot
     evidence = decode(raw, GRAPH_BYTES, 32768)
     require(type(evidence) is dict)
     try:
@@ -276,6 +276,15 @@ def validate_graph(raw):
             pending.remove(key)
             identifier(frame)
             pose(value)
+        marginals = result.get("marginals", ())
+        require(type(marginals) is tuple)
+        if marginals:
+            pending = {node.key for node in snapshot.nodes}
+            require(len(marginals) == len(pending))
+            for key, matrix in marginals:
+                require(key in pending)
+                pending.remove(key)
+                covariance(matrix)
     except (KeyError, TypeError, IndexError) as error:
         raise ValueError("invalid shared graph record") from error
 

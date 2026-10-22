@@ -655,6 +655,10 @@ class SharedMaps:
         return Ok(Readiness(False, Code.NOT_READY, revision.number, revision.frame,
                             2**32 - 1, available=True, historical=True))
 
+    def planning_capture(self, key, policy, now_ns):
+        from .navigation import planning_capture
+        return planning_capture(self, key, policy, now_ns)
+
     def query(self, kind, key, request):
         try:
             robot_key(key)

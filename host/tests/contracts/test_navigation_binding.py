@@ -30,6 +30,10 @@ def test_generic_dispatch(row):
             feature_wire.decode_request(frame, IDENTITY, lambda _: False)
     else:
         value = feature_wire.decode_event(frame, IDENTITY)
+        assert value.received_ns is None
+        captured = feature_wire.decode_event(frame, IDENTITY, 18446744073709551615)
+        assert captured.received_ns == 18446744073709551615
+        assert feature_wire.encode_event(captured) == (kind, raw)
         assert feature_wire.encode_event(value) == (kind, raw)
         assert credential_field(frame) is None
         assert FeatureReplyBuffer((value,)).used_bytes == 34 + len(raw)

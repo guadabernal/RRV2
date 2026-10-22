@@ -42,6 +42,10 @@ def test_backend_contract_known_transform(backend):
         assert frame == "world/fixture"
         assert np.allclose(value, truth, atol=2e-5)
     assert max(value for _, value in answer.residuals) < 1e-6
+    if isinstance(backend, GTSAM):
+        assert {key for key, _ in answer.marginals} == {'0', '1', '2'}
+        assert all(np.linalg.eigvalsh(matrix)[0] > 0 for _, matrix in answer.marginals)
+        assert np.allclose(answer.marginals[0][1], COV, rtol=.001, atol=1e-6)
 
 
 @pytest.mark.parametrize("fault", ["digest", "missing", "extra", "nan", "nonconverged",
