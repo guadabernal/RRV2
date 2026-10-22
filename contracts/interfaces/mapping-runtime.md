@@ -307,11 +307,23 @@ returns true when the next page or checkpoint may be exposed. Every result
 requires fresh authority outside the reader's SQLite snapshot. Preparation
 starts again after each page or checkpoint. The ordinary bundle API is unchanged.
 
-This stage admits one origin and one resident domain per capture. It refuses a
-successor while that domain remains installed. Multi-robot provenance, reset
-replacement, two-slot publication, reader draining and production lifecycle
-binding require the next stage. Source candidates and test results do not grant
-physical acceptance.
+One capture origin admits at most two resident domains under `output/<robot>`.
+`Recorder.reconstruct(..., domain=spec, predecessor=authority)` names the exact
+installed predecessor. The writer compares that job, digest and generation and
+atomically swaps the root and current generation. A provisional failure leaves
+the current root unchanged. Source effects classify both domains independently.
+The parent checks the matching writer receipt and fresh current authority before
+publication. A late installed receipt remains an installation fact after cancellation.
+
+After a swap, the old domain refuses new readers. Existing readers retain their
+bundle locks and may finish bounded preparation, pages and checkpoints while
+fresh source authority remains valid. Collection waits for actual lock release,
+then reclaims old dependencies incrementally. A pinned or unreclaimed old domain
+refuses a third admission. Both domains retain the existing global quota charges.
+Interrupted unsealed source epochs remain unhealthy after restart. Recovery
+does not promote provisional domains. Multi-robot provenance, reset replacement
+and production lifecycle binding remain separate work. Software evidence does
+not grant physical acceptance.
 
 `FleetServer.receive_history(session, observation, delivery)` validates the
 current outer connection and admits only historical delivery. It preserves

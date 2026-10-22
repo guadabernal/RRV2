@@ -241,9 +241,10 @@ class Recorder:
             callback(value)
         return self.submit(dict(kind="history_barrier", cut=cut, revision=revision), received)
 
-    def reconstruct(self, robot, fence, dispatch, cancel, current, complete, *, domain=None):
+    def reconstruct(self, robot, fence, dispatch, cancel, current, complete, *, domain=None, predecessor=None):
         from .history import HistoricalOperation
-        operation = HistoricalOperation(self, robot, fence, dispatch, cancel, current, complete, domain=domain)
+        operation = HistoricalOperation(self, robot, fence, dispatch, cancel, current, complete,
+                                        domain=domain, predecessor=predecessor)
         operation.start()
         return operation
 

@@ -78,7 +78,8 @@ def test_native_origin_extends_existing_historical_schema(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("mutation_delta", [-1, 0, 1])
-def test_native_domain_authenticates_initial_mutation(tmp_path, monkeypatch, mutation_delta):
+@pytest.mark.parametrize("predecessor", [None, ("f" * 32, b"x" * 32, 1)])
+def test_native_domain_authenticates_initial_mutation(tmp_path, monkeypatch, mutation_delta, predecessor):
     from rrv2.mapping.values import ObservationId
     from rrv2.storage.codec import decode, encode
     from test_storage_coverage import gap
@@ -99,13 +100,15 @@ def test_native_domain_authenticates_initial_mutation(tmp_path, monkeypatch, mut
                       target_us=300000, seed=ObservationId(1, 2, "state", 2).key,
                       seed_us=200000, state_end_us=300000,
                       segment=encode((1, 2, (1, 1, b"r" * 32), 1)), sensor_generation=1, lanes=lanes)
-        value = dict(kind="history_certify", job="1" * 32, prefix=submitted, robot=1, domain=domain)
+        value = dict(kind="history_certify", job="1" * 32, prefix=submitted, robot=1,
+                     domain=domain, predecessor=predecessor)
         result = request(owner, value)
-        assert result["status"] == ("failed" if mutation_delta else "ok")
+        admitted = mutation_delta == 0 and predecessor is None
+        assert result["status"] == ("ok" if admitted else "failed")
         for table in ("historical_jobs", "historical_domains"):
-            assert owner.store.db.execute(f"SELECT count(*) FROM {table}").fetchone() == (int(not mutation_delta),)
+            assert owner.store.db.execute(f"SELECT count(*) FROM {table}").fetchone() == (int(admitted),)
         assert owner.store.db.execute("SELECT count(*) FROM historical_dependencies").fetchone() == (0,)
-        if not mutation_delta:
+        if admitted:
             metadata = decode(owner.store.db.execute("SELECT metadata FROM historical_domains").fetchone()[0])
             assert metadata["prefix"] == submitted and metadata["spec"] == domain
             assert request(owner, dict(value, prefix=dict(submitted, mutation=submitted["mutation"] + 1)))["status"] == "failed"

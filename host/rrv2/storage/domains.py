@@ -192,13 +192,17 @@ def namespace(directory):
     return tuple((item.st_dev, item.st_ino) for item in (folder, database))
 
 
-def resolve(reader, reference):
+def resolve(reader, reference, *, retained=False, current=False):
+    return resolve_path(reader.directory, reference, retained=retained, current=current)
+
+
+def resolve_path(directory, reference, *, retained=False, current=False):
     job, expected, generation = reference
     identity(job)
     hash32(expected)
     uint(generation)
-    before = namespace(reader.directory)
-    with closing(sqlite3.connect(f"file:{reader.directory / 'capture.sqlite'}?mode=ro", uri=True)) as fresh:
+    before = namespace(directory)
+    with closing(sqlite3.connect(f"file:{directory / 'capture.sqlite'}?mode=ro", uri=True)) as fresh:
         row = fresh.execute("SELECT d.metadata,d.digest,d.generation,d.state,j.state,j.prefix,d.count,d.chain "
             "FROM historical_domains d JOIN historical_jobs j ON j.id=d.job WHERE d.job=?", (job,)).fetchone()
         if (row is None or row[1:4] != (expected, generation, "issued") or
@@ -206,13 +210,21 @@ def resolve(reader, reference):
                 sha((row[0], row[6], row[7])) != expected):
             raise ValueError("native domain authority unavailable")
         metadata = decode(row[0], META_BYTES)
+        lineage = fresh.execute("SELECT l.current,l.previous,b.digest,r.digest FROM historical_domain_lineages l "
+            "LEFT JOIN historical_bundles b ON b.owner=l.current "
+            "LEFT JOIN historical_roots r ON r.token=l.root WHERE l.root=?",
+            ("output/" + str(decode(metadata["spec"]["segment"])[0]),)).fetchone()
+        if row[4] == "installed" or current:
+            if (lineage is None or not (job == lineage[0] and lineage[2] is not None and lineage[2] == lineage[3] or
+                    retained and not current and job == lineage[1])):
+                raise ValueError("native domain is not current")
         prefix = Prefix.read(decode(row[5]))
         source = fresh.execute("SELECT i.source,e.epoch,e.healthy,e.through FROM capture_identity i "
             "JOIN capture_current c ON c.id=i.id JOIN capture_epochs e ON e.epoch=c.epoch").fetchone()
         if (before != (prefix.storage, metadata["database"]) or source is None or
                 source[:3] != (prefix.source, prefix.epoch, 1) or source[3] < prefix.through):
             raise ValueError("native domain source changed")
-    if namespace(reader.directory) != before:
+    if namespace(directory) != before:
         raise ValueError("native domain namespace replaced")
     return metadata, prefix
 
@@ -265,6 +277,8 @@ class DomainWriter:
                 PRIMARY KEY(job,key),UNIQUE(job,lane,sequence));
             CREATE INDEX IF NOT EXISTS historical_dependency_order ON historical_dependencies(job,acquired,lane,sequence);
             CREATE INDEX IF NOT EXISTS historical_dependency_ordinal ON historical_dependencies(job,ordinal);
+            CREATE TABLE IF NOT EXISTS historical_domain_lineages (
+                root TEXT PRIMARY KEY,current TEXT,previous TEXT,generation INTEGER NOT NULL);
         """)
         self.store.history_effect = self.effect
 
@@ -296,6 +310,7 @@ class DomainWriter:
             return self.begin(value, last_ticket)
         metadata = decode(existing[0], META_BYTES)
         if (metadata["spec"] != value["domain"] or metadata["prefix"] != value["prefix"] or
+                metadata.get("predecessor") != value.get("predecessor") or
                 decode(metadata["spec"]["segment"])[0] != value["robot"]):
             raise ValueError("native job identity conflict")
         if existing[1] == "revoked":
@@ -378,9 +393,30 @@ class DomainWriter:
         if prefix.cut > last_ticket:
             raise ValueError("uncertified native request cut")
         self.bundles._healthy(prefix)
-        account.spend(2, "native resident and origin lookup")
-        if self.db.execute("SELECT 1 FROM historical_domains LIMIT 1").fetchone():
+        root = "output/" + str(value["robot"])
+        account.spend(3, "native residents, lineage and origin lookup")
+        residents = self.db.execute("SELECT d.job,d.digest,d.generation,j.state,b.digest,r.token "
+            "FROM historical_domains d JOIN historical_jobs j ON j.id=d.job "
+            "LEFT JOIN historical_bundles b ON b.owner=d.job "
+            "LEFT JOIN historical_roots r ON r.digest=b.digest AND r.token=? LIMIT 3", (root,)).fetchall()
+        lineage = self.db.execute("SELECT current,previous,generation FROM historical_domain_lineages WHERE root=?", (root,)).fetchone()
+        if lineage is None and residents:
+            if len(residents) != 1 or residents[0][3] != "installed" or residents[0][5] != root:
+                raise OverflowError("native domain busy")
+            self.bundles._admit(8192)
+            account.spend(1, "recover installed native lineage")
+            with self.db:
+                self.db.execute("INSERT INTO historical_domain_lineages VALUES (?,?,NULL,?)",
+                    (root, residents[0][0], residents[0][2]))
+            return self.bundles._receipt(value["job"], progress=True)
+        if len(residents) >= 2 or lineage is not None and lineage[1] is not None:
             raise OverflowError("native domain busy")
+        predecessor = value.get("predecessor")
+        old = next((row for row in residents if lineage is not None and row[0] == lineage[0]), None)
+        if (predecessor != (None if old is None else old[:3]) or residents and old is None or
+                old is not None and old[5] != root):
+            raise ValueError("native predecessor changed")
+        generation = 1 if lineage is None else uint(lineage[2] + 1)
         saved = self.db.execute("SELECT value FROM historical_native_origin WHERE digest=?", (spec["origin"],)).fetchone()
         if saved is None:
             raise ValueError("native origin missing")
@@ -393,15 +429,17 @@ class DomainWriter:
         totals = self.bundles.inventory.totals()
         if totals["jobs"] >= 16 or totals["roots"] + totals["jobs"] >= 1024:
             raise OverflowError("historical jobs full")
-        metadata = dict(spec=spec, prefix=prefix.value(), database=self.store.database, cutoff=result.completed_us)
+        metadata = dict(spec=spec, prefix=prefix.value(), database=self.store.database,
+                        cutoff=result.completed_us, predecessor=predecessor)
         raw = encode(metadata, META_BYTES)
         self.bundles._admit(metadata_bytes(raw) + metadata_bytes(metadata) + 8192)
-        account.spend(3, "native protected job domain and inventory")
+        account.spend(4, "native protected job domain lineage and inventory")
         with self.db:
+            self.db.execute("INSERT OR IGNORE INTO historical_domain_lineages VALUES (?,NULL,NULL,0)", (root,))
             self.db.execute("INSERT INTO historical_jobs VALUES (?,?,?,'staging',0,0,0,NULL)",
                 (value["job"], encode(prefix.value()), value["robot"].to_bytes(8, "big")))
-            self.db.execute("INSERT INTO historical_domains VALUES (?,?,'provisional',0,?,0,?,NULL,1,0)",
-                (value["job"], raw, encode(None), bytes(32)))
+            self.db.execute("INSERT INTO historical_domains VALUES (?,?,'provisional',0,?,0,?,NULL,?,0)",
+                (value["job"], raw, encode(None), bytes(32), generation))
         return self.bundles._receipt(value["job"], progress=True)
 
     def health(self, prefix):
@@ -418,9 +456,11 @@ class DomainWriter:
             self.db.execute("UPDATE historical_domains SET state='revoked' WHERE job=?", (job,))
 
     def effect(self, value):
-        row = self.db.execute("SELECT job,metadata FROM historical_domains WHERE state!='revoked' LIMIT 1").fetchone()
-        if row is None:
-            return
+        rows = self.db.execute("SELECT job,metadata FROM historical_domains WHERE state!='revoked' LIMIT 2").fetchall()
+        for row in rows:
+            self.classify(row, value)
+
+    def classify(self, row, value):
         job, metadata = row[0], decode(row[1], META_BYTES)
         spec = metadata["spec"]
         harmless = False

@@ -1,17 +1,18 @@
 """One parent-owned barrier, derivation, installation and publication operation."""
 import uuid
 import asyncio
+import sqlite3
 
 from rrv2.mapping.values import STATE_BYTES
 from rrv2.protocol.types import Error
 from .bundles import BundleRef, JOBS, PAGE_BYTES, SourceCut
 from .codec import encode, decode
 from .coverage import Prefix
-from .domains import harmless, metadata_bytes, specification
+from .domains import harmless, metadata_bytes, specification, resolve_path
 
 
 class HistoricalOperation:
-    def __init__(self, recorder, robot, fence, dispatch, cancel, current, complete, *, domain=None):
+    def __init__(self, recorder, robot, fence, dispatch, cancel, current, complete, *, domain=None, predecessor=None):
         self.recorder, self.robot, self.fence = recorder, robot, fence
         self.dispatch, self.cancel_mapper, self.current, self.complete = dispatch, cancel, current, complete
         self.job = uuid.uuid4().hex
@@ -24,6 +25,8 @@ class HistoricalOperation:
             specification(domain)
         self.target = recorder.coverage.head
         self.authority = None
+        self.predecessor = None if predecessor is None else decode(encode(predecessor))
+        self.publication = None
         self.domain = None if domain is None else decode(encode(domain))
         self.revoked = False
         self.metadata_charge = 0
@@ -42,26 +45,31 @@ class HistoricalOperation:
                 self.finish("certification_metadata_full")
                 return
             self.phase = "certifying"
-            self.request("history_certify", self.certified_result, prefix=self.target.value(), robot=self.robot, domain=self.domain)
+            self.request("history_certify", self.certified_result, prefix=self.target.value(), robot=self.robot,
+                         domain=self.domain, predecessor=self.predecessor)
             return
         if type(self.recorder.history_barrier(self.barrier)) is Error:
             self.finish("barrier_refused")
 
     def valid(self):
         if self.certified:
-            head = self.recorder.coverage.head
-            return (not self.finished and not self.revoked and self.current() and
-                self.recorder.coverage.state == "healthy" and head is not None and self.target is not None and
-                (head.source, head.storage, head.epoch) ==
-                (self.target.source, self.target.storage, self.target.epoch))
+            return not self.finished and self.binding_current()
         return (not self.finished and self.current() and
                 (self.prefix is None or self.recorder.coverage.matches(self.prefix)))
+
+    def binding_current(self):
+        head = self.recorder.coverage.head
+        return (not self.revoked and self.current() and self.recorder.coverage.state == "healthy" and
+                head is not None and self.target is not None and
+                (head.source, head.storage, head.epoch) ==
+                (self.target.source, self.target.storage, self.target.epoch))
 
     def certified_result(self, receipt):
         if not self.checked(receipt):
             return
         if receipt.get("progress"):
-            self.request("history_certify", self.certified_result, prefix=self.target.value(), robot=self.robot, domain=self.domain)
+            self.request("history_certify", self.certified_result, prefix=self.target.value(), robot=self.robot,
+                         domain=self.domain, predecessor=self.predecessor)
             return
         self.prefix = Prefix.read(receipt["certificate"])
         self.authority = receipt["authority"]
@@ -79,7 +87,8 @@ class HistoricalOperation:
     def charge(self):
         if not self.certified:
             return True
-        retained = (self.job, self.fence, self.domain, self.authority, self.result,
+        retained = (self.job, self.fence, self.domain, self.authority, self.predecessor, self.publication,
+                    None if self.reference is None else self.reference.value(), self.result,
                     None if self.prefix is None else self.prefix.value())
         charge = metadata_bytes(retained) + len(encode(retained, STATE_BYTES, 32768)) + metadata_bytes(0)
         self.recorder.certificate_metadata += charge - self.metadata_charge
@@ -232,8 +241,12 @@ class HistoricalOperation:
                 self.finish("wrong_installed_prefix")
                 return
             self.reference = reference
+            self.publication = receipt.get("publication")
             if self.terminal is not None:
                 self.terminal = (*self.terminal[:3], reference)
+            if self.certified and not self.charge():
+                self.finish("certification_metadata_full")
+                return
         if self.finished or self.phase != "install":
             return
         if not self.checked(receipt):
@@ -305,5 +318,12 @@ class HistoricalOperation:
         terminal, self.terminal = self.terminal, None
         self.result = None
         if not self.completion_sent:
+            if terminal[0] == "ok":
+                try:
+                    if self.publication != self.authority or not self.binding_current():
+                        raise ValueError("native writer receipt changed")
+                    resolve_path(self.recorder.path, self.publication, current=True)
+                except (ValueError, OSError, sqlite3.Error):
+                    terminal = ("retired", *terminal[1:])
             self.completion_sent = True
             self.complete(*terminal)

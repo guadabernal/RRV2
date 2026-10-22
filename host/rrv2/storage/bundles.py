@@ -285,6 +285,7 @@ class BundleReader:
         self.prefix = None if active is None else active.value()
         self.value = None
         self.authority = None
+        self.admitted_authority = None
         self.validation_cursor = 0
         self.validated = False
         self.lock = self.history = None
@@ -297,6 +298,7 @@ class BundleReader:
                 self.history.db.rollback()
                 with self._snapshot():
                     pass
+                self.admitted_authority = self.authority
         except BaseException:
             self.close()
             raise
@@ -333,7 +335,7 @@ class BundleReader:
             yield
             if self.authority:
                 from .domains import resolve
-                resolve(self.history, self.authority)
+                resolve(self.history, self.authority, retained=self.authority == self.admitted_authority)
             if self._objects() != self.objects:
                 raise ValueError("historical source object changed")
         finally:
@@ -344,7 +346,8 @@ class BundleReader:
         cut = self.reference.source_cut
         if self.authority:
             from .domains import resolve
-            metadata, certified = resolve(self.history, self.authority)
+            metadata, certified = resolve(self.history, self.authority,
+                                          retained=self.authority == self.admitted_authority)
             self.target = metadata["spec"]["target"]
             if SourceCut.from_prefix(certified) != cut:
                 raise ValueError("native bundle cut mismatch")
@@ -885,6 +888,21 @@ class BundleWriter:
     def install(self, value):
         prefix, robot, job = self._job(value["job"], states=("verified", "installed", "duplicate"))
         token = self._token(value["root"])
+        native = len(job) > 7 and job[9] is not None
+        lineage = None
+        if native:
+            if token != "output/" + str(robot):
+                raise ValueError("native output lineage changed")
+            self.store.footprint.spend(1, "native expected predecessor")
+            lineage = self.db.execute("SELECT l.current,l.previous,l.generation,d.digest,d.generation,b.digest "
+                "FROM historical_domain_lineages l LEFT JOIN historical_domains d ON d.job=l.current "
+                "LEFT JOIN historical_bundles b ON b.owner=l.current "
+                "WHERE l.root=?", (token,)).fetchone()
+            predecessor = decode(job[11]).get("predecessor")
+            actual = None if lineage is None or lineage[0] is None else (lineage[0], lineage[3], lineage[4])
+            if (lineage is None or job[2] != "installed" and
+                    (actual != predecessor or lineage[1] is not None or job[8] != lineage[2] + 1)):
+                raise ValueError("native predecessor changed")
         self._token(token + "/previous")
         account = self.store.footprint
         account.spend(2, "prepared descriptor edge and authenticated file")
@@ -927,7 +945,8 @@ class BundleWriter:
             self._admit()
             account.spend(3, "installation retry inventory lock open, acquire and close")
             with InventoryLock(self.store.directory, exclusive=True):
-                return self._receipt(value["job"], installed=reference.value())
+                return self._receipt(value["job"], installed=reference.value(),
+                    **({"publication": (value["job"], job[7], job[8])} if native else {}))
         if retained is None:
             if totals["bundles"] >= DESCRIPTORS:
                 raise OverflowError("historical descriptor inventory full")
@@ -969,16 +988,23 @@ class BundleWriter:
         with InventoryLock(self.store.directory, exclusive=True):
             roots = [(token, expected)]
             added = int(prior is None)
-            if prior is not None and prior != expected:
+            if not native and prior is not None and prior != expected:
                 added += previous is None
                 roots.append((token + "/previous", prior))
             if totals["jobs"] + totals["roots"] - int(retained is None) + added > ROOTS:
                 raise OverflowError("historical roots full")
-            cost = (5 if retained is None else 2) + 2 * len(roots)
+            cost = (5 if retained is None else 2) + 2 * len(roots) + int(native)
             if self.store.budget is not None:
                 self.store.budget.require(cost + 1)
             account.spend(cost, "installed bundle/owner/cursor, root edges and counters")
             with self.db:
+                if native:
+                    swapped = self.db.execute("UPDATE historical_domain_lineages SET previous=current,current=?,generation=? "
+                        "WHERE root=? AND current IS ? AND previous IS NULL AND generation=? "
+                        "AND (SELECT digest FROM historical_roots WHERE token=?) IS ?",
+                        (value["job"], job[8], token, lineage[0], lineage[2], token, lineage[5]))
+                    if swapped.rowcount != 1:
+                        raise ValueError("native predecessor changed")
                 if retained is None:
                     self.db.execute("INSERT INTO historical_bundles VALUES (?,?,?,?,'installed')",
                                     (expected, value["job"], encode(content["cut"]), robot.to_bytes(8, "big")))
@@ -991,7 +1017,8 @@ class BundleWriter:
                 self.db.executemany("INSERT INTO historical_roots VALUES (?,?) ON CONFLICT(token) "
                                     "DO UPDATE SET digest=excluded.digest", roots)
                 self.store.boundary("index")
-        return self._receipt(value["job"], installed=reference.value())
+        return self._receipt(value["job"], installed=reference.value(),
+            **({"publication": (value["job"], job[7], job[8])} if native else {}))
 
     @writing
     def pin(self, value):
@@ -1133,6 +1160,10 @@ class BundleWriter:
                     if job[3] is not None:
                         self.db.execute("DELETE FROM historical_dependencies WHERE job=? AND key=?", (job[0], job[3]))
                     else:
+                        account.spend(1, "release retired native lineage slot")
+                        self.db.execute("UPDATE historical_domain_lineages SET current=CASE WHEN current=? THEN NULL ELSE current END,"
+                            "previous=CASE WHEN previous=? THEN NULL ELSE previous END WHERE current=? OR previous=?",
+                            (job[0], job[0], job[0], job[0]))
                         self.db.execute("DELETE FROM historical_domains WHERE job=?", (job[0],))
                 return self._receipt(progress=True)
             limit = max(1, (budget.remaining - 1) // 2)
