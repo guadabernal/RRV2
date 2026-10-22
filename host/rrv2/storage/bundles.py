@@ -82,9 +82,17 @@ class BundleRef:
         return cls(value["digest"], value["robot"], SourceCut.read(value["source_cut"]))
 
 
-def descriptor(value):
-    if (type(value) is not dict or set(value) != {"version", "cut", "robot", "pages", "checkpoint", "rows"}
-            or type(value["version"]) is not int or value["version"] != 1 or type(value["pages"]) is not tuple
+def descriptor(value, *, selective=False):
+    fields = {"version", "cut", "robot", "pages", "checkpoint", "rows"}
+    if selective and type(value) is dict and value.get("version") == 2:
+        fields.add("authority")
+        job, expected, generation = value["authority"]
+        identity(job)
+        digest(expected)
+        if not counter(generation):
+            raise ValueError("invalid native authority generation")
+    if (type(value) is not dict or set(value) != fields
+            or type(value["version"]) is not int or value["version"] not in ((1, 2) if selective else (1,)) or type(value["pages"]) is not tuple
             or len(value["pages"]) > PAGES or len(set(value["pages"])) != len(value["pages"])
             or type(value["rows"]) is not int or not 0 <= value["rows"] <= PAGES * PAGE_ROWS):
         raise ValueError("invalid historical descriptor")
@@ -276,6 +284,9 @@ class BundleReader:
             raise ValueError("invalid active prefix")
         self.prefix = None if active is None else active.value()
         self.value = None
+        self.authority = None
+        self.validation_cursor = 0
+        self.validated = False
         self.lock = self.history = None
         try:
             self.directory = Path(directory)
@@ -302,7 +313,6 @@ class BundleReader:
             if self._objects() != self.objects:
                 raise ValueError("historical source object changed")
             self.history.db.execute("BEGIN")
-            self.history._snapshot(self.prefix)
             row = self.history.db.execute(
                 "SELECT b.cut,b.robot,f.bytes FROM historical_bundles b "
                 "JOIN historical_files f ON f.hash=b.digest "
@@ -311,7 +321,9 @@ class BundleReader:
             if row is None:
                 raise ValueError("historical bundle is not installed")
             value = checked_file(self.directory, self.reference.digest, "descriptor", row[2])
-            cut = descriptor(value)
+            cut = descriptor(value, selective=True)
+            self.authority = value.get("authority")
+            self.history._snapshot(None if self.authority else self.prefix)
             if (cut != self.reference.source_cut or value["robot"] != self.reference.robot
                     or decode(row[0]) != cut.value() or int.from_bytes(row[1], "big") != self.reference.robot
                     or self.value is not None and value != self.value):
@@ -319,6 +331,9 @@ class BundleReader:
             self._check_cut(self.prefix)
             self.value = value
             yield
+            if self.authority:
+                from .domains import resolve
+                resolve(self.history, self.authority)
             if self._objects() != self.objects:
                 raise ValueError("historical source object changed")
         finally:
@@ -327,6 +342,13 @@ class BundleReader:
     def _check_cut(self, prefix):
         self.portable_source = None
         cut = self.reference.source_cut
+        if self.authority:
+            from .domains import resolve
+            metadata, certified = resolve(self.history, self.authority)
+            self.target = metadata["spec"]["target"]
+            if SourceCut.from_prefix(certified) != cut:
+                raise ValueError("native bundle cut mismatch")
+            return
         row = self.history.db.execute(
             "SELECT e.epoch,e.state,e.healthy,e.mutation,e.through,i.source "
             "FROM capture_epochs e JOIN capture_current c ON c.epoch=e.epoch "
@@ -356,10 +378,12 @@ class BundleReader:
 
     def page(self, index):
         with self._snapshot():
+            self._prepared()
             return self._page(index)
 
     def page_for_key(self, key):
         with self._snapshot():
+            self._prepared()
             row = self.history.db.execute("SELECT k.slot FROM historical_bundles b JOIN historical_keys k "
                 "ON k.owner=b.owner WHERE b.digest=? AND k.key=?", (self.reference.digest, key)).fetchone()
             return () if row is None else self._page(row[0])
@@ -375,13 +399,37 @@ class BundleReader:
             raise ValueError("historical page is unavailable")
         rows = checked_page(checked_file(self.history.directory, expected, "page", row[0]))
         for value in rows:
+            if self.authority and Observation.read(value["observation"]).id.key != self.target:
+                raise ValueError("projection outside native target")
             checked_projection(self.history, value, self.reference.source_cut, self.reference.robot,
                                source=self.portable_source)
         return rows
 
     def checkpoint(self):
         with self._snapshot():
+            self._prepared()
             return self._checkpoint()
+
+    def prepare(self):
+        with self._snapshot():
+            if self.authority is None or self.validated:
+                return True
+            from .domains import checked
+            row = self.history.db.execute("SELECT ordinal,index_hash FROM historical_dependencies "
+                "WHERE job=? AND ordinal>? ORDER BY ordinal LIMIT 1",
+                (self.authority[0], self.validation_cursor)).fetchone()
+            if row is None:
+                self.validated = True
+                return True
+            checked(self.history, row)
+            self.validation_cursor = row[0]
+            return False
+
+    def _prepared(self):
+        if self.authority:
+            if not self.validated:
+                raise ValueError("native bundle dependencies require bounded preparation")
+            self.validation_cursor, self.validated = 0, False
 
     def _checkpoint(self):
         expected = self.value["checkpoint"]
@@ -413,9 +461,12 @@ class BundleWriter:
     def __init__(self, store):
         self.store = store
         self.db = store.db
+        self.domains = None
         store.maintenance() if store.reclaim else self._admit()
         store.footprint.spend(1, "historical schema presence")
-        fresh = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='historical_jobs'").fetchone() is None
+        schemas = self.db.execute("SELECT name FROM sqlite_master WHERE name IN ('historical_jobs','historical_domains')").fetchall()
+        fresh = ("historical_jobs",) not in schemas
+        self.domain_schema = ("historical_domains",) in schemas
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS historical_files (
                 hash BLOB PRIMARY KEY,kind TEXT NOT NULL,bytes INTEGER NOT NULL,
@@ -477,7 +528,7 @@ class BundleWriter:
         self.store.footprint.spend(max(1, len(jobs) * 3), "recover historical job candidates, state and counter")
         with self.db:
             for job, raw, state in jobs:
-                if state in ("staging", "verifying", "verified") and Prefix.read(decode(raw)).epoch != self.store.epoch:
+                if state in ("certifying", "staging", "verifying", "verified") and Prefix.read(decode(raw)).epoch != self.store.epoch:
                     self.db.execute("UPDATE historical_jobs SET state='cancelled' WHERE id=?", (job,))
                 self.recovery_cursor = job
         self.recovered = len(jobs) < limit
@@ -486,6 +537,21 @@ class BundleWriter:
     @writing
     def call(self, value, last_ticket):
         kind = value["kind"]
+        if self.domains is None and self.domain_schema:
+            from .domains import DomainWriter
+            self.domains = DomainWriter(self)
+            if kind != "history_cancel":
+                return self._receipt(value.get("job"), progress=True)
+        if kind in ("history_origin", "history_certify"):
+            if self.inventory.step() or self.recover() or self.store.footprint.refresh():
+                return self._receipt(value.get("job"), progress=True)
+            if self.domains is None:
+                from .domains import DomainWriter
+                self.domains = DomainWriter(self)
+                return self._receipt(value.get("job"), progress=True)
+            if kind == "history_origin":
+                return self.domains.origin(value)
+            return self.domains.certify(value, last_ticket)
         if kind == "history_begin":
             return self.begin(value, last_ticket)
         if kind == "history_collect":
@@ -499,7 +565,7 @@ class BundleWriter:
 
     def _admit(self, extra=0):
         from .store import RESERVE
-        if self.store.measure() + extra + RESERVE > self.store.quota:
+        if self.store.measure() + extra + getattr(self.store, "native_metadata", 0) + RESERVE > self.store.quota:
             raise OverflowError("historical metadata quota")
 
     def _ready(self, expected, kind, size):
@@ -525,8 +591,11 @@ class BundleWriter:
     def _job(self, value, *, states=("staging",)):
         identity(value)
         self.store.footprint.spend(1, "historical job")
-        row = self.db.execute("SELECT prefix,robot,state,pages,verified,records,checkpoint "
-                              "FROM historical_jobs WHERE id=?", (value,)).fetchone()
+        query = ("SELECT j.prefix,j.robot,j.state,j.pages,j.verified,j.records,j.checkpoint,"
+                 "d.digest,d.generation,d.state,d.verified,d.metadata FROM historical_jobs j "
+                 "LEFT JOIN historical_domains d ON d.job=j.id WHERE j.id=?" if self.domains is not None else
+                 "SELECT prefix,robot,state,pages,verified,records,checkpoint FROM historical_jobs WHERE id=?")
+        row = self.db.execute(query, (value,)).fetchone()
         if row is None or row[2] not in states:
             raise ValueError("historical job is not current")
         if (type(row[1]) is not bytes or len(row[1]) != 8
@@ -535,7 +604,12 @@ class BundleWriter:
                 or row[6] is not None and (type(row[6]) is not bytes or len(row[6]) != 32)):
             raise ValueError("invalid historical job inventory")
         prefix = Prefix.read(decode(row[0]))
-        self._healthy(prefix)
+        if len(row) > 7 and row[9] is not None:
+            if row[9] != "issued":
+                raise ValueError("native domain not issued")
+            self.domains.health(prefix)
+        else:
+            self._healthy(prefix)
         return prefix, int.from_bytes(row[1], "big"), row
 
     def _file(self, kind, value, *, body=None):
@@ -629,6 +703,10 @@ class BundleWriter:
             raise ValueError("historical page order")
         encode(value, PAGE_BYTES, 32768)
         rows = checked_page(value["page"])
+        if len(job) > 7 and job[7] is not None:
+            target = decode(job[11])["spec"]["target"]
+            if any(Observation.read(row["observation"]).id.key != target for row in rows):
+                raise ValueError("projection outside native target")
         if slot < job[3]:
             self.store.footprint.spend(2, "staged page retry edge and file")
             saved = self.db.execute("SELECT p.digest,f.bytes FROM historical_pages p "
@@ -700,6 +778,8 @@ class BundleWriter:
     @writing
     def verify(self, value):
         prefix, robot, job = self._job(value["job"], states=("verifying", "verified"))
+        if len(job) > 7 and job[10] is not None and job[10] != -1 and self.domains.verify(value["job"]):
+            return self._receipt(value["job"], verified=False)
         if job[2] == "verified":
             return self._receipt(value["job"], verified=True)
         account, budget = self.store.footprint, self.store.budget
@@ -762,8 +842,12 @@ class BundleWriter:
                     self.db.execute("UPDATE historical_verification SET page=?,position=? WHERE owner=?",
                                     (row[0], limit, value["job"]))
         else:
-            expected = self._file("descriptor", dict(version=1, cut=SourceCut.from_prefix(prefix).value(),
-                robot=robot, pages=hashes, checkpoint=job[6], rows=job[5]))
+            content = dict(version=1, cut=SourceCut.from_prefix(prefix).value(),
+                robot=robot, pages=hashes, checkpoint=job[6], rows=job[5])
+            authority = (value["job"], job[7], job[8]) if len(job) > 7 and job[7] is not None else None
+            if authority:
+                content.update(version=2, authority=authority)
+            expected = self._file("descriptor", content)
             if expected is None:
                 return self._receipt(value["job"], verified=False)
             account.spend(2, "staged checkpoint and authenticated file")
@@ -814,7 +898,7 @@ class BundleWriter:
             raise ValueError("historical prepared descriptor unavailable")
         expected = saved[0]
         content = checked_file(self.store.directory, expected, "descriptor", saved[1])
-        descriptor(content)
+        descriptor(content, selective=True)
         if (len(content["pages"]) != job[3] or job[4] != job[3]
                 or (content["cut"], content["robot"], content["checkpoint"], content["rows"]) !=
                    (SourceCut.from_prefix(prefix).value(), robot, job[6], job[5])):
@@ -1037,8 +1121,20 @@ class BundleWriter:
                     self.store.boundary("history_retired")
                 return self._receipt(progress=True)
         account.spend(1, "terminal job candidate")
-        job = self.db.execute("SELECT id,checkpoint FROM historical_jobs WHERE state IN ('cancelled','retired','duplicate') LIMIT 1").fetchone()
+        query = ("SELECT j.id,j.checkpoint,d.job,(SELECT key FROM historical_dependencies WHERE job=d.job LIMIT 1) "
+                 "FROM historical_jobs j LEFT JOIN historical_domains d ON d.job=j.id "
+                 "WHERE j.state IN ('cancelled','retired','duplicate') LIMIT 1" if self.domains is not None else
+                 "SELECT id,checkpoint FROM historical_jobs WHERE state IN ('cancelled','retired','duplicate') LIMIT 1")
+        job = self.db.execute(query).fetchone()
         if job is not None:
+            if len(job) > 2 and job[2] is not None:
+                account.spend(1, "native dependency reclamation")
+                with self.db:
+                    if job[3] is not None:
+                        self.db.execute("DELETE FROM historical_dependencies WHERE job=? AND key=?", (job[0], job[3]))
+                    else:
+                        self.db.execute("DELETE FROM historical_domains WHERE job=?", (job[0],))
+                return self._receipt(progress=True)
             limit = max(1, (budget.remaining - 1) // 2)
             keys = self.db.execute("SELECT key FROM historical_keys WHERE owner=? LIMIT ?", (job[0], limit)).fetchall()
             with self.db:

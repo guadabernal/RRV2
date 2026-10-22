@@ -39,7 +39,11 @@ class MapperWorker:
             if value["kind"] == "history":
                 if self.history is not None:
                     self.history.close()
-                self.history = ReplayJob(value["path"], value["robot"], canonical=True, prefix=value["prefix"])
+                if value.get("authority") is not None:
+                    from rrv2.storage.domains import DomainReplay
+                    self.history = DomainReplay(value["path"], value["robot"], value["authority"], value["prefix"])
+                else:
+                    self.history = ReplayJob(value["path"], value["robot"], canonical=True, prefix=value["prefix"])
                 self.history_fence = (value["fence"], value["history_job"])
             if self.history is None or self.history_fence != (value["fence"], value["history_job"]):
                 return encode(dict(fence=value["fence"], status="stale", historical=True,

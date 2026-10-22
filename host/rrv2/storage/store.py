@@ -243,6 +243,7 @@ class DurableStore:
                                   counter(cut), counter(revision)).value(), healthy=bool(healthy), state=state)
 
     def _source_changed(self, ordinal, *, mutation=False, lost=False):
+        self._classify_source()
         current = self.db.execute("SELECT mutation FROM capture_epochs WHERE epoch=?", (self.epoch,)).fetchone()[0]
         if mutation and current == MAX_COUNTER:
             raise OverflowError("source mutation exhausted")
@@ -326,6 +327,7 @@ class DurableStore:
     @writing
     def commit(self, value, *, receipt=None, delivery_source=None):
         kind = value["kind"]
+        self._source_effect = value if kind in ("observation", "retention_gap", "coverage_loss") else None
         if receipt is not None:
             previous = self.db.execute(
                 "SELECT digest,event FROM import_receipts WHERE source=? AND key=?",
@@ -486,10 +488,12 @@ class DurableStore:
             self.db.execute(f"PRAGMA busy_timeout={timeout}")
 
     def _receipt(self, receipt, ordinal):
+        self._classify_source()
         if receipt is not None:
             self.db.execute("INSERT INTO import_receipts VALUES (?,?,?,?)", (*receipt, ordinal))
 
     def _delivery(self, key, delivery, source):
+        self._classify_source()
         raw = encode(delivery)
         self.db.execute(
             "INSERT INTO source_evidence VALUES (?,?,1,?,?,0,NULL) ON CONFLICT(source,key) "
@@ -499,6 +503,12 @@ class DurableStore:
         self.db.execute("INSERT INTO deliveries VALUES (?,1,?,?) ON CONFLICT(key) "
                         "DO UPDATE SET count=min(count+1,9223372036854775807),last=excluded.last",
                         (key, raw, raw))
+
+    def _classify_source(self):
+        value = getattr(self, "_source_effect", None)
+        if value is not None and hasattr(self, "history_effect"):
+            self.history_effect(value)
+            self._source_effect = None
 
     @writing
     def import_evidence(self, value):
@@ -520,6 +530,8 @@ class DurableStore:
             if self.measure() + RESERVE > self.quota:
                 raise OverflowError("capture quota")
         with self.db:
+            if hasattr(self, "history_effect"):
+                self.history_effect(None)
             self.db.execute(
                 "INSERT INTO source_evidence VALUES (?,?,?,?,?,?,?)",
                 (source, key, count, first, last, conflicts, conflict_digest))
@@ -559,8 +571,16 @@ class DurableStore:
 class StoreWorker:
     def __init__(self, options):
         options = dict(options)
+        from .domains import TrustedNativeBuild, metadata_bytes
+        builds = options.pop("native_builds", ())
+        if type(builds) is not tuple or len(builds) > 2:
+            raise ValueError("native trust inventory bound")
+        trusted = tuple(TrustedNativeBuild(**build) for build in builds)
+        native_metadata = metadata_bytes(builds) + len(encode(builds))
         self.state_directory = options.pop("state_directory", None)
         self.store = DurableStore(**options)
+        self.store.native_builds = trusted
+        self.store.native_metadata = native_metadata + metadata_bytes(trusted) if trusted else 0
         self.journal = None
         self.tickets = {}
         self.incomplete = False

@@ -13,15 +13,21 @@ from rrv2.workers import Worker
 from .codec import encode, decode
 from .store import StoreWorker
 from .coverage import CaptureClose, Coverage, HISTORY_REQUESTS, MARKER_EXCLUDED_REQUESTS, MAX_COUNTER, Pending, Prefix
+from .domains import admission_effect, harmless, metadata_bytes, TrustedNativeBuild
 
 
 class Recorder:
-    def __init__(self, directory: Path, *, quota_bytes=1024**3, fault=None):
+    def __init__(self, directory: Path, *, quota_bytes=1024**3, fault=None, native_builds=()):
         if type(quota_bytes) is not int or quota_bytes < 512 * 1024:
             raise ValueError("capture quota must be at least 512 KiB")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         self.path = Path(directory) / f"fleet_{stamp}_{uuid.uuid4().hex[:8]}"
         self.options = dict(directory=str(self.path), quota=quota_bytes, fault=fault, state_directory=str(Path(directory)))
+        if type(native_builds) is not tuple or len(native_builds) > 2:
+            raise ValueError("native trust inventory bound")
+        self.options["native_builds"] = tuple(asdict(TrustedNativeBuild(**build)) for build in native_builds)
+        self.native_metadata = (metadata_bytes(self.options["native_builds"]) +
+                                len(encode(self.options["native_builds"]))) if native_builds else 0
         self.count = self.durable_count = self.watermark = self.dropped = 0
         self.admission_loss = 0
         self._unreceived = 0
@@ -36,6 +42,8 @@ class Recorder:
         self.last_error = None
         self.evidence_changed = None
         self.histories = {}
+        self.pending_metadata = 0
+        self.certificate_metadata = 0
 
     def start(self):
         if self.worker is None and not self.closed:
@@ -54,6 +62,7 @@ class Recorder:
             self.coverage.quarantine("writer_retired")
         pending, self.coverage.pending = self.pending, {}
         self.pending = self.coverage.pending
+        self.pending_metadata = 0
         self._unreceived += len(pending)
         if pending and self.last_error is None:
             self.last_error = "writer_retired"
@@ -102,6 +111,10 @@ class Recorder:
         item = self.pending.pop(ticket, None)
         if item is None:
             raise ValueError("unexpected capture receipt")
+        self.pending_metadata -= item.charge
+        for operation in tuple(self.histories.values()):
+            if item.effect and operation.domain is not None and not harmless(item.effect, operation.domain):
+                operation.revoked = True
         if value["status"] == "ok" and ticket == self._open_ticket:
             self.coverage.opened(value["coverage"])
         elif self.coverage.head is not None:
@@ -175,11 +188,21 @@ class Recorder:
             raw = encode(request, limit, 32768 if limit > 65536 else 4096)
         except (ValueError, TypeError, RuntimeError, OSError):
             return self._refused(value, Error(Code.INVALID))
+        source = value["kind"] in ("observation", "retention_gap", "coverage_loss") and not value.get("projection_only")
+        effect = admission_effect(value) if value["kind"] in ("observation", "retention_gap", "coverage_loss") else b""
+        pending = Pending(callback, source, value["kind"], effect)
+        pending.charge = metadata_bytes(effect) + metadata_bytes(pending) + metadata_bytes(0)
+        if (self.worker.queued_bytes + len(raw) + 4 + self.pending_metadata + pending.charge +
+                self.certificate_metadata + self.native_metadata > self.worker.byte_limit):
+            return self._refused(value, Error(Code.FULL))
         result = self.worker.submit(raw)
         if type(result) is Ok:
             self.count = ticket
-            source = value["kind"] in ("observation", "retention_gap", "coverage_loss") and not value.get("projection_only")
-            self.pending[ticket] = Pending(callback, source, value["kind"])
+            self.pending[ticket] = pending
+            self.pending_metadata += pending.charge
+            for operation in tuple(self.histories.values()):
+                if effect and operation.domain is not None and not harmless(effect, operation.domain):
+                    operation.revoked = True
             return Ok(ticket)
         return self._refused(value, result)
 
@@ -218,16 +241,20 @@ class Recorder:
             callback(value)
         return self.submit(dict(kind="history_barrier", cut=cut, revision=revision), received)
 
-    def reconstruct(self, robot, fence, dispatch, cancel, current, complete):
+    def reconstruct(self, robot, fence, dispatch, cancel, current, complete, *, domain=None):
         from .history import HistoricalOperation
-        operation = HistoricalOperation(self, robot, fence, dispatch, cancel, current, complete)
+        operation = HistoricalOperation(self, robot, fence, dispatch, cancel, current, complete, domain=domain)
         operation.start()
         return operation
 
     def history_result(self, value):
         operation = self.histories.get(value.get("history_job"))
         if operation is not None:
-            operation.mapped(value)
+            if (value.get("status") == "cancelled" and operation.certified and
+                    value.get("fence") == operation.fence):
+                operation.settled("mapper")
+            else:
+                operation.mapped(value)
 
     async def reset_journal(self, action, record=None, timeout=2):
         loop = asyncio.get_running_loop()

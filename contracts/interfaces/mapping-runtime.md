@@ -284,6 +284,35 @@ remain refusals; they do not enter this fallback.
 
 ## Native replay dependency
 
+Named native domains use `history_origin` and `history_certify` on the capture
+writer. `storage.domains.NativeOrigin` carries the original lifecycle bytes,
+delivery identity, runtime identity, transport generation, receipt time and
+`ProducerLaunch` record.
+The writer decodes successful completion and checks its capture binding.
+The `StoreWorker` constructor's `native_builds` option accepts at most two exact
+`TrustedNativeBuild` records. Their encoded and retained metadata are charged.
+A request cannot enroll a producer.
+These local launch records are not running-image attestation.
+
+Certification fixes the target, original seed, source cut, cutoff and at most
+five strict lane brackets before scanning. Each continuation validates one
+actual source row and immutable chunk. The durable dependency index carries
+the physical key and source-index digest. Every integer inside the brackets is
+required. Raw retention gaps remain unchanged, and ordinary `ReplayJob`,
+`Prefix` and `SourceAuthority` retain their strict behavior.
+
+The selective mapper and installed descriptor carry an issued job, digest and
+generation. `BundleReader.prepare()` validates one dependency per call and
+returns true when the next page or checkpoint may be exposed. Every result
+requires fresh authority outside the reader's SQLite snapshot. Preparation
+starts again after each page or checkpoint. The ordinary bundle API is unchanged.
+
+This stage admits one origin and one resident domain per capture. It refuses a
+successor while that domain remains installed. Multi-robot provenance, reset
+replacement, two-slot publication, reader draining and production lifecycle
+binding require the next stage. Source candidates and test results do not grant
+physical acceptance.
+
 `FleetServer.receive_history(session, observation, delivery)` validates the
 current outer connection and admits only historical delivery. It preserves
 original receipt and separately records replay arrival. It does not update

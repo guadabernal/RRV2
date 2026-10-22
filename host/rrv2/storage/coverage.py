@@ -5,7 +5,7 @@ from rrv2.mapping.values import CloseResult
 
 MAX_COUNTER = 2**63 - 1
 SOURCE_KINDS = ("observation", "retention_gap", "coverage_loss")
-HISTORY_REQUESTS = ("history_begin", "history_page", "history_checkpoint", "history_verify",
+HISTORY_REQUESTS = ("history_origin", "history_certify", "history_begin", "history_page", "history_checkpoint", "history_verify",
                     "history_install", "history_pin", "history_release", "history_cancel", "history_collect")
 
 SHARED_REQUESTS = ("shared_revision", "shared_membership", "shared_budget", "shared_prepare",
@@ -60,6 +60,8 @@ class Pending:
     callback: object
     source: bool
     kind: str
+    effect: bytes = b""
+    charge: int = 0
 
 
 @dataclass(frozen=True, slots=True)
