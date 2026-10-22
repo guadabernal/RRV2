@@ -1,5 +1,5 @@
 import asyncio
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 import json
 import os
 import time
@@ -21,6 +21,36 @@ from test_replay_enrichment import state
 from test_storage_coverage import gap
 
 KEY = "000000000001"
+
+
+def test_authentic_legacy_evidence_borrows_history(tmp_path):
+    from rrv2.storage.coverage import Prefix
+    from rrv2.storage.shared_evidence import EvidenceReader
+    from rrv2.storage.source_authority import SourceAuthority
+    from rrv2.storage.store import StoreWorker
+    from test_historical_bundle_inventory import install, seed
+
+    owner = StoreWorker(dict(directory=tmp_path / "capture"))
+    try:
+        seed(owner)
+        reference, raw_prefix, _, _ = install(owner, "retained")
+        prefix = Prefix.read(raw_prefix)
+        source = Source("active", str(owner.store.directory), prefix.source, prefix.through)
+        selected = workspace(tmp_path, (source,), ("odom/original",))
+        dependencies = (dict(directory=source.directory, bundles=(reference.value(),)),)
+        authority = SourceAuthority.for_workspace(object(), selected, (), (prefix,), time.monotonic() + 5)
+        evidence = EvidenceReader(source, dependencies, (prefix,), authority)
+        with BundleReader(source.directory, reference, prefix=prefix) as direct:
+            with evidence.bundle() as borrowed:
+                assert borrowed.reference == direct.reference
+                assert borrowed.value == direct.value and borrowed.portable_source is None
+                with pytest.raises(FrozenInstanceError):
+                    borrowed.reference = None
+                evidence.close()
+                assert borrowed.history.db.execute("SELECT 1").fetchone() == (1,)
+            assert direct.page(0)
+    finally:
+        owner.store.close()
 
 
 async def until(predicate, owner, timeout=8):

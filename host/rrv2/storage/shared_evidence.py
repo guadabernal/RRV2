@@ -7,7 +7,7 @@ import sqlite3
 import time
 
 from rrv2.mapping.values import Observation
-from .bundles import (BundleReader, BundleRef, InventoryLock, SourceCut, checked_file, descriptor,
+from .bundles import (BundleRef, InventoryLock, SourceCut, check_legacy_cut, checked_file, descriptor,
                       page_rows, checked_page_row, physical_row, checked_projection_source,
                       checked_projection_anchor)
 from .codec import decode, encode
@@ -200,6 +200,15 @@ class Selection(SourceReadOperation):
         return None
 
 
+@dataclass(frozen=True, slots=True)
+class LegacyBundleView:
+    reference: BundleRef
+    history: HistoryReader
+    directory: Path
+    value: dict
+    portable_source: str | None
+
+
 class EvidenceReader:
     def __init__(self, source, sources, prefixes, authority, budget=None):
         self.source, self.authority, self.budget = source, authority, budget
@@ -285,9 +294,6 @@ class EvidenceReader:
         with self.content() as history:
             self.spend(6, 'inventory and bundle lock open, acquire and close')
             with InventoryLock(self.source.directory), InventoryLock(self.source.directory, bundle=reference.digest):
-                bundle = BundleReader.__new__(BundleReader)
-                bundle.reference, bundle.history = reference, history
-                bundle.directory = history.directory
                 self.spend(5, 'descriptor metadata, file open/read/close and identity')
                 row = history.db.execute(
                     "SELECT b.cut,b.robot,f.bytes FROM historical_bundles b JOIN historical_files f ON f.hash=b.digest "
@@ -295,15 +301,15 @@ class EvidenceReader:
                     (reference.digest,)).fetchone()
                 if row is None:
                     raise ValueError('historical bundle is not installed')
-                bundle.value = checked_file(history.directory, reference.digest, 'descriptor', row[2])
-                cut = descriptor(bundle.value)
-                if (cut != reference.source_cut or bundle.value['robot'] != reference.robot
+                value = checked_file(history.directory, reference.digest, 'descriptor', row[2])
+                cut = descriptor(value)
+                if (cut != reference.source_cut or value['robot'] != reference.robot
                         or decode(row[0]) != cut.value() or int.from_bytes(row[1], 'big') != reference.robot):
                     raise ValueError('historical descriptor identity')
                 self.spend(1 if self.prefix is not None or cut.source == self.source.capture else 2,
                            'current source cut and portable installation')
-                bundle._check_cut(self.prefix)
-                yield bundle
+                portable_source = check_legacy_cut(history, reference, self.prefix)
+                yield LegacyBundleView(reference, history, history.directory, value, portable_source)
 
     def historical(self):
         if self.reference_index == len(self.references):

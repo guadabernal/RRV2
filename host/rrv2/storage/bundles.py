@@ -273,6 +273,35 @@ def checked_checkpoint(value, cut, robot):
     return value["state"]
 
 
+def check_legacy_cut(history, reference, prefix):
+    cut = reference.source_cut
+    row = history.db.execute(
+        "SELECT e.epoch,e.state,e.healthy,e.mutation,e.through,i.source "
+        "FROM capture_epochs e JOIN capture_current c ON c.epoch=e.epoch "
+        "JOIN capture_identity i ON i.id=1").fetchone()
+    if prefix is not None:
+        active = Prefix.read(prefix) if type(prefix) is dict else prefix
+        if (type(active) is not Prefix or (cut.source, cut.epoch, cut.mutation) !=
+                (active.source, active.epoch, active.mutation) or cut.through > active.through
+                or row is None or row[1] not in ("open", "sealed")
+                or row[1] == "sealed" and history.completeness !=
+                    dict(state="complete", admission_loss=0, writer_loss=0)):
+            raise ValueError("historical bundle is outside the active cut")
+        return
+    if row is not None and cut.source != row[5]:
+        from .portable import installed
+        if (row[1:3] != ("sealed", 1) or row[4] != history.source_watermark
+                or history.completeness != dict(state="complete", admission_loss=0, writer_loss=0)):
+            raise ValueError("portable bundle lacks a clean destination seal")
+        installed(history.db, reference, SourceCut(row[5], row[0], row[4], row[3]))
+        return cut.source
+    if (row is None or row[1:3] != ("sealed", 1)
+            or (row[5], row[0], row[3]) != (cut.source, cut.epoch, cut.mutation)
+            or not cut.through <= row[4] == history.source_watermark
+            or history.completeness != dict(state="complete", admission_loss=0, writer_loss=0)):
+        raise ValueError("historical bundle lacks a clean sealed source")
+
+
 class BundleReader:
     def __init__(self, directory, reference, *, prefix=None):
         from .store import HistoryReader
@@ -352,32 +381,7 @@ class BundleReader:
             if SourceCut.from_prefix(certified) != cut:
                 raise ValueError("native bundle cut mismatch")
             return
-        row = self.history.db.execute(
-            "SELECT e.epoch,e.state,e.healthy,e.mutation,e.through,i.source "
-            "FROM capture_epochs e JOIN capture_current c ON c.epoch=e.epoch "
-            "JOIN capture_identity i ON i.id=1").fetchone()
-        if prefix is not None:
-            active = Prefix.read(prefix) if type(prefix) is dict else prefix
-            if (type(active) is not Prefix or (cut.source, cut.epoch, cut.mutation) !=
-                    (active.source, active.epoch, active.mutation) or cut.through > active.through
-                    or row is None or row[1] not in ("open", "sealed")
-                    or row[1] == "sealed" and self.history.completeness !=
-                        dict(state="complete", admission_loss=0, writer_loss=0)):
-                raise ValueError("historical bundle is outside the active cut")
-            return
-        if row is not None and cut.source != row[5]:
-            from .portable import installed
-            if (row[1:3] != ("sealed", 1) or row[4] != self.history.source_watermark
-                    or self.history.completeness != dict(state="complete", admission_loss=0, writer_loss=0)):
-                raise ValueError("portable bundle lacks a clean destination seal")
-            installed(self.history.db, self.reference, SourceCut(row[5], row[0], row[4], row[3]))
-            self.portable_source = cut.source
-            return
-        if (row is None or row[1:3] != ("sealed", 1)
-                or (row[5], row[0], row[3]) != (cut.source, cut.epoch, cut.mutation)
-                or not cut.through <= row[4] == self.history.source_watermark
-                or self.history.completeness != dict(state="complete", admission_loss=0, writer_loss=0)):
-            raise ValueError("historical bundle lacks a clean sealed source")
+        self.portable_source = check_legacy_cut(self.history, self.reference, prefix)
 
     def page(self, index):
         with self._snapshot():
