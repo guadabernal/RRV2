@@ -1,0 +1,52 @@
+{
+  "clients-current-integration": {
+    "head": "126683a4f716bfde56fa6d12c20df14a11a144e3",
+    "worktree": "/Users/gbernal/dev/RRV2/data/completion-20261020/worktrees/clients-current-integration",
+    "patch": "/Users/gbernal/dev/RRV2/data/completion-20261020/reports/pause-20261022/clients-current-integration.patch",
+    "patch_sha256": "697a4ac3463378a22ba23c4dbb3c331f09349d1c9113e4a295ab443f6b3be59e",
+    "files": {
+      "host/bench/cliff_watch.py": "6a6854e0f9c44b6e6b3392c243eb5bf319abdfabf337717738c5f58dddec1cc5",
+      "host/bench/enc_watch.py": "5315372e21a5ce91dd5f90b16bdb3f816d16a99bbe6de58b77fb9a54191c21b3",
+      "host/bench/explore.py": "f289d9d476bd5a7a67daef13474723f4e533f49969ada887bef99e3220a6ed17",
+      "host/bench/forward_test.py": "311d67c72d16819ce45888f469d253d018a2e7a908d451b18151f171148175b0",
+      "host/bench/heading_watch.py": "8c45d136555f92bfa676b1c6f1aba63a2b848338815560268fb7a4ffff0660c1",
+      "host/bench/motor_pulse.py": "721e4b682f1dd02b97ddd30f314064c4302d017904e032b6be7510554ede59d5",
+      "host/bench/tof_grid.py": "2b446da360dd5f7e55fa111d19b45418ab288a7777743298d271fc3fe50c369b",
+      "host/bench/yaw_sign.py": "1b95eda91cab20dbd6a645b30345d496816c0c4186e2c945b163a9d3cdafdf9b",
+      "docs/control/motion-bench.md": "905e8271a6f8a9e26546702c87ca62c53041fbd0ac904ecb7d789d83d0c7d047",
+      "host/rrv2/clients/bench.py": "d2fce06e486129992fbe3702ca75ee44b8c8797f3ebd2d07add31f9d62232e92",
+      "host/rrv2/clients/motion_bench.py": "b65f57033d54c75dc5b930c7fa2cc3eea948ba7d293cb9606ba90c7d3c9f6ba1",
+      "host/tests/control/test_bench_continuity.py": "1313d039412cc75733652b6ebddf032698e3be6d6b3379bed4c482ef74f853ca",
+      "host/tests/control/test_forward_client.py": "30ef5868680eb451dea2458744c9fb1e5846179bcb012b91c1447cdd6ff09d38",
+      "host/tests/control/test_motion_clients.py": "dff4f4192bdb4bf28cfe9364c8602da65517fcc4a31c1426b37e91b25b1f2b2f",
+      "host/tests/control/test_watcher_deadline.py": "ff23a19c31222a229a9ecac72d27aca890b4d3bc110b8eb6f60467e598d304ec"
+    }
+  },
+  "shared-recovery-fixture-fix": {
+    "head": "126683a4f716bfde56fa6d12c20df14a11a144e3",
+    "worktree": "/Users/gbernal/dev/RRV2/data/completion-20261020/worktrees/shared-recovery-fixture-fix",
+    "patch": "/Users/gbernal/dev/RRV2/data/completion-20261020/reports/pause-20261022/shared-recovery-fixture-fix.patch",
+    "patch_sha256": "f44ac37ceed3dab9afc2d84bf18a0050e99b753f5d80244ffb3632ab615218bf",
+    "files": {
+      "host/tests/mapping/test_shared_graph.py": "1a7e902ebe5e8ae9336340b3425c70d31802d4bb43b772d0c4a0555a919b95af",
+      "host/tests/mapping/test_shared_graph_eligibility.py": "496a9affa3612c2dda5216b918a3224cd1e50f9a7452d755a72e64f65d217de1",
+      "host/tests/mapping/test_shared_graph_record_recovery.py": "fb1b9a3a0313116a9e0c26d84744d6f081862515c346077cca9eee8e475a0bda",
+      "host/tests/mapping/test_shared_map_recovery_budget.py": "585bea2fdb08e2524872e14af05c0c6f50d02ecd4bfea5629c8bcebe35a6e371",
+      "host/tests/mapping/test_shared_map_recovery_evidence.py": "30ac1056ef73120e3c626b0f7582e29e8495817a0871bda857cd4fe5532becf1",
+      "host/tests/mapping/test_shared_maps.py": "f7b97bae23b1d030f2048a232c5ed4fbbeea1bace8849917651c868281902ee8",
+      "host/tests/mapping/test_shared_revision_recovery.py": "3873a843903299f78386c5c44613feb73a7e65f6c188d49fe4c3131d33994c98"
+    }
+  },
+  "native-shared-bridge": {
+    "head": "126683a4f716bfde56fa6d12c20df14a11a144e3",
+    "worktree": "/Users/gbernal/dev/RRV2/data/completion-20261020/worktrees/native-shared-bridge",
+    "patch": "/Users/gbernal/dev/RRV2/data/completion-20261020/reports/pause-20261022/native-shared-bridge.patch",
+    "patch_sha256": "ddd9b4cdff02e6fb93d116d85ea64e72389295dec2f73e2328e3c567e83e43d5",
+    "files": {
+      "host/rrv2/storage/bundles.py": "aadfd70889fbd39f7a5021f5f348ce939cc4a2aa0fa66e57817c589a166bccbb",
+      "host/rrv2/storage/domains.py": "3c7cd1cef649869510ad1348ab61ebee2389b8e755e09cc64909522146487f22",
+      "host/rrv2/storage/store.py": "22594dd5251038d361a77fcae5ac56c64f65ff0a4ff9ef8a6ea80fb3b148fa68",
+      "host/tests/storage/test_native_authority_fence.py": "bbca89e85bb26c6cc96777e88a0028e168f9774be8610d13c3d464ade41d5e5f"
+    }
+  }
+}
