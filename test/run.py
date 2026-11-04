@@ -44,11 +44,8 @@ def main():
     capture = ROOT / "data" / f"fleet_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.jsonl" if a.record else None
     fleet = Fleet(a.robot_port, capture=capture)
     if a.sim:
-        from analysis.profiles import PROFILES
-        from fake_robot import FakeRobot
-        for chip_id, profile in list(PROFILES.items())[:a.sim]:
-            FakeRobot(chip_id, fleet.port, tof_mount_deg=list(profile.tof_mount_deg.values()), imu=profile.has_imu,
-                      swap_sides=profile.swap_sides)
+        from fake_robot import start_pretend
+        start_pretend(fleet.port, a.sim)
     addresses = sorted({info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)})
     print(f"robots dial port {fleet.port} on one of: {', '.join(addresses)}")
     print(f"open http://127.0.0.1:{a.port}", flush=True)

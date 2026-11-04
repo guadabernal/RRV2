@@ -14,6 +14,8 @@ from fleet import (ACK, ACK_DATA, COMMAND, COMMAND_DATA, CONFIG, CONFIG_DATA, DR
                    IMU, IMU_DATA, SENSORS, SPEED_DATA, STATE, STATE_DATA, STOP, TOF, TOF_HEADER, TOF_TARGET, TOF_ZONE,
                    VERSION, WELCOME, read_exact)
 
+from analysis.profiles import ROBOTS, Profile
+
 BOX_X, BOX_Y = 1.0, 0.75     # half sizes in metres
 FOV = math.radians(45)
 SPEED_AT_100 = 0.4           # m/s
@@ -24,6 +26,14 @@ BODY_RADIUS = 0.06           # the robot cannot get closer than this to a wall
 TRACK = 0.06
 COUNTS_PER_M = 3100 / (math.pi * 0.062)
 MAX_COMMAND_AGE_MS = 500
+
+# One pretend robot for each case the code has to handle. None of these is real hardware.
+PRETEND = {
+    "5a0000000001": Profile("Pretend calibrated", encoder_sign_left=-1, encoder_sign_right=-1, calibrated=True),
+    "5a0000000002": Profile("Pretend swapped sides", swap_sides=True),
+    "5a0000000003": Profile("Pretend dead encoder", speed_control=False),
+    "5a0000000004": Profile("Pretend camera", has_imu=False, has_camera=True, tof_mount_deg={0: -35.0, 1: 35.0}),
+}
 
 
 def wall_distance(x, y, angle):
@@ -203,3 +213,10 @@ class FakeRobot:
             zones += TOF_ZONE.pack(10, 1000, 1 if valid else 0)
             targets += TOF_TARGET.pack(500, 5, int(distance * 1000), 5 if valid else 255, 40)
         return bytes([sensor]) + head + zones + targets
+
+
+def start_pretend(port: int, count: int) -> list[FakeRobot]:
+    """Connect the first `count` pretend robots to the fleet on `port`."""
+    ROBOTS.update(PRETEND)
+    return [FakeRobot(chip_id, port, tof_mount_deg=list(p.tof_mount_deg.values()), imu=p.has_imu, swap_sides=p.swap_sides)
+            for chip_id, p in list(PRETEND.items())[:count]]

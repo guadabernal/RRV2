@@ -1,5 +1,5 @@
 #pragma once
-// Robot 4 ("CAM"): Seeed XIAO ESP32S3 Sense (8 MB flash, 8 MB OPI PSRAM, camera
+// Seeed XIAO ESP32S3 Sense (8 MB flash, 8 MB OPI PSRAM, camera
 // expansion with an OV3660). Every GPIO the firmware touches on this robot is listed
 // here. The SD slot shares GPIO7/8/9 with I2C line 1 and the ToF LPn, so keep it empty.
 #define RRV2_BOARD_NAME "cam"
@@ -19,7 +19,7 @@
 #define I2C2_SCL_PIN 42
 #endif
 
-// Motors and encoders: identical to the Plus robots.
+// Motors and encoders: identical to the Plus board.
 // Left/right here mean the CHASSIS side: the carrier's AIN/RH silkscreen is the
 // left wheel and BIN/LH the right wheel.
 #ifndef PIN_R_PWM
@@ -60,7 +60,7 @@
 #define HAS_IMU 0
 
 // OV3660 on the Sense expansion (Seeed CAMERA_MODEL_XIAO_ESP32S3 map), only in the
-// cam_camera build: with it compiled in, Wi-Fi dropped in bursts and ToF A vanished.
+// cam_camera build: on the previous robot, compiling it in made Wi-Fi drop in bursts and ToF A vanish.
 #ifdef RRV2_CAMERA
 #define CAMERA_OV 1
 #else

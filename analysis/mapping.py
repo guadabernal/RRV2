@@ -35,10 +35,10 @@ class MapConfig:
     cell_m: float = 0.02
     sensor_mount_deg: dict = field(default_factory=lambda: {0: 25.0, 1: 0.0, 2: -25.0})   # A left, B straight, C right; counter-clockwise positive
     size_m: float = 6.0                # square map centred on the odometry origin
-    sensor_radius_m: float = 0.05      # sensors sit on the sphere this far from the chassis centre
+    sensor_radius_m: float = 0.05      # sensors sit this far from the chassis centre
     sensor_height_m: float = 0.045     # downward zones whose range reaches the floor are dropped
     floor_zones: int = 3               # bottom positions of each grid always dropped
-    rows_horizontal: bool = True       # zone row*8+col: `row` runs horizontally (robot 1 mounting)
+    rows_horizontal: bool = True       # zone row*8+col: `row` runs horizontally (previous robots' mounting)
     left_is_high: bool = True          # horizontal index increases to the robot's left
     max_range_m: float = 1.2
     hit_logodds: float = 0.9

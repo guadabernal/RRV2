@@ -11,9 +11,9 @@ Nothing runs on the router itself; it only needs these settings.
 | PC | fixed address `192.168.8.2` on the cable |
 
 Robots have the PC's address built in (`RRV2_SERVER_IP` in `main/include/robot_local.h`).
-The previous computer used `192.168.8.2`, so giving this PC the same address should
-avoid reflashing. The SSID, Wi-Fi password and router admin password are in
-`robot_local.h` on the Mac.
+The previous computer used `192.168.8.2`, so giving this PC the same address means
+any robot built with that file finds it without reflashing. The SSID, Wi-Fi password and
+router admin password are in `robot_local.h` on the Mac.
 
 ## PC setup (Windows, once, in an administrator PowerShell)
 

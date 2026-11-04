@@ -148,12 +148,8 @@ def main():
     site.fleet = Fleet(a.robot_port, capture=capture, on_packet=site.on_packet)
     if a.sim:
         sys.path.insert(0, str(ROOT / "test"))
-        from analysis.profiles import PROFILES
-        from fake_robot import FakeRobot
-        order = sorted(PROFILES, key=lambda key: not PROFILES[key].calibrated)   # one that can Start comes first
-        for chip_id in order[:a.sim]:
-            p = PROFILES[chip_id]
-            FakeRobot(chip_id, site.fleet.port, tof_mount_deg=list(p.tof_mount_deg.values()), imu=p.has_imu, swap_sides=p.swap_sides)
+        from fake_robot import start_pretend
+        start_pretend(site.fleet.port, a.sim)
     server = serve(site, a.port)
     print(f"open http://127.0.0.1:{server.server_address[1]}", flush=True)
     try:

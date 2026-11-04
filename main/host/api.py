@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlparse
 
 FORWARD_MPS = 0.05      # both wheels, straight lines
 TURN_MPS = 0.03         # each wheel, opposed, turning on the spot
-RAW_PWM = 80            # robots without the speed loop; the wheels do not start below about this
+RAW_PWM = 80            # robots without the speed loop; the previous robots' wheels did not start below about this
 DIRECTIONS = {"forward": (1, 1, FORWARD_MPS), "back": (-1, -1, FORWARD_MPS), "left": (-1, 1, TURN_MPS), "right": (1, -1, TURN_MPS)}
 
 

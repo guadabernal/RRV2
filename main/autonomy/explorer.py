@@ -1,8 +1,8 @@
 """Random maze exploration on three front-facing ToF sensors (host side).
 
-The robot is a sphere with its VL53L5CX sensors on the front: A 25 degrees
-left, B straight ahead, C 25 degrees right (verified on robot 1 against a
-wall on 2026-09-23). As mounted, each 8x8 grid is rotated: zone index
+Written for VL53L5CX sensors on the front of the robot: A 25 degrees left, B
+straight ahead, C 25 degrees right, as verified on a previous robot on 2026-09-23.
+Check this against each new robot type. As mounted there, each 8x8 grid is rotated: zone index
 row*8+col has `row` running horizontally with the index increasing to the
 left and `col` running vertically with the bottom of the view last; the
 bottom edge sees the floor at 13-16 cm. Each sensor contributes one
@@ -29,7 +29,7 @@ class ExploreConfig:
     sensor_left: int = 0         # sensor index (0 = A, 1 = B, 2 = C) pointing 25 degrees left
     sensor_center: int = 1       # sensor index pointing straight ahead
     sensor_right: int = 2        # sensor index pointing 25 degrees right
-    rows_horizontal: bool = True     # zone row*8+col: `row` runs horizontally (robot 1 mounting)
+    rows_horizontal: bool = True     # zone row*8+col: `row` runs horizontally (previous robots' mounting)
     left_is_high_index: bool = True  # the horizontal index increases toward the robot's left
     floor_zones: int = 3             # vertical positions at the bottom of each grid to ignore (the floor shows at 12-28 cm in three)
     cruise_mps: float = 0.10
