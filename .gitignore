@@ -1,23 +1,14 @@
-# raw captures + generated plots live here, never in git
+# Captures and generated plots stay on this machine
 data/*
 !data/.gitkeep
 
-# PlatformIO build output + IDE-generated files
+# Build output
 .pio/
-.vscode/.browse.c_cpp.db*
-.vscode/c_cpp_properties.json
-.vscode/launch.json
-.vscode/ipch
-
-# Python
 __pycache__/
 *.pyc
-.pytest_cache/
-.venv/
-.venv-fleet/
 
 .DS_Store
 
-# LAN credentials / per-robot calibration
-include/robot_local.h
-configs/fleet.local.json
+# Wi-Fi credentials, fleet token, OTA password
+robot_local.h
+fleet.local.json

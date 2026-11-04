@@ -1,9 +1,0 @@
-{
-  "generation": 26,
-  "mode": "local-only",
-  "branch": "cleanup/handoff",
-  "head": "126683a4f716bfde56fa6d12c20df14a11a144e3",
-  "prs": [],
-  "reason": "No remote or PR. Local integration uses independently reviewed commit SHAs.",
-  "lowestUnmerged": null
-}

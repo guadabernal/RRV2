@@ -1,0 +1,60 @@
+#pragma once
+// Robot 4 ("CAM"): Seeed XIAO ESP32S3 Sense (8 MB flash, 8 MB OPI PSRAM, camera
+// expansion with an OV3660). Every GPIO the firmware touches on this robot is listed
+// here. The SD slot shares GPIO7/8/9 with I2C line 1 and the ToF LPn, so keep it empty.
+#define RRV2_BOARD_NAME "cam"
+
+// I2C line 1: both ToF sensors.
+#ifndef I2C1_SDA_PIN
+#define I2C1_SDA_PIN 8    // XIAO D9
+#endif
+#ifndef I2C1_SCL_PIN
+#define I2C1_SCL_PIN 7    // XIAO D8
+#endif
+// I2C line 2: free (GPIO41/42, underside pads). Candidate for the IMU.
+#ifndef I2C2_SDA_PIN
+#define I2C2_SDA_PIN 41
+#endif
+#ifndef I2C2_SCL_PIN
+#define I2C2_SCL_PIN 42
+#endif
+
+// Motors and encoders: identical to the Plus robots.
+// Left/right here mean the CHASSIS side: the carrier's AIN/RH silkscreen is the
+// left wheel and BIN/LH the right wheel.
+#ifndef PIN_R_PWM
+#define PIN_R_PWM   5
+#endif
+#ifndef PIN_R_DIR
+#define PIN_R_DIR   6
+#endif
+#ifndef PIN_L_PWM
+#define PIN_L_PWM   3
+#endif
+#ifndef PIN_L_DIR
+#define PIN_L_DIR   4
+#endif
+#ifndef PIN_R_ENC_A
+#define PIN_R_ENC_A 1
+#endif
+#ifndef PIN_R_ENC_B
+#define PIN_R_ENC_B 43
+#endif
+#ifndef PIN_L_ENC_A
+#define PIN_L_ENC_A 2
+#endif
+#ifndef PIN_L_ENC_B
+#define PIN_L_ENC_B 44
+#endif
+
+// ToF: two VL53L5CX sharing I2C line 1. Sensor A's LPn is driven by GPIO9;
+// sensor B's LPn is left high (its board pull-up). Boot: GPIO9 low so only B
+// answers, move B to 0x2B, release GPIO9, move A to 0x2A.
+#define TOF_TOPOLOGY_ONE_LPN 1
+#define TOF_COUNT 2
+#ifndef TOF_LPN_PIN
+#define TOF_LPN_PIN 9     // LPn of sensor A only (XIAO D10)
+#endif
+
+// No IMU fitted. The OV3660 is not used by this firmware; see arduino/camera_test.
+#define HAS_IMU 0
