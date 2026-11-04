@@ -21,7 +21,11 @@ class Profile:
     encoder_sign_right: int = 1
     swap_sides: bool = False        # the driver's left channel is wired to the chassis-right wheel
     imu_yaw_sign: int = 1           # +1 when IMU yaw increases on a left turn
+    min_pwm: int = 20               # floor the speed loop applies; the wheels themselves need about 80% to start
+    calibrated: bool = False        # signs and geometry are known, so it may drive itself
+    speed_control: bool = True      # false when an encoder is dead: the speed loop needs both
     has_imu: bool = True
+    has_camera: bool = False
     # ToF sensor index -> mounting angle in degrees, counter-clockwise positive.
     tof_mount_deg: dict = field(default_factory=lambda: {0: 25.0, 1: 0.0, 2: -25.0})
 
@@ -29,9 +33,9 @@ class Profile:
 PROFILES = {
     "ccac39d9b4dc": Profile("Robot 1", counts_per_rev_left=3151, counts_per_rev_right=3068, swap_sides=True),
     "68b639d9b4dc": Profile("Robot 2", track_width_m=0.038, counts_per_rev_left=3109, counts_per_rev_right=3326,
-                            encoder_sign_left=-1, encoder_sign_right=-1),
-    "f0b239d9b4dc": Profile("Robot 3"),
-    "70b48b0af6e8": Profile("Robot 4 CAM", has_imu=False, tof_mount_deg={0: -35.0, 1: 35.0}),
+                            encoder_sign_left=-1, encoder_sign_right=-1, calibrated=True),
+    "f0b239d9b4dc": Profile("Robot 3", speed_control=False),
+    "70b48b0af6e8": Profile("Robot 4 CAM", has_imu=False, has_camera=True, tof_mount_deg={0: -35.0, 1: 35.0}),
 }
 
 

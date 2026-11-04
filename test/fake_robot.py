@@ -10,12 +10,17 @@ import struct
 import threading
 import time
 
-from fleet import (ACK, ACK_DATA, COMMAND, COMMAND_DATA, DRIVE, HEADER, HELLO, HELLO_DATA, IMU, IMU_DATA, LOG, SENSORS,
-                   STATE, STATE_DATA, STOP, TOF, TOF_HEADER, TOF_TARGET, TOF_ZONE, VERSION, WELCOME, read_exact)
+from fleet import (ACK, ACK_DATA, COMMAND, COMMAND_DATA, CONFIG, CONFIG_DATA, DRIVE, DRIVE_SPEED, HEADER, HELLO, HELLO_DATA,
+                   IMU, IMU_DATA, SENSORS, SPEED_DATA, STATE, STATE_DATA, STOP, TOF, TOF_HEADER, TOF_TARGET, TOF_ZONE,
+                   VERSION, WELCOME, read_exact)
 
 BOX_X, BOX_Y = 1.0, 0.75     # half sizes in metres
 FOV = math.radians(45)
 SPEED_AT_100 = 0.4           # m/s
+START_PWM = 75               # below this raw PWM the wheels do not start, as on the real robots
+SENSOR_HEIGHT = 0.045
+SENSOR_RADIUS = 0.05         # the ToF sensors sit this far out from the centre
+BODY_RADIUS = 0.06           # the robot cannot get closer than this to a wall
 TRACK = 0.06
 COUNTS_PER_M = 3100 / (math.pi * 0.062)
 MAX_COMMAND_AGE_MS = 500
@@ -31,9 +36,13 @@ def wall_distance(x, y, angle):
 
 class FakeRobot:
     def __init__(self, chip_id: str, port: int, host: str = "127.0.0.1", tof_mount_deg=(25.0, 0.0, -25.0), imu=True,
-                 swap_sides=False):
+                 swap_sides=False, table_edge=None):
         self.number = int(chip_id, 16)
         self.host, self.port, self.mounts, self.has_imu, self.swap_sides = host, port, tof_mount_deg, imu, swap_sides
+        self.table_edge = table_edge     # floor ends at this x, in metres
+        self.fell = False
+        self.config = None
+        self.speed = [0.0, 0.0]          # driver channels, m/s
         self.session = 0x1234
         self.token = b"0123456789abcdef0123456789abcdef"
         self.running = True
@@ -100,50 +109,75 @@ class FakeRobot:
             self.pwm = [0, 0]
 
     def command(self, seq, uptime, payload):
-        op, left, right, lease, token = COMMAND_DATA.unpack(payload)
-        result = 0
+        op = payload[0]
+        if op == CONFIG:
+            result = self.configure(payload)
+        else:
+            data = SPEED_DATA if op == DRIVE_SPEED else COMMAND_DATA
+            _, left, right, lease, token = data.unpack(payload)
+            result = self.execute(op, left, right, lease, token, uptime)
+        if result:
+            self.halt()
+        self.send(ACK, ACK_DATA.pack(seq, result))
+
+    def configure(self, payload) -> int:
+        _, token, ml, mr, el, er, kff, kp, ki, floor = CONFIG_DATA.unpack(payload)
         if token != self.token:
-            result = 3
-        elif op == WELCOME:
+            return 3
+        self.config = dict(motor=(ml, mr), encoder=(el, er), gains=(kff, kp, ki), min_pwm=floor)
+        return 0
+
+    def execute(self, op, left, right, lease, token, uptime) -> int:
+        if token != self.token:
+            return 3
+        if op == WELCOME:
             self.welcomed = True
-            self.pwm = [0, 0]
+            self.halt()
         elif op == SENSORS:
             self.sensors_on = bool(left)
-        elif op == DRIVE:
-            if not 50 <= lease <= 350 or abs(left) > 100 or abs(right) > 100:
-                result = 1
-            elif (self.uptime() - uptime) & 0xFFFFFFFF > MAX_COMMAND_AGE_MS:
-                result = 2
-            else:
-                self.pwm, self.lease_until = [left, right], time.monotonic() + lease / 1000
         elif op == STOP:
-            self.pwm = [0, 0]
+            self.halt()
+        elif op in (DRIVE, DRIVE_SPEED):
+            limit = 100 if op == DRIVE else 20000
+            if not 50 <= lease <= 350 or abs(left) > limit or abs(right) > limit:
+                return 1
+            if (self.uptime() - uptime) & 0xFFFFFFFF > MAX_COMMAND_AGE_MS:
+                return 2
+            self.lease_until = time.monotonic() + lease / 1000
+            if op == DRIVE:
+                self.pwm = [left, right]
+                self.speed = [p / 100 * SPEED_AT_100 if abs(p) >= START_PWM else 0.0 for p in self.pwm]
+            else:
+                self.speed = [left / COUNTS_PER_M, right / COUNTS_PER_M]
+                self.pwm = [max(-100, min(100, round(v / SPEED_AT_100 * 100))) for v in self.speed]
         else:
-            result = 1
-        if result:
-            self.pwm = [0, 0]
-        self.send(ACK, ACK_DATA.pack(seq, result))
+            return 1
+        return 0
+
+    def halt(self):
+        self.pwm, self.speed = [0, 0], [0.0, 0.0]
 
     def step(self, dt: float, now: float):
         if now >= self.lease_until:
-            self.pwm = [0, 0]
-        channels = [p / 100 * SPEED_AT_100 for p in self.pwm]
-        left, right = reversed(channels) if self.swap_sides else channels
+            self.halt()
+        left, right = reversed(self.speed) if self.swap_sides else self.speed
         forward, turn = (left + right) / 2, (right - left) / TRACK
         self.heading += turn * dt
         x = self.x + forward * dt * math.cos(self.heading)
         y = self.y + forward * dt * math.sin(self.heading)
-        if abs(x) < BOX_X - 0.08 and abs(y) < BOX_Y - 0.08:
+        if abs(x) < BOX_X - BODY_RADIUS and abs(y) < BOX_Y - BODY_RADIUS:
             self.x, self.y = x, y
-        self.encoder[0] += channels[0] * dt * COUNTS_PER_M
-        self.encoder[1] += channels[1] * dt * COUNTS_PER_M
+        self.fell = self.fell or (self.table_edge is not None and self.x > self.table_edge)
+        signs = self.config["encoder"] if self.config else (1, 1)
+        self.encoder[0] += signs[0] * self.speed[0] * dt * COUNTS_PER_M
+        self.encoder[1] += signs[1] * self.speed[1] * dt * COUNTS_PER_M
 
     def send_imu(self):
         self.imu_seq += 1
         half = self.heading / 2
         quat = (0.0, 0.0, math.sin(half), math.cos(half))
-        left, right = reversed(self.pwm) if self.swap_sides else self.pwm
-        gyro_z = (right - left) / 100 * SPEED_AT_100 / TRACK
+        left, right = reversed(self.speed) if self.swap_sides else self.speed
+        gyro_z = (right - left) / TRACK
         self.send(IMU, IMU_DATA.pack(self.imu_seq, *quat, 0.0, 0.0, gyro_z, 0.0, 0.0, 9.81, 3))
 
     def tof_frame(self, sensor: int) -> bytes:
@@ -157,8 +191,15 @@ class FakeRobot:
             row, col = divmod(zone, n)
             azimuth = (row - (n - 1) / 2) * FOV / n
             elevation = ((n - 1) / 2 - col) * FOV / n
-            distance = wall_distance(self.x, self.y, self.heading + mount + azimuth) / max(0.3, math.cos(elevation))
-            valid = col < n - 3 and distance < 3.5
+            bearing = self.heading + mount + azimuth
+            sensor_x = self.x + SENSOR_RADIUS * math.cos(self.heading + mount)
+            sensor_y = self.y + SENSOR_RADIUS * math.sin(self.heading + mount)
+            distance = wall_distance(sensor_x, sensor_y, bearing) / max(0.3, math.cos(elevation))
+            valid = distance < 3.5
+            if col >= n - 3:         # these zones look down at the floor
+                distance = SENSOR_HEIGHT / math.sin(-elevation)
+                ground = self.x + distance * math.cos(elevation) * math.cos(bearing)
+                valid = self.table_edge is None or ground <= self.table_edge
             zones += TOF_ZONE.pack(10, 1000, 1 if valid else 0)
             targets += TOF_TARGET.pack(500, 5, int(distance * 1000), 5 if valid else 255, 40)
         return bytes([sensor]) + head + zones + targets

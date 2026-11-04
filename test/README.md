@@ -15,10 +15,14 @@ Click a sensor to see it. A green dot means it reported in the last second.
 | IMU | Arrows for the robot's axes, a heading dial, and the numbers |
 | Encoders | Counts and motor PWM for each side |
 
-Hold an arrow key, or a button on the page, to drive. PWM is 30% straight and 25% turning
-(`DRIVE_PWM` and `TURN_PWM` in `run.py`); the host never sends over 55%. Let go, switch
-tab or close the page and the robot stops within about 0.4 s. If the PC or link dies, the
-firmware's 300 ms lease stops the motors anyway. Nothing stops a robot driving off a table.
+Hold an arrow key, or a button on the page, to drive. The wheels need about 80% raw PWM to
+start from rest, so driving goes through the firmware's speed loop: 0.05 m/s straight and
+0.03 m/s per wheel turning (`FORWARD_MPS` and `TURN_MPS` in `main/host/api.py`). A robot with
+a dead encoder cannot use the loop and gets raw 80% instead, which is not gentle: that is
+robot 3 today. Let go, switch tab or close the page and the robot stops within about 0.4 s.
+If the PC or link dies, the firmware's 300 ms lease stops the motors anyway. A wheel with a
+wrong sign in `analysis/profiles.py` is stopped after 300 ms and the page shows why.
+Nothing stops a robot driving off a table here; `main/autonomy` does that when it drives.
 
 `--record` also writes a capture to `data/` for `analysis/replay.py`.
 
@@ -29,7 +33,7 @@ the real protocol. `python test/selftest.py` checks the whole path automatically
 
 ## Files
 
-- `run.py`: web server and drive commands
+- `run.py`: serves the page; the API is `main/host/api.py`
 - `index.html`: the page
 - `fake_robot.py`: the pretend robot
 - `selftest.py`: the automatic check

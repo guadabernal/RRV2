@@ -8,6 +8,7 @@ lease runs out, so a dead PC or a lost link cannot leave a robot driving.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 import socket
 import struct
@@ -26,12 +27,14 @@ HELLO_DATA = struct.Struct("<I32s48s")
 STATE_DATA = struct.Struct("<iibbbBII")
 ACK_DATA = struct.Struct("<IB")
 COMMAND_DATA = struct.Struct("<BbbH32s")
+SPEED_DATA = struct.Struct("<BhhH32s")
+CONFIG_DATA = struct.Struct("<B32sbbbbfffB")
 IMU_DATA = struct.Struct("<I10fB")
 TOF_HEADER = struct.Struct("<BBIIbBBBBBBBBBBB")
 TOF_ZONE = struct.Struct("<IIB")
 TOF_TARGET = struct.Struct("<IHhBB")
 HELLO, STATE, TOF, ACK, COMMAND, LOG, IMU = range(1, 8)
-WELCOME, DRIVE, STOP, SENSORS = 0, 1, 2, 5
+WELCOME, DRIVE, STOP, DRIVE_SPEED, CONFIG, SENSORS = range(6)
 MOTORS, ENCODERS, TOF_SENSOR, IMU_SENSOR = 1, 2, 4, 8
 ACK_NAMES = {1: "invalid", 2: "expired", 3: "unauthorized", 4: "motors unavailable"}
 MAX_PAYLOAD = 4096
@@ -42,7 +45,9 @@ TICK_S = 0.1
 KEEPALIVE_S = 1.0       # the firmware drops the link after 5 s of silence
 READ_TIMEOUT_S = 3.0
 ACTIVE_S = 1.0          # a sensor counts as active if it reported this recently
-MAX_PWM = 55
+MAX_PWM = 85            # raw drive only; the wheels need about 80% to start from rest
+MAX_SPEED_MPS = 0.15    # any wheel, under the speed loop
+KFF, KP, KI = 0.02, 0.01, 0.05
 LOG_LINES = 50
 
 
@@ -134,20 +139,31 @@ class Robot:
         self.imu = None
         self.imu_at = 0.0
         self.logs = []
-        self.drive_pwm = None
+        self.motion = None   # (op, left, right) in driver channels, repeated until drive_until
         self.drive_until = 0.0
         self.keepalive_at = 0.0
 
     def send(self, op: int, left: int = 0, right: int = 0, lease_ms: int = 0, uptime: int | None = None):
-        with self.lock:
-            self.seq += 1
-            command = COMMAND_DATA.pack(op, left, right, lease_ms, self.token)
-            uptime = self.state_uptime or 0 if uptime is None else uptime
-            header = HEADER.pack(b"RR", VERSION, COMMAND, len(command), self.number, self.session, self.seq, uptime)
-            self.sock.sendall(header + command)
+        data = SPEED_DATA if op == DRIVE_SPEED else COMMAND_DATA
+        self.send_payload(data.pack(op, left, right, lease_ms, self.token), uptime)
         if self.fleet.capture:
             self.fleet.capture.write(robot_id=self.id, session_id=self.session, event="tx", op=op, left=left,
                                      right=right, lease_ms=lease_ms, seq=self.seq)
+
+    def send_payload(self, command: bytes, uptime: int | None = None):
+        with self.lock:
+            self.seq += 1
+            uptime = self.state_uptime or 0 if uptime is None else uptime
+            header = HEADER.pack(b"RR", VERSION, COMMAND, len(command), self.number, self.session, self.seq, uptime)
+            self.sock.sendall(header + command)
+
+    def send_config(self):
+        """The speed loop's signs and gains, in driver channel order. A reboot forgets them."""
+        p = self.profile
+        motor, encoder = (p.motor_sign_left, p.motor_sign_right), (p.encoder_sign_left, p.encoder_sign_right)
+        if p.swap_sides:
+            motor, encoder = motor[::-1], encoder[::-1]
+        self.send_payload(CONFIG_DATA.pack(CONFIG, self.token, *motor, *encoder, KFF, KP, KI, p.min_pwm))
 
     def receive(self, kind: int, uptime: int, payload: bytes) -> dict | None:
         now = time.monotonic()
@@ -179,11 +195,11 @@ class Robot:
         self.logs = (self.logs + [text])[-LOG_LINES:]
 
     def tick(self, now: float):
-        if self.drive_pwm:
+        if self.motion:
             if now < self.drive_until and self.state_uptime is not None:
-                self.send(DRIVE, *self.drive_pwm, LEASE_MS)
+                self.send(*self.motion, LEASE_MS)
             else:
-                self.drive_pwm = None
+                self.motion = None
                 self.send(STOP)
         if now >= self.keepalive_at:
             self.keepalive_at = now + KEEPALIVE_S
@@ -237,23 +253,37 @@ class Fleet:
         with self.lock:
             return sorted(self.robots.values(), key=lambda r: r.profile.name)
 
-    def drive(self, robot_id: str, left: int, right: int):
-        """Chassis PWM percent, clamped to MAX_PWM. Repeat within DRIVE_HOLD_S to keep moving."""
+    def _move(self, robot: Robot, op: int, left: int, right: int):
+        robot.motion = (op, right, left) if robot.profile.swap_sides else (op, left, right)
+        robot.drive_until = time.monotonic() + DRIVE_HOLD_S
+        robot.send(*robot.motion, LEASE_MS)
+
+    def drive_speed(self, robot_id: str, left_mps: float, right_mps: float) -> bool:
+        """Chassis wheel speeds through the firmware's speed loop. Repeat within DRIVE_HOLD_S to keep moving."""
         robot = self.robots.get(robot_id)
         if robot is None or robot.state_uptime is None:
             return False
         p = robot.profile
-        left = max(-MAX_PWM, min(MAX_PWM, int(left))) * p.motor_sign_left
-        right = max(-MAX_PWM, min(MAX_PWM, int(right))) * p.motor_sign_right
-        robot.drive_pwm = (right, left) if p.swap_sides else (left, right)
-        robot.drive_until = time.monotonic() + DRIVE_HOLD_S
-        robot.send(DRIVE, *robot.drive_pwm, LEASE_MS)
+        cap = lambda mps: max(-MAX_SPEED_MPS, min(MAX_SPEED_MPS, mps))  # noqa: E731
+        scale = 1 / (math.pi * p.wheel_diameter_m)
+        self._move(robot, DRIVE_SPEED, round(cap(left_mps) * scale * p.counts_per_rev_left),
+                   round(cap(right_mps) * scale * p.counts_per_rev_right))
+        return True
+
+    def drive(self, robot_id: str, left: int, right: int) -> bool:
+        """Raw chassis PWM percent, for robots that cannot use the speed loop. Repeat within DRIVE_HOLD_S."""
+        robot = self.robots.get(robot_id)
+        if robot is None or robot.state_uptime is None:
+            return False
+        p = robot.profile
+        self._move(robot, DRIVE, max(-MAX_PWM, min(MAX_PWM, int(left))) * p.motor_sign_left,
+                   max(-MAX_PWM, min(MAX_PWM, int(right))) * p.motor_sign_right)
         return True
 
     def stop(self, robot_id: str):
         robot = self.robots.get(robot_id)
         if robot is not None:
-            robot.drive_pwm = None
+            robot.motion = None
             robot.send(STOP)
 
     def _accept(self):
@@ -297,6 +327,8 @@ class Fleet:
         if old:
             old.sock.close()
         robot.send(WELCOME, uptime=uptime)
+        if robot.profile.speed_control:
+            robot.send_config()
         print(f"{robot.profile.name} connected from {address[0]} ({robot.build})", flush=True)
         if self.capture:
             self.capture.write(robot_id=robot.id, session_id=session, event="hello", build=robot.build,

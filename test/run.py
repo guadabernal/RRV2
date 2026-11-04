@@ -9,80 +9,29 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
 from pathlib import Path
 import socket
 import sys
-import time
-from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "main" / "host"))
 sys.path.insert(0, str(HERE))
+import api  # noqa: E402
 from fleet import PORT, ROOT, Fleet  # noqa: E402
 
-DRIVE_PWM = 30      # straight lines; the wheels stall below about 20
-TURN_PWM = 25       # turning on the spot, wheels opposed
-DIRECTIONS = {"forward": (1, 1, DRIVE_PWM), "back": (-1, -1, DRIVE_PWM), "left": (-1, 1, TURN_PWM), "right": (1, -1, TURN_PWM)}
 
-
-def make_handler(fleet: Fleet):
+def serve(fleet: Fleet, port: int):
     page = (HERE / "index.html").read_bytes()
 
-    class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, *args):
-            pass
-
-        def reply(self, body: bytes, kind: str = "application/json", status: int = 200):
-            self.send_response(status)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_GET(self):
-            url = urlparse(self.path)
-            if url.path == "/":
+    class Handler(api.Handler):
+        def get(self, path, query):
+            if path == "/":
                 self.reply(page, "text/html; charset=utf-8")
-            elif url.path == "/api/state":
-                now = time.monotonic()
-                robots = fleet.active()
-                wanted = parse_qs(url.query).get("robot", [None])[0]
-                detail = next((r.detail(now) for r in robots if r.id == wanted), None)
-                self.reply(json.dumps(dict(robots=[r.summary(now) for r in robots], detail=detail)).encode())
             else:
-                self.reply(b"{}", status=404)
+                super().get(path, query)
 
-        def do_POST(self):
-            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            # JSON content type makes browsers preflight, so another site cannot post here.
-            if self.path != "/api/drive" or self.headers.get("Content-Type") != "application/json":
-                self.reply(b"{}", status=404)
-                return
-            try:
-                request = json.loads(body)
-                robot, direction = request["robot"], request["direction"]
-                if direction in DIRECTIONS:
-                    left, right, pwm = DIRECTIONS[direction]
-                    ok = fleet.drive(robot, left * pwm, right * pwm)
-                else:
-                    fleet.stop(robot)
-                    ok = True
-            except (KeyError, TypeError, ValueError, OSError):
-                ok = False
-            self.reply(json.dumps(dict(ok=ok)).encode())
-
-    return Handler
-
-
-def serve(fleet: Fleet, port: int) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(fleet))
-    server.daemon_threads = True
-    return server
+    Handler.fleet = fleet
+    return api.server(Handler, port)
 
 
 def main():

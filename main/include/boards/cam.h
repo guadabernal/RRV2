@@ -56,5 +56,27 @@
 #define TOF_LPN_PIN 9     // LPn of sensor A only (XIAO D10)
 #endif
 
-// No IMU fitted. The OV3660 is not used by this firmware; see arduino/camera_test.
+// No IMU fitted.
 #define HAS_IMU 0
+
+// OV3660 on the Sense expansion (Seeed CAMERA_MODEL_XIAO_ESP32S3 map), only in the
+// cam_camera build: with it compiled in, Wi-Fi dropped in bursts and ToF A vanished.
+#ifdef RRV2_CAMERA
+#define CAMERA_OV 1
+#else
+#define CAMERA_OV 0
+#endif
+#define CAM_XCLK_PIN  10
+#define CAM_SIOD_PIN  40
+#define CAM_SIOC_PIN  39
+#define CAM_Y9_PIN    48
+#define CAM_Y8_PIN    11
+#define CAM_Y7_PIN    12
+#define CAM_Y6_PIN    14
+#define CAM_Y5_PIN    16
+#define CAM_Y4_PIN    18
+#define CAM_Y3_PIN    17
+#define CAM_Y2_PIN    15
+#define CAM_VSYNC_PIN 38
+#define CAM_HREF_PIN  47
+#define CAM_PCLK_PIN  13

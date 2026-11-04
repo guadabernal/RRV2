@@ -60,5 +60,6 @@
 #define TOF_SEL_B_PIN 10  // MSB (XIAO D16, Plus underside pad)
 #endif
 
-// IMU: WitMotion WT901 on I2C line 2 (the BNO085 on the SPI connector is retired).
+// IMU: WitMotion WT901 on I2C line 2.
 #define HAS_IMU 1
+#define CAMERA_OV 0

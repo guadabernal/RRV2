@@ -102,6 +102,8 @@ void command(const uint8_t *raw, size_t size) {
   const wire::Result result = guard.check(raw, p, n, millis(), RRV2_FLEET_TOKEN, RRV2_HAS_MOTORS && !updating);
   if (result != wire::OK) motors::stop();
   else if (p[0] == wire::DRIVE) motors::drive(int8_t(p[1]), int8_t(p[2]), uint16_t(wire::get(p + 3, 2)));
+  else if (p[0] == wire::DRIVE_SPEED) motors::driveSpeed(int16_t(wire::get(p + 1, 2)), int16_t(wire::get(p + 3, 2)), uint16_t(wire::get(p + 5, 2)));
+  else if (p[0] == wire::CONFIG) { wire::SpeedConfig config; wire::decodeConfig(p, config); motors::configureSpeed(config); }
   else if (p[0] == wire::SENSORS) wantSensors = p[1] != 0;
   else motors::stop();   // STOP, and WELCOME starts every session stopped
   uint8_t ack[5];
