@@ -6,7 +6,7 @@ The code reads these facts from `analysis/profiles.py`, so keep the two in step.
 | | Type A | Type B |
 | --- | --- | --- |
 | Shape | wide | compressed |
-| Chip IDs | not recorded | not recorded |
+| Chip IDs | `68b639d9b4dc`, `ccac39d9b4dc` | not recorded |
 | Board and build | not recorded | not recorded |
 | ToF sensors and mounting | not recorded | not recorded |
 | IMU | not recorded | not recorded |

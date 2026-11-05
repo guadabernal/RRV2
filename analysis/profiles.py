@@ -36,7 +36,10 @@ TYPE_B = Profile("Type B")    # compressed
 
 # Chip ID -> TYPE_A or TYPE_B. arduino/connection_test prints a robot's chip ID, and the
 # test page shows it. A robot not listed here still connects, as "Unknown <chip ID>".
-ROBOTS: dict[str, Profile] = {}
+ROBOTS: dict[str, Profile] = {
+    "68b639d9b4dc": TYPE_A,
+    "ccac39d9b4dc": TYPE_A,
+}
 
 
 def profile_for(robot_id: str) -> Profile:
