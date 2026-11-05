@@ -1,7 +1,6 @@
 """Robot test page. Plug the PC into the router, power the robots, then:
 
-    python test/run.py            and open http://127.0.0.1:8000
-    python test/run.py --sim 2    the same page with pretend robots, no hardware
+    python test/run.py    and open http://127.0.0.1:8000
 
 Standard library only. The page is served to this PC only; see test/README.md.
 """
@@ -15,7 +14,6 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "main" / "host"))
-sys.path.insert(0, str(HERE))
 import api  # noqa: E402
 from fleet import PORT, ROOT, Fleet  # noqa: E402
 
@@ -38,14 +36,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8000, help="web page port")
     ap.add_argument("--robot-port", type=int, default=PORT, help="port the robots dial")
-    ap.add_argument("--sim", type=int, default=0, metavar="N", help="start N pretend robots (1-4)")
     ap.add_argument("--record", action="store_true", help="also write a capture to data/")
     a = ap.parse_args()
     capture = ROOT / "data" / f"fleet_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.jsonl" if a.record else None
     fleet = Fleet(a.robot_port, capture=capture)
-    if a.sim:
-        from fake_robot import start_pretend
-        start_pretend(fleet.port, a.sim)
     addresses = sorted({info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)})
     print(f"robots dial port {fleet.port} on one of: {', '.join(addresses)}")
     print(f"open http://127.0.0.1:{a.port}", flush=True)

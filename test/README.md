@@ -26,16 +26,9 @@ Nothing stops a robot driving off a table here; `main/autonomy` does that when i
 
 `--record` also writes a capture to `data/` for `analysis/replay.py`.
 
-## Without hardware
-
-`python test/run.py --sim 3` runs the same page against pretend robots in a box, using
-the real protocol. `python test/selftest.py` checks the whole path automatically.
-
 ## Files
 
 - `run.py`: serves the page; the API is `main/host/api.py`
 - `index.html`: the page
-- `fake_robot.py`: the pretend robot
-- `selftest.py`: the automatic check
 
 The robot link itself is `main/host/fleet.py`.

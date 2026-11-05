@@ -1,7 +1,6 @@
 """Fleet website: every robot's live map, the merged map, the camera, and Start / Stop.
 
-    python main/host/website/server.py          then open http://127.0.0.1:8080
-    python main/host/website/server.py --sim 2  with pretend robots
+    python main/host/website/server.py    then open http://127.0.0.1:8080
 
 Needs numpy. Start runs main/autonomy on that robot, which only calibrated robots may
 do. It takes the robot port, so it cannot run alongside test/run.py.
@@ -140,16 +139,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8080, help="web page port")
     ap.add_argument("--robot-port", type=int, default=PORT, help="port the robots dial")
-    ap.add_argument("--sim", type=int, default=0, metavar="N", help="start N pretend robots (1-4)")
     ap.add_argument("--record", action="store_true", help="also write a capture to data/")
     a = ap.parse_args()
     capture = ROOT / "data" / f"fleet_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.jsonl" if a.record else None
     site = Site()
     site.fleet = Fleet(a.robot_port, capture=capture, on_packet=site.on_packet)
-    if a.sim:
-        sys.path.insert(0, str(ROOT / "test"))
-        from fake_robot import start_pretend
-        start_pretend(site.fleet.port, a.sim)
     server = serve(site, a.port)
     print(f"open http://127.0.0.1:{server.server_address[1]}", flush=True)
     try:
