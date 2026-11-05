@@ -91,31 +91,41 @@ function showRobots(robots) {
     robotId = robots.length ? robots[0].id : null;
     sensorKey = null;
   }
-  const box = $('robots');
-  box.replaceChildren(...robots.map(r => {
-    const b = document.createElement('button');
-    b.className = r.id === robotId ? 'on' : '';
-    b.innerHTML = '<span></span><small></small>';
-    b.children[0].textContent = r.name;
-    b.children[1].textContent = r.address;
-    b.onclick = () => { drive(null); robotId = r.id; sensorKey = null; refresh(); };
-    return b;
-  }));
+  const box = $('robots'), shown = robots.map(r => r.id + r.name + r.address).join();
+  if (box.dataset.shown !== shown) {
+    box.dataset.shown = shown;
+    box.replaceChildren(...robots.map(r => {
+      const b = document.createElement('button');
+      b.innerHTML = '<span></span><small></small>';
+      b.children[0].textContent = r.name;
+      b.children[1].textContent = r.address;
+      b.onclick = () => { drive(null); robotId = r.id; sensorKey = null; refresh(); };
+      return b;
+    }));
+  }
+  robots.forEach((r, i) => box.children[i].classList.toggle('on', r.id === robotId));
 }
 
+// Buttons stay in place between polls: a click is lost if its button is replaced while pressed.
 function showSensors(summary) {
-  $('sensors').replaceChildren(...summary.sensors.map(s => {
-    const b = document.createElement('button');
-    b.className = (s.active ? '' : 'dead') + (s.key === sensorKey ? ' on' : '');
-    b.innerHTML = '<i></i><span></span>';
-    b.children[1].textContent = s.label;
-    b.onclick = () => { sensorKey = s.key; reading = null; refresh(); };
-    return b;
-  }));
+  const box = $('sensors'), shown = summary.sensors.map(s => s.key).join();
+  if (box.dataset.shown !== shown) {
+    box.dataset.shown = shown;
+    box.replaceChildren(...summary.sensors.map(s => {
+      const b = document.createElement('button');
+      b.innerHTML = '<i></i><span></span>';
+      b.children[1].textContent = s.label;
+      b.onclick = () => { sensorKey = s.key; showDetail(detail); };
+      return b;
+    }));
+  }
+  summary.sensors.forEach((s, i) => {
+    box.children[i].className = (s.active ? '' : 'dead') + (s.key === sensorKey ? ' on' : '');
+  });
 }
 
 // Each view builds its elements once, then only redraws, so the page does not flicker.
-let reading = null;
+let reading = null, detail = null;
 function view(key, build) {
   if (reading !== key) {
     reading = key;
@@ -221,7 +231,7 @@ async function refresh() {
     const url = '/api/state' + (robotId ? '?robot=' + robotId : '');
     const state = await (await fetch(url)).json();
     showRobots(state.robots);
-    if (state.detail && state.detail.summary.id === robotId) showDetail(state.detail);
+    if (state.detail && state.detail.summary.id === robotId) showDetail(detail = state.detail);
     else if (!robotId) { $('page').hidden = true; reading = null; }
   } catch (e) {
     showRobots([]);
