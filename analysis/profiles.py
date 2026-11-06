@@ -35,15 +35,14 @@ TYPE_A = Profile("Type A")    # wide
 TYPE_B = Profile("Type B")    # compressed
 
 # Chip ID -> TYPE_A or TYPE_B. arduino/connection_test prints a robot's chip ID, and the
-# test page shows it. A robot not listed here still connects, as "Unknown <chip ID>".
+# test page shows it. A robot not listed here is Type A: Type B production is paused.
 ROBOTS: dict[str, Profile] = {
     "68b639d9b4dc": TYPE_A,
     "ccac39d9b4dc": TYPE_A,
+    "f0b239d9b4dc": TYPE_A,
 }
 
 
 def profile_for(robot_id: str) -> Profile:
-    profile = ROBOTS.get(robot_id)
-    if profile is None:
-        return Profile(f"Unknown {robot_id}")
-    return replace(profile, name=f"{profile.name} {robot_id[-4:]}")
+    profile = ROBOTS.get(robot_id, TYPE_A)
+    return replace(profile, name=f"{profile.name} {robot_id[:4]}")

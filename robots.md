@@ -1,12 +1,13 @@
 # Robots
 
 There are two types of robot. A robot is identified by its chip ID, not its IP address.
+Type B production is paused, so a robot with no recorded type defaults to Type A.
 The code reads these facts from `analysis/profiles.py`, so keep the two in step.
 
 | | Type A | Type B |
 | --- | --- | --- |
 | Shape | wide | compressed |
-| Chip IDs | `68b639d9b4dc`, `ccac39d9b4dc` | not recorded |
+| Chip IDs | `68b639d9b4dc`, `ccac39d9b4dc`, `f0b239d9b4dc` | not recorded |
 | Board and build | not recorded | not recorded |
 | ToF sensors and mounting | not recorded | not recorded |
 | IMU | not recorded | not recorded |
