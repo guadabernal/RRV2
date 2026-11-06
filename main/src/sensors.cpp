@@ -168,24 +168,27 @@ void pollImu() {
   p[44] = s.accuracy;
   xQueueSend(imuQueue, &packet, 0);
 }
+
+// Its own task: a failing IMU line blocks each poll for seconds, which must not hold up the ToF.
+void imuTask(void *) {
+  pinMode(I2C2_SDA_PIN, INPUT_PULLUP);
+  pinMode(I2C2_SCL_PIN, INPUT_PULLUP);
+  Wire1.begin(I2C2_SDA_PIN, I2C2_SCL_PIN, IMU_BUS_HZ);
+  Wire1.setTimeOut(20);
+  for (;;) {
+    pollImu();
+    vTaskDelay(1);
+  }
+}
 #endif
 
 void task(void *) {
   tofm::busRecover(I2C1_SDA_PIN, I2C1_SCL_PIN, nullptr);
   Wire.begin(I2C1_SDA_PIN, I2C1_SCL_PIN, I2C_HZ);
   Wire.setTimeOut(20);
-#if HAS_IMU
-  pinMode(I2C2_SDA_PIN, INPUT_PULLUP);
-  pinMode(I2C2_SCL_PIN, INPUT_PULLUP);
-  Wire1.begin(I2C2_SDA_PIN, I2C2_SCL_PIN, IMU_BUS_HZ);
-  Wire1.setTimeOut(20);
-#endif
   if (RRV2_HAS_TOF) startTof(3000);
   for (;;) {
     applyPower();
-#if HAS_IMU
-    pollImu();
-#endif
     pollTof();
     if (RRV2_HAS_TOF && !tofOk && millis() - lastRetry >= TOF_RETRY_MS) {
       lastRetry = millis();
@@ -203,6 +206,9 @@ void begin() {
   configASSERT(tofQueue && imuQueue && logQueue);
   runningCache.store(true);
   xTaskCreatePinnedToCore(task, "sensors", 8192, nullptr, 1, nullptr, 1);
+#if HAS_IMU
+  xTaskCreatePinnedToCore(imuTask, "imu", 4096, nullptr, 1, nullptr, 1);
+#endif
 }
 
 void setActive(bool active) { wanted.store(active); }
