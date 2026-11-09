@@ -11,14 +11,15 @@ The code reads these facts from `analysis/profiles.py`, so keep the two in step.
 | Board and build | not recorded | not recorded |
 | ToF sensors and mounting | not recorded | not recorded |
 | IMU | not recorded | not recorded |
-| Motors + encoders | not recorded | not recorded |
+| Motors + encoders | mirrored: one motor runs inverted, and which one varies by robot | not recorded |
 | Camera | not recorded | not recorded |
 
 ## Calibration
 
 | | Wheel | Track | Counts per turn L / R | Motor signs L / R | Encoder signs L / R | Sides swapped |
 | --- | --- | --- | --- | --- | --- | --- |
-| Type A | not measured | not measured | not measured | not measured | not measured | not measured |
+| Type A | not measured | not measured | not measured | per robot | per robot | not measured |
+| `ccac39d9b4dc` | | | | +1 / -1 | -1 / +1 | |
 | Type B | not measured | not measured | not measured | not measured | not measured | not measured |
 
 Until a value is set, `analysis/profiles.py` uses a placeholder from the previous robots,

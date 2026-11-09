@@ -31,14 +31,14 @@ class Profile:
     tof_mount_deg: dict = field(default_factory=lambda: {0: 25.0, 1: 0.0, 2: -25.0})
 
 
-TYPE_A = Profile("Type A")    # wide
+TYPE_A = Profile("Type A")    # wide; one motor runs inverted, and which one varies, so signs are per robot
 TYPE_B = Profile("Type B")    # compressed
 
 # Chip ID -> TYPE_A or TYPE_B. arduino/connection_test prints a robot's chip ID, and the
 # test page shows it. A robot not listed here is Type A: Type B production is paused.
 ROBOTS: dict[str, Profile] = {
     "68b639d9b4dc": TYPE_A,
-    "ccac39d9b4dc": TYPE_A,
+    "ccac39d9b4dc": replace(TYPE_A, motor_sign_right=-1, encoder_sign_left=-1),
     "f0b239d9b4dc": TYPE_A,
 }
 
