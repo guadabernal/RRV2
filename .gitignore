@@ -4,6 +4,7 @@ data/*
 
 # Build output
 .pio/
+compile_commands.json
 __pycache__/
 *.pyc
 
