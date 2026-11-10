@@ -195,9 +195,10 @@ class Robot:
         self.logs = (self.logs + [text])[-LOG_LINES:]
 
     def tick(self, now: float):
-        if self.motion:
+        motion = self.motion     # read once: another thread may clear it
+        if motion:
             if now < self.drive_until and self.state_uptime is not None:
-                self.send(*self.motion, LEASE_MS)
+                self.send(*motion, LEASE_MS)
             else:
                 self.motion = None
                 self.send(STOP)
