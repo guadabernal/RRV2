@@ -1,0 +1,12 @@
+# RRV2
+
+| Folder | What it is |
+| --- | --- |
+| `test/` | Build and debug page: which robots are connected, every sensor's reading, arrow-key driving. `python test/run.py` |
+| `explore/` | The robots map a space together: spin, coordinated frontier exploration, live maps. `python explore/run.py` |
+| `main/` | Robot firmware (PlatformIO), and `main/host/`: the robot link (`fleet.py`) both pages use |
+| `analysis/` | Robot profiles (`profiles.py`), odometry, mapping, and replay of captures in `data/` |
+| `arduino/` | Single-purpose bring-up sketches |
+| `router/` | Network setup |
+
+`robots.md` lists the robots and their calibration. The two pages share the robot port, so run one at a time.

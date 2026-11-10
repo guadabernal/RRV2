@@ -27,6 +27,8 @@ class Profile:
     speed_control: bool = True      # false when an encoder is dead: the speed loop needs both
     has_imu: bool = True
     has_camera: bool = False
+    footprint_radius_m: float = 0.08    # circle that contains the chassis; explore/ keeps this far from walls
+    height_m: float = 0.08              # top of the chassis: points higher than this are not obstacles
     # ToF sensor index -> mounting angle in degrees, counter-clockwise positive.
     tof_mount_deg: dict = field(default_factory=lambda: {0: 25.0, 1: 0.0, 2: -25.0})
 

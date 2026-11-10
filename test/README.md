@@ -22,7 +22,7 @@ the loop is how anything drives gently. A robot marked `speed_control=False` get
 instead, which is not gentle. Let go, switch tab or close the page and the robot stops within about 0.4 s.
 If the PC or link dies, the firmware's 300 ms lease stops the motors anyway. A wheel with a
 wrong sign in `analysis/profiles.py` is stopped after 300 ms and the page shows why.
-Nothing stops a robot driving off a table here; `main/autonomy` does that when it drives.
+Nothing stops a robot driving off a table here; `explore/` does that when it drives.
 
 `--record` also writes a capture to `data/` for `analysis/replay.py`.
 

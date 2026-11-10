@@ -25,7 +25,9 @@ The code reads these facts from `analysis/profiles.py`, so keep the two in step.
 Until a value is set, `analysis/profiles.py` uses a placeholder from the previous robots,
 so a wheel may run backwards and maps will be wrong. Try each robot with its wheels off the
 ground first; the speed loop stops a wrong-signed wheel after 300 ms. No robot may run
-`main/autonomy` until its type is marked `calibrated`.
+`main/autonomy` or `explore/` (except as a dry run) until its type is marked `calibrated`.
+`explore/` also needs each type's `footprint_radius_m` (circle containing the chassis) and
+`height_m` (top of the chassis); both are placeholders.
 
 ## Adding a robot
 

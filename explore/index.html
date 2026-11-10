@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RRV2 explore</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; background: #111; color: #ddd; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 16px; background: #222; }
+  button { font-size: 14px; padding: 6px 12px; border: 0; border-radius: 5px; color: #fff; background: #357; cursor: pointer; }
+  button.stop { background: #b22; }
+  button.on { background: #c80; }
+  #note { color: #8c8; }
+  #status { color: #aab; }
+  #robots { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 16px 0; }
+  .robot { background: #243040; border-radius: 8px; padding: 8px 12px; min-width: 260px; border-left: 6px solid; }
+  .robot small { color: #aab; display: block; margin: 4px 0; min-height: 16px; }
+  .robot input.pose { width: 48px; }
+  main { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; padding: 12px 16px; }
+  #mine { display: grid; gap: 12px; align-content: start; }
+  .panel { background: #1b1b1b; border-radius: 8px; padding: 8px; }
+  .panel h2 { font-size: 14px; margin: 0 0 6px; }
+  .panel h2 span { color: #99a; font-weight: normal; }
+  canvas { width: 100%; display: block; background: #7f7f7f; }
+  .empty { color: #777; padding: 30px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <b>RRV2 explore</b>
+  <button id="start">Start</button>
+  <button id="stopall" class="stop">STOP ALL</button>
+  <button id="reset">Reset maps</button>
+  <label><input type="checkbox" id="dry"> dry run (plan only, push robots by hand)</label>
+  <label>allocation <select id="alg"><option value="1">Burgard alg. 1</option><option value="2">Burgard alg. 2</option></select></label>
+  <span id="status"></span> <span id="note"></span>
+</header>
+<div id="robots"></div>
+<main>
+  <div class="panel"><h2>Shared map <span id="sharedinfo"></span></h2><canvas id="shared"></canvas></div>
+  <div id="mine"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let M = null, layout = '', pick = null;
+const bitmaps = {};          // map name -> {img, extent}
+
+async function post(path, body = {}) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const reply = await r.json();
+  $('note').textContent = reply.error || 'ok';
+  setTimeout(() => { $('note').textContent = ''; }, 5000);
+}
+
+$('start').onclick = () => {
+  const robots = [], start_poses = {};
+  for (const r of M ? M.robots : []) {
+    const card = $('card' + r.id);
+    if (!r.connected || !card.querySelector('.use').checked) continue;
+    const [x, y, deg] = [...card.querySelectorAll('input.pose')].map(i => parseFloat(i.value) || 0);
+    robots.push(r.id);
+    start_poses[r.id] = [x, y, deg * Math.PI / 180];
+  }
+  post('/start', {robots, start_poses, dry_run: $('dry').checked, algorithm: +$('alg').value});
+};
+$('stopall').onclick = () => post('/stop');
+$('reset').onclick = () => post('/reset');
+
+// Cards and per-robot maps are rebuilt only when the set of robots changes, so inputs keep their values.
+function build() {
+  const key = M.robots.map(r => r.id).join();
+  if (key === layout) return;
+  layout = key;
+  $('robots').replaceChildren(...M.robots.map(r => {
+    const card = document.createElement('div');
+    card.className = 'robot';
+    card.id = 'card' + r.id;
+    card.style.borderColor = r.color;
+    const deg = Math.round(r.start_pose[2] * 180 / Math.PI);
+    card.innerHTML = `<label><input type="checkbox" class="use" checked> <b></b></label> <small class="state"></small>
+      <small>start x <input class="pose" value="${r.start_pose[0]}"> y <input class="pose" value="${r.start_pose[1]}">
+      heading <input class="pose" value="${deg}">&deg;</small><small class="target"></small><small class="log"></small>`;
+    card.querySelector('b').textContent = r.name;
+    const stop = document.createElement('button');
+    stop.textContent = 'Stop';
+    stop.className = 'stop';
+    stop.onclick = () => post('/stop/' + r.id);
+    const go = document.createElement('button');
+    go.textContent = 'Click to go';
+    go.className = 'go';
+    go.onclick = () => { pick = pick === r.id ? null : r.id; };
+    card.append(stop, ' ', go);
+    return card;
+  }));
+  if (!M.robots.length) $('robots').innerHTML = '<div class="empty">Waiting for robots...</div>';
+  $('mine').innerHTML = M.robots.map(r =>
+    `<div class="panel"><h2 style="color:${r.color}">${r.name}</h2><canvas id="map${r.id}"></canvas></div>`).join('');
+  M.robots.forEach(r => { $('map' + r.id).onclick = e => clicked(e); });
+}
+
+function cards() {
+  const running = M.phase === 'spin' || M.phase === 'explore';
+  for (const r of M.robots) {
+    const card = $('card' + r.id);
+    card.querySelector('.state').textContent = (r.connected ? r.state : 'disconnected') + (r.reason ? ': ' + r.reason : '') +
+      (r.driven_m ? `, ${r.driven_m} m driven` : '') + (r.calibrated ? '' : ', not calibrated (dry run only)');
+    const t = r.target;
+    card.querySelector('.target').textContent = t ? `target (${t.xy[0].toFixed(2)}, ${t.xy[1].toFixed(2)})` +
+      (t.utility === null ? ' sent by hand' : `, utility ${t.utility}, cost ${t.cost}`) : '';
+    card.querySelector('.log').textContent = r.log;
+    card.querySelectorAll('input').forEach(i => { i.disabled = running; });
+    card.querySelector('.go').classList.toggle('on', pick === r.id);
+  }
+  $('status').textContent = `${M.phase}${M.reason ? ': ' + M.reason : ''} | ${M.elapsed_s} s | ${M.known_m2} m² known | ` +
+    `${M.frontiers.reduce((n, f) => n + f.length, 0)} frontier cells | plan ${M.plan.version} (${M.plan.reason || '-'})`;
+  $('sharedinfo').textContent = pick ? '- click the map to send the robot there' : '';
+}
+
+function view(canvas) {
+  const [x0, x1, y0, y1] = M.extent, s = canvas.clientWidth / (x1 - x0);
+  canvas.width = canvas.clientWidth;
+  canvas.height = Math.max(1, Math.round((y1 - y0) * s));
+  return {s, x0, y1, X: x => (x - x0) * s, Y: y => (y1 - y) * s};
+}
+
+function line(g, v, points, color, width) {
+  if (points.length < 2) return;
+  g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+  points.forEach(([x, y], i) => i ? g.lineTo(v.X(x), v.Y(y)) : g.moveTo(v.X(x), v.Y(y)));
+  g.stroke();
+}
+
+function draw(canvas, name, only) {
+  if (!canvas || !M.extent) return;
+  const v = view(canvas), g = canvas.getContext('2d');
+  canvas.view = v;
+  const b = bitmaps[name];
+  if (b) {
+    g.imageSmoothingEnabled = false;
+    const [x0, x1, y0, y1] = b.extent;
+    g.drawImage(b.img, v.X(x0), v.Y(y1), (x1 - x0) * v.s, (y1 - y0) * v.s);
+  }
+  g.fillStyle = '#ffd400';
+  for (const f of M.frontiers) for (const [x, y] of f) g.fillRect(v.X(x) - 1.5, v.Y(y) - 1.5, 3, 3);
+  for (const r of M.robots) {
+    if ((only && r.id !== only) || !r.pose) continue;
+    line(g, v, r.trail, r.color + '88', 1);
+    line(g, v, r.path, r.color, 3);
+    if (r.target) {
+      const [x, y] = r.target.xy, k = 7;
+      g.strokeStyle = r.color; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(v.X(x) - k, v.Y(y) - k); g.lineTo(v.X(x) + k, v.Y(y) + k);
+      g.moveTo(v.X(x) + k, v.Y(y) - k); g.lineTo(v.X(x) - k, v.Y(y) + k); g.stroke();
+      g.setLineDash([4, 4]); g.lineWidth = 1;     // the area Burgard's utility discounts around a target
+      g.beginPath(); g.arc(v.X(x), v.Y(y), M.max_range_m * v.s, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
+    }
+    const [x, y, h] = r.pose;
+    g.fillStyle = r.color + '66'; g.strokeStyle = r.color; g.lineWidth = 2;
+    g.beginPath(); g.arc(v.X(x), v.Y(y), r.radius * v.s, 0, 2 * Math.PI); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(v.X(x), v.Y(y));
+    g.lineTo(v.X(x + 1.6 * r.radius * Math.cos(h)), v.Y(y + 1.6 * r.radius * Math.sin(h))); g.stroke();
+  }
+}
+
+function clicked(e) {
+  const v = e.target.view;
+  if (!pick || !v) return;
+  post('/goto/' + pick, {x: v.x0 + e.offsetX / v.s, y: v.y1 - e.offsetY / v.s});
+  pick = null;
+}
+$('shared').onclick = clicked;
+
+async function poll() {
+  try { M = await (await fetch('/mission')).json(); } catch (e) { return; }
+  build();
+  cards();
+  draw($('shared'), 'shared', null);
+  M.robots.forEach(r => draw($('map' + r.id), r.id, r.id));
+}
+
+async function maps() {
+  if (!M || !M.extent) return;
+  const extent = M.extent.slice();
+  const names = ['shared', ...M.robots.filter(r => r.pose).map(r => r.id)];
+  await Promise.all(names.map(async name => {
+    try {
+      const r = await fetch(`/map/${name}.png?extent=${extent.join(',')}`);
+      if (r.ok) bitmaps[name] = {img: await createImageBitmap(await r.blob()), extent};
+    } catch (e) { /* next round */ }
+  }));
+}
+
+poll();
+setInterval(poll, 200);
+setInterval(maps, 1000);
+</script>
+</body>
+</html>
