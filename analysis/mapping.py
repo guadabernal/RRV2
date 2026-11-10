@@ -1,10 +1,9 @@
 """Live 2-D occupancy mapping from the front ToF sensors, with scan matching.
 
-Every valid zone of every ToF frame is a ray from the sensor at that zone's
-azimuth; its range, projected to the floor plane from the zone's elevation,
-gives a hit, and the cells between sensor and hit are free. Cells hold
-log-odds. The pose comes from the odometry (encoder distance, gyro heading)
-interpolated at the frame's capture time.
+A LiveMap is fed Clouds (analysis/cloud.py): each row is a ray from the sensor to a point in
+the robot's body frame. The cells along the ray are free and, where the row has a weight, the
+cell at its end holds an obstacle. Cells hold log-odds. The pose comes from the odometry
+(encoder distance, gyro heading) interpolated at the frame's capture time.
 
 Drift correction / loop closure: before a batch of frames is integrated, the
 batch's hit points are matched against the map built so far. A small search
@@ -15,31 +14,31 @@ odometry coordinates into the map. Revisiting a mapped area therefore snaps
 the pose back onto the existing walls, as long as the accumulated drift stays
 inside the search window at every step. There is no pose graph: a loop that
 drifted further than the window between visits is not closed.
+
+Which frames go in: a sensor adds a frame only after the robot has moved or turned a little
+since that sensor's last one (a keyframe), so a parked robot does not pile the same view up.
+`look()` lets a robot that stands still on purpose add a few more. Every frame that goes in
+is listed in `observations` with the pose it was placed at, and nothing else changes the map
+except the disc cleared under the robot.
 """
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 import math
 import struct
 import zlib
 
 import numpy as np
 
-FOV_DEG = 45.0
-VALID_WEIGHT = {5: 1.0, 9: 0.5}
+CLEAR_L = -2.0          # cells under a robot: it is standing there, so they are free
+DROP_L = 4.0            # cells where the floor drops away: never drive there
 
 
 @dataclass
 class MapConfig:
     cell_m: float = 0.02
-    sensor_mount_deg: dict = field(default_factory=lambda: {0: 25.0, 1: 0.0, 2: -25.0})   # A left, B straight, C right; counter-clockwise positive
-    size_m: float = 6.0                # square map centred on the odometry origin
-    sensor_radius_m: float = 0.05      # sensors sit this far from the chassis centre
-    sensor_height_m: float = 0.045     # downward zones whose range reaches the floor are dropped
-    floor_zones: int = 3               # bottom positions of each grid always dropped
-    rows_horizontal: bool = True       # zone row*8+col: `row` runs horizontally (previous robots' mounting)
-    left_is_high: bool = True          # horizontal index increases to the robot's left
+    size_m: float = 6.0                # square map centred on the origin
     max_range_m: float = 1.2
     hit_logodds: float = 0.9
     free_logodds: float = 0.15
@@ -57,62 +56,34 @@ class MapConfig:
     reference_lag_ms: int = 1000       # match against the map as it was this long ago, not the newest points
     keyframe_m: float = 0.02           # integrate frames only after this much travel...
     keyframe_deg: float = 2.0          # ...or this much turn since the last integration
+    look_frames: int = 3               # frames each sensor adds from one spot when the robot stops to look
     freeze: bool = False               # localisation only: match against the map but do not add to it
     keep_hits: bool = False            # remember every hit point (offline plots)
 
 
-def frame_points(frame: dict, cfg: MapConfig):
-    """Usable zones of one frame -> arrays (azimuth rad, flat range m, weight) in the sensor frame."""
-    dist, status = frame["dist"], frame["status"]
-    n = int(round(math.sqrt(len(dist))))
-    if n * n != len(dist) or n == 0:
-        return None
-    step = math.radians(FOV_DEG / n)
-    az, rng, wt = [], [], []
-    for z in range(n * n):
-        row, col = divmod(z, n)
-        horizontal, vertical = (row, col) if cfg.rows_horizontal else (col, row)
-        if vertical >= n - cfg.floor_zones:
-            continue
-        d, st = dist[z], status[z]
-        d, st = (d[0], st[0]) if isinstance(d, (list, tuple)) else (d, st)
-        if st not in VALID_WEIGHT or d <= 0:
-            continue
-        r = d / 1000.0
-        h_off = horizontal - (n - 1) / 2
-        elev = ((n - 1) / 2 - vertical) * step
-        if cfg.sensor_height_m > 0 and elev < 0 and r >= 0.8 * cfg.sensor_height_m / math.sin(-elev):
-            continue
-        flat = r * math.cos(elev)
-        if flat <= 0.01 or flat > cfg.max_range_m:
-            continue
-        az.append((h_off if cfg.left_is_high else -h_off) * step)
-        rng.append(flat)
-        wt.append(VALID_WEIGHT[st])
-    if not az:
-        return None
-    return np.array(az), np.array(rng), np.array(wt)
-
-
 class LiveMap:
-    def __init__(self, cfg: MapConfig | None = None):
+    def __init__(self, cfg: MapConfig | None = None, start=(0.0, 0.0, 0.0)):
+        """`start` is the robot's pose (x, y, heading) in the map's frame when its odometry begins."""
         self.cfg = cfg or MapConfig()
         self.n = int(round(self.cfg.size_m / self.cfg.cell_m))
         self.origin = -self.cfg.size_m / 2
         self.grid = np.zeros((self.n, self.n), dtype=np.float32)
         self.touched = [self.n, self.n, -1, -1]          # min ix, min iy, max ix, max iy
         self.poses = deque(maxlen=600)                    # odometry (ms, x, y, heading)
-        self.corr = (0.0, 0.0, 0.0)                       # map = R(t_theta) * odom + (t_x, t_y)
+        self.corr = tuple(start)                          # map = R(t_theta) * odom + (t_x, t_y)
         self.path = deque(maxlen=8000)                    # corrected (x, y)
-        self.pose = (0.0, 0.0, 0.0)                       # latest corrected pose
-        self.pending = {}
+        self.pose = tuple(start)                          # latest corrected pose
+        self.pending = {}                                 # sensor -> (odometry pose, Cloud, rows to use)
+        self.last_seq = {}                                # sensor -> seq of its newest frame: a repeat is dropped
+        self.look_left = {}                               # sensor -> frames it may still add standing still
+        self.observations = []                            # (sensor, seq, t_ms, x, y, heading) of every frame integrated
         self.last_match_ms = None
         self.last_accept_ms = None
         self.ref = None                                   # lagged blurred occupancy used for matching
         self.ref_ms = None
         self.last_key = None                              # corrected pose at the last integration
-        self.keyframes = {}                              # at most three sensor poses
-        self.frames = self.rays = self.matches = self.rejected = self.skipped = 0
+        self.keyframes = {}                               # sensor -> corrected pose of its last integrated frame
+        self.frames = self.rays = self.matches = self.rejected = self.skipped = self.drops = 0
         self.last_gain = 0.0
         self.hits = [] if self.cfg.keep_hits else None
 
@@ -140,38 +111,56 @@ class LiveMap:
         return float(np.interp(ms, t, x)), float(np.interp(ms, t, y)), float(np.interp(ms, t, h))
 
     # ---- frames ----
-    def add_frame(self, frame: dict, uptime_ms: int):
-        pts = frame_points(frame, self.cfg)
-        odom = self.odom_at(frame.get("esp_millis", uptime_ms))
-        if pts is None or odom is None:
+    def add_cloud(self, cloud, keep=None):
+        """`keep` is a boolean mask over the cloud's rows, for callers that drop some (points on another robot)."""
+        odom = self.odom_at(cloud.t_ms)
+        if odom is None or not len(cloud.hits_xy) or self.last_seq.get(cloud.sensor) == cloud.seq:
             return
-        ms = float(frame.get("esp_millis", uptime_ms))
+        self.last_seq[cloud.sensor] = cloud.seq
         self.frames += 1
-        self.pending[frame["sensor"]] = (odom, pts)
+        self.pending[cloud.sensor] = (odom, cloud, slice(None) if keep is None else keep)
         if not self.cfg.match:
             self._integrate_pending()
-        elif self.last_match_ms is None or ms - self.last_match_ms >= self.cfg.match_every_ms:
-            self.last_match_ms = ms
-            self._match_and_integrate(ms)
+        elif self.last_match_ms is None or cloud.t_ms - self.last_match_ms >= self.cfg.match_every_ms:
+            self.last_match_ms = cloud.t_ms
+            self._match_and_integrate(cloud.t_ms)
+
+    def look(self):
+        """The robot has stopped to look: let each sensor add `look_frames` more frames from where it
+        stands. `looking()` counts down to 0 as they go in."""
+        self.look_left = dict.fromkeys(self.last_seq, self.cfg.look_frames)
+
+    def looking(self) -> int:
+        return sum(self.look_left.values())
 
     def _remember_keyframes(self):
-        for sensor, (odom, _) in self.pending.items():
-            if type(sensor) is int and 0 <= sensor < 3:
-                self.keyframes[sensor] = self._apply(self.corr, *odom)
+        for sensor, (odom, cloud, _) in self.pending.items():
+            pose = self._apply(self.corr, *odom)
+            self.keyframes[sensor] = pose
+            self.observations.append((sensor, cloud.seq, cloud.t_ms, *pose))
+            if self.look_left.get(sensor):
+                self.look_left[sensor] -= 1
         self.last_key = self._apply(self.corr, *next(iter(self.pending.values()))[0])
 
     def _world_points(self, corr):
+        """Body-frame points through each frame's pose: ray starts, ray ends and weights."""
         sx, sy, hx, hy, w = [], [], [], [], []
-        for sensor, (odom, points) in self.pending.items():
+        for odom, cloud, keep in self.pending.values():
             x, y, h = self._apply(corr, *odom)
-            az, rng, wt = points
-            mount = math.radians(self.cfg.sensor_mount_deg.get(sensor, 0.0))
-            ox = x + self.cfg.sensor_radius_m * math.cos(h + mount)
-            oy = y + self.cfg.sensor_radius_m * math.sin(h + mount)
-            a = h + mount + az
-            hx.append(ox + rng * np.cos(a)); hy.append(oy + rng * np.sin(a))
-            sx.append(np.full(len(az), ox)); sy.append(np.full(len(az), oy)); w.append(wt)
+            c, s = math.cos(h), math.sin(h)
+            points, origin = cloud.hits_xy[keep], cloud.origin_xy
+            hx.append(x + c * points[:, 0] - s * points[:, 1])
+            hy.append(y + s * points[:, 0] + c * points[:, 1])
+            sx.append(np.full(len(points), x + c * origin[0] - s * origin[1]))
+            sy.append(np.full(len(points), y + s * origin[0] + c * origin[1]))
+            w.append(cloud.weights[keep])
         return (np.concatenate(v) for v in (sx, sy, hx, hy, w))
+
+    def to_world(self, points: np.ndarray, pose=None) -> np.ndarray:
+        """Body-frame (N, 2) points at `pose`, or at the robot's latest pose."""
+        x, y, h = pose or self.pose
+        c, s = math.cos(h), math.sin(h)
+        return np.stack([x + c * points[:, 0] - s * points[:, 1], y + s * points[:, 0] + c * points[:, 1]], axis=1)
 
     @staticmethod
     def _apply(corr, x, y, heading):
@@ -211,13 +200,12 @@ class LiveMap:
             return   # let the pose settle before these points go into the map
         # Each sensor contributes once per pose region; repeated samples must not
         # dominate matching, while complementary fields of view remain usable.
+        # A robot that stopped to look is the exception, for `look_frames` frames.
         skipped = []
-        for sensor, (odom, _) in self.pending.items():
+        for sensor, (odom, _, _) in self.pending.items():
             previous = self.keyframes.get(sensor)
             pose = self._apply(self.corr, *odom)
-            if type(sensor) is not int or not 0 <= sensor < 3:
-                skipped.append(sensor)
-            elif previous is not None:
+            if previous is not None and not self.look_left.get(sensor):
                 moved = math.hypot(pose[0] - previous[0], pose[1] - previous[1])
                 turned = abs(math.atan2(math.sin(pose[2] - previous[2]), math.cos(pose[2] - previous[2])))
                 if moved < cfg.keyframe_m and turned < math.radians(cfg.keyframe_deg):
@@ -226,14 +214,15 @@ class LiveMap:
             self.skipped += 1
             for sensor in skipped:
                 del self.pending[sensor]
-        if self.pending:
-            self._integrate(*self._world_points(self.corr))
-            self._remember_keyframes()
-            self.pending.clear()
+        self._integrate_pending()
 
     def _integrate_pending(self):
+        """Put the pending frames into the map where the current correction places them."""
         if self.pending and not self.cfg.freeze:
             self._integrate(*self._world_points(self.corr))
+            for odom, cloud, _ in self.pending.values():
+                if len(cloud.drops_xy):
+                    self.mark_drops(self.to_world(cloud.drops_xy, self._apply(self.corr, *odom)))
             self._remember_keyframes()
         self.pending.clear()
 
@@ -326,6 +315,28 @@ class LiveMap:
         if self.hits is not None:
             self.hits.extend(zip(hx[ok].tolist(), hy[ok].tolist()))
 
+    def clear_disc(self, x: float, y: float, radius: float):
+        """The robot is standing here, so the cells under it are free."""
+        cell = self.cfg.cell_m
+        ix, iy = int((x - self.origin) / cell), int((y - self.origin) / cell)
+        r = int(math.ceil(radius / cell))
+        x0, x1, y0, y1 = max(0, ix - r), min(self.n, ix + r + 1), max(0, iy - r), min(self.n, iy + r + 1)
+        if x0 >= x1 or y0 >= y1:
+            return
+        rows, cols = np.ogrid[y0:y1, x0:x1]
+        disc = (rows - iy) ** 2 + (cols - ix) ** 2 <= r * r
+        block = self.grid[y0:y1, x0:x1]
+        block[disc] = np.minimum(block[disc], CLEAR_L)
+
+    def mark_drops(self, points: np.ndarray):
+        """World (N, 2) points where the floor drops away: walls, as far as driving goes."""
+        ix, iy, ok = self._cells(points[:, 0], points[:, 1])
+        self.grid[iy[ok], ix[ok]] = np.maximum(self.grid[iy[ok], ix[ok]], DROP_L)
+        self.drops += int(ok.sum())
+        if ok.any():
+            self.touched = [min(self.touched[0], int(ix[ok].min())), min(self.touched[1], int(iy[ok].min())),
+                            max(self.touched[2], int(ix[ok].max())), max(self.touched[3], int(iy[ok].max()))]
+
     # ---- output ----
     def extent(self):
         """(x0, x1, y0, y1) in metres of the touched area with a margin, or the whole map."""
@@ -361,7 +372,8 @@ class LiveMap:
 
     def snapshot(self) -> dict:
         x0, x1, y0, y1 = self.extent()
-        return dict(frames=self.frames, rays=self.rays, matches=self.matches, rejected=self.rejected, skipped=self.skipped,
+        return dict(frames=self.frames, integrated=len(self.observations), rays=self.rays, matches=self.matches,
+                    rejected=self.rejected, skipped=self.skipped, drops=self.drops,
                     correction=dict(x_m=self.corr[0], y_m=self.corr[1], heading_deg=math.degrees(self.corr[2])),
                     pose=dict(x_m=self.pose[0], y_m=self.pose[1], heading_rad=self.pose[2]),
                     extent_m=[x0, x1, y0, y1], cell_m=self.cfg.cell_m, last_gain=self.last_gain,

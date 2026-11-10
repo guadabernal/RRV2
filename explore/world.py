@@ -1,89 +1,23 @@
 """Every robot's map, all in one shared frame, fed by the robot link.
 
-Each robot keeps its own LiveMap (odometry, scan matching, log-odds) from analysis/. It is
-started at the robot's start pose: LiveMap's correction transform maps odometry into the
-map, so setting it to the start pose puts every robot in the shared frame, and the shared
-map is simply the sum of the robots' maps.
+Each robot keeps its own Mapper (odometry, scan matching, log-odds) from analysis/replay.py,
+the same one a replay of the capture uses. It is started at the robot's start pose, which
+puts every robot in the shared frame, and the shared map is simply the sum of the robots' maps.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
 import threading
 
 import numpy as np
 
-from analysis.mapping import LiveMap, MapConfig, png_bytes
-from analysis.profiles import profile_for
-from analysis.replay import Mapper
-from cloud import TOF, Cloud, clouds_from_packet
+from analysis.mapping import MapConfig, png_bytes
+from analysis.replay import Mapper, feed, shared_grid
 
-STATE = 2
 MAP_SIZE_M = 8.0
-CLEAR_L = -2.0          # cells under a robot: it is standing there, so they are free
-DROP_L = 4.0            # cells where the floor drops away: never drive there
-OTHER_MARGIN_M = 0.03   # points this close to another robot are that robot, not a wall
 KNOWN_L = 0.4
 EXTENT_MARGIN_M = 0.4
 TRAIL_EVERY = 5         # trail points sent to the page: one pose in this many
-
-
-class CloudMap(LiveMap):
-    """LiveMap fed with Clouds instead of raw ToF frames, starting at a pose in the shared frame."""
-
-    def __init__(self, cfg: MapConfig, start):
-        super().__init__(cfg)
-        self.corr = self.pose = tuple(start)
-
-    def add_cloud(self, cloud: Cloud, keep=None):
-        odom = self.odom_at(cloud.t_ms)
-        hits, weights = (cloud.hits_xy, cloud.weights) if keep is None else (cloud.hits_xy[keep], cloud.weights[keep])
-        if odom is None or not len(hits):
-            return
-        self.frames += 1
-        self.pending[cloud.sensor] = (odom, (np.asarray(cloud.origin_xy, float), hits, weights))
-        if not self.cfg.match:
-            self._integrate_pending()
-        elif self.last_match_ms is None or cloud.t_ms - self.last_match_ms >= self.cfg.match_every_ms:
-            self.last_match_ms = cloud.t_ms
-            self._match_and_integrate(cloud.t_ms)
-
-    def _world_points(self, corr):
-        """Body-frame points through each frame's pose: ray starts, ray ends and weights."""
-        sx, sy, hx, hy, w = [], [], [], [], []
-        for odom, (origin, points, weights) in self.pending.values():
-            x, y, h = self._apply(corr, *odom)
-            c, s = math.cos(h), math.sin(h)
-            hx.append(x + c * points[:, 0] - s * points[:, 1])
-            hy.append(y + s * points[:, 0] + c * points[:, 1])
-            sx.append(np.full(len(points), x + c * origin[0] - s * origin[1]))
-            sy.append(np.full(len(points), y + s * origin[0] + c * origin[1]))
-            w.append(weights)
-        return (np.concatenate(v) for v in (sx, sy, hx, hy, w))
-
-    def to_world(self, points: np.ndarray) -> np.ndarray:
-        x, y, h = self.pose
-        c, s = math.cos(h), math.sin(h)
-        return np.stack([x + c * points[:, 0] - s * points[:, 1], y + s * points[:, 0] + c * points[:, 1]], axis=1)
-
-    def clear_disc(self, x: float, y: float, radius: float):
-        cell = self.cfg.cell_m
-        ix, iy = int((x - self.origin) / cell), int((y - self.origin) / cell)
-        r = int(math.ceil(radius / cell))
-        x0, x1, y0, y1 = max(0, ix - r), min(self.n, ix + r + 1), max(0, iy - r), min(self.n, iy + r + 1)
-        if x0 >= x1 or y0 >= y1:
-            return
-        rows, cols = np.ogrid[y0:y1, x0:x1]
-        disc = (rows - iy) ** 2 + (cols - ix) ** 2 <= r * r
-        block = self.grid[y0:y1, x0:x1]
-        block[disc] = np.minimum(block[disc], CLEAR_L)
-
-    def mark_drops(self, points: np.ndarray):
-        ix, iy, ok = self._cells(points[:, 0], points[:, 1])
-        self.grid[iy[ok], ix[ok]] = np.maximum(self.grid[iy[ok], ix[ok]], DROP_L)
-        if ok.any():
-            self.touched = [min(self.touched[0], int(ix[ok].min())), min(self.touched[1], int(iy[ok].min())),
-                            max(self.touched[2], int(ix[ok].max())), max(self.touched[3], int(iy[ok].max()))]
 
 
 @dataclass(frozen=True)
@@ -111,12 +45,9 @@ class World:
     def begin(self, start_poses: dict[str, tuple]):
         """Fresh maps for these robots, each starting at its pose (x, y, heading) in the shared frame."""
         with self.lock:
-            self.maps, self.start_poses = {}, dict(start_poses)
-            for robot_id, pose in start_poses.items():
-                mapper = Mapper(robot_id, self.cfg)
-                mapper.live = CloudMap(mapper.live.cfg, pose)
-                self.maps[robot_id] = mapper
-                self.radii[robot_id] = profile_for(robot_id).footprint_radius_m
+            self.start_poses = dict(start_poses)
+            self.maps = {rid: Mapper(rid, self.cfg, pose) for rid, pose in start_poses.items()}
+            self.radii = {rid: m.profile.footprint_radius_m for rid, m in self.maps.items()}
 
     def reset(self):
         with self.lock:
@@ -125,27 +56,19 @@ class World:
     def feed(self, robot, kind: int, data: dict, uptime_ms: int):
         """Fleet's on_packet: runs in that robot's link thread."""
         with self.lock:
-            mapper = self.maps.get(robot.id)
-            if mapper is None:
-                return
-            live = mapper.live
-            clouds = clouds_from_packet(robot.profile, kind, data, live.cfg)
-            if kind != TOF and not clouds:      # odometry and IMU: the Mapper as usual
-                mapper.feed(kind, data, uptime_ms)
-                if kind == STATE:
-                    live.clear_disc(live.pose[0], live.pose[1], robot.profile.footprint_radius_m)
-                return
-            others = [(m.live.pose, self.radii[rid]) for rid, m in self.maps.items() if rid != robot.id]
-            for cloud in clouds:
-                keep = None
-                if others and len(cloud.hits_xy):
-                    world = live.to_world(cloud.hits_xy)
-                    keep = np.ones(len(world), bool)
-                    for (x, y, _), radius in others:
-                        keep &= np.hypot(world[:, 0] - x, world[:, 1] - y) > radius + OTHER_MARGIN_M
-                live.add_cloud(cloud, keep)
-                if len(cloud.drops_xy):
-                    live.mark_drops(live.to_world(cloud.drops_xy))
+            feed(self.maps, robot.id, kind, data, uptime_ms)
+
+    def look(self, robot_id: str):
+        """The robot has stopped to look: its next few frames go into the map although it is not moving."""
+        with self.lock:
+            if robot_id in self.maps:
+                self.maps[robot_id].live.look()
+
+    def looking(self, robot_id: str) -> int:
+        """Frames still to come from that look; 0 when they are all in the map."""
+        with self.lock:
+            mapper = self.maps.get(robot_id)
+            return mapper.live.looking() if mapper else 0
 
     def pose(self, robot_id: str):
         with self.lock:
@@ -167,7 +90,7 @@ class World:
             if not self.maps:
                 return None
             lives = {rid: m.live for rid, m in self.maps.items()}
-            logodds = np.clip(sum(live.grid for live in lives.values()), -8, 8)
+            logodds = shared_grid(self.maps)
             touched = [t for t in (live.touched for live in lives.values()) if t[2] >= 0]
             poses = {rid: tuple(live.pose) for rid, live in lives.items()}
             trails = {rid: list(live.path)[::TRAIL_EVERY] for rid, live in lives.items()}
@@ -186,10 +109,9 @@ class World:
         """One robot's map (or the shared one for None) cropped to `extent`: white free, black occupied."""
         with self.lock:
             if robot_id is None:
-                grids = [m.live.grid for m in self.maps.values()]
-                if not grids:
+                if not self.maps:
                     return None
-                grid = np.clip(sum(grids), -8, 8)
+                grid = shared_grid(self.maps)
             elif robot_id in self.maps:
                 grid = self.maps[robot_id].live.grid.copy()
             else:

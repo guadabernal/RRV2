@@ -10,6 +10,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -87,6 +88,12 @@ def main():
         fleet = Fleet(a.robot_port, capture=capture, on_packet=world.feed)
     except OSError as error:
         raise SystemExit(f"cannot listen for robots on port {a.robot_port} ({error}): is test/run.py running?")
+    if fleet.capture:       # which code made the decisions in this capture
+        try:
+            code = subprocess.run(["git", "describe", "--always", "--dirty"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        except OSError:
+            code = ""
+        fleet.capture.write(event="host", code=code or "unknown")
     mission = Mission(fleet, world)
     server = serve(mission, a.port)
     print(f"robots dial port {fleet.port}; open http://127.0.0.1:{server.server_address[1]}", flush=True)

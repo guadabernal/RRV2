@@ -9,8 +9,14 @@ as in the paper. Between reassignments only the paths are refreshed.
 
 Frontier behind an opening too narrow for the padded robot is not explored space: a robot with
 nothing reachable is sent to the reachable spot nearest it to look closer, since a sharper view
-often shows the opening is wider. The mission is done only when every such frontier has been
-looked at.
+often shows the opening is wider.
+
+A target is a place and a way to face: a robot has arrived when it stands there, faces the
+unknown side (or the narrow opening) and the map has taken fresh frames from that view
+(runner.py). A target that failed is tried again after a wait, and the mission does not end
+while one is waiting. It ends when nothing is left to try, and says what stayed unresolved:
+frontier behind narrow openings, frontier given up after repeated tries, and frontier groups
+smaller than the robot.
 """
 from __future__ import annotations
 
@@ -23,7 +29,7 @@ import traceback
 import numpy as np
 
 from allocate import burgard_alg1, burgard_alg2
-from frontiers import Blacklist, clusters, frontier_mask, nearest_reachable
+from frontiers import Tried, clusters, frontier_mask, nearest_reachable, unknown_side
 from grid import costmap, descend, plan_grid, shortcut, value_iteration
 from runner import Runner
 
@@ -31,9 +37,12 @@ TICK_S = 0.5
 REALLOCATE_S = 3.0
 REALLOCATE_M = 0.3
 SPIN_WAIT_S = 70.0          # start exploring even if a robot never reports its spin finished
-DONE_AFTER_S = 2.0          # no reachable frontier for this long: the space is explored
+DONE_AFTER_S = 2.0          # nothing left to try for this long (the plan has settled): the mission ends
 START_SPACING_M = 0.30      # default start poses: a row along -y, all facing +x
 LOOKED_M = 0.2              # an unreachable frontier group counts as looked at if its centre is this close to one
+FAILED_M = 0.2              # frontier this close to a target that failed waits with it
+ARRIVED_M = 0.1             # a target this close to one already arrived at is the same place again
+FACE_M = 0.3                # on arrival, face the unknown cells within this distance of the target
 COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42d4f4"]
 
 
@@ -49,6 +58,7 @@ class Target:
     utility: float | None       # None: sent by hand (click to go), or a look target
     cost: float | None
     look_at: tuple | None = None    # set: go to xy, then face this unreachable frontier and look
+    face: tuple | None = None       # a frontier target: the unknown side, to face on arrival
 
 
 @dataclass(frozen=True)
@@ -70,7 +80,7 @@ class Mission:
         self.runners: dict[str, Runner] = {}
         self.events, self.gotos, self.spun = [], {}, set()
         self.looked = []            # (x, y) of unreachable frontier groups already looked at closely
-        self.blacklist = Blacklist()
+        self.new_tries()
         self.dry_run, self.algorithm = False, 1
         self.started = self.allocated = 0.0
         self.empty_since = None     # when the last reachable frontier disappeared
@@ -94,13 +104,19 @@ class Mission:
         with self.lock:
             self.phase, self.reason = "spin", ""
             self.dry_run, self.algorithm = bool(dry_run), 2 if int(algorithm) == 2 else 1
-            self.plan, self.blacklist = Plan(), Blacklist()
+            self.plan = Plan()
+            self.new_tries()
             self.events, self.gotos, self.spun, self.looked = [], {}, set(), []
             self.started, self.allocated, self.allocated_at = time.monotonic(), 0.0, {}
             self.empty_since = None
             self.runners = {r.id: Runner(self, r, self.dry_run) for r in robots}
         self.record(phase="spin", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run, algorithm=self.algorithm)
         self.wake.set()
+
+    def new_tries(self):
+        self.failed = Tried()               # frontier targets a robot could not reach or see from
+        self.visited = Tried(max_tries=2)   # ...and ones it arrived at and looked from, should the frontier stay
+        self.look_tries = Tried()           # looks at narrow openings that failed
 
     def stop(self, robot_id: str | None = None, reason: str = "stopped"):
         """One robot, or every robot (connected or not in the mission) for None."""
@@ -128,8 +144,8 @@ class Mission:
         self.notify(robot_id, "goto")
 
     def notify(self, robot_id: str, event: str, xy=None):
-        """From the runners: spun, arrived, failed (xy = the target), looked and look failed (xy = what it
-        looked at), blocked, stopped; and goto."""
+        """From the runners: spun, arrived and failed (xy = the target; none when sent by hand), looked and
+        look failed (xy = what it looked at), blocked, stopped; and goto."""
         with self.lock:
             self.events.append((robot_id, event, xy))
         self.wake.set()
@@ -162,12 +178,16 @@ class Mission:
         for rid, event, xy in events:
             if event == "spun":
                 self.spun.add(rid)
-            if event == "failed" and xy and rid not in self.gotos:
-                self.blacklist.add(xy, now)
-            if event in ("arrived", "failed") and rid in self.gotos:
-                del self.gotos[rid]
-            if event in ("looked", "look failed") and xy:
+            if event == "failed" and xy:
+                self.failed.add(xy, now, FAILED_M)
+            if event == "arrived" and xy:           # it looked from there: frontier still there is not worth a third look
+                self.visited.add(xy, now, ARRIVED_M, failed=False)
+            if event in ("arrived", "failed") and not xy:
+                self.gotos.pop(rid, None)
+            if event == "looked" and xy:
                 self.looked.append(tuple(xy))
+            if event == "look failed" and xy:       # not looked at: try again later
+                self.look_tries.add(xy, now, LOOKED_M)
         runners = {rid: r for rid, r in self.runners.items() if r.running}
         if not runners:
             self.finish("stopped", "every robot has stopped")
@@ -193,9 +213,13 @@ class Mission:
         mask = frontier_mask(grid.state, reachable)
         min_cells = max(2, round(2 * max(snap.radii.values()) / grid.cell_m))
         groups = clusters(mask, min_cells)
-        candidates = [c for g in groups for c in g if not self.blacklist.blocked(grid.xy(*c), now)]
+        tried = {c: self.visited.state(grid.xy(*c), now) or self.failed.state(grid.xy(*c), now) for g in groups for c in g}
+        candidates = [c for c, state in tried.items() if state is None]
         narrow = clusters(frontier_mask(grid.state, ~reachable), min_cells)     # frontier no robot can plan into
-        looks = [g for g in narrow if not any(math.dist(grid.xy(*middle_cell(g)), p) < LOOKED_M for p in self.looked)]
+        unlooked = [(g, self.look_tries.state(grid.xy(*middle_cell(g)), now)) for g in narrow
+                    if not any(math.dist(grid.xy(*middle_cell(g)), p) < LOOKED_M for p in self.looked)]
+        looks = [g for g, state in unlooked if state is None]
+        waiting = sum(state == "waiting" for state in tried.values()) + sum(len(g) for g, state in unlooked if state == "waiting")
         range_cells = self.world.cfg.max_range_m / grid.cell_m
 
         targets = {rid: t for rid, t in self.plan.targets.items()
@@ -206,7 +230,7 @@ class Mission:
             elif any(math.dist(snap.poses[rid][:2], self.allocated_at.get(rid, snap.poses[rid][:2])) >= REALLOCATE_M
                      for rid in runners):
                 reason = "travelled"
-            elif any(rid not in targets for rid in runners if rid not in self.gotos):
+            elif (candidates or looks) and any(rid not in targets for rid in runners if rid not in self.gotos):
                 reason = "robot without target"
             elif candidates and any(t.look_at for t in targets.values()):
                 reason = "frontier now reachable"
@@ -240,18 +264,24 @@ class Mission:
             corners = shortcut(cells, ~np.isfinite(costmap(grid, snap.radii[rid])))
             paths[rid] = [snap.poses[rid][:2]] + [grid.xy(*c) for c in corners[1:-1]] + [target.xy]
 
-        looking = any(t.look_at for t in targets.values())
-        self.empty_since = None if candidates or self.gotos or looking else self.empty_since or now
+        busy = candidates or targets        # something to try, or a robot on its way
+        self.reason = "" if busy or not waiting else f"waiting to try {waiting} frontier cells again: the last try failed"
+        self.empty_since = None if busy or waiting else self.empty_since or now
         if self.phase == "explore" and self.empty_since and now - self.empty_since >= DONE_AFTER_S:
-            left = sum(len(g) for g in narrow)
-            self.finish("done", f"explored all it can reach; {left} frontier cells are behind openings too narrow "
-                                "for the robot, looked at from close by" if left else "no frontier left")
+            cells = lambda found: sum(len(g) for g in found)  # noqa: E731
+            left = {"behind openings too narrow for the robot, looked at from close by": cells(narrow) - cells(g for g, _ in unlooked),
+                    "behind openings it could not get a look at": cells(g for g, _ in unlooked),
+                    "given up after repeated tries": sum(state == "closed" for state in tried.values()),
+                    "in groups smaller than the robot": int(mask.sum()) - cells(groups)}
+            parts = [f"{n} {what}" for what, n in left.items() if n]
+            self.finish("done", "explored, with frontier cells unresolved: " + "; ".join(parts) if parts
+                        else "complete: no frontier left")
         frontiers = [[grid.xy(*c) for c in g] for g in groups]
         self.plan = Plan(self.plan.version + 1, reason or self.plan.reason, frontiers, targets, paths,
                          [[grid.xy(*c) for c in g] for g in narrow])
         if reason:
             self.record(plan=self.plan.version, reason=reason,
-                        targets={rid: dict(xy=t.xy, utility=t.utility, cost=t.cost, look_at=t.look_at)
+                        targets={rid: dict(xy=t.xy, utility=t.utility, cost=t.cost, look_at=t.look_at, face=t.face)
                                  for rid, t in targets.items()})
 
     def allocate(self, grid, costs, groups, candidates, runners) -> dict:
@@ -263,7 +293,11 @@ class Mission:
             choices = burgard_alg2(centres, free, grid.occupied, range_cells)
         else:
             choices = burgard_alg1(candidates, free, grid.occupied, range_cells)
-        return {rid: Target(grid.xy(*c.cell), round(c.utility, 3), round(c.cost, 3)) for rid, c in choices.items()}
+        out = {}
+        for rid, c in choices.items():
+            side = unknown_side(grid.state, c.cell, FACE_M / grid.cell_m)
+            out[rid] = Target(grid.xy(*c.cell), round(c.utility, 3), round(c.cost, 3), face=side and grid.xy(*side))
+        return out
 
     # ---- for the page and the capture ----
     def status(self) -> dict:
@@ -283,7 +317,8 @@ class Mission:
                 **(runner.status() if runner else dict(state="idle", reason="", driven_m=0, running=False)),
                 start_pose=self.world.start_poses.get(rid, defaults[rid]),
                 pose=snap.poses.get(rid) if snap else None, trail=snap.trails.get(rid, []) if snap else [],
-                target=target and dict(xy=target.xy, utility=target.utility, cost=target.cost, look_at=target.look_at),
+                target=target and dict(xy=target.xy, utility=target.utility, cost=target.cost, look_at=target.look_at,
+                                       face=target.face),
                 path=path or [], log=robot.logs[-1] if robot and robot.logs else ""))
         return dict(phase=self.phase, reason=self.reason, dry_run=self.dry_run, algorithm=self.algorithm,
                     elapsed_s=round(time.monotonic() - self.started, 1) if self.started else 0,

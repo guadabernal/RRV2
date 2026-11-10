@@ -1,9 +1,16 @@
 """One robot's part of the mission, ten times a second.
 
-learn -> spin -> wait -> follow -> wait ... with hold (another robot in the way),
-recover (blocked or an edge ahead) and look (at a look target: face the frontier the planner
-cannot reach and hold still). The Mission decides targets and paths; this drives.
-In a dry run nothing is driven: the robot can be pushed by hand and arrivals still count.
+learn -> spin -> wait -> follow -> look -> wait ... with hold (another robot in the way) and
+recover (blocked or an edge ahead). The Mission decides targets and paths; this drives.
+
+Reaching the spot is not arriving. In look the robot turns to face what the target is for (the
+unknown side of a frontier, or the narrow opening of a look target), stands still, and waits
+until the map has taken fresh frames from that view: the map normally drops frames from a
+robot that is not moving, so it is told to take these (World.look). Only then does the target
+count as arrived at or looked at; if the robot cannot face it or the frames never come, it failed.
+The spin's pauses take their frames the same way.
+
+In a dry run nothing is driven: push the robot to the spot and turn it to face the target by hand.
 """
 from __future__ import annotations
 
@@ -17,8 +24,7 @@ from safety import Guard
 STEP_S = 0.1
 LEARN_TIMEOUT_S = 3.0       # CliffDetector learns the floor while standing still
 SPIN_RADS = 0.5
-SPIN_STEP_DEG = 30.0        # turn this far, then stand still so the frames are sharp
-SPIN_PAUSE_S = 0.4
+SPIN_STEP_DEG = 30.0        # turn this far, then stand still and take sharp frames
 SPIN_TOTAL_DEG = 380.0      # a full turn and a little overlap
 SPIN_TIMEOUT_S = 60.0
 HOLD_M = 0.35               # closer than this to a robot with a lower chip ID: wait for it
@@ -26,9 +32,10 @@ HOLD_S = 5.0                # then ask for a new plan that goes round it
 BACKUP_MPS = 0.04
 BACKUP_M = 0.06             # never farther than the robot just drove forward: there are no rear sensors
 MAX_FAILURES = 3
-LOOK_ALIGN_DEG = 10.0       # a look target: turn until facing the frontier this closely...
-LOOK_PAUSE_S = 1.0          # ...then stand still this long so every sensor gets sharp frames
-LOOK_TURN_S = 8.0           # give up turning after this, and look from where it is
+LOOK_ALIGN_DEG = 10.0       # on arrival: turn until facing the target's unknown side this closely...
+LOOK_TURN_S = 8.0           # ...giving up after this
+LOOK_SETTLE_S = 0.3         # then stand still this long before the frames count...
+LOOK_FRAMES_S = 2.0         # ...and wait at most this long for the map to take them
 
 
 class Runner:
@@ -47,8 +54,11 @@ class Runner:
         self.failures = 0
         self.plan_seen = -1         # plan version when this robot last arrived, failed or gave way
         self.spun = self.step_from = 0.0
-        self.last_heading = self.pause_until = None
-        self.look_at = self.look_until = None
+        self.last_heading = None
+        self.pausing = False        # the spin: standing still between steps
+        self.target = None          # what the robot is looking for, in the look state
+        self.looking = None         # stand_and_look: None, "settle" or "frames"...
+        self.look_time = 0.0        # ...and when that step ends
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
@@ -136,19 +146,37 @@ class Runner:
             self.stop("the spin did not finish: check the wheels and odometry")
             self.mission.notify(self.id, "spun")
             return 0.0, 0.0
-        if self.pause_until is not None:
-            if now < self.pause_until:
+        if self.pausing:
+            if self.stand_and_look(now) is None:
                 return 0.0, 0.0
-            self.pause_until, self.step_from = None, self.spun
+            self.pausing, self.step_from = False, self.spun
         if self.spun - self.step_from >= math.radians(SPIN_STEP_DEG):
-            self.pause_until = now + SPIN_PAUSE_S
+            self.pausing = True
             return 0.0, 0.0
         return 0.0, SPIN_RADS
+
+    def stand_and_look(self, now):
+        """Call every step while standing still. After a moment to settle, the map takes fresh frames
+        from here. None while that goes on, then True, or False if the frames never came."""
+        world = self.mission.world
+        if self.looking is None:
+            self.looking, self.look_time = "settle", now + LOOK_SETTLE_S
+        if self.looking == "settle":
+            if now < self.look_time:
+                return None
+            world.look(self.id)
+            self.mission.record(look=self.id)       # a replay lets the same frames in (analysis/replay.py)
+            self.looking, self.look_time = "frames", now + LOOK_FRAMES_S
+        left = world.looking(self.id)
+        if left and now < self.look_time:
+            return None
+        self.looking = None
+        return not left
 
     def _wait(self, pose, check, now):
         plan = self.mission.plan
         if plan.version > self.plan_seen and self.id in plan.targets and plan.paths.get(self.id):
-            self.forward_m = 0.0
+            self.forward_m, self.reason = 0.0, ""
             self.enter("follow")
         return 0.0, 0.0
 
@@ -162,15 +190,9 @@ class Runner:
             self.enter("hold")
             return 0.0, 0.0
         forward, turn, arrived = pure_pursuit(pose, path, self.follow)
-        if arrived:
-            self.failures, self.reason, self.plan_seen = 0, "", plan.version
-            target = plan.targets.get(self.id)
-            if target and target.look_at:
-                self.look_at, self.look_until = target.look_at, None
-                self.enter("look")
-                return 0.0, 0.0
-            self.mission.notify(self.id, "arrived")
-            self.enter("wait")
+        if arrived:                 # at the spot: now face what the target is for and look
+            self.plan_seen, self.target, self.looking = plan.version, plan.targets[self.id], None
+            self.enter("look")
             return 0.0, 0.0
         if check and forward > 0 and (check["blocked"] or check["cliff"]):
             self.reason = "edge ahead" if check["cliff"] else "obstacle ahead"
@@ -189,29 +211,54 @@ class Runner:
         return 0.0, 0.0
 
     def _look(self, pose, check, now):
-        """At a spot near frontier the planner cannot reach: face it, then hold still while the map updates."""
-        if self.look_until is None:
-            error = wrap(math.atan2(self.look_at[1] - pose[1], self.look_at[0] - pose[0]) - pose[2])
-            if not self.dry_run and abs(error) > math.radians(LOOK_ALIGN_DEG) and now - self.since < LOOK_TURN_S:
-                return 0.0, math.copysign(SPIN_RADS, error)
-            self.look_until = now + LOOK_PAUSE_S
-        if now < self.look_until:
+        """At the target's spot: face its unknown side (or the narrow opening), then stand still until
+        the map has fresh frames of it. A target sent by hand has nothing to face."""
+        target = self.target
+        aim = target.look_at or target.face
+        current = self.mission.plan.targets.get(self.id)
+        if self.looking is None and (current is None or math.dist(current.xy, target.xy) > 0.01):
+            self.reason = ""        # the plan moved on while it was turning: nothing to look at here any more
+            self.enter("wait")
             return 0.0, 0.0
-        self.plan_seen = self.mission.plan.version
-        self.mission.notify(self.id, "looked", self.look_at)
+        if aim and self.looking is None:
+            error = wrap(math.atan2(aim[1] - pose[1], aim[0] - pose[0]) - pose[2])
+            if abs(error) > math.radians(LOOK_ALIGN_DEG):
+                if self.dry_run:
+                    self.reason = "turn it by hand to face the target"
+                    return 0.0, 0.0
+                if now - self.since < LOOK_TURN_S:
+                    return 0.0, math.copysign(SPIN_RADS, error)
+                self.reason = "could not turn to face the target"
+                return self.failed()
+        seen = self.stand_and_look(now) if aim else True
+        if seen is None:
+            return 0.0, 0.0
+        if not seen:
+            self.reason = "no fresh frames while looking"
+            return self.failed()
+        self.failures, self.reason = 0, ""
+        if target.look_at:
+            self.mission.notify(self.id, "looked", target.look_at)
+        else:
+            self.mission.notify(self.id, "arrived", target.xy if aim else None)
         self.enter("wait")
         return 0.0, 0.0
 
     def _recover(self, pose, check, now):
         if self.backed_m < min(BACKUP_M, self.forward_m) and now - self.since < 4.0:
             return -BACKUP_MPS, 0.0
+        self.target = self.mission.plan.targets.get(self.id)
+        return self.failed()
+
+    def failed(self):
+        """The target was not reached or not seen: tell the Mission, and stop after too many in a row."""
         self.failures += 1
         self.plan_seen = self.mission.plan.version
-        target = self.mission.plan.targets.get(self.id)
+        target = self.target
         if target and target.look_at:
             self.mission.notify(self.id, "look failed", target.look_at)
-        else:
-            self.mission.notify(self.id, "failed", target.xy if target else None)
+        else:       # a target sent by hand carries no place: it is not a frontier to try again
+            self.mission.notify(self.id, "failed", target.xy if target and target.utility is not None else None)
         if self.failures >= MAX_FAILURES:
             self.stop(f"{self.reason}, {MAX_FAILURES} times in a row")
         else:

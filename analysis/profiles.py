@@ -6,7 +6,10 @@ TYPE_A and TYPE_B as values are measured, and set `calibrated` only when they al
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
+from functools import cached_property
+import hashlib
+import json
 import math
 
 
@@ -60,6 +63,12 @@ class Profile:
         """ToF sensor index -> the way it looks, degrees, counter-clockwise positive."""
         return {i: m.yaw_deg for i, m in self.tof_mounts.items()}
 
+    @cached_property
+    def version(self) -> str:
+        """Changes whenever any value here does. Captures record it, so a replay can tell which
+        calibration the robot was run with."""
+        return hashlib.sha1(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()[:8]
+
 
 # Wide; one motor runs inverted, and which one varies, so signs are per robot. Track, footprint, height
 # and ToF positions from the CAD (structure.html); the sensors' roll is assumed, not checked.
@@ -76,7 +85,10 @@ ROBOTS: dict[str, Profile] = {
     "68b639d9b4dc": TYPE_A,
     "ccac39d9b4dc": replace(TYPE_A, swap_sides=True, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
                             encoder_sign_right=-1, counts_per_rev_left=3120, counts_per_rev_right=3120, min_pwm=10,
-                            track_width_m=0.050, calibrated=True),   # effective in turns on the lab floor; the CAD says 48.4 mm
+                            track_width_m=0.050, calibrated=True,    # effective in turns on the lab floor; the CAD says 48.4 mm
+                            # Sensor B looks 5 degrees up: analysis/calibrate.py on the three captures of 2026-11-10
+                            # (between -4.2 and -5.8). With the CAD's 0 the floor 0.3 m ahead read as a drop in 9 frames of 10.
+                            tof_mounts={**TYPE_A.tof_mounts, 1: replace(TYPE_A.tof_mounts[1], pitch_deg=-5.0)}),
     "f0b239d9b4dc": TYPE_A,
 }
 

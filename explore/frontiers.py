@@ -2,7 +2,8 @@
 
 Reachable means some robot's cost-to-go V is finite there, which gives the same frontier set
 as the Wavefront Frontier Detector (Keidar & Kaminka 2014). Clusters smaller than the robot
-are dropped and failed targets are blacklisted for a while, as in ROS explore_lite.
+are dropped and failed targets are left alone for a while, as in ROS explore_lite; unlike there,
+the mission does not end while one is waiting to be tried again (mission.py).
 """
 from __future__ import annotations
 
@@ -63,16 +64,40 @@ def nearest_reachable(group, V: np.ndarray, max_cells: float):
     return (int(reach[j, 0]), int(reach[j, 1])), float(d[j])
 
 
-class Blacklist:
-    """Targets a robot failed to reach; frontier cells near them are skipped until they expire."""
+def unknown_side(state: np.ndarray, cell, radius_cells: float):
+    """(row, col), fractional, of the middle of the unknown cells within `radius_cells` of a frontier
+    cell: where a robot standing on it must look. None when they lie evenly all round."""
+    r = int(math.ceil(radius_cells))
+    rows, cols = np.ogrid[max(0, cell[0] - r):min(state.shape[0], cell[0] + r + 1),
+                          max(0, cell[1] - r):min(state.shape[1], cell[1] + r + 1)]
+    near = (state[rows, cols] == UNKNOWN) & ((rows - cell[0]) ** 2 + (cols - cell[1]) ** 2 <= radius_cells ** 2)
+    if not near.any():
+        return None
+    row, col = (np.broadcast_to(a, near.shape)[near].mean() for a in (rows, cols))
+    return (float(row), float(col)) if math.hypot(row - cell[0], col - cell[1]) >= 0.5 else None
 
-    def __init__(self, radius_m: float = 0.2, ttl_s: float = 30.0):
-        self.radius_m, self.ttl_s = radius_m, ttl_s
-        self.items: list[tuple[float, float, float]] = []    # x, y, expiry
 
-    def add(self, xy, now: float):
-        self.items.append((xy[0], xy[1], now + self.ttl_s))
+class Tried:
+    """Places a robot has already tried. After a failure the place is left alone for `wait_s` and then
+    tried again; after `max_tries` tries that did not settle it, it is closed for good."""
 
-    def blocked(self, xy, now: float) -> bool:
-        self.items = [i for i in self.items if i[2] > now]
-        return any(math.hypot(xy[0] - x, xy[1] - y) < self.radius_m for x, y, _ in self.items)
+    def __init__(self, wait_s: float = 30.0, max_tries: int = 3):
+        self.wait_s, self.max_tries = wait_s, max_tries
+        self.items: list[list] = []     # x, y, radius, tries, free again at
+
+    def add(self, xy, now: float, radius_m: float, failed: bool = True):
+        item = next((i for i in self.items if math.hypot(xy[0] - i[0], xy[1] - i[1]) < i[2]), None)
+        if item is None:
+            item = [xy[0], xy[1], radius_m, 0, 0.0]
+            self.items.append(item)
+        item[3] += 1
+        if item[3] >= self.max_tries:
+            item[4] = math.inf
+        elif failed:
+            item[4] = now + self.wait_s
+
+    def state(self, xy, now: float) -> str | None:
+        """"closed" (never again), "waiting" (a failure's wait is running), or None: free to try."""
+        found = {"closed" if free == math.inf else "waiting" for x, y, radius, _, free in self.items
+                 if free > now and math.hypot(xy[0] - x, xy[1] - y) < radius}
+        return "closed" if "closed" in found else "waiting" if found else None

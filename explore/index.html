@@ -156,9 +156,10 @@ function draw(canvas, name, only) {
     if ((only && r.id !== only) || !r.pose) continue;
     line(g, v, r.trail, r.color + '88', 1);
     line(g, v, r.path, r.color, 3);
-    if (r.target && r.target.look_at) {          // dotted line from the look spot to what it will look at
+    const aim = r.target && (r.target.look_at || r.target.face);
+    if (aim) {                                   // dotted line from the target to what the robot will face there
       g.strokeStyle = r.color; g.lineWidth = 2; g.setLineDash([2, 4]);
-      line(g, v, [r.target.xy, r.target.look_at], r.color, 2); g.setLineDash([]);
+      line(g, v, [r.target.xy, aim], r.color, 2); g.setLineDash([]);
     }
     if (r.target) {
       const [x, y] = r.target.xy, k = 7;

@@ -20,6 +20,7 @@ The code reads these facts from `analysis/profiles.py`, so keep the two in step.
 | --- | --- | --- | --- | --- | --- | --- |
 | Type A | 62 mm (CAD) | 48.4 mm (CAD) | not measured | per robot | per robot | not measured |
 | `ccac39d9b4dc` | | 50 mm in turns | 3120 / 3120 | -1 / +1 | +1 / -1 | yes |
+| `ccac39d9b4dc` ToF | A and C as the CAD; B looks 5° up (`pitch_deg=-5`) | | | | | |
 | Type B | not measured | not measured | not measured | not measured | not measured | not measured |
 
 Left and right are the chassis sides, after any swap.
@@ -38,6 +39,20 @@ Type A's positions are from the CAD. Its roll is assumed to be the previous robo
 test page's Point cloud view with the robot on a clear floor, and the floor should lie flat and
 grey at z = 0. If one sensor's floor shows on a side instead, set that sensor's `roll_deg`
 (the profile explains the values). Type B uses the previous robots' layout as a placeholder.
+
+`python analysis/calibrate.py data/explore_*.jsonl.gz` checks a robot against its captures without
+a tape measure: where each sensor puts the floor (it must be z = 0) and the pitch and roll that
+would put it there, whether the encoders and the IMU agree in turns, and whether the range ahead
+shrinks by the distance driven. It only reports. On the three captures of 2026-11-10, `ccac`:
+
+- Sensor B put the floor 11 mm low, 30 mm at worst, and 91% of its frames read as a floor drop
+  0.3 m ahead. It looks about 5° up (fits between -4.2° and -5.8° across the captures), now in its
+  profile; the floor then lies within 3 mm and 1% of frames read a drop.
+- Sensors A and C put the floor within 6 mm with the CAD mounts. The fits suggest a few degrees of
+  roll (A about -3.5°, C about +3.7°) but disagree between captures, so the profile keeps 0.
+- Turning: the IMU and the encoders agree within 1.5% (track 50.7 mm against 50.0 in the profile).
+- Distance: only three short straight runs (0.22 m in all), reading about 0.85 m per metre of odometry.
+  Too little to act on: drive it straight at a wall for a metre or so and run the check again.
 
 ## Adding a robot
 

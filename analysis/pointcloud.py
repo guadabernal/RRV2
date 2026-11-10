@@ -17,6 +17,8 @@ How a VL53L5CX frame becomes points:
   its direction is an open direction. (No target looking down means no floor, so is not open.)
 - The firmware stamps a frame after reading it, but the range is an average over the whole
   ranging period, so the capture time is about half a period plus the read earlier.
+- Every point keeps its zone, so with the frame's sensor and `seq` it can be traced back to the
+  raw return and its quality (`status`, `sigma`, `sig`, `refl`, `spads`, `amb` in the frame).
 
 Standard library only, so the test page needs nothing installed. Directions are computed once
 per mount.
@@ -60,18 +62,24 @@ def zone_rays(mount, n: int) -> tuple:
     return tuple(rays)
 
 
+def capture_ms(frame) -> float:
+    """Robot uptime at the middle of the frame's measurement."""
+    return frame["esp_millis"] - 500.0 / (frame.get("ranging_hz") or DEFAULT_HZ) - READ_MS
+
+
 def frame_cloud(profile, frame) -> dict | None:
     """One decoded ToF frame (main/host/fleet.py unpack_tof) as body-frame points; see explore/README.md.
 
     Returns None when the sensor has no mount or the frame holds nothing usable, else a dict:
-    origin (x, y, z), points [(x, y, z)], weights [w], open_dirs [(x, y, z) unit], t_ms."""
+    origin (x, y, z), points [(x, y, z)], weights [w], zones [zone of each point],
+    open_dirs [(x, y, z) unit], open_zones [zone of each open direction], t_ms."""
     mount = profile.tof_mounts.get(frame["sensor"])
     dist, status, counts = frame["dist"], frame["status"], frame.get("ntgt")
     n = int(round(math.sqrt(len(dist))))
     if mount is None or n == 0 or n * n != len(dist):
         return None
     origin = (mount.x_m, mount.y_m, mount.z_m)
-    points, weights, open_dirs = [], [], []
+    points, weights, zones, open_dirs, open_zones = [], [], [], [], []
     for zone, (v, open_dir) in enumerate(zone_rays(mount, n)):
         depths, codes = dist[zone], status[zone]
         if not isinstance(depths, (list, tuple)):     # captures from older hosts: one target per zone
@@ -82,10 +90,11 @@ def frame_cloud(profile, frame) -> dict | None:
             m = d / 1000.0
             points.append((origin[0] + m * v[0], origin[1] + m * v[1], origin[2] + m * v[2]))
             weights.append(WEIGHTS[s])
+            zones.append(zone)
         elif open_dir and counts is not None and counts[zone] == 0:
             open_dirs.append(open_dir)
+            open_zones.append(zone)
     if not points and not open_dirs:
         return None
-    hz = frame.get("ranging_hz") or DEFAULT_HZ
-    return dict(origin=origin, points=points, weights=weights, open_dirs=open_dirs,
-                t_ms=frame["esp_millis"] - 500.0 / hz - READ_MS)
+    return dict(origin=origin, points=points, weights=weights, zones=zones, open_dirs=open_dirs,
+                open_zones=open_zones, t_ms=capture_ms(frame))

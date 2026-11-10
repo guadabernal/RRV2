@@ -7,6 +7,7 @@ lease runs out, so a dead PC or a lost link cannot leave a robot driving.
 """
 from __future__ import annotations
 
+from dataclasses import asdict
 import json
 import math
 from pathlib import Path
@@ -333,7 +334,8 @@ class Fleet:
         print(f"{robot.profile.name} connected from {address[0]} ({robot.build})", flush=True)
         if self.capture:
             self.capture.write(robot_id=robot.id, session_id=session, event="hello", build=robot.build,
-                               capabilities=robot.capabilities)
+                               capabilities=robot.capabilities, calibration=robot.profile.version,
+                               profile=asdict(robot.profile))
         return robot
 
     def _control(self):
