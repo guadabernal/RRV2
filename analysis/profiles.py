@@ -33,7 +33,8 @@ class Profile:
     tof_mount_deg: dict = field(default_factory=lambda: {0: 25.0, 1: 0.0, 2: -25.0})
 
 
-TYPE_A = Profile("Type A")    # wide; one motor runs inverted, and which one varies, so signs are per robot
+# Wide; one motor runs inverted, and which one varies, so signs are per robot. Footprint and height from the CAD.
+TYPE_A = Profile("Type A", footprint_radius_m=0.071, height_m=0.062)
 TYPE_B = Profile("Type B")    # compressed
 
 # Chip ID -> TYPE_A or TYPE_B. arduino/connection_test prints a robot's chip ID, and the

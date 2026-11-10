@@ -71,8 +71,8 @@ HTTP:  /mission (JSON, polled at 5 Hz), /map/<shared|chip id>.png?extent=x0,x1,y
 
 Shared code is only imported: `main/host/fleet.py` and `api.py`, `analysis/` (mapping,
 replay's Mapper, profiles, odometry), and `main/autonomy/` (Safety, CliffDetector). Robot
-facts come from `analysis/profiles.py`: `footprint_radius_m` and `height_m` are
-placeholders until measured.
+facts come from `analysis/profiles.py`: `footprint_radius_m` and `height_m` are measured for
+Type A and placeholders for Type B.
 
 ## Point cloud requirements
 
