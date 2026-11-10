@@ -204,7 +204,7 @@ z up, and angles are counter-clockwise positive.</p>
   <tr><td>B</td><td>41.5 mm</td><td>centred</td><td>41.5 mm</td><td>straight</td><td>33.5 mm</td></tr>
   <tr><td>C</td><td>37.8 mm</td><td>20.5 mm right</td><td>43.0 mm</td><td>25° right</td><td>33.5 mm</td></tr>
 </table>
-<p class="sub" style="margin-top:6px">Positions are the centres of the mounting faces.</p>
+<p class="sub" style="margin-top:6px">Positions are the centres of the mounting faces. <code>TYPE_A</code>'s <code>tof_mounts</code> in <code>analysis/profiles.py</code> holds the same numbers.</p>
 <div class="card" style="margin-top:12px"><h3>Side view (sensor B; A and C match along their own direction)</h3>
 <svg style="max-width:780px" viewBox="0 0 720 300" role="img" aria-label="Side view of the robot body, wheel and sensor B rays, from the CAD">
 <defs><marker id="tip2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d232b"/></marker></defs>
@@ -338,7 +338,7 @@ Everything after that runs concurrently:</p>
 <details open><summary>main/host/ <span>PC side of the link</span></summary>
 <table>
   <tr><td><code>fleet.py</code> <span class="tag pc">PC</span></td><td>The robot link: accepts robots, decodes packets, keeps the latest readings, sends commands and keepalives, writes captures. Standard library only.</td></tr>
-  <tr><td><code>api.py</code> <span class="tag pc">PC</span></td><td>HTTP API shared by the test page, the website and teleop: <code>/api/state</code>, <code>/api/drive</code>.</td></tr>
+  <tr><td><code>api.py</code> <span class="tag pc">PC</span></td><td>HTTP API shared by the test page, the website and teleop: <code>/api/state</code>, <code>/api/drive</code>, <code>/api/cloud</code> (one robot's point cloud).</td></tr>
   <tr><td><code>run.py</code> <span class="tag pc">PC</span></td><td>Fleet without a page: record and map live.</td></tr>
   <tr><td><code>website/server.py</code>, <code>index.html</code> <span class="tag pc">PC</span></td><td>Fleet website: maps, camera, autonomy Start/Stop.</td></tr>
   <tr><td><code>teleop/window.py</code> <span class="tag pc">PC</span></td><td>Desktop arrow-key teleop through a running page.</td></tr>
@@ -356,7 +356,7 @@ Everything after that runs concurrently:</p>
   <tr><td><code>frontiers.py</code> <span class="tag pc">PC</span></td><td>Reachable frontiers: known-free cells next to unknown ones.</td></tr>
   <tr><td><code>allocate.py</code> <span class="tag pc">PC</span></td><td>Which robot takes which frontier (Burgard et al. 2005, Algorithms 1 and 2).</td></tr>
   <tr><td><code>follow.py</code> <span class="tag pc">PC</span></td><td>Pure pursuit along a path, turning in place first when far off course.</td></tr>
-  <tr><td><code>cloud.py</code> <span class="tag pc">PC</span></td><td>Turns ToF frames into points for the map; the only place that knows how points are made.</td></tr>
+  <tr><td><code>cloud.py</code> <span class="tag pc">PC</span></td><td>Sorts each frame's point cloud (<code>analysis/pointcloud.py</code>) by height into obstacles, free floor and drops for the map.</td></tr>
   <tr><td><code>safety.py</code> <span class="tag pc">PC</span></td><td>Stale data, stalled wheels, table edges and a stop distance, every step; reuses <code>main/autonomy</code>'s rules.</td></tr>
   <tr><td><code>README.md</code></td><td>How to run it, how it decides, and the point-cloud interface.</td></tr>
 </table></details>
@@ -370,8 +370,9 @@ Everything after that runs concurrently:</p>
 
 <details open><summary>analysis/ <span>robot facts and mapping</span></summary>
 <table>
-  <tr><td><code>profiles.py</code> <span class="tag pc">PC</span></td><td>What each robot is: Type A or B, wheel signs per chip, geometry, footprint and height, <code>calibrated</code>. Unlisted robots are Type A.</td></tr>
+  <tr><td><code>profiles.py</code> <span class="tag pc">PC</span></td><td>What each robot is: Type A or B, wheel signs per chip, geometry, footprint and height, ToF mounts, <code>calibrated</code>. Unlisted robots are Type A.</td></tr>
   <tr><td><code>odometry.py</code> <span class="tag pc">PC</span></td><td>Pose in metres from encoder distance and IMU heading.</td></tr>
+  <tr><td><code>pointcloud.py</code> <span class="tag pc">PC</span></td><td>One ToF frame to 3-D points in the robot's frame, from the sensor mounts in <code>profiles.py</code>; used by <code>explore/</code> and the test page.</td></tr>
   <tr><td><code>mapping.py</code> <span class="tag pc">PC</span></td><td>2-D occupancy map from ToF rays, with scan matching against drift.</td></tr>
   <tr><td><code>replay.py</code> <span class="tag pc">PC</span></td><td>Builds a map from one capture; also used for the live maps.</td></tr>
 </table></details>
@@ -379,7 +380,7 @@ Everything after that runs concurrently:</p>
 <details open><summary>test/ <span>robot test page</span></summary>
 <table>
   <tr><td><code>run.py</code> <span class="tag pc">PC</span></td><td>Serves the page on this PC only and runs the fleet.</td></tr>
-  <tr><td><code>index.html</code></td><td>The page: robot tabs, ToF grids, IMU axes and dial, encoders, drive buttons.</td></tr>
+  <tr><td><code>index.html</code></td><td>The page: robot tabs, ToF grids, a 3-D point cloud, IMU axes and dial, encoders, drive buttons.</td></tr>
   <tr><td><code>README.md</code></td><td>How to run it and what each display means.</td></tr>
 </table></details>
 

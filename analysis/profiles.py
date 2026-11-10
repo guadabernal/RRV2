@@ -7,6 +7,29 @@ TYPE_A and TYPE_B as values are measured, and set `calibrated` only when they al
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+import math
+
+
+@dataclass(frozen=True)
+class TofMount:
+    """Where one ToF sensor sits, in the body frame: x forward, y left, z up, metres, origin on
+    the floor midway between the wheel contact points (under the motor axis). analysis/pointcloud.py
+    turns its frames into points with this."""
+    x_m: float
+    y_m: float
+    z_m: float              # height of the sensor above the floor
+    yaw_deg: float          # where it looks, counter-clockwise from straight ahead
+    pitch_deg: float = 0.0  # positive tilts it down toward the floor
+    # Turned about its own axis, clockwise seen from behind: 0 is the previous robots' mounting,
+    # where the test page's ToF grid shows the floor at the bottom. 90 if the floor shows on the
+    # right of that grid, 180 at the top, -90 on the left.
+    roll_deg: float = 0.0
+
+
+def _ring(radius_m: float, height_m: float) -> dict:
+    """Sensors A, B, C at 25 degrees left, straight and 25 degrees right, `radius_m` from the axle centre."""
+    return {i: TofMount(radius_m * math.cos(math.radians(a)), radius_m * math.sin(math.radians(a)), height_m, a)
+            for i, a in ((0, 25.0), (1, 0.0), (2, -25.0))}
 
 
 @dataclass(frozen=True)
@@ -29,12 +52,22 @@ class Profile:
     has_camera: bool = False
     footprint_radius_m: float = 0.08    # circle that contains the chassis; explore/ keeps this far from walls
     height_m: float = 0.08              # top of the chassis: points higher than this are not obstacles
-    # ToF sensor index -> mounting angle in degrees, counter-clockwise positive.
-    tof_mount_deg: dict = field(default_factory=lambda: {0: 25.0, 1: 0.0, 2: -25.0})
+    # ToF sensor index -> TofMount. The default is the previous robots' layout.
+    tof_mounts: dict = field(default_factory=lambda: _ring(0.05, 0.045))
+
+    @property
+    def tof_mount_deg(self) -> dict:
+        """ToF sensor index -> the way it looks, degrees, counter-clockwise positive."""
+        return {i: m.yaw_deg for i, m in self.tof_mounts.items()}
 
 
-# Wide; one motor runs inverted, and which one varies, so signs are per robot. Footprint and height from the CAD.
-TYPE_A = Profile("Type A", footprint_radius_m=0.071, height_m=0.062)
+# Wide; one motor runs inverted, and which one varies, so signs are per robot. Footprint, height and
+# ToF positions from the CAD (structure.html); the sensors' roll is assumed, not checked.
+TYPE_A = Profile("Type A", footprint_radius_m=0.071, height_m=0.062, tof_mounts={
+    0: TofMount(0.0378, 0.0205, 0.0335, 25.0),
+    1: TofMount(0.0415, 0.0, 0.0335, 0.0),
+    2: TofMount(0.0378, -0.0205, 0.0335, -25.0),
+})
 TYPE_B = Profile("Type B")    # compressed
 
 # Chip ID -> TYPE_A or TYPE_B. arduino/connection_test prints a robot's chip ID, and the

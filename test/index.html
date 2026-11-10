@@ -34,6 +34,12 @@
   #pad button { font-size: 20px; border: 1px solid #bbb; background: #fff; border-radius: 4px; cursor: pointer; user-select: none; }
   #pad button.on { background: #264f78; color: #fff; }
   #drive { border-top: 1px solid #ddd; margin-top: 12px; padding-top: 10px; }
+  .seg button { padding: 4px 9px; margin-right: 4px; border: 1px solid #bbb; background: #fff; border-radius: 3px; cursor: pointer; }
+  .seg button.on { background: #264f78; color: #fff; border-color: #264f78; }
+  #cloud { cursor: grab; touch-action: none; }
+  #tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid #bbb; border-radius: 3px; padding: 4px 6px; font-size: 12px; white-space: nowrap; }
+  #heightScale { width: 200px; height: 10px; background: linear-gradient(to right, #2a78d6, #8a8984 33%, #e34948); }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
   #log { font: 12px monospace; color: #555; white-space: pre-wrap; max-height: 90px; overflow-y: auto; margin-top: 10px; }
 </style>
 </head>
@@ -107,11 +113,17 @@ function showRobots(robots) {
 }
 
 // Buttons stay in place between polls: a click is lost if its button is replaced while pressed.
+// The point cloud is a view of its own, after the sensors.
+function views(summary) {
+  const tof = summary.sensors.filter(s => s.key.startsWith('tof'));
+  return tof.length ? [...summary.sensors, {key: 'cloud', label: 'Point cloud', active: tof.some(s => s.active)}] : summary.sensors;
+}
+
 function showSensors(summary) {
-  const box = $('sensors'), shown = summary.sensors.map(s => s.key).join();
+  const items = views(summary), box = $('sensors'), shown = items.map(s => s.key).join();
   if (box.dataset.shown !== shown) {
     box.dataset.shown = shown;
-    box.replaceChildren(...summary.sensors.map(s => {
+    box.replaceChildren(...items.map(s => {
       const b = document.createElement('button');
       b.innerHTML = '<i></i><span></span>';
       b.children[1].textContent = s.label;
@@ -119,7 +131,7 @@ function showSensors(summary) {
       return b;
     }));
   }
-  summary.sensors.forEach((s, i) => {
+  items.forEach((s, i) => {
     box.children[i].className = (s.active ? '' : 'dead') + (s.key === sensorKey ? ' on' : '');
   });
 }
@@ -209,16 +221,137 @@ function showEncoders(state) {
     <tr><td>motor PWM %</td><td>${state.pwm_left}</td><td>${state.pwm_right}</td></tr>`;
 }
 
+// ---- Point cloud: the latest frame of every ToF sensor in the robot's frame (analysis/pointcloud.py), mm ----
+const SENSOR_COLORS = ['#2a78d6', '#eb6834', '#1baf7a'];   // A, B, C
+const CAMERAS = {'3D': [210, 30], Top: [180, 90], Side: [270, 0]};   // azimuth and elevation of the eye, degrees
+const LOOK_AT = [400, 0, 0], W = 560, H = 420;
+let cloud = null, cam = {az: 210, el: 30, zoom: 360}, colorBy = 'height', marks = [];
+
+function heightColor(z) {   // diverging about the floor: blue below it, grey on it, red above
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const grey = [138, 137, 132];
+  return `rgb(${z < 0 ? mix(grey, [42, 120, 214], Math.min(1, -z / 50)) : mix(grey, [227, 73, 72], Math.min(1, z / 100))})`;
+}
+
+function projector() {   // orthographic: point in mm -> [screen x, screen y, depth toward the eye]
+  const a = cam.az * Math.PI / 180, e = cam.el * Math.PI / 180, k = cam.zoom / 1000;
+  const right = [-Math.sin(a), Math.cos(a), 0], up = [-Math.sin(e) * Math.cos(a), -Math.sin(e) * Math.sin(a), Math.cos(e)];
+  const eye = [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)];
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  return p => { const d = [p[0] - LOOK_AT[0], p[1] - LOOK_AT[1], p[2] - LOOK_AT[2]];
+                return [W / 2 + k * dot(d, right), H / 2 - k * dot(d, up), dot(d, eye)]; };
+}
+
+function showCloud() {
+  view('cloud', `<div class="row"><div style="position:relative"><canvas id="cloud"></canvas><div id="tip" hidden></div></div>
+    <div><div class="seg" id="cams"></div><p class="seg" id="colors"><b>Colour by</b><br></p>
+      <div id="legend"></div><table id="cloudTable" style="margin-top:10px"></table>
+      <p class="note">Robot frame: x forward, y left, z up; z = 0 is the floor.<br>Drag to turn, scroll to zoom, hover a point for its values.<br>
+      Faint lines: zones that saw nothing in range.<br>A level floor shows grey at z = 0. Floor on one side of a<br>sensor means its roll in analysis/profiles.py is wrong.</p></div></div>`);
+  const canvas = $('cloud');
+  if (canvas.dataset.ready) return;
+  canvas.dataset.ready = 1;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const buttons = (box, names, pick) => names.forEach(name => {
+    const b = document.createElement('button');
+    b.textContent = name; b.dataset.name = name;
+    b.onclick = () => { pick(name); drawCloud(); };
+    box.append(b);
+  });
+  buttons($('cams'), Object.keys(CAMERAS), name => { [cam.az, cam.el] = CAMERAS[name]; });
+  buttons($('colors'), ['height', 'sensor'], name => { colorBy = name; });
+  let drag = null;
+  canvas.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  canvas.addEventListener('pointermove', e => {
+    if (drag) {
+      cam.az -= (e.clientX - drag[0]) * 0.4;
+      cam.el = Math.max(-10, Math.min(90, cam.el + (e.clientY - drag[1]) * 0.4));
+      drag = [e.clientX, e.clientY];
+      $('tip').hidden = true;
+      drawCloud();
+      return;
+    }
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const near = marks.reduce((best, m) => { const d = Math.hypot(m.x - x, m.y - y); return d < 8 && (!best || d < best.d) ? {...m, d} : best; }, null);
+    $('tip').hidden = !near;
+    if (near) { $('tip').textContent = near.text; $('tip').style.left = (x + 12) + 'px'; $('tip').style.top = (y + 12) + 'px'; }
+  });
+  canvas.addEventListener('pointerleave', () => { $('tip').hidden = true; });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    cam.zoom = Math.max(80, Math.min(3000, cam.zoom * Math.exp(-e.deltaY * 0.001)));
+    drawCloud();
+  }, {passive: false});
+  drawCloud();
+}
+
+function drawCloud() {
+  const canvas = $('cloud');
+  if (!canvas || !canvas.dataset.ready || !cloud || cloud.robot !== robotId) return;
+  const c = canvas.getContext('2d'), P = projector(), dpr = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(W * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }   // sharp at any zoom or screen
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, W, H);
+  const line = (a, b, color, width = 1, dash = []) => {
+    const [x0, y0] = P(a), [x1, y1] = P(b);
+    c.strokeStyle = color; c.lineWidth = width; c.setLineDash(dash);
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.setLineDash([]);
+  };
+  const text = (p, s, color = '#52514e') => { const [x, y] = P(p); c.fillStyle = color; c.font = '12px system-ui'; c.fillText(s, x + 4, y - 4); };
+  for (let v = -1000; v <= 1500; v += 100) {     // the floor, 10 cm squares
+    if (v >= -200) line([v, -1000, 0], [v, 1000, 0], v % 500 ? '#eeeeec' : '#d3d2ce');
+    if (v <= 1000) line([-200, v, 0], [1500, v, 0], v % 500 ? '#eeeeec' : '#d3d2ce');
+  }
+  [500, 1000, 1500].forEach(x => text([x, -1000, 0], x / 1000 + ' m', '#8a8984'));
+  const ring = (radius, z, color, dash) => {
+    for (let i = 0; i < 48; ++i) {
+      const a = i * Math.PI / 24, b = (i + 1) * Math.PI / 24;
+      line([radius * Math.cos(a), radius * Math.sin(a), z], [radius * Math.cos(b), radius * Math.sin(b), z], color, 1.5, dash);
+    }
+  };
+  ring(cloud.radius_mm, 0, '#52514e', []);
+  ring(cloud.radius_mm, cloud.height_mm, '#8a8984', [4, 3]);
+  line([0, 0, 0], [120, 0, 0], '#0b0b0b', 2); text([120, 0, 0], 'x');
+  line([0, 0, 0], [0, 120, 0], '#0b0b0b', 2); text([0, 120, 0], 'y');
+  const dots = [];
+  for (const s of cloud.sensors) {
+    const color = SENSOR_COLORS[s.sensor] || '#52514e';
+    if (!s.origin) continue;
+    for (const d of s.open) line(s.origin, s.origin.map((v, i) => v + 400 * d[i]), color + '40', 1);
+    const tip = s.origin.map((v, i) => v + 80 * s.axis[i]);
+    line(s.origin, tip, color, 2);
+    text(tip, s.label, '#0b0b0b');
+    s.points.forEach((p, i) => dots.push({p, w: s.weights[i], s, color: colorBy === 'sensor' ? color : heightColor(p[2])}));
+  }
+  marks = [];
+  dots.map(d => ({...d, q: P(d.p)})).sort((a, b) => a.q[2] - b.q[2]).forEach(d => {
+    c.fillStyle = d.color;
+    c.beginPath(); c.arc(d.q[0], d.q[1], d.w >= 1 ? 3 : 2, 0, 7); c.fill();
+    marks.push({x: d.q[0], y: d.q[1], text: `ToF ${d.s.label}: x ${d.p[0]}, y ${d.p[1]}, z ${d.p[2]} mm` +
+                                          (d.w < 1 ? ' (weak return)' : '')});
+  });
+  document.querySelectorAll('#cams button').forEach(b => b.classList.toggle('on', String(CAMERAS[b.dataset.name]) === String([cam.az, cam.el])));
+  document.querySelectorAll('#colors button').forEach(b => b.classList.toggle('on', b.dataset.name === colorBy));
+  const swatch = s => `<span class="swatch" style="background:${SENSOR_COLORS[s.sensor] || '#52514e'}"></span>`;
+  $('legend').innerHTML = colorBy === 'height'
+    ? '<div id="heightScale"></div><div class="note" style="display:flex;justify-content:space-between;width:200px"><span>-5 cm</span><span>floor</span><span>+10 cm</span></div>'
+    : cloud.sensors.map(s => `${swatch(s)}ToF ${s.label} &nbsp;`).join('');
+  $('cloudTable').innerHTML = '<tr><th>ToF</th><th>points</th><th>open</th><th>age s</th></tr>' + cloud.sensors.map(s =>
+    `<tr><td>${swatch(s)}${s.label}</td><td>${s.points.length}</td><td>${s.open.length}</td><td>${s.age_s.toFixed(1)}</td></tr>`).join('');
+}
+
 function showDetail(d) {
   const s = d.summary;
   $('page').hidden = false;
   $('name').textContent = s.name;
   $('info').textContent = `${s.id} at ${s.address}, ${s.build}` + (s.rssi_dbm == null ? '' : `, Wi-Fi ${s.rssi_dbm} dBm`);
-  if (!s.sensors.some(x => x.key === sensorKey)) { sensorKey = s.sensors[0].key; }
+  if (!views(s).some(x => x.key === sensorKey)) { sensorKey = s.sensors[0].key; }
   showSensors(s);
   const sensor = s.sensors.find(x => x.key === sensorKey);
   if (sensorKey === 'imu') showImu(d.imu);
   else if (sensorKey === 'encoders') showEncoders(d.state);
+  else if (sensorKey === 'cloud') showCloud();
   else showTof(d[sensorKey], sensor.label);
   $('log').textContent = d.logs.slice(-5).join('\n');
 }
@@ -233,6 +366,10 @@ async function refresh() {
     showRobots(state.robots);
     if (state.detail && state.detail.summary.id === robotId) showDetail(detail = state.detail);
     else if (!robotId) { $('page').hidden = true; reading = null; }
+    if (sensorKey === 'cloud' && robotId) {
+      cloud = await (await fetch('/api/cloud?robot=' + robotId)).json();
+      drawCloud();
+    }
   } catch (e) {
     showRobots([]);
     $('page').hidden = true;

@@ -6,6 +6,9 @@ import json
 import time
 from urllib.parse import parse_qs, urlparse
 
+from fleet import ROOT  # noqa: F401  (puts the repository on the path for analysis/)
+from analysis.pointcloud import frame_cloud, rotation
+
 FORWARD_MPS = 0.05      # both wheels, straight lines
 TURN_MPS = 0.03         # each wheel, opposed, turning on the spot
 RAW_PWM = 80            # robots without the speed loop; the previous robots' wheels did not start below about this
@@ -24,6 +27,23 @@ def move(fleet, robot_id: str, direction: str) -> bool:
     if robot.profile.speed_control:
         return fleet.drive_speed(robot_id, left * speed, right * speed)
     return fleet.drive(robot_id, left * RAW_PWM, right * RAW_PWM)
+
+
+def cloud(robot, now: float) -> dict:
+    """The latest frame of every ToF sensor as body-frame points (analysis/pointcloud.py), in mm."""
+    p = robot.profile
+    mm = lambda v: [round(1000 * c) for c in v]  # noqa: E731
+    sensors = []
+    for i, (frame, at) in sorted(dict(robot.tof).items()):
+        mount = p.tof_mounts.get(i)
+        c = frame_cloud(p, frame) or dict(points=[], weights=[], open_dirs=[])
+        sensors.append(dict(sensor=i, label="ABC"[i] if i < 3 else str(i), seq=frame["seq"], age_s=round(now - at, 2),
+                            origin=mm((mount.x_m, mount.y_m, mount.z_m)) if mount else None,
+                            axis=[round(r[0], 3) for r in rotation(mount)] if mount else None,
+                            points=[mm(q) for q in c["points"]], weights=c["weights"],
+                            open=[[round(v, 3) for v in d] for d in c["open_dirs"]]))
+    return dict(robot=robot.id, radius_mm=round(1000 * p.footprint_radius_m), height_mm=round(1000 * p.height_m),
+                sensors=sensors)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -64,6 +84,9 @@ class Handler(BaseHTTPRequestHandler):
             wanted = query.get("robot", [None])[0]
             detail = next((r.detail(now) for r in robots if r.id == wanted), None)
             self.reply_json(dict(robots=[r.summary(now) for r in robots], detail=detail))
+        elif path == "/api/cloud":
+            robot = self.fleet.robots.get(query.get("robot", [""])[0])
+            self.reply_json(cloud(robot, time.monotonic()) if robot else {}, status=200 if robot else 404)
         else:
             self.reply(b"{}", status=404)
 

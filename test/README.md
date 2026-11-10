@@ -14,6 +14,7 @@ Click a sensor to see it. A green dot means it reported in the last second.
 | ToF | Grey grid of the zones, white near to black at 2 m, with the distance in mm |
 | IMU | Arrows for the robot's axes, a heading dial, and the numbers |
 | Encoders | Counts and motor PWM for each side |
+| Point cloud | The latest frame of every ToF sensor as 3-D points in the robot's frame (`analysis/pointcloud.py`), coloured by height or by sensor, with the robot's footprint, where each sensor sits and looks, and faint lines for zones that saw nothing in range. Drag to turn, scroll to zoom, hover a point for its position. A level floor shows grey at z = 0; floor on one side of a sensor means its `roll_deg` in `analysis/profiles.py` is wrong |
 
 Hold an arrow key, or a button on the page, to drive. Driving goes through the firmware's
 speed loop: 0.05 m/s straight and 0.03 m/s per wheel turning (`FORWARD_MPS` and `TURN_MPS` in
@@ -28,7 +29,7 @@ Nothing stops a robot driving off a table here; `explore/` does that when it dri
 
 ## Files
 
-- `run.py`: serves the page; the API is `main/host/api.py`
+- `run.py`: serves the page; the API is `main/host/api.py` (`/api/cloud` for the point cloud)
 - `index.html`: the page
 
 The robot link itself is `main/host/fleet.py`.

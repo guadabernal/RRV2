@@ -69,68 +69,48 @@ Runner thread per robot, 10 Hz:  Plan + pose -> state machine -> pure pursuit ->
 HTTP:  /mission (JSON, polled at 5 Hz), /map/<shared|chip id>.png?extent=x0,x1,y0,y1 (1 Hz)
 ```
 
-Shared code is only imported: `main/host/fleet.py` and `api.py`, `analysis/` (mapping,
-replay's Mapper, profiles, odometry), and `main/autonomy/` (Safety, CliffDetector). Robot
-facts come from `analysis/profiles.py`: `footprint_radius_m` and `height_m` are measured for
-Type A and placeholders for Type B.
+Shared code is only imported: `main/host/fleet.py` and `api.py`, `analysis/` (pointcloud,
+mapping, replay's Mapper, profiles, odometry), and `main/autonomy/` (Safety, CliffDetector).
+Robot facts come from `analysis/profiles.py`: `footprint_radius_m`, `height_m` and the ToF
+mounts (`tof_mounts`) are from the CAD for Type A and placeholders for Type B.
 
-## Point cloud requirements
+## Point clouds
 
-`explore/` was written assuming correct point clouds from every ToF sensor. Until they
-exist, `cloud.py` falls back to today's zone geometry (obstacles only, no floor or edges).
-To plug in, provide this, and nothing else in `explore/` changes:
+`analysis/pointcloud.py` `frame_cloud(profile, frame)` turns one decoded ToF frame
+(`main/host/fleet.py` `unpack_tof`) into points in the robot's body frame, from the sensor
+positions in the profile. `cloud.py` is the only file here that calls it. The test page's
+**Point cloud** view shows the same points for one robot, so check a robot's clouds there.
 
-**`analysis/pointcloud.py`** with
+**Frame and units**: metres; x forward, y left, z up; origin midway between the wheel contact
+points, on the floor, so **z = 0 is the floor** under a level robot. Heading is
+counter-clockwise, as in `analysis/odometry.py`.
 
-```python
-def frame_cloud(profile, frame) -> dict | None
-```
-
-- `profile`: the robot's `analysis.profiles.Profile`. Add any mounting fields you need
-  (position, height, pitch, roll per sensor) to `Profile` with defaults, and record them in
-  `robots.md`.
-- `frame`: one decoded ToF frame exactly as `main/host/fleet.py` `unpack_tof` returns it:
-  `sensor`, `seq`, `esp_millis`, `resolution`, and per-zone `[zone][target]` lists `dist`
-  (mm), `status`, `sigma`, `sig`, `refl`.
-- Return `None` for a frame with nothing usable, else a dict:
+`frame_cloud` returns `None` for a frame with nothing usable, else:
 
 | Key | Shape | Meaning |
 | --- | --- | --- |
 | `origin` | `(x, y, z)` | The sensor's position, where its rays start |
-| `points` | `(N, 3)` float | One point per usable return |
-| `weights` | `(N,)` float in (0, 1] | Confidence; 1.0 for a solid return (status 5), lower for weaker ones |
-| `open_dirs` | `(M, 3)` float, optional | Unit directions of zones that saw nothing in range; they let the map mark open space as free |
+| `points` | `[(x, y, z)]` | The nearest usable return in each zone, floor included |
+| `weights` | `[w]` in (0, 1] | 1.0 for a good range (status 5), 0.5 for weaker ones (6, 9) |
+| `open_dirs` | `[(x, y, z)]` unit | Zones with no target looking between level and one zone up: nothing in range there |
+| `t_ms` | float | Robot uptime at the middle of the measurement: `esp_millis` less half the ranging period and the read |
 
-**Frame and units**: the robot body frame, in metres.
+`cloud.py` sorts the points by height. 20 mm < z < chassis height + 30 mm within the map's
+range (`max_range_m`, 1.2 m) is an obstacle; below −30 mm the ground ends (a table edge),
+which becomes a wall. Every other return, and every open direction, shows its beam crossed the
+robot's height band unobstructed, so the floor is free up to the return, the range, or where
+the beam rises out of the band. The thresholds are the constants at the top of `cloud.py`.
 
-- x points forward, y left and z up (right-handed). Heading is counter-clockwise, as in
-  `analysis/odometry.py`.
-- The origin is the point odometry tracks: midway between the two wheel contact points, on
-  the floor. So **z = 0 is the floor** under a level robot.
-
-**What to include**:
-
-- Every reliable return, **including the floor**. Don't drop floor or low points: `cloud.py`
-  sorts by height. Floor (|z| < 15 mm) marks the ground as free. Obstacles are
-  20 mm < z < chassis height + 30 mm. Anything below −30 mm is a drop (a table edge), which
-  becomes a wall. If your height noise is larger than about ±10 mm, say so: the thresholds
-  are the constants at the top of `cloud.py`.
-- Drop unreliable zones (bad status, or a range below the sensor's minimum) rather than
-  guessing.
-- With several targets per zone, give the nearest valid one.
-
-**Timing**: the frame's `esp_millis` is used as the capture time against the odometry, so
-correct any known capture-to-timestamp offset inside the points. `frame_cloud` runs in each
-robot's link thread, for about 3 sensors × 15 Hz × up to 4 robots. Keep it under about 1 ms
-per frame: numpy, with per-sensor zone-direction tables computed once and cached. It must be
-stateless apart from caches.
-
-**If clouds come from the firmware instead** (a new packet kind), `fleet.py` must decode it
-and `cloud.clouds_from_packet` gets one more branch. The rest stays the same.
+If clouds ever come from the firmware (a new packet kind), `fleet.py` must decode it and
+`cloud.clouds_from_packet` gets one more branch. The rest stays the same.
 
 ## Not done yet
 
 - Untested on hardware. No robot is calibrated, so only dry runs are possible.
+- Type A's ToF roll (how each sensor is turned about its axis) is assumed to match the previous
+  robots. Check it in the test page's Point cloud view: the floor should lie flat at z = 0.
+- A robot that has not seen behind itself (a dry run skips the spin) gets the frontier at its
+  own back, at cost 0, arrives at once and is sent there again on every plan.
 - Robots scan-match against their own maps only. If start-pose errors show as doubled walls,
   match against the shared map next.
 - When this works on the robots, delete `main/host/website/`, `main/autonomy/` (after moving

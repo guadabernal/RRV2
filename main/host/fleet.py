@@ -83,9 +83,9 @@ def unpack_tof(payload: bytes) -> dict:
     amb, spads, ntgt = zip(*TOF_ZONE.iter_unpack(payload[start:target_start]))
     rows = list(TOF_TARGET.iter_unpack(payload[target_start:]))
     field = lambda i: [[row[i] for row in rows[z * targets:(z + 1) * targets]] for z in range(zones)]  # noqa: E731
-    return dict(sensor=payload[0], seq=seq, esp_millis=millis, resolution=zones, targets_per_zone=targets,
-                amb=list(amb), spads=list(spads), ntgt=list(ntgt), sig=field(0), sigma=field(1), dist=field(2),
-                status=field(3), refl=field(4))
+    return dict(sensor=payload[0], seq=seq, esp_millis=millis, ranging_hz=head[14], resolution=zones,
+                targets_per_zone=targets, amb=list(amb), spads=list(spads), ntgt=list(ntgt), sig=field(0),
+                sigma=field(1), dist=field(2), status=field(3), refl=field(4))
 
 
 def read_exact(sock: socket.socket, size: int) -> bytes:
