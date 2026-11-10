@@ -38,6 +38,7 @@ http://127.0.0.1:8080`) takes it out of the mission.
 | Frontiers | Free cells next to unknown ones (Yamauchi 1997) that a robot can reach, the same set as Keidar & Kaminka's Wavefront Frontier Detector; small clusters dropped and failed targets blacklisted, as in ROS explore_lite | `frontiers.py` |
 | Who goes where | Burgard, Moors, Stachniss, Schneider, *Coordinated Multi-Robot Exploration*, IEEE T-RO 2005: Algorithm 1 by default (best utility − cost pair, then nearby frontiers are discounted by P(d) = 1 − d/1.2 m unless a wall is between); Algorithm 2 on the page for comparison | `allocate.py` |
 | When to reassign | On arrival, failure, blocking, a robot joining or leaving, a target becoming explored; otherwise every 3 s or 0.3 m driven (the paper's rule) | `mission.py` |
+| Narrow openings | Frontier behind an opening too narrow for the padded robot (red on the page) is not explored: a robot with nothing reachable goes to the reachable spot nearest it, faces it and holds still 1 s to look closer. Done only when every such frontier has been looked at; the reason says how much stayed unreachable | `mission.py`, `runner.py` |
 | Driving | Steepest descent of the cost gives the path, cut to corners by line of sight; pure pursuit follows it, turning in place when more than 45° off | `grid.py`, `follow.py` |
 | Safety | Stale data, stalled wheels and table edges (`main/autonomy`'s rules); stop within 70 mm ahead; back up only as far as just driven; a robot gives way to a lower chip ID within 0.35 m | `safety.py`, `runner.py` |
 

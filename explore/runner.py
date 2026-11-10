@@ -1,7 +1,8 @@
 """One robot's part of the mission, ten times a second.
 
-learn -> spin -> wait -> follow -> wait ... with hold (another robot in the way) and
-recover (blocked or an edge ahead). The Mission decides targets and paths; this drives.
+learn -> spin -> wait -> follow -> wait ... with hold (another robot in the way),
+recover (blocked or an edge ahead) and look (at a look target: face the frontier the planner
+cannot reach and hold still). The Mission decides targets and paths; this drives.
 In a dry run nothing is driven: the robot can be pushed by hand and arrivals still count.
 """
 from __future__ import annotations
@@ -25,6 +26,9 @@ HOLD_S = 5.0                # then ask for a new plan that goes round it
 BACKUP_MPS = 0.04
 BACKUP_M = 0.06             # never farther than the robot just drove forward: there are no rear sensors
 MAX_FAILURES = 3
+LOOK_ALIGN_DEG = 10.0       # a look target: turn until facing the frontier this closely...
+LOOK_PAUSE_S = 1.0          # ...then stand still this long so every sensor gets sharp frames
+LOOK_TURN_S = 8.0           # give up turning after this, and look from where it is
 
 
 class Runner:
@@ -44,6 +48,7 @@ class Runner:
         self.plan_seen = -1         # plan version when this robot last arrived, failed or gave way
         self.spun = self.step_from = 0.0
         self.last_heading = self.pause_until = None
+        self.look_at = self.look_until = None
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
@@ -159,6 +164,11 @@ class Runner:
         forward, turn, arrived = pure_pursuit(pose, path, self.follow)
         if arrived:
             self.failures, self.reason, self.plan_seen = 0, "", plan.version
+            target = plan.targets.get(self.id)
+            if target and target.look_at:
+                self.look_at, self.look_until = target.look_at, None
+                self.enter("look")
+                return 0.0, 0.0
             self.mission.notify(self.id, "arrived")
             self.enter("wait")
             return 0.0, 0.0
@@ -178,13 +188,30 @@ class Runner:
             self.enter("wait")
         return 0.0, 0.0
 
+    def _look(self, pose, check, now):
+        """At a spot near frontier the planner cannot reach: face it, then hold still while the map updates."""
+        if self.look_until is None:
+            error = wrap(math.atan2(self.look_at[1] - pose[1], self.look_at[0] - pose[0]) - pose[2])
+            if not self.dry_run and abs(error) > math.radians(LOOK_ALIGN_DEG) and now - self.since < LOOK_TURN_S:
+                return 0.0, math.copysign(SPIN_RADS, error)
+            self.look_until = now + LOOK_PAUSE_S
+        if now < self.look_until:
+            return 0.0, 0.0
+        self.plan_seen = self.mission.plan.version
+        self.mission.notify(self.id, "looked", self.look_at)
+        self.enter("wait")
+        return 0.0, 0.0
+
     def _recover(self, pose, check, now):
         if self.backed_m < min(BACKUP_M, self.forward_m) and now - self.since < 4.0:
             return -BACKUP_MPS, 0.0
         self.failures += 1
         self.plan_seen = self.mission.plan.version
         target = self.mission.plan.targets.get(self.id)
-        self.mission.notify(self.id, "failed", target.xy if target else None)
+        if target and target.look_at:
+            self.mission.notify(self.id, "look failed", target.look_at)
+        else:
+            self.mission.notify(self.id, "failed", target.xy if target else None)
         if self.failures >= MAX_FAILURES:
             self.stop(f"{self.reason}, {MAX_FAILURES} times in a row")
         else:

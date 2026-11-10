@@ -45,6 +45,24 @@ def clusters(mask: np.ndarray, min_cells: int) -> list[list[tuple[int, int]]]:
     return sorted(out, key=len, reverse=True)
 
 
+def nearest_reachable(group, V: np.ndarray, max_cells: float):
+    """The reachable cell (finite V) closest to a frontier group that no robot can reach, the cheapest
+    of the equally close ones: (cell, distance in cells), or None if none is within max_cells."""
+    reach = np.argwhere(np.isfinite(V))
+    if not len(reach):
+        return None
+    cells = np.asarray(group)
+    d = np.full(len(reach), np.inf)
+    for i in range(0, len(cells), 64):
+        diff = reach[:, None, :] - cells[None, i:i + 64, :]
+        d = np.minimum(d, np.hypot(diff[..., 0], diff[..., 1]).min(axis=1))
+    if d.min() > max_cells:
+        return None
+    near = np.nonzero(d <= d.min() + 0.5)[0]
+    j = near[int(np.argmin(V[reach[near, 0], reach[near, 1]]))]
+    return (int(reach[j, 0]), int(reach[j, 1])), float(d[j])
+
+
 class Blacklist:
     """Targets a robot failed to reach; frontier cells near them are skipped until they expire."""
 
