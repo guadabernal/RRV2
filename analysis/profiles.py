@@ -61,9 +61,9 @@ class Profile:
         return {i: m.yaw_deg for i, m in self.tof_mounts.items()}
 
 
-# Wide; one motor runs inverted, and which one varies, so signs are per robot. Footprint, height and
-# ToF positions from the CAD (structure.html); the sensors' roll is assumed, not checked.
-TYPE_A = Profile("Type A", footprint_radius_m=0.071, height_m=0.062, tof_mounts={
+# Wide; one motor runs inverted, and which one varies, so signs are per robot. Track, footprint, height
+# and ToF positions from the CAD (structure.html); the sensors' roll is assumed, not checked.
+TYPE_A = Profile("Type A", track_width_m=0.0484, footprint_radius_m=0.071, height_m=0.062, tof_mounts={
     0: TofMount(0.0378, 0.0205, 0.0335, 25.0),
     1: TofMount(0.0415, 0.0, 0.0335, 0.0),
     2: TofMount(0.0378, -0.0205, 0.0335, -25.0),
@@ -74,7 +74,9 @@ TYPE_B = Profile("Type B")    # compressed
 # test page shows it. A robot not listed here is Type A: Type B production is paused.
 ROBOTS: dict[str, Profile] = {
     "68b639d9b4dc": TYPE_A,
-    "ccac39d9b4dc": replace(TYPE_A, motor_sign_right=-1, encoder_sign_left=-1),
+    "ccac39d9b4dc": replace(TYPE_A, swap_sides=True, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
+                            encoder_sign_right=-1, counts_per_rev_left=3120, counts_per_rev_right=3120, min_pwm=10,
+                            track_width_m=0.050, calibrated=True),   # effective in turns on the lab floor; the CAD says 48.4 mm
     "f0b239d9b4dc": TYPE_A,
 }
 

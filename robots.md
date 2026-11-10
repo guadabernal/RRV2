@@ -18,9 +18,11 @@ The code reads these facts from `analysis/profiles.py`, so keep the two in step.
 
 | | Wheel | Track | Counts per turn L / R | Motor signs L / R | Encoder signs L / R | Sides swapped |
 | --- | --- | --- | --- | --- | --- | --- |
-| Type A | not measured | not measured | not measured | per robot | per robot | not measured |
-| `ccac39d9b4dc` | | | | +1 / -1 | -1 / +1 | |
+| Type A | 62 mm (CAD) | 48.4 mm (CAD) | not measured | per robot | per robot | not measured |
+| `ccac39d9b4dc` | | 50 mm in turns | 3120 / 3120 | -1 / +1 | +1 / -1 | yes |
 | Type B | not measured | not measured | not measured | not measured | not measured | not measured |
+
+Left and right are the chassis sides, after any swap.
 
 Until a value is set, `analysis/profiles.py` uses a placeholder from the previous robots,
 so a wheel may run backwards and maps will be wrong. Try each robot with its wheels off the
