@@ -1,34 +1,39 @@
 """Every robot's map, all in one shared frame, fed by the robot link.
 
-Each robot keeps its own Mapper (odometry, scan matching, log-odds) from analysis/replay.py,
-the same one a replay of the capture uses. It is started at the robot's start pose, which
-puts every robot in the shared frame, and the shared map is simply the sum of the robots' maps.
+Each robot keeps its own Mapper (odometry and evidence map) from analysis/replay.py, the same one
+a replay of the capture uses. It is started at the robot's start pose, which puts every robot in
+the shared frame, and the shared map is the robots' evidence added up and judged as one.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import threading
 
 import numpy as np
 
-from analysis.mapping import MapConfig, png_bytes
-from analysis.replay import Mapper, feed, shared_grid
+from analysis.mapping import FREE, UNKNOWN, MapConfig, png_bytes, state_rgb
+from analysis.replay import Mapper, feed, shared_states
 
 MAP_SIZE_M = 8.0
-KNOWN_L = 0.4
 EXTENT_MARGIN_M = 0.4
 TRAIL_EVERY = 5         # trail points sent to the page: one pose in this many
+HAZARD_M = 0.6          # the guard is told about obstacle points this near the robot...
+FRESH_MS = 1000         # ...all of them from the last second, older ones only where the map has not seen through since
 
 
 @dataclass(frozen=True)
 class Snapshot:
     """A copy of the shared map and the robots' poses, safe to use without the lock."""
-    logodds: np.ndarray
+    state: np.ndarray               # FREE / UNKNOWN / OCC / SUSPECT (analysis/mapping.py)
+    near: np.ndarray                # nearest range each cell's returns came from, metres
     origin: float
     cell_m: float
+    max_range_m: float
     touched: tuple | None           # (ix0, iy0, ix1, iy1) inclusive, over every robot's map
     poses: dict                     # robot id -> (x, y, heading), shared frame
     radii: dict                     # robot id -> footprint radius
+    lost: dict                      # robot id -> metres its wheels turned that its pose did not follow
     trails: dict                    # robot id -> [(x, y), ...]
     extent: tuple                   # (x0, x1, y0, y1) metres the page draws
     known_m2: float
@@ -41,6 +46,14 @@ class World:
         self.maps: dict[str, Mapper] = {}
         self.radii: dict[str, float] = {}
         self.start_poses: dict[str, tuple] = {}
+        self.judged = (None, None)      # the shared states, and the logs' lengths they were worked out at
+
+    def shared(self):
+        """(states, nearest range) of the shared map; worked out again only when a map has changed."""
+        key = tuple((rid, len(m.live.log)) for rid, m in self.maps.items())
+        if self.judged[0] != key:
+            self.judged = (key, shared_states(self.maps))
+        return self.judged[1]
 
     def begin(self, start_poses: dict[str, tuple]):
         """Fresh maps for these robots, each starting at its pose (x, y, heading) in the shared frame."""
@@ -80,21 +93,68 @@ class World:
             return {rid: tuple(m.live.pose) for rid, m in self.maps.items()}
 
     def odometry_heading(self, robot_id: str):
-        """Raw odometry heading: turns are counted on this, never on scan-matching jumps."""
         with self.lock:
             mapper = self.maps.get(robot_id)
             return mapper.odometry.pose.heading_rad if mapper else None
+
+    def tilted(self, robot_id: str) -> bool:
+        """The robot is tilted against something (analysis/replay.py TILT_DEG)."""
+        with self.lock:
+            mapper = self.maps.get(robot_id)
+            return bool(mapper and mapper.tilted)
+
+    def hazards(self, robot_id: str) -> np.ndarray:
+        """(K, 2) obstacle points near the robot, in the shared frame, for its guard: everything it
+        saw in the last second, doubtful or not, and what it saw in the 30 s before that wherever
+        the map has not since been seen through. That is how a thing that has left the sensors' view
+        is still there to the robot."""
+        with self.lock:
+            mapper = self.maps.get(robot_id)
+            if mapper is None or not mapper.recent:
+                return np.zeros((0, 2))
+            newest = mapper.recent[-1][0]
+            fresh = [p for t, p in mapper.recent if (newest - t) & 0xFFFFFFFF <= FRESH_MS]
+            old = [p for t, p in mapper.recent if (newest - t) & 0xFFFFFFFF > FRESH_MS]
+            live = mapper.live
+            if old:
+                old = np.vstack(old)
+                ix, iy, ok = live._cells(old[:, 0], old[:, 1])
+                state = self.shared()[0]
+                fresh.append(old[ok][state[iy[ok], ix[ok]] != FREE])
+            points = np.vstack(fresh)
+            return points[np.hypot(points[:, 0] - live.pose[0], points[:, 1] - live.pose[1]) <= HAZARD_M]
+
+    def room_behind(self, robot_id: str, most_m: float) -> float:
+        """How far straight back the robot may go over ground the map knows to be free, up to `most_m`."""
+        with self.lock:
+            mapper = self.maps.get(robot_id)
+            if mapper is None:
+                return 0.0
+            live, state = mapper.live, self.shared()[0]
+            x, y, h = live.pose
+            c, r = live.cfg.cell_m, int(math.ceil(self.radii[robot_id] / live.cfg.cell_m))
+            rows, cols = np.ogrid[-r:r + 1, -r:r + 1]
+            disc = rows ** 2 + cols ** 2 <= r * r
+            back = 0.0
+            while back + c <= most_m:
+                ix = int((x - (back + c) * math.cos(h) - live.origin) / c)
+                iy = int((y - (back + c) * math.sin(h) - live.origin) / c)
+                if not (r <= ix < live.n - r and r <= iy < live.n - r) or (state[iy - r:iy + r + 1, ix - r:ix + r + 1][disc] != FREE).any():
+                    break
+                back += c
+            return back
 
     def snapshot(self) -> Snapshot | None:
         with self.lock:
             if not self.maps:
                 return None
             lives = {rid: m.live for rid, m in self.maps.items()}
-            logodds = shared_grid(self.maps)
+            state, near = self.shared()
             touched = [t for t in (live.touched for live in lives.values()) if t[2] >= 0]
             poses = {rid: tuple(live.pose) for rid, live in lives.items()}
             trails = {rid: list(live.path)[::TRAIL_EVERY] for rid, live in lives.items()}
             radii = dict(self.radii)
+            lost = {rid: m.odometry.lost_m for rid, m in self.maps.items()}
         c, o = self.cfg.cell_m, -self.cfg.size_m / 2
         box = (min(t[0] for t in touched), min(t[1] for t in touched),
                max(t[2] for t in touched), max(t[3] for t in touched)) if touched else None
@@ -102,23 +162,23 @@ class World:
         ys = [p[1] for p in poses.values()] + ([o + box[1] * c, o + (box[3] + 1) * c] if box else [])
         m = EXTENT_MARGIN_M
         extent = (max(o, min(xs) - m), min(-o, max(xs) + m), max(o, min(ys) - m), min(-o, max(ys) + m))
-        known = float((np.abs(logodds) >= KNOWN_L).sum()) * c * c
-        return Snapshot(logodds, o, c, box, poses, radii, trails, extent, known)
+        known = float((state != UNKNOWN).sum()) * c * c
+        return Snapshot(state, near, o, c, self.cfg.max_range_m, box, poses, radii, lost, trails, extent, known)
 
     def png(self, robot_id: str | None, extent) -> bytes | None:
-        """One robot's map (or the shared one for None) cropped to `extent`: white free, black occupied."""
+        """One robot's map (or the shared one for None) cropped to `extent`: white free, black
+        occupied, orange suspect, grey unknown."""
         with self.lock:
             if robot_id is None:
                 if not self.maps:
                     return None
-                grid = shared_grid(self.maps)
+                state = self.shared()[0]
             elif robot_id in self.maps:
-                grid = self.maps[robot_id].live.grid.copy()
+                state = self.maps[robot_id].live.states()
             else:
                 return None
-        c, o, n = self.cfg.cell_m, -self.cfg.size_m / 2, grid.shape[0]
+        c, o, n = self.cfg.cell_m, -self.cfg.size_m / 2, state.shape[0]
         x0, x1, y0, y1 = (min(n, max(0, round((v - o) / c))) for v in extent)
         if x1 <= x0 or y1 <= y0:
             return None
-        gray = (255 / (1 + np.exp(grid[y0:y1, x0:x1]))).astype(np.uint8)
-        return png_bytes(np.repeat(gray[::-1, :, None], 3, axis=2))
+        return png_bytes(state_rgb(state[y0:y1, x0:x1])[::-1])

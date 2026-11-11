@@ -28,16 +28,22 @@ class Pose:
 
 
 class Odometry:
-    """Distance always from the encoders; heading from the IMU yaw when a fresh
-    sample is supplied, else from the encoder difference."""
+    """Distance from the encoders, heading from the IMU.
+
+    The encoders cannot give heading: the wheels creep by an amount that depends on the floor, up to
+    18 degrees per metre (robots.md). So a robot with an IMU never falls back on them. When no fresh
+    yaw is supplied, or `hold` is set (the robot is tilted against something), the pose stands still
+    and the distance the wheels turned meanwhile is added to `lost_m`: how far the pose may be off.
+    The heading catches up with the IMU when it returns. A robot without an IMU uses the encoders."""
 
     def __init__(self, profile: Profile):
         self.profile = profile
         self.pose = Pose()
         self.previous = None
         self.previous_yaw = None
+        self.lost_m = 0.0
 
-    def update(self, left: int, right: int, yaw: float | None = None):
+    def update(self, left: int, right: int, yaw: float | None = None, hold: bool = False):
         """`left` and `right` are chassis-side encoder counts."""
         if self.previous is None:
             self.previous, self.previous_yaw = (left, right), yaw
@@ -47,11 +53,17 @@ class Odometry:
         dl = count_delta(left, self.previous[0]) * p.encoder_sign_left * metres / p.counts_per_rev_left
         dr = count_delta(right, self.previous[1]) * p.encoder_sign_right * metres / p.counts_per_rev_right
         distance, turn = (dl + dr) / 2, (dr - dl) / p.track_width_m
-        if yaw is not None and self.previous_yaw is not None:
-            turn = p.imu_yaw_sign * wrap(yaw - self.previous_yaw)
-        self.previous_yaw = yaw   # a gap in the IMU restarts the yaw chain
+        self.previous = (left, right)
+        if p.has_imu:
+            if yaw is None:
+                self.lost_m += abs(distance)
+                return
+            turn = p.imu_yaw_sign * wrap(yaw - self.previous_yaw) if self.previous_yaw is not None else 0.0
+            self.previous_yaw = yaw
+        if hold:
+            self.lost_m += abs(distance)
+            distance = 0.0
         scale = math.sin(turn / 2) / (turn / 2) if abs(turn) > 1e-8 else 1.0
         self.pose.x_m += distance * scale * math.cos(self.pose.heading_rad + turn / 2)
         self.pose.y_m += distance * scale * math.sin(self.pose.heading_rad + turn / 2)
         self.pose.heading_rad = wrap(self.pose.heading_rad + turn)
-        self.previous = (left, right)

@@ -52,6 +52,9 @@ class Profile:
     calibrated: bool = False        # signs and geometry are known, so it may drive itself
     speed_control: bool = True      # false when an encoder is dead: the speed loop needs both
     has_imu: bool = True
+    # Which way the robot's front points in the IMU board's own axes. With it, tilt is known as pitch and
+    # roll and clouds are levelled; None: only how far the robot is tilted is known (analysis/replay.py).
+    imu_forward: tuple | None = None
     has_camera: bool = False
     footprint_radius_m: float = 0.08    # circle that contains the chassis; explore/ keeps this far from walls
     height_m: float = 0.08              # top of the chassis: points higher than this are not obstacles
@@ -71,8 +74,10 @@ class Profile:
 
 
 # Wide; one motor runs inverted, and which one varies, so signs are per robot. Track, footprint, height
-# and ToF positions from the CAD (structure.html); the sensors' roll is assumed, not checked.
-TYPE_A = Profile("Type A", track_width_m=0.0484, footprint_radius_m=0.071, height_m=0.062, tof_mounts={
+# and ToF positions from the CAD (structure.html); the sensors' roll is assumed, not checked. The IMU
+# board stands on edge with its z axis along the robot's x (CAD). The captures of 2026-11-10 agree on the
+# sign: the board's z reads +0.12 m/s2 as the robot sets off and -0.13 as it stops.
+TYPE_A = Profile("Type A", track_width_m=0.0484, footprint_radius_m=0.071, height_m=0.062, imu_forward=(0.0, 0.0, 1.0), tof_mounts={
     0: TofMount(0.0378, 0.0205, 0.0335, 25.0),
     1: TofMount(0.0415, 0.0, 0.0335, 0.0),
     2: TofMount(0.0378, -0.0205, 0.0335, -25.0),

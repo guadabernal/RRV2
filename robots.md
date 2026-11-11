@@ -57,11 +57,18 @@ shrinks by the distance driven. It only reports. On the three captures of 2026-1
 Maze run of 2026-11-10, `ccac` alone (`data/explore_20261110T234807Z.jsonl.gz`):
 
 - The map drifted. The robot hit a wall, and when it came back near its start the map showed the
-  same wall twice, about 5-10 cm apart. Whether the encoders or the IMU drifted is not known yet.
+  same wall twice, about 5-10 cm apart. Neither the encoders nor the IMU had drifted: the scan
+  matcher pushed the pose (`phase2_plan.md`, section 1.2). Placed by odometry alone, the same walls
+  lie within 7 mm of each other across the whole run. The matcher has been removed.
 - `calibrate.py` on this capture: turning 906° by the IMU against 887° by the encoders (a track of
   48.9 mm would make them agree); distance 1.02 m per metre of odometry, from three short straight
   runs (0.28 m); the floor within 3 mm for all three sensors, but sensor A read a floor drop in 41%
-  of frames (B 6%, C 7%; 2-3% each with the robot standing still before the run).
+  of frames (B 6%, C 7%; 2-3% each with the robot standing still before the run). That 41% is the
+  13 minutes before Start, while the robot was being handled; `calibrate.py` now uses only frames
+  taken within 3 s of the wheels turning, and reads 1% for each sensor on this capture.
+- The IMU board's +z axis points forward: it reads +0.12 m/s2 as the robot sets off and -0.13 as
+  it stops (`imu_forward` in the profile). With it the collision reads as the nose 9° up and the
+  right side 16° up, which is the right front corner riding onto the wall end.
 
 Straight drives at a wall, 2026-11-10, `ccac` (`data/fleet_20261111T005505Z.jsonl.gz` and
 `data/fleet_20261111T010241Z.jsonl.gz`): driven forward through the test page from
@@ -79,6 +86,11 @@ from sensors A, B and C together (fits within 1-3 mm):
   length, which accounts for most of the difference. `calibrate.py`'s distance check reads 0.94 on
   run 1 because it treats these curved runs as straight.
 - Standing still for 60 s before run 1, the IMU heading did not move (0.00°).
+- `calibrate.py` now fits the curve separately (IMU turn = a × encoder turn + k × distance) and
+  allows for the heading in the distance check: it reads 0.96 and 0.99 on these two drives, and a
+  curve of 0.4° per metre in the maze against 14 to 22° per metre here. The curve depends on the
+  floor, so no calibration removes it; heading comes from the IMU only. This floor is not one the
+  robots have to work on.
 
 ## Adding a robot
 

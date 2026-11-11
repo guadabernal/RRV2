@@ -1,64 +1,83 @@
-"""Live 2-D occupancy mapping from the front ToF sensors, with scan matching.
+"""The map: what each small volume of space has been seen to hold, and how well.
 
-A LiveMap is fed Clouds (analysis/cloud.py): each row is a ray from the sensor to a point in
-the robot's body frame. The cells along the ray are free and, where the row has a weight, the
-cell at its end holds an obstacle. Cells hold log-odds. The pose comes from the odometry
-(encoder distance, gyro heading) interpolated at the frame's capture time.
+A LiveMap is fed Clouds (analysis/cloud.py) and the robot's odometry. The pose of a frame is the
+odometry (encoder distance along IMU heading) at its capture time, from the start pose on. There is
+no scan matching: on the runs recorded so far odometry closes a loop within a centimetre, and the
+matcher this file used to hold pushed the pose 5 to 10 cm (phase2_plan.md). Correcting poses from
+the map is the pose graph's job, later.
 
-Drift correction / loop closure: before a batch of frames is integrated, the
-batch's hit points are matched against the map built so far. A small search
-over (dx, dy, dtheta) around the odometry pose finds the offset at which the
-points land on the most occupied cells; if that is clearly better than the
-odometry pose the correction is folded into a running transform that maps
-odometry coordinates into the map. Revisiting a mapped area therefore snaps
-the pose back onto the existing walls, as long as the accumulated drift stays
-inside the search window at every step. There is no pose graph: a loop that
-drifted further than the window between visits is not closed.
+Evidence is kept per cell (2 cm square) and per height bin (2 cm) from the floor to the top of the
+robot, so a low thing under a clear view above it stays in the map:
+- `hit`: returns that would stop the robot there. A zone is `ZONE_SPREAD` of its range wide, so a
+  return's weight of one is spread across that width: from 0.15 m it marks one cell, from 0.6 m a
+  smear of three, a third each. One near return, or a few far ones, make a cell occupied.
+- `doubt`: the same for doubtful returns (zones astride an edge). They never make a cell occupied.
+- `passes`: zones that saw through the cell, on the way to something farther. A zone is a cone:
+  every cell across it is passed, with the same one-over-its-width weight a return there would get.
+- `since`: passes since the cell's last return of either kind.
+- `drop`, `floor`, `floor_since`, per cell: the floor seen missing, seen, and seen since.
 
-Which frames go in: a sensor adds a frame only after the robot has moved or turned a little
-since that sensor's last one (a keyframe), so a parked robot does not pile the same view up.
-`look()` lets a robot that stands still on purpose add a few more. Every frame that goes in
-is listed in `observations` with the pose it was placed at, and nothing else changes the map
-except the disc cleared under the robot.
+What the planner is told about a cell (`states`), from the bins a robot would occupy:
+- OCC: hits outweigh a share of the passes, or the floor is missing. Slow to overturn.
+- SUSPECT: some return, not enough to be OCC, and not yet seen through since by twice its own
+  weight. A robot does not drive into it; a couple of clear views from near overturn it, and a
+  single one overturns the faint mark a far, noisy return leaves beside a wall.
+- FREE: seen through, nothing there. UNKNOWN: nothing seen.
+Nothing is decided for good: every state follows from the counts, and the counts keep changing.
+
+Which frames go in: a sensor adds a frame only after the robot has moved or turned a little since
+that sensor's last one (a keyframe), so a parked robot does not pile the same view up. `look()`
+lets a robot that stands still on purpose add a few more. Every frame that goes in is kept in `log`
+with the pose it was placed at, in order with the discs cleared under the robot: `rebuild()` makes
+the map again from the log, which is how observations will move when poses are corrected.
 """
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import math
 import struct
 import zlib
 
 import numpy as np
 
-CLEAR_L = -2.0          # cells under a robot: it is standing there, so they are free
-DROP_L = 4.0            # cells where the floor drops away: never drive there
+from analysis.cloud import DROP, FLOOR, HIT, OVER
+from analysis.pointcloud import ZONE_SPREAD
+
+FREE, UNKNOWN, OCC, SUSPECT = range(4)
+BIN_M = 0.02            # height of one bin; bin 0 is the floor's own 2 cm and holds no obstacles
+SHADE = {FREE: 235, UNKNOWN: 128, OCC: 0, SUSPECT: 80}      # grey level of each state in pictures
 
 
 @dataclass
 class MapConfig:
     cell_m: float = 0.02
     size_m: float = 6.0                # square map centred on the origin
+    top_m: float = 0.12                # evidence is kept up to this height: above the tallest robot plus clearance
     max_range_m: float = 1.2
-    hit_logodds: float = 0.9
-    free_logodds: float = 0.15
-    match: bool = True                 # scan matching against the map
-    match_window_m: float = 0.04       # +/- search in x and y
-    match_window_deg: float = 4.0      # +/- search in heading
-    match_max_turn_rate: float = 0.35  # rad/s: no matching while turning faster (interpolated poses smear the scan)
-    match_min_points: int = 30
-    match_min_gain: float = 0.03       # required mean-occupancy gain over the odometry pose
-    match_min_score: float = 0.35      # the matched scan must land mostly on known structure
-    match_min_curvature: float = 0.02  # per axis: score drop two cells / two degrees off the peak, else that axis is unobservable
-    match_every_ms: int = 100
-    match_gain_fraction: float = 0.5   # apply this share of each found correction (damping)
-    match_accept_every_ms: int = 200   # at most one accepted correction per this interval
-    reference_lag_ms: int = 1000       # match against the map as it was this long ago, not the newest points
+    occupied: float = 1.0              # hit weight, less `pass_share` of the passes, that makes a cell occupied
+    pass_share: float = 1 / 6          # six passes undo one hit
+    clear_passes: float = 2.0          # pass weight since a cell's last return that clears a suspect cell, or twice
+                                       # what the cell's returns weigh if that is less: a faint far return clears easily
+    free_passes: float = 1.0           # pass weight that makes an empty cell free
     keyframe_m: float = 0.02           # integrate frames only after this much travel...
     keyframe_deg: float = 2.0          # ...or this much turn since the last integration
     look_frames: int = 3               # frames each sensor adds from one spot when the robot stops to look
-    freeze: bool = False               # localisation only: match against the map but do not add to it
-    keep_hits: bool = False            # remember every hit point (offline plots)
+    keep_hits: bool = False            # remember every obstacle point and every pose (offline reports)
+
+
+def column_states(cfg: MapConfig, hit, doubt, passes, since, drop, floor, floor_since) -> np.ndarray:
+    """(n, n) FREE / UNKNOWN / OCC / SUSPECT from the evidence arrays (see the module text)."""
+    band = slice(1, None)
+    solid = (hit - cfg.pass_share * passes >= cfg.occupied)[band]
+    seen = hit + doubt
+    unsure = ((seen > 0) & (since < np.minimum(cfg.clear_passes, 2 * seen)))[band] & ~solid
+    no_floor = (drop - cfg.pass_share * floor >= 1) & (floor_since < cfg.clear_passes)
+    state = np.full(drop.shape, UNKNOWN, np.uint8)
+    state[passes[band].sum(axis=0) >= cfg.free_passes] = FREE
+    state[unsure.any(axis=0)] = SUSPECT
+    state[solid.any(axis=0) | no_floor] = OCC
+    return state
 
 
 class LiveMap:
@@ -66,64 +85,84 @@ class LiveMap:
         """`start` is the robot's pose (x, y, heading) in the map's frame when its odometry begins."""
         self.cfg = cfg or MapConfig()
         self.n = int(round(self.cfg.size_m / self.cfg.cell_m))
+        self.nz = int(math.ceil(self.cfg.top_m / BIN_M))
         self.origin = -self.cfg.size_m / 2
-        self.grid = np.zeros((self.n, self.n), dtype=np.float32)
-        self.touched = [self.n, self.n, -1, -1]          # min ix, min iy, max ix, max iy
+        self.start = tuple(start)                         # map = R(heading) * odom + (x, y)
         self.poses = deque(maxlen=600)                    # odometry (ms, x, y, heading)
-        self.corr = tuple(start)                          # map = R(t_theta) * odom + (t_x, t_y)
-        self.path = deque(maxlen=8000)                    # corrected (x, y)
-        self.pose = tuple(start)                          # latest corrected pose
-        self.pending = {}                                 # sensor -> (odometry pose, Cloud, rows to use)
+        self.path = deque(maxlen=8000)                    # (x, y) in the map
+        self.pose = tuple(start)                          # latest pose in the map
         self.last_seq = {}                                # sensor -> seq of its newest frame: a repeat is dropped
         self.look_left = {}                               # sensor -> frames it may still add standing still
+        self.keyframes = {}                               # sensor -> pose of its last integrated frame
         self.observations = []                            # (sensor, seq, t_ms, x, y, heading) of every frame integrated
-        self.last_match_ms = None
-        self.last_accept_ms = None
-        self.ref = None                                   # lagged blurred occupancy used for matching
-        self.ref_ms = None
-        self.last_key = None                              # corrected pose at the last integration
-        self.keyframes = {}                               # sensor -> corrected pose of its last integrated frame
-        self.frames = self.rays = self.matches = self.rejected = self.skipped = self.drops = 0
-        self.last_gain = 0.0
-        self.hits = [] if self.cfg.keep_hits else None
+        self.log = []                                     # ("frame", pose, Cloud, rows) and ("disc", x, y, radius), in order
+        self.last_disc = None
+        self.frames = self.rays = self.skipped = 0
+        self.hits = [] if self.cfg.keep_hits else None    # (x, y, t_ms) of every obstacle point integrated
+        self.track = [] if self.cfg.keep_hits else None   # every odometry pose, for placing frames again
+        self._clear()
+
+    def _clear(self):
+        shape = (self.nz, self.n, self.n)
+        self.hit, self.doubt = np.zeros(shape, np.float32), np.zeros(shape, np.float32)
+        self.passes, self.since = np.zeros(shape, np.float32), np.zeros(shape, np.float32)
+        self.drop, self.floor = np.zeros(shape[1:], np.float32), np.zeros(shape[1:], np.float32)
+        self.floor_since = np.zeros(shape[1:], np.float32)
+        self.near = np.full(shape[1:], np.inf, np.float32)        # nearest range any return on the cell came from
+        self.touched = [self.n, self.n, -1, -1]                   # min ix, min iy, max ix, max iy
 
     # ---- poses ----
-    def corrected(self, x: float, y: float, heading: float):
-        tx, ty, th = self.corr
+    def in_map(self, x: float, y: float, heading: float):
+        tx, ty, th = self.start
         c, s = math.cos(th), math.sin(th)
         return c * x - s * y + tx, s * x + c * y + ty, heading + th
 
     def add_pose(self, ms: int, x: float, y: float, heading: float):
         self.poses.append((float(ms), x, y, heading))
-        self.pose = self.corrected(x, y, heading)
+        if self.track is not None:
+            self.track.append((float(ms), x, y, heading))
+        self.pose = self.in_map(x, y, heading)
         self.path.append(self.pose[:2])
 
-    def odom_at(self, ms: float):
-        if not self.poses:
+    def odom_at(self, ms: float, poses=None):
+        poses = self.poses if poses is None else poses
+        if not poses:
             return None
-        if len(self.poses) == 1:
-            return self.poses[0][1:]
-        t = np.fromiter((p[0] for p in self.poses), float)
-        x = np.fromiter((p[1] for p in self.poses), float)
-        y = np.fromiter((p[2] for p in self.poses), float)
-        h = np.unwrap(np.fromiter((p[3] for p in self.poses), float))
+        if len(poses) == 1:
+            return poses[0][1:]
+        t = np.fromiter((p[0] for p in poses), float)
+        x = np.fromiter((p[1] for p in poses), float)
+        y = np.fromiter((p[2] for p in poses), float)
+        h = np.unwrap(np.fromiter((p[3] for p in poses), float))
         ms = min(max(ms, t[0]), t[-1])
         return float(np.interp(ms, t, x)), float(np.interp(ms, t, y)), float(np.interp(ms, t, h))
 
     # ---- frames ----
     def add_cloud(self, cloud, keep=None):
-        """`keep` is a boolean mask over the cloud's rows, for callers that drop some (points on another robot)."""
+        """`keep` is a boolean mask over the cloud's points, for callers that drop some (points on another robot)."""
         odom = self.odom_at(cloud.t_ms)
-        if odom is None or not len(cloud.hits_xy) or self.last_seq.get(cloud.sensor) == cloud.seq:
+        if odom is None or self.last_seq.get(cloud.sensor) == cloud.seq:
             return
         self.last_seq[cloud.sensor] = cloud.seq
         self.frames += 1
-        self.pending[cloud.sensor] = (odom, cloud, slice(None) if keep is None else keep)
-        if not self.cfg.match:
-            self._integrate_pending()
-        elif self.last_match_ms is None or cloud.t_ms - self.last_match_ms >= self.cfg.match_every_ms:
-            self.last_match_ms = cloud.t_ms
-            self._match_and_integrate(cloud.t_ms)
+        # Each sensor contributes once per pose region; repeated samples must not pile up.
+        # A robot that stopped to look is the exception, for `look_frames` frames.
+        cfg, sensor = self.cfg, cloud.sensor
+        pose, previous = self.in_map(*odom), self.keyframes.get(sensor)
+        if previous is not None and not self.look_left.get(sensor):
+            moved = math.hypot(pose[0] - previous[0], pose[1] - previous[1])
+            turned = abs(math.atan2(math.sin(pose[2] - previous[2]), math.cos(pose[2] - previous[2])))
+            if moved < cfg.keyframe_m and turned < math.radians(cfg.keyframe_deg):
+                self.skipped += 1
+                return
+        self.keyframes[sensor] = pose
+        self.observations.append((sensor, cloud.seq, cloud.t_ms, *pose))
+        if self.look_left.get(sensor):
+            self.look_left[sensor] -= 1
+        cloud = replace(cloud, frame=None)      # the log keeps the points, not the raw frame
+        keep = slice(None) if keep is None else keep
+        self.log.append(("frame", pose, cloud, keep))
+        self._integrate(pose, cloud, keep)
 
     def look(self):
         """The robot has stopped to look: let each sensor add `look_frames` more frames from where it
@@ -133,190 +172,110 @@ class LiveMap:
     def looking(self) -> int:
         return sum(self.look_left.values())
 
-    def _remember_keyframes(self):
-        for sensor, (odom, cloud, _) in self.pending.items():
-            pose = self._apply(self.corr, *odom)
-            self.keyframes[sensor] = pose
-            self.observations.append((sensor, cloud.seq, cloud.t_ms, *pose))
-            if self.look_left.get(sensor):
-                self.look_left[sensor] -= 1
-        self.last_key = self._apply(self.corr, *next(iter(self.pending.values()))[0])
-
-    def _world_points(self, corr):
-        """Body-frame points through each frame's pose: ray starts, ray ends and weights."""
-        sx, sy, hx, hy, w = [], [], [], [], []
-        for odom, cloud, keep in self.pending.values():
-            x, y, h = self._apply(corr, *odom)
-            c, s = math.cos(h), math.sin(h)
-            points, origin = cloud.hits_xy[keep], cloud.origin_xy
-            hx.append(x + c * points[:, 0] - s * points[:, 1])
-            hy.append(y + s * points[:, 0] + c * points[:, 1])
-            sx.append(np.full(len(points), x + c * origin[0] - s * origin[1]))
-            sy.append(np.full(len(points), y + s * origin[0] + c * origin[1]))
-            w.append(cloud.weights[keep])
-        return (np.concatenate(v) for v in (sx, sy, hx, hy, w))
-
     def to_world(self, points: np.ndarray, pose=None) -> np.ndarray:
-        """Body-frame (N, 2) points at `pose`, or at the robot's latest pose."""
+        """Body-frame (N, 2+) points at `pose`, or at the robot's latest pose: (N, 2)."""
         x, y, h = pose or self.pose
         c, s = math.cos(h), math.sin(h)
         return np.stack([x + c * points[:, 0] - s * points[:, 1], y + s * points[:, 0] + c * points[:, 1]], axis=1)
 
-    @staticmethod
-    def _apply(corr, x, y, heading):
-        tx, ty, th = corr
-        c, s = math.cos(th), math.sin(th)
-        return c * x - s * y + tx, s * x + c * y + ty, heading + th
-
-    def _match_and_integrate(self, ms: float):
-        if not self.pending:
-            return
-        cfg = self.cfg
-        sx, sy, hx, hy, w = self._world_points(self.corr)
-        centre = self._apply(self.corr, *next(iter(self.pending.values()))[0])
-        can_accept = self.last_accept_ms is None or ms - self.last_accept_ms >= cfg.match_accept_every_ms
-        corrected = False
-        steady = True
-        if len(self.poses) >= 2:
-            (t0, _, _, h0), (t1, _, _, h1) = self.poses[-2], self.poses[-1]
-            dt = max(1e-3, (t1 - t0) / 1000)
-            steady = abs(math.atan2(math.sin(h1 - h0), math.cos(h1 - h0))) / dt <= cfg.match_max_turn_rate
-        if self.rays > 500 and len(hx) >= cfg.match_min_points and can_accept and steady:
-            if self.ref is None or ms - self.ref_ms >= cfg.reference_lag_ms:
-                self.ref, self.ref_ms = self._blurred_prob(), ms
-            delta = self._search(hx, hy, w, centre[0], centre[1], self.ref)
-            if delta:
-                f = cfg.match_gain_fraction
-                dx, dy, dth = delta[0] * f, delta[1] * f, delta[2] * f
-                tx, ty, th = self.corr
-                c, s = math.cos(dth), math.sin(dth)
-                cx, cy = centre[0], centre[1]
-                self.corr = (c * (tx - cx) - s * (ty - cy) + cx + dx, s * (tx - cx) + c * (ty - cy) + cy + dy, th + dth)
-                self.matches += 1
-                self.last_accept_ms = ms
-                corrected = True
-        if corrected or cfg.freeze:
-            self.pending.clear()
-            return   # let the pose settle before these points go into the map
-        # Each sensor contributes once per pose region; repeated samples must not
-        # dominate matching, while complementary fields of view remain usable.
-        # A robot that stopped to look is the exception, for `look_frames` frames.
-        skipped = []
-        for sensor, (odom, _, _) in self.pending.items():
-            previous = self.keyframes.get(sensor)
-            pose = self._apply(self.corr, *odom)
-            if previous is not None and not self.look_left.get(sensor):
-                moved = math.hypot(pose[0] - previous[0], pose[1] - previous[1])
-                turned = abs(math.atan2(math.sin(pose[2] - previous[2]), math.cos(pose[2] - previous[2])))
-                if moved < cfg.keyframe_m and turned < math.radians(cfg.keyframe_deg):
-                    skipped.append(sensor)
-        if skipped:
-            self.skipped += 1
-            for sensor in skipped:
-                del self.pending[sensor]
-        self._integrate_pending()
-
-    def _integrate_pending(self):
-        """Put the pending frames into the map where the current correction places them."""
-        if self.pending and not self.cfg.freeze:
-            self._integrate(*self._world_points(self.corr))
-            for odom, cloud, _ in self.pending.values():
-                if len(cloud.drops_xy):
-                    self.mark_drops(self.to_world(cloud.drops_xy, self._apply(self.corr, *odom)))
-            self._remember_keyframes()
-        self.pending.clear()
-
-    def _blurred_prob(self):
-        p = 1 / (1 + np.exp(-self.grid))
-        for _ in range(1):
-            pad = np.pad(p, 1, mode="edge")
-            p = (pad[:-2, :-2] + pad[:-2, 1:-1] + pad[:-2, 2:] + pad[1:-1, :-2] + pad[1:-1, 1:-1] + pad[1:-1, 2:]
-                 + pad[2:, :-2] + pad[2:, 1:-1] + pad[2:, 2:]) / 9
-        return p
-
-    def _search(self, hx, hy, w, cx, cy, prob=None):
-        """Best (dx, dy, dtheta) about (cx, cy), or None.
-
-        A correction is only kept along axes the scan constrains: the score must
-        fall by `match_min_curvature` two cells (two degrees) either side of the
-        peak on that axis. A scan of one straight wall therefore corrects the
-        heading and the distance to the wall but never slides along it."""
-        cfg = self.cfg
-        if prob is None:
-            prob = self._blurred_prob()
-        n, cell, origin = self.n, cfg.cell_m, self.origin
-        wsum = float(w.sum())
-        rx, ry = hx - cx, hy - cy
-
-        def score(dx, dy, dth):
-            c, s = math.cos(dth), math.sin(dth)
-            px = c * rx - s * ry + cx + dx
-            py = s * rx + c * ry + cy + dy
-            ix = ((px - origin) / cell).astype(int); iy = ((py - origin) / cell).astype(int)
-            ok = (ix >= 0) & (ix < n) & (iy >= 0) & (iy < n)
-            return float((prob[iy[ok], ix[ok]] * w[ok]).sum() / wsum)
-
-        base = score(0.0, 0.0, 0.0)
-        best = (base, 0.0, 0.0, 0.0)
-        xy = np.arange(-cfg.match_window_m, cfg.match_window_m + 1e-9, cell)
-        th = np.radians(np.arange(-cfg.match_window_deg, cfg.match_window_deg + 1e-9, 1.0))
-        for dth in th:
-            for dx in xy:
-                for dy in xy:
-                    sc = score(dx, dy, dth)
-                    if sc > best[0] + 1e-9:
-                        best = (sc, dx, dy, dth)
-        sc, bx, by, bth = best
-        self.last_gain = sc - base
-        if sc < cfg.match_min_score or sc - base < cfg.match_min_gain:
-            self.rejected += 1
-            return None
-        # Observability per axis: the peak must be a peak, not a ridge, along that axis.
-        two = 2 * cell
-        curv_x = sc - max(score(bx + two, by, bth), score(bx - two, by, bth))
-        curv_y = sc - max(score(bx, by + two, bth), score(bx, by - two, bth))
-        curv_t = sc - max(score(bx, by, bth + math.radians(2)), score(bx, by, bth - math.radians(2)))
-        dx = bx if curv_x >= cfg.match_min_curvature else 0.0
-        dy = by if curv_y >= cfg.match_min_curvature else 0.0
-        dth = bth if curv_t >= cfg.match_min_curvature else 0.0
-        if dx == 0.0 and dy == 0.0 and dth == 0.0:
-            self.rejected += 1
-            return None
-        return dx, dy, dth
-
     def _cells(self, x, y):
-        ix = ((x - self.origin) / self.cfg.cell_m).astype(int)
-        iy = ((y - self.origin) / self.cfg.cell_m).astype(int)
+        ix = np.floor((x - self.origin) / self.cfg.cell_m).astype(int)
+        iy = np.floor((y - self.origin) / self.cfg.cell_m).astype(int)
         ok = (ix >= 0) & (ix < self.n) & (iy >= 0) & (iy < self.n)
         return ix, iy, ok
 
-    def _integrate(self, sx, sy, hx, hy, w):
-        cfg = self.cfg
-        if len(hx) == 0:
+    def _touch(self, ix, iy):
+        if len(ix):
+            self.touched = [min(self.touched[0], int(ix.min())), min(self.touched[1], int(iy.min())),
+                            max(self.touched[2], int(ix.max())), max(self.touched[3], int(iy.max()))]
+
+    def _integrate(self, pose, cloud, keep):
+        cfg, cell = self.cfg, self.cfg.cell_m
+        points, kind = cloud.points[keep], cloud.kind[keep]
+        if not len(points):
             return
-        # Free cells: sample each ray at cell spacing, drop the last sample (the hit).
-        length = np.hypot(hx - sx, hy - sy)
-        steps = np.maximum(1, np.ceil(length / cfg.cell_m).astype(int))
-        ray_id = np.repeat(np.arange(len(hx)), steps)
-        frac = (np.arange(steps.sum()) - np.repeat(np.cumsum(steps) - steps, steps)) / np.repeat(steps, steps)
-        fx = sx[ray_id] + (hx - sx)[ray_id] * frac
-        fy = sy[ray_id] + (hy - sy)[ray_id] * frac
-        ix, iy, ok = self._cells(fx, fy)
-        key = np.unique(ray_id[ok] * (self.n * self.n) + iy[ok] * self.n + ix[ok])
-        cells = key % (self.n * self.n)
-        np.add.at(self.grid, (cells // self.n, cells % self.n), -cfg.free_logodds)
-        ix, iy, ok = self._cells(hx, hy)
-        np.add.at(self.grid, (iy[ok], ix[ok]), cfg.hit_logodds * w[ok])
-        np.clip(self.grid, -8, 8, out=self.grid)
-        self.rays += int(ok.sum())
-        if ok.any():
-            self.touched = [min(self.touched[0], int(ix[ok].min())), min(self.touched[1], int(iy[ok].min())),
-                            max(self.touched[2], int(ix[ok].max())), max(self.touched[3], int(iy[ok].max()))]
-        if self.hits is not None:
-            self.hits.extend(zip(hx[ok].tolist(), hy[ok].tolist()))
+        xy = self.to_world(points, pose)
+        ox, oy = self.to_world(cloud.origin[None], pose)[0]
+        oz = float(cloud.origin[2])
+        d = np.stack([xy[:, 0] - ox, xy[:, 1] - oy, points[:, 2] - oz], axis=1)
+        length = np.maximum(np.linalg.norm(d, axis=1), 1e-6)
+        flat = np.hypot(d[:, 0], d[:, 1])
+        unit = d / length[:, None]
+
+        # Free space: along every ray that crossed the robot's height, up to one zone's width short
+        # of its return (the return could lie anywhere in the zone), and no farther than the range.
+        ray = np.isin(kind, (HIT, FLOOR, OVER))
+        free = np.maximum(0.0, length - np.maximum(cell, ZONE_SPREAD * length))
+        free = np.minimum(free, cfg.max_range_m * length / np.maximum(flat, 1e-6))
+        steps = np.where(ray, np.ceil(free / cell), 0).astype(int)
+        side = np.stack([-d[:, 1], d[:, 0]], axis=1) / np.maximum(flat, 1e-6)[:, None]      # across each ray, on the floor
+        if steps.sum():
+            # The zone is a cone, not a line: at each step along it, every cell across its width is
+            # passed, each with the weight a cell has in a zone that wide.
+            ray_id = np.repeat(np.arange(len(points)), steps)
+            rho = (np.arange(steps.sum()) - np.repeat(np.cumsum(steps) - steps, steps) + 0.5) * cell
+            across = np.clip(np.rint(ZONE_SPREAD * rho / cell), 1, 8).astype(int)
+            iz = np.floor((oz + unit[ray_id, 2] * rho) / BIN_M).astype(int)
+            inside = (iz >= 0) & (iz < self.nz) & (rho < free[ray_id])
+            keys, weights = [], []
+            for j in range(int(across.max())):
+                m = inside & (across > j)
+                off = (j - (across[m] - 1) / 2) * cell
+                ix, iy, ok = self._cells(ox + unit[ray_id[m], 0] * rho[m] + side[ray_id[m], 0] * off,
+                                         oy + unit[ray_id[m], 1] * rho[m] + side[ray_id[m], 1] * off)
+                keys.append(ray_id[m][ok] * self.hit.size + (iz[m][ok] * self.n + iy[ok]) * self.n + ix[ok])
+                weights.append(1.0 / across[m][ok])
+                self._touch(ix[ok], iy[ok])
+            keys, first = np.unique(np.concatenate(keys), return_index=True)        # once per ray and cell
+            voxel, weight = keys % self.hit.size, np.concatenate(weights)[first].astype(np.float32)
+            np.add.at(self.passes.reshape(-1), voxel, weight)
+            np.add.at(self.since.reshape(-1), voxel, weight)
+
+        # Returns the robot would touch: spread across the zone's width at that range.
+        at = kind == HIT
+        if at.any():
+            width = np.clip(np.rint(ZONE_SPREAD * length[at] / cell), 1, 8).astype(int)
+            side = side[at]
+            iz = np.floor(points[at, 2] / BIN_M).astype(int)
+            share = (cloud.weight[keep][at] / width).astype(np.float32)
+            doubt, reach = cloud.doubt[keep][at], length[at].astype(np.float32)
+            for j in range(int(width.max())):
+                m = width > j
+                off = (j - (width[m] - 1) / 2) * cell
+                ix, iy, ok = self._cells(xy[at][m, 0] + side[m, 0] * off, xy[at][m, 1] + side[m, 1] * off)
+                ok &= (iz[m] >= 1) & (iz[m] < self.nz)
+                where = (iz[m][ok], iy[ok], ix[ok])
+                clean = ~doubt[m][ok]
+                np.add.at(self.hit, tuple(w[clean] for w in where), share[m][ok][clean])
+                np.add.at(self.doubt, tuple(w[~clean] for w in where), share[m][ok][~clean])
+                self.since[where] = 0
+                np.minimum.at(self.near, (iy[ok], ix[ok]), reach[m][ok])
+                self._touch(ix[ok], iy[ok])
+            self.rays += int(at.sum())
+            if self.hits is not None:
+                self.hits.extend((px, py, cloud.t_ms) for px, py in xy[at].tolist())
+
+        # The floor: seen where a floor return lands, missing where a steep zone should have met it.
+        at = kind == FLOOR
+        ix, iy, ok = self._cells(xy[at, 0], xy[at, 1])
+        np.add.at(self.floor, (iy[ok], ix[ok]), 1)
+        np.add.at(self.floor_since, (iy[ok], ix[ok]), 1)
+        at = (kind == DROP) & (unit[:, 2] < -1e-6)
+        reach = oz / -unit[at, 2]
+        ix, iy, ok = self._cells(ox + unit[at, 0] * reach, oy + unit[at, 1] * reach)
+        np.add.at(self.drop, (iy[ok], ix[ok]), 1)
+        self.floor_since[iy[ok], ix[ok]] = 0
+        self._touch(ix[ok], iy[ok])
 
     def clear_disc(self, x: float, y: float, radius: float):
-        """The robot is standing here, so the cells under it are free."""
+        """The robot is standing here, so nothing else is: whatever the cells under it held is forgotten."""
+        if self.last_disc and math.hypot(x - self.last_disc[0], y - self.last_disc[1]) < self.cfg.cell_m / 2:
+            return
+        self.last_disc = (x, y)
+        self.log.append(("disc", x, y, radius))
+        self._disc(x, y, radius)
+
+    def _disc(self, x, y, radius):
         cell = self.cfg.cell_m
         ix, iy = int((x - self.origin) / cell), int((y - self.origin) / cell)
         r = int(math.ceil(radius / cell))
@@ -325,19 +284,33 @@ class LiveMap:
             return
         rows, cols = np.ogrid[y0:y1, x0:x1]
         disc = (rows - iy) ** 2 + (cols - ix) ** 2 <= r * r
-        block = self.grid[y0:y1, x0:x1]
-        block[disc] = np.minimum(block[disc], CLEAR_L)
+        for a in (self.hit, self.doubt):
+            a[:, y0:y1, x0:x1][:, disc] = 0
+        self.drop[y0:y1, x0:x1][disc] = 0
+        for a, least in ((self.passes, self.cfg.free_passes), (self.since, self.cfg.clear_passes)):
+            block = a[1:, y0:y1, x0:x1]
+            block[:, disc] = np.maximum(block[:, disc], least)
+        self._touch(np.array([x0, x1 - 1]), np.array([y0, y1 - 1]))
 
-    def mark_drops(self, points: np.ndarray):
-        """World (N, 2) points where the floor drops away: walls, as far as driving goes."""
-        ix, iy, ok = self._cells(points[:, 0], points[:, 1])
-        self.grid[iy[ok], ix[ok]] = np.maximum(self.grid[iy[ok], ix[ok]], DROP_L)
-        self.drops += int(ok.sum())
-        if ok.any():
-            self.touched = [min(self.touched[0], int(ix[ok].min())), min(self.touched[1], int(iy[ok].min())),
-                            max(self.touched[2], int(ix[ok].max())), max(self.touched[3], int(iy[ok].max()))]
+    def rebuild(self):
+        """Make the map again from the log."""
+        self._clear()
+        for entry in self.log:
+            if entry[0] == "frame":
+                self._integrate(*entry[1:])
+            else:
+                self._disc(*entry[1:])
 
     # ---- output ----
+    def states(self) -> np.ndarray:
+        """(n, n) FREE / UNKNOWN / OCC / SUSPECT."""
+        return column_states(self.cfg, self.hit, self.doubt, self.passes, self.since, self.drop, self.floor, self.floor_since)
+
+    @property
+    def grid(self) -> np.ndarray:
+        """The states as rough log-odds, for the older tools that add maps up: occupied 4, suspect 0.6, free -2."""
+        return np.array([-2.0, 0.0, 4.0, 0.6], np.float32)[self.states()]
+
     def extent(self):
         """(x0, x1, y0, y1) in metres of the touched area with a margin, or the whole map."""
         if self.touched[2] < 0:
@@ -349,14 +322,12 @@ class LiveMap:
         return (o + x0 * c, o + x1 * c, o + y0 * c, o + y1 * c)
 
     def render_rgb(self, scale: int = 3) -> np.ndarray:
-        """Cropped map as an RGB image (rows top-down): white free, black occupied, grey unknown, red path."""
+        """Cropped map as an RGB image (rows top-down): white free, black occupied, orange suspect, grey unknown, red path."""
         x0, x1, y0, y1 = self.extent()
         c, o = self.cfg.cell_m, self.origin
         ix0, ix1 = int(round((x0 - o) / c)), int(round((x1 - o) / c))
         iy0, iy1 = int(round((y0 - o) / c)), int(round((y1 - o) / c))
-        sub = self.grid[iy0:iy1, ix0:ix1]
-        gray = (255 * (1 - 1 / (1 + np.exp(-sub)))).astype(np.uint8)
-        rgb = np.stack([gray] * 3, axis=-1)
+        rgb = state_rgb(self.states()[iy0:iy1, ix0:ix1])
         for px, py in self.path:
             ix, iy = int((px - o) / c) - ix0, int((py - o) / c) - iy0
             if 0 <= ix < rgb.shape[1] and 0 <= iy < rgb.shape[0]:
@@ -372,12 +343,20 @@ class LiveMap:
 
     def snapshot(self) -> dict:
         x0, x1, y0, y1 = self.extent()
-        return dict(frames=self.frames, integrated=len(self.observations), rays=self.rays, matches=self.matches,
-                    rejected=self.rejected, skipped=self.skipped, drops=self.drops,
-                    correction=dict(x_m=self.corr[0], y_m=self.corr[1], heading_deg=math.degrees(self.corr[2])),
+        counts = np.bincount(self.states().reshape(-1), minlength=4)
+        return dict(frames=self.frames, integrated=len(self.observations), rays=self.rays, skipped=self.skipped,
+                    occupied=int(counts[OCC]), suspect=int(counts[SUSPECT]), free=int(counts[FREE]),
+                    no_floor=int(((self.drop - self.cfg.pass_share * self.floor >= 1)
+                                  & (self.floor_since < self.cfg.clear_passes)).sum()),
                     pose=dict(x_m=self.pose[0], y_m=self.pose[1], heading_rad=self.pose[2]),
-                    extent_m=[x0, x1, y0, y1], cell_m=self.cfg.cell_m, last_gain=self.last_gain,
-                    config=asdict(self.cfg))
+                    extent_m=[x0, x1, y0, y1], cell_m=self.cfg.cell_m, config=asdict(self.cfg))
+
+
+def state_rgb(state: np.ndarray) -> np.ndarray:
+    """(h, w, 3) picture of a state array: white free, black occupied, orange suspect, grey unknown."""
+    rgb = np.repeat(np.array([SHADE[k] for k in range(4)], np.uint8)[state][..., None], 3, axis=2)
+    rgb[state == SUSPECT] = (240, 150, 30)
+    return rgb
 
 
 def png_bytes(rgb: np.ndarray) -> bytes:

@@ -1,14 +1,22 @@
 """One robot's part of the mission, ten times a second.
 
 learn -> spin -> wait -> follow -> look -> wait ... with hold (another robot in the way) and
-recover (blocked or an edge ahead). The Mission decides targets and paths; this drives.
+recover (something in the way, an edge ahead, or the robot tilted against something). The
+Mission decides targets and paths; this drives.
 
 Reaching the spot is not arriving. In look the robot turns to face what the target is for (the
-unknown side of a frontier, or the narrow opening of a look target), stands still, and waits
+unknown side of a frontier, or the doubtful thing of a look target), stands still, and waits
 until the map has taken fresh frames from that view: the map normally drops frames from a
 robot that is not moving, so it is told to take these (World.look). Only then does the target
 count as arrived at or looked at; if the robot cannot face it or the frames never come, it failed.
 The spin's pauses take their frames the same way.
+
+In recover the robot backs straight out, over ground the map knows to be free and no farther
+than ESCAPE_M (it has no rear sensors), and asks for a new plan. Blocked twice on the way to
+the same target, the target has failed.
+
+Every change of state, with its reason, and every change in what the guard says goes into the
+capture, so a replay can tell why the robot did what it did (analysis/replay.py).
 
 In a dry run nothing is driven: push the robot to the spot and turn it to face the target by hand.
 """
@@ -30,7 +38,9 @@ SPIN_TIMEOUT_S = 60.0
 HOLD_M = 0.35               # closer than this to a robot with a lower chip ID: wait for it
 HOLD_S = 5.0                # then ask for a new plan that goes round it
 BACKUP_MPS = 0.04
-BACKUP_M = 0.06             # never farther than the robot just drove forward: there are no rear sensors
+ESCAPE_M = 0.15             # back out at most this far
+ESCAPE_S = 6.0
+MAX_ESCAPES = 2             # blocked this many times on the way to one target: the target has failed
 MAX_FAILURES = 3
 LOOK_ALIGN_DEG = 10.0       # on arrival: turn until facing the target's unknown side this closely...
 LOOK_TURN_S = 8.0           # ...giving up after this
@@ -45,13 +55,18 @@ class Runner:
         self.dry_run = dry_run
         self.guard = Guard(robot.profile)
         self.follow = FollowConfig()
+        self.follow_look = FollowConfig(arrive_m=0.04)      # a spot to look from is chosen for its distance: stand on it
         self.state, self.since, self.reason = "learn", time.monotonic(), ""
         self.running = True
         self.commanded = (0.0, 0.0)
         self.moving = False
-        self.driven_m = self.forward_m = self.backed_m = 0.0
+        self.driven_m = 0.0
         self.last_xy = None
+        self.hazards = ()           # obstacle points near the robot, this step
+        self.said = None            # what the guard said last, as recorded
         self.failures = 0
+        self.escapes, self.escape_xy = 0, None      # times it backed out on the way to the target at escape_xy
+        self.back_from, self.back_room = None, 0.0
         self.plan_seen = -1         # plan version when this robot last arrived, failed or gave way
         self.spun = self.step_from = 0.0
         self.last_heading = None
@@ -65,6 +80,7 @@ class Runner:
     def stop(self, reason: str = "stopped", state: str = "stopped"):
         if self.running:
             self.reason, self.state, self.running = reason, state, False
+            self.mission.record(runner=self.id, state=state, reason=reason)
             self.mission.notify(self.id, "stopped")     # the others are reassigned without it
 
     def status(self) -> dict:
@@ -72,6 +88,7 @@ class Runner:
 
     def enter(self, state: str):
         self.state, self.since = state, time.monotonic()
+        self.mission.record(runner=self.id, state=state, reason=self.reason)
 
     def run(self):
         try:
@@ -102,27 +119,29 @@ class Runner:
             self.moving = False
 
     def step(self, now: float) -> tuple[float, float]:
-        pose = self.mission.world.pose(self.id)
-        if pose is None:
+        world = self.mission.world
+        pose = world.pose(self.id)
+        if pose is None or not self.running:
             return 0.0, 0.0
-        self.odometer(pose)
+        if self.last_xy is not None:
+            self.driven_m += math.hypot(pose[0] - self.last_xy[0], pose[1] - self.last_xy[1])
+        self.last_xy = pose[:2]
         check = None
         if not self.dry_run:
-            check = self.guard.check(self.robot, self.commanded, now)
+            self.hazards = world.hazards(self.id)
+            check = self.guard.check(self.robot, pose, self.hazards, world.tilted(self.id), self.commanded, now)
+            said = ", ".join(k for k in ("contact", "cliff", "blocked") if check[k]) or "clear"
+            if said != self.said:
+                self.said = said
+                self.mission.record(guard=self.id, verdict=said)
             if check["stop"]:
                 self.stop(check["stop"])
                 return 0.0, 0.0
-        return getattr(self, "_" + self.state)(pose, check, now)
-
-    def odometer(self, pose):
-        if self.last_xy is not None:
-            moved = math.hypot(pose[0] - self.last_xy[0], pose[1] - self.last_xy[1])
-            self.driven_m += moved
-            if sum(self.commanded) > 0:
-                self.forward_m += moved
-            elif sum(self.commanded) < 0:
-                self.backed_m += moved
-        self.last_xy = pose[:2]
+            if check["contact"] and self.state not in ("learn", "recover"):
+                self.reason = "tilted: against something"
+                return self.back_out(pose)
+        state = getattr(self, "_" + self.state, None)       # None: stopped from another thread meanwhile
+        return state(pose, check, now) if state else (0.0, 0.0)
 
     # ---- states: each returns (forward m/s, turn rad/s) ----
     def _learn(self, pose, check, now):
@@ -176,7 +195,7 @@ class Runner:
     def _wait(self, pose, check, now):
         plan = self.mission.plan
         if plan.version > self.plan_seen and self.id in plan.targets and plan.paths.get(self.id):
-            self.forward_m, self.reason = 0.0, ""
+            self.reason = ""
             self.enter("follow")
         return 0.0, 0.0
 
@@ -186,19 +205,22 @@ class Runner:
         if self.id not in plan.targets or not path:
             self.enter("wait")
             return 0.0, 0.0
+        target = plan.targets[self.id]
+        if self.escape_xy is None or math.dist(self.escape_xy, target.xy) > 0.01:
+            self.escapes, self.escape_xy = 0, target.xy
         if self.blocking_robot(pose):
             self.enter("hold")
             return 0.0, 0.0
-        forward, turn, arrived = pure_pursuit(pose, path, self.follow)
+        clear = None if self.dry_run else lambda aim: self.guard.clear_to(pose, self.hazards, aim)
+        forward, turn, arrived = pure_pursuit(pose, path, self.follow_look if target.look_at else self.follow,
+                                              plan.tight.get(self.id, False), clear)
         if arrived:                 # at the spot: now face what the target is for and look
-            self.plan_seen, self.target, self.looking = plan.version, plan.targets[self.id], None
+            self.plan_seen, self.target, self.looking = plan.version, target, None
             self.enter("look")
             return 0.0, 0.0
         if check and forward > 0 and (check["blocked"] or check["cliff"]):
-            self.reason = "edge ahead" if check["cliff"] else "obstacle ahead"
-            self.backed_m = 0.0
-            self.enter("recover")
-            return 0.0, 0.0
+            self.reason = "edge ahead" if check["cliff"] else "something in the way"
+            return self.back_out(pose)
         return forward, turn
 
     def _hold(self, pose, check, now):
@@ -211,7 +233,7 @@ class Runner:
         return 0.0, 0.0
 
     def _look(self, pose, check, now):
-        """At the target's spot: face its unknown side (or the narrow opening), then stand still until
+        """At the target's spot: face its unknown side (or the doubtful thing), then stand still until
         the map has fresh frames of it. A target sent by hand has nothing to face."""
         target = self.target
         aim = target.look_at or target.face
@@ -237,18 +259,33 @@ class Runner:
             self.reason = "no fresh frames while looking"
             return self.failed()
         self.failures, self.reason = 0, ""
-        if target.look_at:
-            self.mission.notify(self.id, "looked", target.look_at)
+        if target.look_at:          # with the side it was looked at from, so the next look can take another
+            from_side = math.atan2(pose[1] - target.look_at[1], pose[0] - target.look_at[0])
+            self.mission.notify(self.id, "looked", (*target.look_at, from_side))
         else:
             self.mission.notify(self.id, "arrived", target.xy if aim else None)
         self.enter("wait")
         return 0.0, 0.0
 
+    def back_out(self, pose):
+        """Start backing out of where the robot is, as far as the map knows the ground behind is free."""
+        self.back_from = pose[:2]
+        self.back_room = 0.0 if self.dry_run else self.mission.world.room_behind(self.id, ESCAPE_M)
+        self.enter("recover")
+        return 0.0, 0.0
+
     def _recover(self, pose, check, now):
-        if self.backed_m < min(BACKUP_M, self.forward_m) and now - self.since < 4.0:
+        backed = math.hypot(pose[0] - self.back_from[0], pose[1] - self.back_from[1])
+        if backed < self.back_room and now - self.since < ESCAPE_S:
             return -BACKUP_MPS, 0.0
+        self.escapes += 1
         self.target = self.mission.plan.targets.get(self.id)
-        return self.failed()
+        if self.escapes >= MAX_ESCAPES or self.back_room < 0.02 or (check and check["contact"]):
+            return self.failed()
+        self.plan_seen = self.mission.plan.version      # backed out: try again on a new plan
+        self.mission.notify(self.id, "blocked")
+        self.enter("wait")
+        return 0.0, 0.0
 
     def failed(self):
         """The target was not reached or not seen: tell the Mission, and stop after too many in a row."""

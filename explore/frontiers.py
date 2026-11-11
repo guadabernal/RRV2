@@ -12,16 +12,18 @@ import math
 
 import numpy as np
 
-from grid import FREE, NEIGHBOURS, UNKNOWN
+from analysis.mapping import FREE, UNKNOWN
+from grid import NEIGHBOURS, line_clear
 
 
-def frontier_mask(state: np.ndarray, reachable: np.ndarray) -> np.ndarray:
+def frontier_mask(state: np.ndarray, region: np.ndarray, kinds=(FREE,)) -> np.ndarray:
+    """Cells of `region` in one of the states `kinds` that touch an unknown cell."""
     unknown = np.pad(state == UNKNOWN, 1)
     h, w = state.shape
     near = np.zeros(state.shape, bool)
     for dr, dc, _ in NEIGHBOURS:
         near |= unknown[1 + dr:1 + dr + h, 1 + dc:1 + dc + w]
-    return (state == FREE) & near & reachable
+    return np.isin(state, kinds) & near & region
 
 
 def clusters(mask: np.ndarray, min_cells: int) -> list[list[tuple[int, int]]]:
@@ -46,22 +48,33 @@ def clusters(mask: np.ndarray, min_cells: int) -> list[list[tuple[int, int]]]:
     return sorted(out, key=len, reverse=True)
 
 
-def nearest_reachable(group, V: np.ndarray, max_cells: float):
-    """The reachable cell (finite V) closest to a frontier group that no robot can reach, the cheapest
-    of the equally close ones: (cell, distance in cells), or None if none is within max_cells."""
+def viewpoint(group, V: np.ndarray, occupied: np.ndarray, least_cells: float, most_cells: float, sides=(), apart: float = 0.0):
+    """Where to look at a group of cells from: the cheapest cell a robot can reach (finite V) that
+    sees the group's middle with nothing occupied in between and is within `most_cells` of it; at
+    least `least_cells` away if there is such a cell. `sides` are the directions (radians, from the
+    group to where the robot stood) it has been looked at from; a new look keeps `apart` from them
+    when it can. None if there is nowhere near enough to look from."""
     reach = np.argwhere(np.isfinite(V))
     if not len(reach):
         return None
     cells = np.asarray(group)
+    middle = cells.mean(axis=0)
     d = np.full(len(reach), np.inf)
     for i in range(0, len(cells), 64):
         diff = reach[:, None, :] - cells[None, i:i + 64, :]
         d = np.minimum(d, np.hypot(diff[..., 0], diff[..., 1]).min(axis=1))
-    if d.min() > max_cells:
-        return None
-    near = np.nonzero(d <= d.min() + 0.5)[0]
-    j = near[int(np.argmin(V[reach[near, 0], reach[near, 1]]))]
-    return (int(reach[j, 0]), int(reach[j, 1])), float(d[j])
+    side = np.arctan2(reach[:, 0] - middle[0], reach[:, 1] - middle[1])     # rows are y, columns x
+    fresh = np.ones(len(reach), bool)
+    for seen in sides:
+        fresh &= np.abs(np.arctan2(np.sin(side - seen), np.cos(side - seen))) >= apart
+    goal = (int(round(middle[0])), int(round(middle[1])))
+    near, back = d <= most_cells, d >= least_cells
+    for ok in (fresh & near & back, near & back, fresh & near, near):
+        for j in np.nonzero(ok)[0][np.argsort(V[reach[ok, 0], reach[ok, 1]])][:200]:
+            cell = (int(reach[j, 0]), int(reach[j, 1]))
+            if line_clear(occupied, cell, goal):
+                return cell
+    return None
 
 
 def unknown_side(state: np.ndarray, cell, radius_cells: float):

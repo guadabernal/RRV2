@@ -16,7 +16,9 @@ How a VL53L5CX frame becomes points:
 - A zone with no target at all, looking between level and one zone up, saw nothing in range:
   its direction is an open direction. (No target looking down means no floor, so is not open.)
 - The firmware stamps a frame after reading it, but the range is an average over the whole
-  ranging period, so the capture time is about half a period plus the read earlier.
+  ranging period, so the capture time is about half a period plus the read earlier. Against
+  that, the pose the frame is placed with runs late (the IMU's own filter, the packet's trip);
+  POSE_LAG_MS is the shift that makes a map sharpest (analysis/replay.py reports it per capture).
 - Every point keeps its zone, so with the frame's sensor and `seq` it can be traced back to the
   raw return and its quality (`status`, `sigma`, `sig`, `refl`, `spads`, `amb` in the frame).
 
@@ -32,6 +34,8 @@ FOV_DEG = 45.0
 WEIGHTS = {5: 1.0, 6: 0.5, 9: 0.5}     # usable target status -> confidence
 MIN_MM = 20
 READ_MS = 15                           # reading the ~1.4 kB result at 1 MHz, before the firmware stamps it
+POSE_LAG_MS = 40                       # measured on the maze run of 2026-11-10
+ZONE_SPREAD = 2 * math.tan(math.radians(FOV_DEG / 8 / 2))    # a zone's width and height per metre of range (8 x 8)
 DEFAULT_HZ = 10                        # main/src/sensors.cpp TOF_HZ, for captures without `ranging_hz`
 
 
@@ -63,8 +67,8 @@ def zone_rays(mount, n: int) -> tuple:
 
 
 def capture_ms(frame) -> float:
-    """Robot uptime at the middle of the frame's measurement."""
-    return frame["esp_millis"] - 500.0 / (frame.get("ranging_hz") or DEFAULT_HZ) - READ_MS
+    """Robot uptime of the pose that belongs to the frame: the middle of its measurement, less the pose's lag."""
+    return frame["esp_millis"] - 500.0 / (frame.get("ranging_hz") or DEFAULT_HZ) - READ_MS + POSE_LAG_MS
 
 
 def frame_cloud(profile, frame) -> dict | None:

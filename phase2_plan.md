@@ -1,0 +1,458 @@
+# Phase 2 plan, after the maze run and wall drives of 2026-11-10
+
+Written 2026-11-10 from `data/explore_20261110T234807Z.jsonl.gz` (maze run, code `0f9f519`),
+`data/fleet_20261111T005505Z.jsonl.gz` and `data/fleet_20261111T010241Z.jsonl.gz` (straight drives at
+a wall), the notes in `robots.md`, the three earlier captures, and your description of the maze.
+Nothing in the code has been changed for this plan. The analysis scripts and three figures are in
+`data/phase2/` (ignored by git).
+
+Directions: the robot starts at the origin facing north. In the map, x is north and y is west.
+
+## 1. What the test showed
+
+### 1.1 The layout, and what the mission made of it
+
+Your description and the odometry-only map agree cell for cell (cells come out about 0.31 m):
+
+| | West column | Start column | East column |
+| --- | --- | --- | --- |
+| Two and three cells north | unexplored; the sensors saw something about 1 m north of the start | | corridor, a dead end three cells long |
+| One cell north | north-west cell: open to the south and to the north | north cell: walls to its north and west, open to the east | north-east cell: start of the corridor |
+| Start row | west cell: open to the east and north | start cell: open to the north and west | |
+
+- **The corridor was explored correctly.** The robot drove into it and the map shows it three cells
+  long and closed, which you confirmed. The only thing the mission got wrong is the north-west branch.
+- **The north-west branch was never entered or seen into.** From the start cell the robot could see
+  the north-west cell only along one diagonal sight line past the wall end where the four cells meet.
+  Everything behind that line stayed unknown.
+- **The mission's reaction was the right one.** It called that frontier unreachable and sent the
+  robot to the west cell to look north into it. The robot hit the wall end on the way (1.3).
+- **Had it not hit, it would probably still have finished wrongly**, as "explored, frontier behind
+  openings too narrow", for a 30 cm opening and a 142 mm robot. Sections 1.4 and 1.5 say why.
+
+### 1.2 The map drift came from the scan matcher, not from the encoders or the IMU
+
+`robots.md` leaves open whether the encoders or the IMU drifted. Neither did.
+
+| Maze run, mission only (103 s, about 1.7 m driven and 900° turned) | Raw odometry | Scan-matched pose (as flown) |
+| --- | --- | --- |
+| Wall thickness (1 standard deviation, six walls) | 3 to 7 mm | walls doubled, 5 to 10 cm apart |
+| Same wall seen in spin, outbound, return, stuck phases | agrees within 7 mm | disagrees by up to 10 cm |
+| Obstacle cloud, 1 cm cells per 1000 points (lower is sharper) | 35.8 | 54.0 |
+
+Figure: `data/phase2/maze_points_by_phase.png`.
+
+- **The matcher pushes the pose forward.** Its 61 accepted corrections averaged +13.2 mm forward
+  (± 1.4 standard error) and +1.3 mm sideways (± 1.8). During the spin, with the wheels going nowhere,
+  it carried the pose round a circle of about 5 cm and ended 4.5° rotated.
+- **It does this in every mission.** In the four recorded missions the corrections average +7.6, +16.1,
+  +15.0 and +13.2 mm forward, and the matched cloud is 34 to 62% blurrier than the raw-odometry one.
+- **Why.** The score is the map's occupancy probability under the scan's points. Cells behind a wall
+  are unknown and score 0.5; cells in front are free and score near 0. A scan therefore scores better
+  pushed into the wall than pulled out of it. Scoring unknown as free cuts the forward bias to +3.7 mm
+  and brings the maze cloud back to 35.8, the raw-odometry value. Even then it is no better than odometry.
+- **The IMU is sound.** The cloud is sharpest at a yaw scale of exactly 1.000 (0.995 and 1.005 are both
+  worse), no encoder report in the mission lacked a fresh IMU sample, and it did not move standing still.
+- **The encoders alone cannot give heading.** Using encoder heading instead of the IMU blurs the cloud
+  to 54.0. Fitting IMU turn = a × encoder turn + k × distance gives k = +17.6 and +13.9°/m on the hallway
+  floor (matching the table in `robots.md`), +9.8°/m on the first day's floor and +0.4°/m in the maze.
+  The left curve is slip that depends on the floor, not a fixed difference in wheel size, so no single
+  calibration number removes it. The hallway floor is not a surface the robots must work on, so its
+  14 to 18°/m is not something to design for; the lesson that stands on every floor is that heading
+  comes from the IMU.
+- **A small timing error.** Treating every ToF frame as 40 ms later than the code does sharpens the
+  cloud from 35.8 to 34.6.
+
+### 1.3 The collision
+
+Reconstructed from the capture (mission seconds). The wall end is the south end of the wall between
+the north and north-west cells, at the corner where the four cells meet.
+
+| Time | What happened |
+| --- | --- |
+| 66 to 67 s | Driving back from the corridor toward the west cell. Sensor C sees the wall end on the right, 206 then 152 mm from the robot's centre. |
+| 68.5 s | Turns in place toward the look spot in the west cell. The map pose is about 6 cm south and 8 cm east of the odometry pose, and the planner's walls are up to 10 cm from the real ones. |
+| 69.5 s | C reads the wall end 100 mm from the centre at 38° right: 55 mm in the right third of its view. Not stopped: the stop rule reads only the middle third of each sensor. |
+| 69.5 to 71 s | The right front corner rides onto the wall end. Pitch rises from 2° to 17°, roll shifts 9°. The edge is 5 cm from the centre at 40° right, outside every sensor's view; the nearest thing any sensor sees is 317 mm away. |
+| 70.8 s | The cliff detector fires because the tilted floor rows read far. That, not the obstacle rule, stops the robot. It backs 6 cm. |
+| 73 to 74.5 s | Turns to face the wall end, now 55 mm in front of sensor B: blocked. There is no way out of that state. |
+| 72.5, 75, 103 s | Three failed looks in a row; the runner stops the robot; the mission ends `stopped`. |
+
+- In 6 of the 273 guard steps taken while driving forward, some third of a sensor's view read under
+  70 mm and the guard did not call it blocked.
+- The opening the robot was turning through is about 300 mm wide, and the robot is 142 mm. It was not
+  a tight opening; the robot cut the corner on a wrong map.
+
+### 1.4 A line of false cells sealed the unexplored branch
+
+Figure: `data/phase2/maze_reach_before_collision.png` (odometry-only map, 47 s and 68 s).
+
+- **Occupied cells lie along the sight line past the wall end**, across the mouth of the north-west
+  cell: 48 obstacle returns in 15 cells, where there is only floor. That line is exactly the border
+  between seen and unseen space, so it sits on the frontier and closes it.
+- **They come from zones that straddle a depth step.** All 48 are from a zone whose neighbour reads at
+  least 25% nearer or farther, or nothing: half the zone on the wall end, half on what is behind it.
+- **Their quality fields give them away; their status does not.** Signal median 92 against 2306 for
+  all returns; range sigma 8 mm against 1 mm; yet 98% carry status 5, "good". Phase 1 keeps these
+  fields with every point but the map does not read them.
+- **The pattern is general.** Before the collision 0.6% of obstacle returns landed more than 4 cm from
+  solid structure, and 86% of those came from step zones (97% at a 15% step). A step zone is 40 times
+  more likely to be off structure than another zone (4.2% against 0.1%).
+- **Even a better clearance rule does not get past them.** With a distance rule at the robot's radius
+  plus 10 mm instead of today's blocks, the reachable area still stops short of the north-west cell
+  and no reachable frontier remains. The false cells have to be doubted and checked, not planned around.
+
+This is the central case of the original plan, in the data: a doubtful return became a wall, the wall
+hid the only way on, and nothing in the map said it was doubtful.
+
+### 1.5 What else sensing and planning get wrong (same frames, corrections refused)
+
+Figure: `data/phase2/maze_map_and_planner_view.png`.
+
+- **Away from depth steps the map is clean.** 544 occupied 2 cm cells at the end; 418 stand on three
+  hits or more.
+- **Every "floor drop" in the mission was something else.** Of 659 returns below the floor:
+  - the ones from zones looking 8° down sit at the same depth as what the level zones in the same
+    direction see (median ratio 0.96; in the hallway 93 to 98% are within 10%). In this arena that is
+    a wall, picked up by a zone that looks at the floor;
+  - all 214 from the steeper zones fall in seconds 70 and 71, while the body was tilted by the collision.
+- **Those false drops became walls.** 145 drop cells stayed occupied at the fixed value 4.0, 75 of them
+  more than 6 cm from real structure, mostly a speckle across the north-west cell.
+- **"No target" is not free space.** Every sampled no-target ray drawn as free passed through a wall,
+  by about 1 m. There are only about 50, so the damage here is cosmetic, but the rule is wrong.
+- **The planner needs far more room than the robot.** With perfect, clean walls it passes a 220 mm
+  corridor always, 200 mm for half the placements on the grid, 180 mm never; the robot is 142 mm. The
+  north-west cell, 294 mm between wall centres, came out mostly unreachable once speckled.
+- **Range noise grows with range.** Wall-point scatter under raw odometry: 4.5 mm under 0.2 m, 8.7 mm at
+  0.2 to 0.4 m, 12.6 mm at 0.4 to 0.6 m, about 25 mm beyond 0.6 m: roughly 3 mm + 2.5% of range.
+
+### 1.6 Corrections to `robots.md`
+
+- "Sensor A read a floor drop in 41% of frames": that is the 786 s before Start, while the robot was
+  being handled. In the mission, A's steep zones read a drop in 0 to 0.4% of readings.
+- "Whether the encoders or the IMU drifted is not known yet": neither; see 1.2.
+- `calibrate.py` on the three new captures together reports "same direction 69%" and a 47.1 mm track.
+  Both are the floor-dependent curve leaking into a check that assumes it away.
+
+## 2. Rules the code must follow
+
+From your reply: the application is unstructured space, the maze is only today's test, and nothing
+about it may be built in.
+
+1. **No knowledge of the place.** No cell size, opening width, wall height, wall straightness or
+   right angles anywhere in the code, its thresholds, or its checks.
+2. **Every threshold comes from one of three sources:** the robot (outline, height, how well it tracks
+   a path), the sensor as measured (zone size, noise against range, what a doubtful return looks
+   like), or the evidence collected so far.
+3. **Doubt is a state, not a guess.** A reading or a passage the evidence does not settle is recorded
+   as doubtful. It is neither treated as a wall for good nor driven through.
+4. **Doubt creates work.** Each doubtful thing that stands between the robot and somewhere it could go
+   becomes a task: look from closer or from another side, then update.
+5. **Nothing is decided once.** Every cell's state can change with later evidence, in both directions.
+
+What in the first version of this plan broke these rules, and is changed below:
+
+| Was | Problem | Now |
+| --- | --- | --- |
+| Consistency report by fitting straight lines to walls | Assumes straight walls | Agreement between the points of different visits, by nearest neighbour: any shape (Stage 0) |
+| "Shallow below-floor returns are the wall" as a rule | True of this arena, not in general | Such a return says nothing certain about the floor; the floor there is doubtful until a steep zone sees it (Stage 3) |
+| "Narrow gaps (under 220 mm) need a close look" | A width class | A passage is doubtful when its clearance is smaller than the uncertainty of the cells that bound it, whatever its width (Stage 4) |
+| "Straight, centred transit" | Assumes a straight opening | Follow the line of greatest clearance through the passage (Stage 4) |
+| Targets "200 mm first, then 180 mm" | Read as design goals | Widths appear only as inputs to tests (section 5) |
+| Tests on the maze and a two-board gap only | Only straight, square shapes | Add angled, curved and round obstacles (section 5) |
+
+## 3. What this changes about Phase 2
+
+The original Phase 2 was: calibrated occupancy evidence, vertical information, suspect-barrier
+viewpoints, and a comparison with a confidence-rich model. The test confirms that programme (1.4 is
+its central case) and adds two things that have to come before it, because each one corrupts the
+evidence it wants to calibrate:
+
+1. the pose the map is built with (the matcher adds 5 to 10 cm of error to odometry good to 1 cm);
+2. the robot's ability to drive near things without touching them, and to get out when it does.
+
+It also sets expectations for the next robot test. After Stages 0 to 2 the robot should finish the
+maze run without contact and with single walls, but it will probably still not enter the north-west
+branch: that needs doubtful cells (Stage 3), honest clearance (Stage 4) and inspection (Stage 5).
+
+## 4. Stages
+
+### Stage 0. Make every run explain itself (about 1 day)
+
+| Change | Why |
+| --- | --- |
+| Record runner state changes with their reason, guard verdicts, and each published path in the capture | The collision took an offline re-run of the guard to explain: the capture did not say why the robot stopped or which rule fired. |
+| `replay.py --no-match` keeps the keyframe gate and looks, only refusing corrections | Today it integrates every frame, so it is not comparable with the mission's map. |
+| `replay.py` hit plot shows obstacle points only | It currently mixes in free-ray end points, which draw rings round the robot that look like structure. |
+| `replay.py` prints a consistency report: cloud sharpness, and how far the obstacle points of each visit to a place lie from those of earlier visits, matched against raw | These decided 1.2 and should be one command on every run. Nearest-neighbour agreement needs no straight walls. |
+| `calibrate.py` uses only data from when the robot is on the floor and driving, fits turn with the curve term, and uses IMU heading in the distance check | Its three misleading numbers in 1.6. |
+
+Done when: one replay command on the maze capture prints the numbers of 1.2 and 1.3.
+
+### Stage 1. Build the map on odometry (about 1 day)
+
+- **Decision: refuse scan-match corrections for all of Phase 2.** The matcher still runs and logs what
+  it would have done, so Phase 3 has data, but the pose is encoder distance along IMU heading.
+  - Justification: odometry closed the maze loop within 7 mm; the matcher made it 5 to 10 cm.
+  - Alternative considered: fix the score (unknown as free). It removes most of the bias but leaves
+    +3.7 mm per correction and is no sharper than odometry, so it adds risk and no benefit at this scale.
+  - Alternative considered: a proper registration (distance field or point-to-surface against submaps).
+    That is Phase 3's registration. Building it now would put Phase 2's evidence work on top of an
+    unvalidated estimator a second time.
+  - Risk: odometry does drift on longer runs (0.5% of turn is 5° per 1000°; distance is good to 1 to 2%).
+    Mitigation: the Stage 0 report states the drift of every run; if visits disagree by more than 15 mm
+    in the spaces being used, Phase 3's loop correction moves ahead of Stage 5.
+- **Heading from the IMU only.** When the IMU is stale, hold the pose and flag it instead of falling
+  back to encoder heading, which is wrong by up to 18°/m. (It was never stale in this run.)
+- **Shift the frame time by the measured 40 ms**, re-measured by the same sharpness sweep on each new capture.
+- **Detect pushing, and say the pose is now doubtful.** Odometry counts wheel turns, so a robot shoving
+  something drives its pose forward with it. Flag contact when pitch or roll leaves the standing value
+  by more than 4° (it reached 17°); stop integrating frames and distance until level; and widen the
+  clearance margin by the distance the wheels turned meanwhile. Phase 2 cannot re-localise; it can only
+  know that it should be more careful.
+
+Done when: in the Stage 0 report every recorded mission's map is as sharp as its raw-odometry cloud
+(for the maze run: visits within 10 mm of each other); then three runs on the robot that return to
+the start with the same result.
+
+### Stage 2. Do not touch things; get out when blocked (2 days)
+
+- **Guard from the point cloud, all zones.** Stop when any obstacle-height point lies inside the
+  outline swept by the commanded motion plus a margin, for forward motion and for turning in place.
+  - Justification: the 55 mm reading at 69.5 s was in a side third and ignored. The guard also still
+    uses the previous robots' zone layout rather than the profile's mounts.
+- **Remember what has left the view.** Keep a body-centred hazard layer of recent obstacle points
+  (about 0.6 m square, 1 cm cells, 30 s memory) and check motion against it.
+  - Justification: the wall end was seen at 152 mm and 100 mm, then left the 95° field of view before
+    contact. Three forward sensors cannot see the robot's own corners; memory has to.
+  - Every obstacle-height return goes in, doubtful or not: a doubtful return is reason enough to stop.
+    This is the "responsive recent-hazard layer" of the original plan, built where the test needed it.
+- **Use the real outline.** The guard and the turn check need the chassis outline from the CAD, not
+  only the 71 mm circle; the corner that hit is in front of the wheels.
+- **Tilt is contact, not a cliff.** Gate the cliff detector on the IMU being level, and treat tilt as
+  contact: stop, back out.
+- **A way out.** When blocked, back out along the path just driven (known free) by up to about 15 cm and
+  re-plan, instead of failing the target. Today the back-up is capped at the forward distance since the
+  last wait, which is zero after a failed look, so a robot with something 55 mm ahead can do nothing.
+- **Paths that do not cut corners.** Check the pursuit's chord to its aim point against the hazard
+  layer, and keep the planned path a margin beyond the outline from occupied cells.
+
+Done when: the maze capture replayed through the new guard stops before the contact at 69.5 to 71 s;
+then, on the robot, ten passes of an obstacle's end at three lateral offsets with no contact, and
+three deliberate nose-to-obstacle starts that the robot leaves on its own.
+
+### Stage 3. Observations with extent, quality, tilt and memory (3.5 days, plus section 5's measurements)
+
+- **Keep the keyframes.** Store each integrated frame's 3-D body-frame returns, quality and pose, and
+  rebuild the map from them.
+  - Justification: every question in section 1 was answered by re-placing recorded frames. The same
+    store lets two evidence models be compared on identical data, lets a frame's contribution be
+    removed, and is what Phase 3 needs to move observations when poses change.
+  - Cost: about 1000 frames of 64 zones per mission; negligible.
+- **Vertical evidence in a thin slab, not an octree.** Per 2 cm column, 2 cm height bins from just
+  below the floor to just above the robot, each with hit and pass counts.
+  - Justification: the robot is 62 mm tall; only the floor, the body band and "just above" matter for
+    where it can go, whatever stands in the space. A dense slab of 400 × 400 × 8 cells is small, simple
+    and exact, and can be swapped for a sparse container later without changing what is stored.
+  - The slab's height comes from the robot's height, not from any wall height.
+- **Level every cloud with IMU roll and pitch** before any height test. All 214 steep-zone "drops"
+  came from two seconds of tilt.
+- **Treat a return as a zone, not a point.** A zone is 5.6° wide and tall: 49 mm at 0.5 m, 98 mm at 1 m.
+  - Width: spread a hit's occupancy across the zone's width with a total weight of one. A hit from
+    0.15 m marks one cell; a hit from 0.6 m marks a 6 cm smear lightly. Near views then sharpen edges
+    that far views can only suggest.
+  - Height: classify by the interval the zone covers at its range, not by its centre.
+- **Mark doubtful returns from what the sensor itself reports.** A return is doubtful when a
+  neighbouring zone reads much nearer or farther (or nothing), when its signal is far below what its
+  range and neighbours predict, or when its range sigma is high. The thresholds are fitted to recorded
+  data, starting from 1.4: a 15% step, signal 92 against 2306, sigma 8 mm against 1 mm.
+  - Justification: this test caught 86 to 97% of the returns that landed off structure, including every
+    one of the false cells across the unexplored branch, and it asks nothing about the place.
+  - A doubtful return is not thrown away. A thin real object (a leg, a cable, an edge) produces the
+    same kind of return. It makes the cell *suspect* (below), which stops the robot and asks for a look.
+- **The floor can be doubtful too.** A below-floor return counts as a drop only from a zone steep
+  enough to have seen the floor there (within about 0.35 m). From a shallow zone it only marks the
+  floor at that spot as unconfirmed, to be settled when the robot is near enough for its steep zones.
+  - Justification: every drop in the run was false (1.5), and each became a wall for good. The steep
+    zones are the ones the cliff detector already trusts.
+- **No-target adds nothing.** Remove the free ray for zones with no return.
+  - Trade-off: open space with nothing within range is then cleared only by floor returns, out to about
+    0.7 m, so a large empty area is explored in shorter steps. Slower, and safe.
+- **Count support, not a sum.** Per cell keep hits from distinct viewpoints, doubtful hits, passes,
+  and the nearest range it was seen from. Four states for the planner:
+  - occupied: two or more independent clean hits, or one clean hit from close range;
+  - suspect: only doubtful hits, only far hits, or hits contradicted by passes;
+  - free: passes and no hits;
+  - unknown: nothing.
+  - Justification: one hit at +0.9 against a 0.85 threshold makes a wall today, a cell hit again and
+    again by the same doubtful zone only grows more certain (one of the false cells took 22 returns),
+    and a drop is a wall for good at 4.0. Counting who saw what, from where and how well is what lets
+    a later look overturn it.
+- **Compare with the confidence-rich model last, on the stored keyframes.** Adopt it only if it
+  changes decisions on the tests of section 6. This is the original plan's rule; the keyframe store is
+  what makes the comparison cheap.
+
+Done when: the maze capture rebuilt with this model shows the cells across the north-west branch as
+suspect rather than occupied, no drop cells off real structure, no free rays through walls, and the
+same solid walls as today's odometry-only map.
+
+### Stage 4. Clearance from distance and certainty (2 days)
+
+- **Plan on the 2 cm grid with a distance-to-nearest-obstacle field.** Geometry-free: it does not care
+  whether what bounds a passage is straight, curved or a single post.
+  - Justification: today's chain (any occupied 2 cm cell fills a 4 cm block, then two blocks of
+    dilation for a 71 mm radius) needs 200 to 220 mm with perfect walls; the robot needs 142 mm.
+- **The margin is computed, per place, from stated parts:** the position uncertainty of the cells that
+  bound the passage (from the range they were seen at: 4.5 mm from under 0.2 m, 12.6 mm from 0.5 m),
+  cell quantisation, the robot's path-tracking error (measured from Stage 0's recorded paths), and
+  any extra from a flagged push (Stage 1).
+- **Three answers, not two.** At each place along a candidate path:
+  - clear: the room left beside the outline exceeds the margin;
+  - blocked: the outline does not fit between cells that are occupied and were seen well;
+  - doubtful: everything else. The outline would fit but the margin is not met, or what is in the way
+    is suspect, or the cells in the way were only seen from far.
+  - There is no "narrow" width in the code. A wide opening bounded by cells seen from 0.8 m can be
+    doubtful, and a tight one seen from 0.15 m can be clear.
+- **Doubtful is not driven and not written off.** It raises an inspection task (Stage 5); the answer
+  is recomputed whenever the cells involved change.
+- **Through tight places, follow the line of greatest clearance**, slowly, rather than the pursuit's
+  usual chord.
+- **Suspect and unknown cells are never entered.** The Stage 2 guard is what makes it safe to drive up to them.
+
+Done when: in replay, the north-west cell is judged doubtful (not blocked) before any look, and clear
+in a rebuild where the false cells are removed; and corridors of any width from the robot's own up
+are judged correctly in a synthetic test with clean and with noisy bounds.
+
+### Stage 5. Inspect what is doubtful (2 days)
+
+- **Find the doubts that matter.** Compute reachability twice: with suspect cells and doubtful passages
+  closed, and with them open. Whatever is reachable only in the second lies behind a doubt and gets a
+  task, even when no ordinary frontier exists. In the maze run this is the whole north-west branch.
+- **Choose where to look from.** A viewpoint is a pose (x, y, heading) in reachable space with a clear
+  line of sight and guard clearance. Its range is chosen so that a zone at the doubtful cells is
+  smaller than the margin in question, and so that steep zones reach a doubtful floor. Prefer a
+  direction that does not graze the edge that caused the doubt: a second view from another side
+  separates an edge artefact from a thing.
+- **Decide, and keep deciding.** After a look: clean passes and no hits make the cells free; clean hits
+  from close range make them occupied; still mixed after two different viewpoints is kept as an
+  unresolved doubt and reported by the mission, which already has that outcome.
+- **Order.** Doubts that open the most unexplored space for the least travel first, alongside ordinary
+  frontiers in the same allocation.
+- Uses Phase 1's arrival and look mechanics unchanged.
+
+Done when: in the maze, the robot looks into the north-west cell, clears the false cells, drives
+through and explores what is beyond; and on the rig of section 6, a passable opening first seen from
+far is inspected and then driven, and a blocked one is inspected and left.
+
+## 5. Measurements only the robot can supply
+
+| Measurement | Why it is needed | How |
+| --- | --- | --- |
+| Range offset of each sensor against a tape, at 100, 200, 400 and 800 mm | The margin is millimetres and nothing recorded fixes the absolute range. Sharpness sweeps hint the points may sit 1 to 3 cm too far out, but that test is confounded. | Robot square to a flat surface at measured distances, 10 s each, on the maze floor |
+| Chassis outline and where the front corners are | Stage 2's guard and turn check | From the CAD |
+| A real floor edge | To keep true drops detected after Stage 3 narrows the rule, and to fit which zones may report one | A raised board's edge approached head-on and at 45°, by hand |
+| Low obstacles of 10, 20, 30 and 40 mm | The 20 mm obstacle floor is a guess | Strips on the floor at 0.15, 0.3 and 0.5 m |
+| Thin and edge-on objects: a 5 mm rod, a 10 mm board edge-on, a cable | To fit the doubtful-return thresholds against things that are really there | Each at 0.15, 0.3 and 0.5 m, seen with and without a surface behind |
+
+## 6. Tests that decide Phase 2
+
+The widths and shapes below are inputs to tests. None of them appears in the code.
+
+- **Replay set (every stage):** the four recorded missions and two wall drives, with the Stage 0 report.
+- **Maze, three times after Stage 2:** pass is no contact, single walls on returning to the start, and
+  an outcome that is true. Entering the north-west branch is not expected yet.
+- **Maze, three times after Stage 5:** pass is the above plus the north-west branch entered and
+  explored, and the run ending only when what you know to be reachable has been reached.
+- **Changed maze:** move walls between runs without telling the code anything, including at least one
+  layout with openings narrower than today's and one with a wall set at an angle.
+- **Opening rig:** two boards forming an opening of several widths from below the robot's to twice it,
+  approached from far, head-on and at an angle, five times each. Record accepted, refused or
+  inspected, and contact or not.
+- **Irregular set:** a round post, a box set at an angle, a curved barrier, and a thin rod, alone and
+  near a wall. The same records.
+- **Measures, against the measured layout:**
+  - false blockage: passable ways refused or left unexplored;
+  - unsafe acceptance: impassable ways accepted, or any contact (target: none);
+  - benefit of inspection: decisions changed, and changed correctly, by a look;
+  - false completion: missions that end while reachable space remains;
+  - doubts left: how many, and whether each was real.
+
+## 7. Order, and what is left for later
+
+| Order | Stage | Days | Robot test after |
+| --- | --- | --- | --- |
+| 1 | 0 Observability | 1 | |
+| 2 | 1 Odometry pose | 1 | |
+| 3 | 2 Guard and escape | 2 | Maze: safe and truthful |
+| 4 | Section 5 measurements | 1 | |
+| 5 | 3 Observation model | 3.5 | |
+| 6 | 4 Clearance | 2 | |
+| 7 | 5 Inspection | 2 | Maze: complete; changed maze; opening rig; irregular set |
+| 8 | Confidence-rich comparison | 1 to 2, only if the tests leave errors | |
+
+Why Stages 3 to 5 are not reordered: clearance alone does not open the north-west branch (1.4), and
+doubting the false cells without a way to check them only moves the false completion from "too
+narrow" to "doubtful". The three work as one piece; the split is for building and testing them.
+
+Left for Phase 3 as planned: submap registration, the pose graph and loop correction, re-localising
+after a push, and anything with two robots. Left out on purpose: interpolating maps (BKI), learned
+policies, uneven terrain.
+
+## 8. Settled since the first version
+
+- The corridor is a dead end three cells long, as mapped.
+- The hallway floor is not a required surface. The measurements of section 5 and the tests of section 6
+  are done on the maze floor.
+- The maze's cell size, opening width and wall height are known to you and deliberately unknown to the code.
+
+## 9. What was built, how it was checked, and where it differs from the plan
+
+Written 2026-11-11, after implementing Stages 0 to 5. Nothing here has run on a robot.
+
+### Built
+
+| Stage | In the code |
+| --- | --- |
+| 0 | The capture records every runner state change with its reason, every change in the guard's verdict, and each plan's paths. `replay.py` stops where the mission ended, prints the report (map contents, pose trouble, agreement between visits, frame timing) and the robots' story, and plots obstacle points only. `calibrate.py` uses only frames taken while driving, fits the curve separately, and allows for heading in the distance check |
+| 1 | No scan matching. Heading from the IMU only; without a fresh sample the pose holds. Frames are placed 40 ms later. A robot tilted more than 4° from how it stood still is in contact: its frames are set aside, its pose holds, and the distance its wheels turn is added to the room it must keep |
+| 2 | The guard stops for anything the robot is closing on, from every zone and from 30 s of memory. Tilt is contact, not a cliff. Blocked, the robot backs out over known free ground, up to 15 cm, and replans; twice for one target fails the target. Pursuit steers only for points it can drive straight to |
+| 3 | Evidence per 2 cm cell and height bin (hits, doubtful hits, passes); four states; hits and passes spread across the zone's width; doubtful returns from depth steps and range sigma; clouds levelled by IMU roll and pitch; no-target and shallow below-floor returns ignored; every frame kept, map rebuildable |
+| 4 | Planning on the 2 cm grid with room from distance and viewing range; clear, doubtful, blocked; costs that keep paths in the middle of tight places; slow driving there |
+| 5 | Frontier behind a doubt, the thing that causes it, a viewpoint 10 to 25 cm from that thing, a second look from another side, and "unresolved" after two looks that opened no ground |
+
+### Checked
+
+| Check | Result |
+| --- | --- |
+| Maze capture replayed through the new map | The false cells across the north-west branch are suspect, not occupied (11 suspect, 0 occupied inside that cell); no missing-floor cells; things seen again 10 s or more later lie 6 mm apart (median) |
+| Rebuilding the map from its log | Identical to the live map, in 0.9 s for 1193 entries |
+| Doubt test on recorded returns | Flags 13.9% of returns on the maze run and 92% of those that landed off solid structure, including all 46 inside the north-west cell |
+| New guard run over the maze capture | Says blocked at 68.7 s, 0.8 s before the contact; says contact at 70.3 s |
+| Planner on the maze capture at 68 s | One doubt left, its gate at (0.13, 0.31): the mouth of the north-west cell |
+| Parked robot, then a look | 0 frames added while parked; exactly 3 per sensor after `look()`; repeats dropped |
+| Harness: synthetic copy of the maze, 8 noise seeds | All 8 explore both branches to the end (6308 to 6532 cm2 of floor) with no contact |
+| Harness: 26 cm opening, 3 seeds | Driven through, no contact |
+| Harness: 16 cm opening, 3 seeds | Not driven; reported as frontier with no way a robot could fit through |
+| Harness: slanted wall, round post, 1 cm rod, 3 seeds | Explored with no contact; the post is occupied, the rod stays suspect and is kept clear of |
+| `calibrate.py` on the new captures | Sensor A reads a drop in 1% of maze frames (was 41% with the handling included); distance 0.96 and 0.99 on the wall drives (was 0.94) |
+
+The harness (`data/phase2/sim2.py`, not part of the repository's code) builds real `Cloud`s from a
+1 cm synthetic world, including a zone's behaviour at an edge at the rate measured on the maze run,
+and feeds them to the real map, planner, guard, mission and runner. It has no floor, no tilt and no
+wheel slip, and its noise is the model's own, so it shows that the logic holds together, not that
+the robot will behave.
+
+### Differs from the plan
+
+| Plan | Built | Why |
+| --- | --- | --- |
+| The matcher keeps running and logs what it would have done | Removed | Any capture replayed with commit `0f9f519` shows what it would have done; keeping it meant keeping a second map for it to match against |
+| A drop is doubtful floor when seen by a shallow zone | Shallow below-floor returns are ignored | Marking floor doubtful 0.2 to 0.7 m ahead of every such return would stop the robot in front of every wall. The steep zones look at the floor 9 to 13 cm ahead as the robot drives, and the cliff guard uses them |
+| Height bins from below the floor to above the robot | From the floor to 12 cm; the floor seen or missing is kept per cell | Nothing below the floor or above the robot changes where it can go |
+| Hits spread across the zone's height too | Spread across its width only; the bin is the zone centre's | Spreading both ways left far walls too faint to ever become occupied |
+| The doubt test: a 15% step, or weak signal, or high sigma | A 15% step that is not a slope, or sigma of 5 mm or more | A step alone flagged every wall seen at a slant, which is every corridor wall; signal strength added little once the step was in |
+| Guard checks turning in place against the chassis outline | Not checked | The outline is not in the profile; a 71 mm circle turns freely |
+| Path-tracking error measured from recorded paths | 15 mm, a guess | No run has recorded paths yet; the next one will |
+| Doubts allocated alongside frontiers | A robot looks only when it has no frontier | Simpler, and the same thing with one robot |
+| A doubt's gate is where a robot may first not be | The gate is the thing that leaves that place too little room | Facing along the way missed the cause when it lay to the side; in the harness that ended runs early |
+| Section 5 measurements, robot tests of section 6, confidence-rich comparison | Not done | They need the robot |

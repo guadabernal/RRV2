@@ -12,12 +12,17 @@ It only reports; put what you accept into analysis/profiles.py and robots.md. Pe
   tilted up). It also prints how many frames explore/ would read as "the floor drops away"
   (analysis/cloud.py), which on a floor without edges is wrong. Yaw is not checked: the floor
   says nothing about it.
-- Turning. Heading comes from the IMU; the encoders should agree with it. Their ratio gives
-  the track width that would make them agree, and its sign checks `imu_yaw_sign`.
-- Distance. Driving straight at anything, the range straight ahead must shrink by exactly the
-  distance driven, whatever the wall's angle. The slope checks wheel diameter and counts per turn.
+- Turning. Heading comes from the IMU. The encoders see the same turn scaled by the track
+  width, plus a curve the wheels make on their own as they creep on the floor: IMU turn =
+  a x encoder turn + k x distance, fitted over the capture. `a` gives the track width that would
+  make them agree and its sign checks `imu_yaw_sign`; `k` is the curve, which changes with the
+  floor (0 to 18 degrees per metre so far) and is why the encoders are never used for heading.
+- Distance. Driving at anything, the range straight ahead shrinks by the distance driven, and
+  changes with the heading by an amount that depends on what is ahead; both are fitted on each
+  nearly straight stretch. The first checks wheel diameter and counts per turn.
 
-Needs numpy.
+Only frames taken within a few seconds of the wheels turning are used: a robot being carried
+or set down sees things no calibration explains. Needs numpy.
 """
 from __future__ import annotations
 
@@ -32,11 +37,11 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from analysis.cloud import clouds_from_packet  # noqa: E402
-from analysis.odometry import count_delta, wrap  # noqa: E402
+from analysis.cloud import DROP, clouds_from_packet  # noqa: E402
+from analysis.odometry import count_delta, wrap, yaw_from_quat  # noqa: E402
 from analysis.pointcloud import MIN_MM, WEIGHTS, capture_ms, zone_rays  # noqa: E402
 from analysis.profiles import profile_for  # noqa: E402
-from analysis.replay import IMU, STATE, TOF, Mapper, load  # noqa: E402
+from analysis.replay import IMU, IMU_FRESH_MS, STATE, TOF, load  # noqa: E402
 
 FLOOR_DOWN_DEG = 12.0       # zones looking down more than this are floor zones
 BEHIND = 1.3                # a floor reading: the zones above it see nothing nearer than this many times as far
@@ -44,6 +49,7 @@ MIN_FRAMES = 30
 STRAIGHT_DEG = 3.0          # a straight run: the heading stays within this...
 STRAIGHT_M = 0.06           # ...over at least this much travel
 AHEAD_MM = (80, 600)        # ranges used for the distance check
+DRIVING_MS = 3000           # a frame counts if the wheels turned within this long of it
 
 
 def depths(frame) -> np.ndarray:
@@ -70,28 +76,37 @@ def fit_mount(mount, zones, depth_m):
     return p[0], p[1], float(np.sqrt(np.mean(heights(*p) ** 2)))
 
 
-def odometry_steps(robot_id: str, records):
-    """Per encoder report: (uptime ms, turn by the encoders, turn the odometry took, signed distance)."""
-    mapper = Mapper(robot_id)       # for its odometry only
-    p, steps = mapper.profile, []
+def odometry_steps(profile, records):
+    """Per encoder report: (uptime ms, turn by the encoders, turn by the IMU or nan, signed distance)."""
+    p, steps = profile, []
     metres = math.pi * p.wheel_diameter_m
+    counts = yaw = yaw_ms = last_yaw = None
     for r in records:
         if r["kind"] == IMU:
-            mapper.feed(IMU, r["data"], r["uptime_ms"])
+            yaw, yaw_ms = yaw_from_quat(*r["data"]["quat"]), r["uptime_ms"]
         elif r["kind"] == STATE:
-            pose, counts = mapper.odometry.pose, mapper.odometry.previous
-            x, y, before = pose.x_m, pose.y_m, pose.heading_rad
-            mapper.feed(STATE, r["data"], r["uptime_ms"])
+            now = (r["data"]["encoder_left"], r["data"]["encoder_right"])
+            fresh = yaw if yaw_ms is not None and r["uptime_ms"] - yaw_ms < IMU_FRESH_MS else None
             if counts is not None:
-                dl = count_delta(r["data"]["encoder_left"], counts[0]) * p.encoder_sign_left * metres / p.counts_per_rev_left
-                dr = count_delta(r["data"]["encoder_right"], counts[1]) * p.encoder_sign_right * metres / p.counts_per_rev_right
-                steps.append((r["uptime_ms"], (dr - dl) / p.track_width_m, wrap(pose.heading_rad - before),
-                              math.copysign(math.hypot(pose.x_m - x, pose.y_m - y), dl + dr)))
+                dl = count_delta(now[0], counts[0]) * p.encoder_sign_left * metres / p.counts_per_rev_left
+                dr = count_delta(now[1], counts[1]) * p.encoder_sign_right * metres / p.counts_per_rev_right
+                turn = p.imu_yaw_sign * wrap(fresh - last_yaw) if fresh is not None and last_yaw is not None else math.nan
+                steps.append((r["uptime_ms"], (dr - dl) / p.track_width_m, turn, (dl + dr) / 2))
+            counts, last_yaw = now, fresh
     return np.array(steps).reshape(-1, 4)
 
 
+def driving(steps, ms) -> np.ndarray:
+    """Which of the times `ms` lie within DRIVING_MS of the wheels turning."""
+    moving = steps[steps[:, 3] != 0, 0]
+    if not len(moving):
+        return np.zeros(len(ms), bool)
+    i = np.clip(np.searchsorted(moving, ms), 1, len(moving) - 1)
+    return np.minimum(abs(moving[i] - ms), abs(moving[i - 1] - ms)) <= DRIVING_MS
+
+
 def straight_runs(profile, frames, steps):
-    """[(range shrunk per metre of odometry, metres)] for each straight run toward something in range."""
+    """[(range shrunk per metre of odometry, metres)] for each nearly straight run toward something in range."""
     ahead = min(profile.tof_mounts, key=lambda i: abs(profile.tof_mounts[i].yaw_deg))
     centre = [z for z, (v, _) in enumerate(zone_rays(profile.tof_mounts[ahead], 8))
               if abs(math.degrees(math.atan2(v[1], v[0]))) < 4 and abs(math.degrees(math.asin(v[2] / math.hypot(*v)))) < 8]
@@ -103,8 +118,9 @@ def straight_runs(profile, frames, steps):
     runs = []
     if seen and len(steps):
         seen = np.array(seen)
+        turn = np.where(np.isnan(steps[:, 2]), 0.0, steps[:, 2])
         s = np.interp(seen[:, 0], steps[:, 0], np.cumsum(steps[:, 3]))
-        h = np.interp(seen[:, 0], steps[:, 0], np.cumsum(steps[:, 2]))
+        h = np.interp(seen[:, 0], steps[:, 0], np.cumsum(turn))
         i = 0
         while i < len(seen):
             j = i
@@ -112,7 +128,9 @@ def straight_runs(profile, frames, steps):
                    and abs(seen[j + 1, 1] - seen[j, 1]) < 0.03):
                 j += 1
             if s[j] - s[i] >= STRAIGHT_M and j - i >= 8:
-                runs.append((-np.polyfit(s[i:j + 1], seen[i:j + 1, 1], 1)[0], s[j] - s[i]))
+                k = slice(i, j + 1)     # range = c - slope x distance + g x heading: the last term soaks up the curve
+                fit = np.linalg.lstsq(np.stack([np.ones(j + 1 - i), s[k] - s[i], h[k] - h[i]], axis=1), seen[k, 1], rcond=None)[0]
+                runs.append((-fit[1], s[j] - s[i]))
             i = j + 1
     return runs
 
@@ -122,11 +140,12 @@ def check(robot_id: str, captures) -> None:
     profile = profile_for(robot_id)
     frames, steps, runs = defaultdict(list), [], []
     for records in captures:
+        s = odometry_steps(profile, records)
+        tof = [r["data"] for r in records if r["kind"] == TOF and len(r["data"]["dist"]) == 64]
         mine = defaultdict(list)
-        for r in records:
-            if r["kind"] == TOF and len(r["data"]["dist"]) == 64:
-                mine[r["data"]["sensor"]].append(r["data"])
-        s = odometry_steps(robot_id, records)
+        for f, used in zip(tof, driving(s, np.array([f["esp_millis"] for f in tof], float))):
+            if used:
+                mine[f["sensor"]].append(f)
         runs += straight_runs(profile, mine, s)
         steps.append(s)
         for sensor, f in mine.items():
@@ -144,7 +163,7 @@ def check(robot_id: str, captures) -> None:
             print(f"    {label}: no frames or no floor zones")
             continue
         data = np.array([depths(f) for f in frames[sensor]])
-        drops = np.mean([bool(len(c.drops_xy)) for f in frames[sensor] for c in clouds_from_packet(profile, TOF, f)])
+        drops = np.mean([bool((c.kind == DROP).any()) for f in frames[sensor] for c in clouds_from_packet(profile, TOF, f)])
         side = np.array([math.degrees(math.atan2(v[1], v[0])) for v, _ in rays])
         zones, depth_m = [], []
         for z in np.nonzero(floor)[0]:
@@ -163,15 +182,21 @@ def check(robot_id: str, captures) -> None:
               f"{len(zones)} zones; pitch {mount.pitch_deg:+.1f} roll {mount.roll_deg:+.1f} in the profile, {pitch:+.1f} and "
               f"{roll:+.1f} would leave {1000 * rms:.0f} mm rms; {100 * drops:.0f}% of frames read a drop")
 
-    turned = (steps[:, 3] != 0) & (abs(steps[:, 2]) > 1e-4)
-    enc, imu = steps[turned, 1], steps[turned, 2]
+    used = ~np.isnan(steps[:, 2]) & ((steps[:, 1] != 0) | (steps[:, 3] != 0)) & (abs(steps[:, 2]) < 0.2)
+    enc, imu, dist = steps[used, 1], steps[used, 2], steps[used, 3]
     if abs(imu).sum() > math.radians(90):
-        ratio = abs(enc).sum() / abs(imu).sum()
-        agree = np.mean(np.sign(enc) == np.sign(imu))
-        print(f"  Turning: {math.degrees(abs(imu).sum()):.0f} deg by the IMU, {math.degrees(abs(enc).sum()):.0f} by the encoders; "
-              f"track {1000 * profile.track_width_m:.1f} mm in the profile, {1000 * profile.track_width_m * ratio:.1f} would "
-              f"make them agree; same direction {100 * agree:.0f}% of the time"
+        (a, k), *_ = np.linalg.lstsq(np.stack([enc, dist], axis=1), imu, rcond=None)
+        hard = abs(enc) > 0.01          # steps that are mostly turn
+        agree = np.mean(np.sign(enc[hard]) == np.sign(imu[hard])) if hard.any() else 1.0
+        print(f"  Turning: {math.degrees(abs(imu).sum()):.0f} deg by the IMU over {abs(dist).sum():.2f} m; track "
+              f"{1000 * profile.track_width_m:.1f} mm in the profile, {1000 * profile.track_width_m / a:.1f} would make the encoders "
+              f"agree; on its own the robot curves {abs(math.degrees(k)):.1f} deg per metre to the {'left' if k > 0 else 'right'} "
+              f"on this floor; turns in the same direction {100 * agree:.0f}% of the time"
               + ("" if agree > 0.8 else "  <-- check imu_yaw_sign and the encoder signs"))
+    elif abs(dist).sum() > 0.5:        # a straight drive: too little turning for the track, enough travel for the curve
+        k = (imu - enc).sum() / dist.sum()
+        print(f"  Turning: under 90 degrees turned, so the track is not checked; over {abs(dist).sum():.2f} m the robot curved "
+              f"{abs(math.degrees(k)):.1f} deg per metre to the {'left' if k > 0 else 'right'} beyond what the encoders counted")
     else:
         print("  Turning: under 90 degrees turned, not checked")
 

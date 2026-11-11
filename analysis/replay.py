@@ -1,39 +1,62 @@
-"""Rebuild the map of a capture in data/, exactly as it was built live.
+"""Rebuild the map of a capture in data/, exactly as it was built live, and report on the run.
 
-    python analysis/replay.py data/explore_20261110T044619Z.jsonl.gz
+    python analysis/replay.py data/explore_20261110T234807Z.jsonl.gz
 
 The live mission (explore/) and this replay feed the same Mapper the same packets in the same
-order, so the map here is the map the mission planned on, as long as analysis/profiles.py has
-not changed since (the capture records each robot's calibration version; a change is reported).
-A capture from explore/ holds one mission per Start: the last one is replayed unless --mission
-picks another. Every robot starts at the start pose the mission recorded, and the shared map is
-the sum of the robots' maps. Captures without a mission (test/run.py --record) are replayed
-whole, with every robot at the origin.
+order, so the map here is the map the mission planned on, as long as the code and
+analysis/profiles.py have not changed since (the capture records the code version and each robot's
+calibration; a different calibration is reported). A capture from explore/ holds one mission per
+Start: the last one is replayed, up to where it ended, unless --mission picks another or --all
+carries on to the end of the capture. Every robot starts at the start pose the mission recorded.
+Captures without a mission (test/run.py --record) are replayed whole, every robot at the origin.
+
+The report, per robot:
+- what went into the map and what it holds;
+- pose trouble: time without the IMU, and tilts (the robot against something), with how far the
+  wheels turned meanwhile;
+- how well the map agrees with itself: obstacle points seen at least 10 s apart that lie within
+  0.1 m of each other should be the same thing, so their distance is the drift. No shape is assumed.
+- whether placing frames a little earlier or later would sharpen the map (POSE_LAG_MS).
+From an explore/ capture it also lists what each robot did and why: its states with their reasons
+and the guard's verdicts, as recorded.
 
 Outputs, next to the capture unless --out is given: <name>_map.png (the shared map with each
-robot's path), <name>_hits.png (raw hit points) and <name>_map.npz (the grid, its extent, and per
-robot the path and the `observations`: which frames went into the map and the pose each was
-placed at). Needs numpy and matplotlib.
+robot's path: black occupied, orange suspect, white free, grey unknown), <name>_hits.png (obstacle
+points) and <name>_map.npz (the states, and per robot the path and the `observations`: which frames
+went into the map and the pose each was placed at). Needs numpy and matplotlib.
 """
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import gzip
 import json
+import math
 from pathlib import Path
 import sys
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from analysis.cloud import clouds_from_packet  # noqa: E402
-from analysis.mapping import LiveMap, MapConfig  # noqa: E402
+from analysis.cloud import HIT, clouds_from_packet  # noqa: E402
+from analysis.mapping import FREE, OCC, SUSPECT, LiveMap, MapConfig, column_states, state_rgb  # noqa: E402
 from analysis.odometry import Odometry, yaw_from_quat  # noqa: E402
 from analysis.profiles import profile_for  # noqa: E402
 
 STATE, TOF, IMU = 2, 3, 7
 IMU_FRESH_MS = 200
 OTHER_MARGIN_M = 0.03   # points this close to another robot are that robot, not a wall
+REST_SAMPLES = 50       # IMU samples, standing still, that say which way is up when the robot stands on the floor
+REST_DEG = 0.3          # ...if they agree with each other this well
+TILT_DEG = 4.0          # tilted this far from that: against something. Driving alone tilts it 1.3 degrees at most
+RETHINK_MS = 5000       # "tilted" and standing still for this long: it is the idea of level that was wrong
+HAZARD_S = 30.0         # how long obstacle points are remembered for the guard after they leave the view
+
+
+def up_in_board(quat) -> np.ndarray:
+    """Straight up, in the IMU board's axes."""
+    i, j, k, w = quat
+    return np.array([2 * (i * k - w * j), 2 * (j * k + w * i), 1 - 2 * (i * i + j * j)])
 
 
 class Mapper:
@@ -44,27 +67,75 @@ class Mapper:
         self.odometry = Odometry(self.profile)
         self.live = LiveMap(cfg, start)
         self.yaw = self.yaw_ms = None
+        self.rest, self._rest = None, []        # up in the board's axes with the robot standing on the floor
+        self.counts, self.still_ms = None, None # the encoder counts, and since when they have not changed
+        self.axes = None                        # the robot's forward, left and up in the board's axes
+        self.up = None                          # straight up in the robot's axes, when it is known and not level
+        self.tilt_deg, self.tilted = 0.0, False
+        self.tilts, self.tilt_frames = 0, 0     # times it tilted, and frames set aside while it was
+        self.recent = deque()                   # (uptime ms, (K, 2) map points): what the guard still remembers
 
     def feed(self, kind: int, data: dict, uptime_ms: int, others=()):
         """`others` are ((x, y, heading), radius) of the other robots in this map's frame."""
         live = self.live
         if kind == IMU:
             self.yaw, self.yaw_ms = yaw_from_quat(*data["quat"]), uptime_ms
+            self._tilt(up_in_board(data["quat"]), uptime_ms)
         elif kind == STATE:
+            counts = (data["encoder_left"], data["encoder_right"])
+            if counts != self.counts or self.still_ms is None:
+                self.counts, self.still_ms, self._rest = counts, uptime_ms, []
             fresh = self.yaw_ms is not None and (uptime_ms - self.yaw_ms) & 0xFFFFFFFF < IMU_FRESH_MS
-            self.odometry.update(data["encoder_left"], data["encoder_right"], self.yaw if fresh else None)
+            self.odometry.update(data["encoder_left"], data["encoder_right"], self.yaw if fresh else None, hold=self.tilted)
             p = self.odometry.pose
             live.add_pose(uptime_ms, p.x_m, p.y_m, p.heading_rad)
             live.clear_disc(live.pose[0], live.pose[1], self.profile.footprint_radius_m)
         elif kind == TOF:
-            for cloud in clouds_from_packet(self.profile, kind, data, live.cfg.max_range_m, self.id):
-                keep = None
-                if others and len(cloud.hits_xy):
-                    world = live.to_world(cloud.hits_xy)
-                    keep = np.ones(len(world), bool)
-                    for (x, y, _), radius in others:
-                        keep &= np.hypot(world[:, 0] - x, world[:, 1] - y) > radius + OTHER_MARGIN_M
+            if self.tilted:             # a tilted robot's cloud is not where the mounts say; it is set aside
+                self.tilt_frames += 1
+                return
+            for cloud in clouds_from_packet(self.profile, kind, data, live.cfg.max_range_m, self.id, self.up):
+                keep = np.ones(len(cloud.points), bool)
+                world = live.to_world(cloud.points)
+                for (x, y, _), radius in others:
+                    keep &= np.hypot(world[:, 0] - x, world[:, 1] - y) > radius + OTHER_MARGIN_M
                 live.add_cloud(cloud, keep)
+                self.recent.append((uptime_ms, world[keep & (cloud.kind == HIT)]))
+                while self.recent and (uptime_ms - self.recent[0][0]) & 0xFFFFFFFF > HAZARD_S * 1000:
+                    self.recent.popleft()
+
+    def _tilt(self, up, uptime_ms):
+        """Which way is up for a level robot is learned while it stands still, wheels and all, and
+        learned again if it then seems tilted for a long time without moving: a robot can be set down
+        or started crooked, but it cannot lean on something for seconds with its wheels still."""
+        still = self.still_ms is not None and (self.rest is None or (self.tilted and uptime_ms - self.still_ms > RETHINK_MS))
+        if still:
+            self._rest.append(up)
+            if len(self._rest) >= REST_SAMPLES:
+                rest = np.mean(self._rest, axis=0)
+                rest /= np.linalg.norm(rest)
+                if np.degrees(np.arccos(np.clip(np.array(self._rest) @ rest, -1, 1))).max() <= REST_DEG:
+                    self.rest = rest
+                    if self.profile.imu_forward:
+                        forward = np.array(self.profile.imu_forward, float)
+                        forward -= forward @ rest * rest
+                        forward /= np.linalg.norm(forward)
+                        self.axes = np.stack([forward, np.cross(rest, forward), rest])
+                self._rest = []
+        if self.rest is None:
+            return
+        self.tilt_deg = math.degrees(math.acos(max(-1.0, min(1.0, float(up @ self.rest)))))
+        tilted = self.tilt_deg > TILT_DEG
+        self.tilts += tilted and not self.tilted
+        self.tilted = tilted
+        self.up = self.axes @ up if self.axes is not None else None
+
+    def hazards(self, radius_m: float) -> np.ndarray:
+        """(K, 2) obstacle points of the last HAZARD_S within `radius_m` of the robot, in the map's frame."""
+        if not self.recent:
+            return np.zeros((0, 2))
+        points = np.vstack([p for _, p in self.recent])
+        return points[np.hypot(points[:, 0] - self.live.pose[0], points[:, 1] - self.live.pose[1]) <= radius_m]
 
 
 def feed(mappers: dict[str, Mapper], robot_id: str, kind: int, data: dict, uptime_ms: int):
@@ -75,9 +146,13 @@ def feed(mappers: dict[str, Mapper], robot_id: str, kind: int, data: dict, uptim
         mapper.feed(kind, data, uptime_ms, others if kind == TOF else ())
 
 
-def shared_grid(mappers: dict[str, Mapper]) -> np.ndarray:
-    """The shared map: the robots' log-odds added up."""
-    return np.clip(sum(m.live.grid for m in mappers.values()), -8, 8)
+def shared_states(mappers: dict[str, Mapper]):
+    """The shared map: the robots' evidence added up, then judged as one map. Returns (states,
+    nearest range each cell's returns came from)."""
+    lives = [m.live for m in mappers.values()]
+    total = lambda name: sum(getattr(live, name) for live in lives)  # noqa: E731
+    states = column_states(lives[0].cfg, *(total(name) for name in ("hit", "doubt", "passes", "since", "drop", "floor", "floor_since")))
+    return states, np.minimum.reduce([live.near for live in lives])
 
 
 def load(path: Path):
@@ -101,8 +176,9 @@ def missions(records) -> list[list[dict]]:
     return pieces or [head]
 
 
-def replay(records, cfg: MapConfig | None = None) -> dict[str, Mapper]:
-    """Rebuild every robot's map from the records of one mission (or of a capture without one)."""
+def replay(records, cfg: MapConfig | None = None, to_end: bool = True) -> dict[str, Mapper]:
+    """Rebuild every robot's map from the records of one mission (or of a capture without one),
+    stopping where the mission ended unless `to_end`."""
     records = list(records)
     start = records[0] if records and records[0].get("event") == "mission" else {}
     poses = start.get("start_poses") or {r["robot_id"]: (0.0, 0.0, 0.0) for r in records if r.get("event") == "rx"}
@@ -112,9 +188,89 @@ def replay(records, cfg: MapConfig | None = None) -> dict[str, Mapper]:
             feed(mappers, r["robot_id"], r["kind"], r["data"], r["uptime_ms"])
         elif r.get("event") == "mission" and r.get("look") in mappers:
             mappers[r["look"]].live.look()      # the robot stopped to look here (explore/runner.py)
-    for mapper in mappers.values():
-        mapper.live._integrate_pending()
+        elif r.get("event") == "mission" and r.get("phase") in ("done", "stopped") and not to_end:
+            break
     return mappers
+
+
+# ---- the report ----
+def sharpness(points: np.ndarray) -> float:
+    """1 cm cells per 1000 obstacle points: the lower, the sharper the map."""
+    return 1000 * len(np.unique(np.floor(points[:, :2] / 0.01).astype(int), axis=0)) / max(1, len(points))
+
+
+def agreement(points: np.ndarray, apart_ms: float = 10000.0, within_m: float = 0.1):
+    """Obstacle points (x, y, t_ms) seen `apart_ms` apart and lying within `within_m` of each other
+    are taken to be the same thing; their distance is how far the map has drifted between visits.
+    Returns (median m, 90th percentile m, share of the later points that had an earlier one near)."""
+    window = np.floor((points[:, 2] - points[:, 2].min()) / (apart_ms / 2)).astype(int)
+    found, tried = [], 0
+    for w in range(2, window.max() + 1):
+        later = points[window == w, :2]
+        earlier = np.unique(np.round(points[window <= w - 2, :2] / 0.005), axis=0) * 0.005
+        if not len(later) or not len(earlier):
+            continue
+        later = later[:: max(1, len(later) // 1500)]
+        tried += len(later)
+        for i in range(0, len(later), 200):
+            d = np.hypot(later[i:i + 200, None, 0] - earlier[None, :, 0], later[i:i + 200, None, 1] - earlier[None, :, 1]).min(axis=1)
+            found.append(d[d < within_m])
+    d = np.concatenate(found) if found else np.zeros(0)
+    return (float(np.median(d)), float(np.percentile(d, 90)), len(d) / tried) if len(d) else None
+
+
+def report(mapper: Mapper) -> list[str]:
+    live, lines = mapper.live, []
+    s = live.snapshot()
+    lines.append(f"{s['frames']} frames, {s['integrated']} in the map; cells: {s['occupied']} occupied ({s['no_floor']} of them missing "
+                 f"floor), {s['suspect']} suspect, {s['free']} free")
+    trouble = []
+    if mapper.odometry.lost_m:
+        trouble.append(f"the wheels turned {1000 * mapper.odometry.lost_m:.0f} mm that the pose did not follow (no IMU, or tilted)")
+    if mapper.tilts:
+        trouble.append(f"tilted more than {TILT_DEG:.0f} deg {mapper.tilts} time(s), {mapper.tilt_frames} frames set aside")
+    lines.append("pose: " + ("; ".join(trouble) if trouble else "no trouble"))
+    if live.hits:
+        points = np.array(live.hits)
+        seen = agreement(points)
+        lines.append(f"map: {sharpness(points):.1f} cells per 1000 obstacle points" + (
+            f"; things seen again 10 s or more later lie {1000 * seen[0]:.0f} mm away (median; 90% within {1000 * seen[1]:.0f} mm; "
+            f"{100 * seen[2]:.0f}% of points were seen again)" if seen else "; nothing was seen twice 10 s apart"))
+        # would the frames sit better a little earlier or later?
+        track = np.array(live.track)
+        t, heading = track[:, 0], np.unwrap(track[:, 3])
+        scores = {}
+        for dt in (-40, -20, 0, 20, 40):
+            placed = []
+            for entry in live.log:
+                if entry[0] == "frame":
+                    cloud = entry[2]
+                    body = cloud.points[entry[3]][cloud.kind[entry[3]] == HIT]
+                    if len(body):
+                        at = cloud.t_ms + dt
+                        pose = live.in_map(float(np.interp(at, t, track[:, 1])), float(np.interp(at, t, track[:, 2])), float(np.interp(at, t, heading)))
+                        placed.append(live.to_world(body, pose))
+            scores[dt] = sharpness(np.vstack(placed)) if placed else 0.0
+        best = min(scores, key=scores.get)
+        lines.append("frame timing: " + ("as sharp as it gets" if scores[best] > 0.99 * scores[0] else
+                                         f"{best:+d} ms would be sharper ({scores[best]:.1f} against {scores[0]:.1f}): POSE_LAG_MS in analysis/pointcloud.py"))
+    return lines
+
+
+def story(records, t0: float) -> list[str]:
+    """What each robot did and why, from the mission's records."""
+    lines = []
+    for r in records:
+        if r.get("event") != "mission":
+            continue
+        t = r["host_time"] - t0
+        if "runner" in r:
+            lines.append(f"{t:7.1f} s  {r['runner'][:4]} {r['state']}" + (f": {r['reason']}" if r.get("reason") else ""))
+        elif "guard" in r:
+            lines.append(f"{t:7.1f} s  {r['guard'][:4]} guard: {r['verdict']}")
+        elif "phase" in r:
+            lines.append(f"{t:7.1f} s  mission {r['phase']}" + (f": {r['reason']}" if r.get("reason") else ""))
+    return lines
 
 
 def render(mappers: dict[str, Mapper], out_png: Path, hits_png: Path, title: str):
@@ -126,23 +282,23 @@ def render(mappers: dict[str, Mapper], out_png: Path, hits_png: Path, title: str
     x0, y0, x1, y1 = extents[:, 0].min(), extents[:, 2].min(), extents[:, 1].max(), extents[:, 3].max()
     c, o = lives[0].cfg.cell_m, lives[0].origin
     ix0, ix1, iy0, iy1 = (int(round((v - o) / c)) for v in (x0, x1, y0, y1))
-    prob = 1 / (1 + np.exp(-shared_grid(mappers)[iy0:iy1, ix0:ix1]))
+    picture = state_rgb(shared_states(mappers)[0][iy0:iy1, ix0:ix1])
     ratio = (y1 - y0) / max(1e-6, x1 - x0)
     for png, hits in ((out_png, False), (hits_png, True)):
         fig, ax = plt.subplots(figsize=(9, 9 * ratio))
         if hits:
-            pts = np.array([p for live in lives for p in live.hits or []] or [(np.nan, np.nan)])
+            pts = np.array([p for live in lives for p in live.hits or []] or [(np.nan, np.nan, 0)])
             ax.scatter(pts[:, 0], pts[:, 1], s=1, color="black", alpha=.25)
         else:
-            ax.imshow(1 - prob, cmap="gray", origin="lower", extent=(x0, x1, y0, y1), vmin=0, vmax=1, interpolation="nearest")
-        for (rid, mapper), color in zip(mappers.items(), ("tab:red", "tab:blue", "tab:green", "tab:orange")):
+            ax.imshow(picture, origin="lower", extent=(x0, x1, y0, y1), interpolation="nearest")
+        for (rid, mapper), color in zip(mappers.items(), ("tab:red", "tab:blue", "tab:green", "tab:purple")):
             path = np.array(mapper.live.path) if mapper.live.path else np.zeros((1, 2))
             ax.plot(path[:, 0], path[:, 1], color=color, linewidth=1.2, label=mapper.profile.name)
             ax.plot(path[0, 0], path[0, 1], "o", color=color, markersize=7)
             ax.plot(path[-1, 0], path[-1, 1], "s", color=color, markersize=7)
         ax.set_xlim(x0, x1); ax.set_ylim(y0, y1); ax.set_aspect("equal"); ax.grid(alpha=.15)
         ax.set_xlabel("x (m)"); ax.set_ylabel("y (m)")
-        ax.set_title(title + (" (raw hit points)" if hits else "") + "; circle start, square end")
+        ax.set_title(title + (" (obstacle points)" if hits else ": black occupied, orange suspect") + "; circle start, square end")
         ax.legend(loc="upper right")
         fig.tight_layout(); fig.savefig(png, dpi=150); plt.close(fig)
 
@@ -151,15 +307,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("capture", type=Path)
     ap.add_argument("--mission", type=int, help="which Start in the capture, from 1; default: the last")
+    ap.add_argument("--all", action="store_true", help="carry on after the mission ended, to the end of the capture")
     ap.add_argument("--out", type=Path, help="output directory (default: next to the capture)")
-    ap.add_argument("--no-match", action="store_true", help="plain odometry, no scan matching")
     ap.add_argument("--suffix", default="", help="added to the output file names")
     a = ap.parse_args()
     records = list(load(a.capture))
     pieces = missions(records)
     piece = pieces[(a.mission or len(pieces)) - 1]
     # The live maps are explore/world.py's: 8 m, everything else the defaults.
-    mappers = replay(piece, MapConfig(size_m=8.0, match=not a.no_match, keep_hits=True))
+    mappers = replay(piece, MapConfig(size_m=8.0, keep_hits=True), to_end=a.all)
     if not any(m.live.rays for m in mappers.values()):
         raise SystemExit("no usable ToF zones with a pose in this capture")
     recorded = {r["robot_id"]: r.get("calibration") for r in records if r.get("event") == "hello"}
@@ -168,21 +324,21 @@ def main():
         print(f"recorded by code {code}")
     print(f"mission {pieces.index(piece) + 1} of {len(pieces)}" if piece[0].get("event") == "mission" else "no mission in this capture")
     for rid, m in mappers.items():
-        s = m.live.snapshot()
         was = recorded.get(rid)
-        print(f"{m.profile.name}: {s['frames']} frames, {s['integrated']} integrated, {s['rays']} rays, {s['drops']} floor-drop points, "
-              f"{s['matches']} scan-match corrections ({s['rejected']} rejected), final correction "
-              f"{s['correction']['x_m']:+.3f} {s['correction']['y_m']:+.3f} m {s['correction']['heading_deg']:+.1f} deg; calibration "
-              f"{m.profile.version}" + ("" if was in (None, m.profile.version) else f", but it ran with {was}: the map differs from the live one"))
-    for r in piece:
-        if r.get("event") == "mission" and r.get("phase") in ("done", "stopped"):
-            print(f"the mission ended {r['phase']}: {r.get('reason', '')}")
+        print(f"{m.profile.name}, calibration {m.profile.version}"
+              + ("" if was in (None, m.profile.version) else f" (it ran with {was}: the map differs from the live one)"))
+        for line in report(m):
+            print("  " + line)
+    for line in story(piece, piece[0].get("host_time", 0.0)):
+        print(line)
     out = a.out or a.capture.parent
     out.mkdir(parents=True, exist_ok=True)
     stem = a.capture.name.split(".")[0] + a.suffix
     render(mappers, out / f"{stem}_map.png", out / f"{stem}_hits.png", stem)
     first = next(iter(mappers.values())).live
-    np.savez_compressed(out / f"{stem}_map.npz", grid=shared_grid(mappers), cell_m=first.cfg.cell_m, origin=first.origin,
+    states = shared_states(mappers)[0]
+    np.savez_compressed(out / f"{stem}_map.npz", states=states, free=FREE, occupied=OCC, suspect=SUSPECT,
+                        cell_m=first.cfg.cell_m, origin=first.origin,
                         **{f"path_{rid}": np.array(m.live.path) for rid, m in mappers.items()},
                         **{f"observations_{rid}": np.array(m.live.observations) for rid, m in mappers.items()})
     print("wrote", out / f"{stem}_map.png", "and", out / f"{stem}_hits.png", "and", out / f"{stem}_map.npz")
