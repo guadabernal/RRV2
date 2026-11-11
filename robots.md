@@ -92,6 +92,29 @@ from sensors A, B and C together (fits within 1-3 mm):
   floor, so no calibration removes it; heading comes from the IMU only. This floor is not one the
   robots have to work on.
 
+Phase 2 maze run, 2026-11-11, `ccac` alone, code `8f9a4ec` (`data/explore_20261111T042902Z.jsonl.gz`).
+
+Observed during the run:
+
+- The robot did not seem to move correctly: nowhere near as smooth or as fast as before.
+- It is not known whether the slower motion let the IMU drift. Whatever correction is applied was
+  not enough: the software thought the gap was smaller than it is, and although the robot had plenty
+  of space, it did not go through it.
+- Suggestion: a smaller clearance for driving forward than for turning in place, since the robot is
+  not round.
+
+From the recording (`analysis/replay.py`):
+
+- 61 s in all: the spin took 38.6 s, then about 21 s of exploring in three follow-and-look rounds.
+  It drove 0.27 m and ended 0.14 m from its start; while following a path it averaged 0.044 m/s
+  (cruise is 0.06).
+- It ended "explored, with frontier cells unresolved": 55 behind something doubtful, looked at twice
+  and still doubtful, and 6 in groups smaller than the robot. The openings to the north and the
+  south-east corridor were left as suspect cells, so it never drove through them.
+- The guard read a cliff at 57.7 s and the way blocked at 58.4 s, just before the end.
+- The walls are single lines. Things seen again 10 s or more later lie 13 mm apart (median), 90%
+  within 73 mm, and the report shows no pose trouble.
+
 ## Adding a robot
 
 1. Flash `arduino/connection_test`; it prints the chip ID as `efuse_mac`.
