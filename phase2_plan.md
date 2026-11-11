@@ -456,3 +456,186 @@ the robot will behave.
 | Doubts allocated alongside frontiers | A robot looks only when it has no frontier | Simpler, and the same thing with one robot |
 | A doubt's gate is where a robot may first not be | The gate is the thing that leaves that place too little room | Facing along the way missed the cause when it lay to the side; in the harness that ended runs early |
 | Section 5 measurements, robot tests of section 6, confidence-rich comparison | Not done | They need the robot |
+
+## 10. The run of 2026-11-11: what happened, what went wrong, and possible fixes
+
+Written 2026-11-11 from `data/explore_20261111T042902Z.jsonl.gz` (code `8f9a4ec`) and the notes in
+`robots.md`. No code has been changed for this section. The scripts and figures behind it are in
+`data/phase3/` (ignored by git).
+
+### 10.1 What happened
+
+| Time | What the robot did |
+| --- | --- |
+| 1 to 39.6 s | Spin, in 30° steps with a look after each: 38.6 s (31 s on the first run) |
+| 39.6 s | First plan: no frontier it may drive to. It is sent to look at the wall end beside the way into the corridor, from 24 cm |
+| 41.6 to 43.1 s | Starts the look. The next plan moves the spot to look from by 2.8 cm, so the look is dropped and started again |
+| 44.1 to 50.2 s | Turns to face the wall end (5.7 s), takes its frames. Nothing opens |
+| 50.3 to 58.9 s | Drives 10 cm to a second spot, 19 cm from the same wall end; turns (5 s); looks. Nothing opens |
+| 61.1 s | Two looks at one doubt with no new ground: unresolved. Nothing else to try: done, with 55 frontier cells unresolved |
+
+It drove 0.27 m and never left the start cell. The walls in the map are single, and the mission
+said truthfully that it had not finished. But the openings it gave up on are 27 to 29 cm wide.
+
+### 10.2 What went wrong
+
+**1. The wheels slipped, and nothing noticed.**
+
+| | First run (2026-11-10) | This run |
+| --- | --- | --- |
+| Spin: turn by the IMU / by the encoders | 381° / 380° | 381° / 570° |
+| Exploring: turn by the encoders per degree by the IMU | 0.95 | 1.90 |
+| Share of the odometry's distance that was real (sharpest map) | 1.0 | 0.6 to 0.7 |
+| Turn rate reached in place, of 28.6°/s commanded | 15.9°/s | 11.4°/s |
+
+- As the robot's odometry advanced 14 cm north, the north wall of the cell ahead moved 4.5 cm north
+  in the map, in step with it (0.436, 0.459, 0.477, 0.483 m at robot x of 0, 5, 10, 14 cm). The
+  robot really moved about 9.5 cm.
+- So after 14 cm the pose was 4.5 cm wrong and that wall was drawn twice as thick (2 cells, then 4).
+- The replay report said "pose: no trouble". Phase 2 took distance from the encoders on the strength
+  of one run in which they were right.
+- The IMU was fine: it read 381° for the spin both times.
+- I do not know why the wheels slipped this time. The commands in the spin were the same as on the
+  first run. The right wheel needed more PWM (16 against 13 while turning, peaks of 30 against 24).
+
+**2. The room the planner asks for is a circle's, and the robot is not round.** It asks for 96 mm
+on each side of the centre line (the 71 mm radius, 15 mm of path error, half a cell), plus what is
+not known about each side: about 24 cm of opening as mapped. The opening into the corridor is 27.5 cm
+between the returns and 24 cm in the map. By the CAD the robot is 84 mm across the wheels.
+
+| At the end of the spin | Room needed | Ground it may drive to | Frontier cells it may drive to |
+| --- | --- | --- | --- |
+| As flown: 71 mm circle | 96 mm | 0.07 m² | 0 |
+| 45 mm half-width | 70 mm | 0.18 m² | 37 |
+
+With the narrower figure the robot would have had ordinary frontier to drive to straight after
+the spin, and no reason to start by looking at a wall end.
+
+**3. A wall end can never become occupied.** Every return from the end of a wall comes from a zone
+at an edge, so every one is doubtful, and doubtful returns never make a cell occupied. The wall end
+stays suspect for good and its returns scatter past the tip: 4 cm of suspect cells beyond the wall
+end at the corridor at the end of the spin, 6 cm by the end of the run. A look cannot clear them,
+because they are real. So "look, then unresolved" is where every wall end leads, and every opening
+has one.
+
+**4. Spreading hits sideways thickens walls as views pile up.** Rebuilding this run's map with each
+hit in its own cell (weighing one over the zone's width) gives 251 occupied cells instead of 308
+and 0.108 m² of drivable ground at the end instead of 0.064.
+
+**5. The mission had nothing left once its one doubt was unresolved.** That is the rule as written,
+and here it ended the run after 21 s of exploring.
+
+**6. It moved badly for three reasons of its own.**
+- Any path with little room to spare is driven at 30 mm/s, and in this maze that is every path.
+  The speed loop holds 30 mm/s poorly: 22 and 27 mm/s on the two wheels, varying by half.
+- Turning in place is commanded at 12.5 mm/s per wheel and delivers a third to a half of the turn
+  rate asked for, so facing a target took 5 to 6 s each time.
+- The spot to look from moved 2.8 cm between two plans, which dropped a look half done.
+
+**7. A false floor edge.** At 57.7 s, turning in place 8 cm from the wall end, sensor C's floor row
+returned nothing for a few frames and the guard read a cliff. Driving forward, that would have
+backed the robot out.
+
+### 10.3 Possible fixes
+
+In the order I would do them. Each says what it changes, what the recordings say it would have
+done, and what it risks.
+
+| # | Fix | Evidence it helps | Risk or cost |
+| --- | --- | --- | --- |
+| 1 | **See slip.** Compare encoder turn with IMU turn all the time; report the ratio, and count the excess against the pose (`lost_m`) | 1.5 to 1.9 on this run against 1.0 on the first: visible within the first 30° of the spin | None. It only tells; alone it would have made this run stop sooner, with a true reason |
+| 2 | **Stop spreading hits sideways.** One cell per hit, weighing one over the zone's width | Fewer occupied cells (251 against 308), more drivable ground (0.108 against 0.064 m²) | Far walls take more views to become occupied. Check on all recordings |
+| 3 | **Drive at speeds the wheels hold.** No 30 mm/s crawl: keep to 45 mm/s or more and shorten the lookahead instead in tight places. Turn in place faster (20 to 25 mm/s per wheel). Keep a spot to look from unless the new one is 5 cm away or the old one is no longer clear | On the first run the wheels averaged within 7% of the 55 mm/s asked for; on this one they averaged 10 to 27% under the 30 mm/s asked for and varied by half of it | Faster near walls: the guard's 4 cm look-ahead must cover the stopping distance; measure it |
+| 4 | **Use the robot's outline.** Plan the centre line with the half-width for driving (about 45 mm), then sweep the real outline along the path, turning included, and allow turning in place only where the 71 mm circle fits. Guard with the same outline | 0.18 m² and 37 frontier cells after the spin instead of 0.07 m² and none | Needs the outline from the CAD (width at the wheels and case, front and rear reach). A path may be refused late, when swept; then replan with that place closed |
+| 5 | **Let doubt settle the other way too.** A suspect cell that has returns from two sides well apart becomes occupied: an edge artefact lies along one line of sight, a thing is there from anywhere. And a doubtful return that lands on or beside occupied cells counts for them | It is what would make a wall end a wall end; this run's two looks at one would have ended in "occupied", not "unresolved" | An artefact seen from two sides by chance becomes a false obstacle: it should still clear if seen through afterwards |
+| 6 | **Measure distance against what the robot sees.** Between keyframes, find the step along the heading that best fits clean returns to cells already occupied, within what slip allows, and use it when it is well conditioned; otherwise keep the encoders and count the difference as lost | The map of this run is sharpest with 60 to 70% of the odometry's distance; the first run's with 100% | This is a matcher again. It must be one-dimensional, score distance to occupied cells only (no credit for unknown), and be shown on every recording to leave the first run alone before it runs live |
+| 7 | **Do not end on a doubt while there is a way to probe it.** Where the robot would fit taking the map at face value, creep in at a speed the wheels hold with the guard on, re-judging the room from each new frame, and back out if it closes | Not shown by the recordings; it is the "check" for a passage as a look is for a cell | Contact, if the guard or the outline is wrong. After 4 and 5 it may not be needed: try without it first |
+| 8 | **No cliff verdict beside an edge.** Ignore a floor row that goes blank while anything is within about 25 cm in that sensor's view, or ask two sensors to agree | The one false cliff here had the wall end at 8 to 20 cm in the same sensor | A real edge right beside a wall would be seen later. The steep zones of the other sensors still look |
+| 9 | **Record more.** Each plan's gates with the room there and what limits it; the slip ratio in the replay report | This section needed five scratch scripts to find what a few more recorded numbers would have said | None |
+
+Fixes 1, 2, 3, 8 and 9 are small. Fix 4 is the one that most changes what the robot can do, and
+fix 6 is the one that most needs care.
+
+### 10.4 How to tell they worked
+
+- **On the recordings, before any robot run:** this run rebuilt with fixes 2, 4 and 5 must show
+  frontier the robot may drive to at the end of the spin, and the wall end at the corridor occupied
+  rather than suspect by the end. The first run must come out no worse than it does now (things
+  seen again 6 mm apart). With fix 6, the north wall of this run must stay one wall.
+- **In the harness:** all scenarios as before, plus one with wheels that slip by a third, which the
+  harness cannot do today.
+- **On the robot:** the maze three times. Pass is no contact, both branches entered, and a report
+  whose slip ratio and distance agree with what was seen.
+
+### 10.5 What I need from you
+
+1. Did anything change physically between the two runs: the floor, the wheels, the battery,
+   something dragging at the back? The slip is in the data; its cause is not.
+2. The chassis outline from the CAD: the width across the wheels and across the case, and how far
+   the body reaches in front of and behind the axle. Fix 4 uses 45 mm as the half-width until then.
+
+### 10.6 Answers, and what was changed about how the robot is driven
+
+Written 2026-11-11, later the same day. The answers to 10.5: nothing changed physically, the wheels
+slip on occasion; and the chassis measurements are in `structure.html`. So slip is something the
+robot has to live with, not a fault to find. The changes below follow the usual advice for a
+two-wheeled robot: find out when it slips, ease the commands before restricting motion, and do
+not trust the wheels where something better is at hand. None of them has run on a robot.
+
+**When it slips.** From the encoders and the IMU in the two maze recordings:
+
+| | Run of 2026-11-10 | Run of 2026-11-11 |
+| --- | --- | --- |
+| Turning on the spot: wheel turn over IMU turn, first 0.3 s after a change of command | 1.12 | 2.00 |
+| ...and after that | 1.03 | 1.62 |
+| Driving on, the same, first 0.3 s | | 2.53 |
+| ...and after that | | 1.60 |
+| Turn rate on the spot, IMU (28.6 deg/s asked) | 32.3 deg/s | 23.8 deg/s |
+| Wheel speeds driving on | 61 and 57 mm/s (60 asked) | 17.5 and 33.7 mm/s (30 asked) |
+
+Slip is worst just after a jump in the command on both days, which points at the jump. On the bad
+day it also went on at a steady 1.6, which easing cannot cure: that is the floor, or the tail
+dragging. And the speed loop held 12.5 mm/s per wheel well on the good day, so slow turns are not
+the loop's problem (section 10.2 blamed it; that was the slip).
+
+**What was changed.**
+
+| Advice | Change | Where |
+| --- | --- | --- |
+| Find out when it slips | With the turn known from the IMU, each wheel alone says how far the centre moved. When the two differ by more than a quarter (and by more than 0.3 mm), one slipped: the smaller account is used, none if they point opposite ways, and the rest is added up as slip. The replay report prints it (fixes 1 and 9) | `analysis/odometry.py`, `analysis/replay.py` |
+| Ease the commands | A wheel's speed changes by at most 0.10 m/s² speeding up and 0.25 m/s² slowing down, twenty times a second; a wheel is brought to a stop before it is turned the other way. Only a stop the guard asks for is immediate | `explore/runner.py` |
+| Slow turns, not banned ones | Turns on the spot stay at 0.5 rad/s and are eased like everything else. The spin stops every 60° instead of every 30°: seven stops and starts instead of thirteen | `explore/runner.py`, `explore/follow.py` |
+| Speeds the wheels hold | 45 mm/s through tight places, not 30; no slowing near a target, since easing to a stop does that (fix 3). A spot to look from is kept while its gate is still there and the spot can be reached, so it no longer shifts under the robot | `explore/follow.py`, `explore/mission.py` |
+| Do not trust the wheels for heading | Already so since section 9: heading is the IMU's alone. Now distance is not taken on trust either, as above | |
+| The robot's measurements | The outline from the top view in `structure.html`: 41.5 mm to the front, 42.4 mm to each side at the wheels, 70.6 mm to the back, kept as the reach in 16 directions. The plan asks half the width to each side (67 mm with margins, not 96). The guard sweeps the outline along whatever move is about to be made, turning on the spot and backing out included, and refuses a move that would touch. The map clears only what the chassis covers however it is turned, and backing out is judged across the robot's width (fix 4) | `analysis/profiles.py`, `explore/grid.py`, `explore/safety.py`, `explore/world.py` |
+
+**Checked.**
+
+| Check | Result |
+| --- | --- |
+| Run of 2026-11-11 replayed with the new odometry | 113 mm of wheel travel left out as slip, 42% of the total. Things seen again 10 s later lie 7 mm apart (13 before); 80.0 cells per 1000 obstacle points (87.2 before) |
+| Run of 2026-11-10, the good one | 38 mm left out, 2%. 5 mm apart (6 before); 81.5 cells per 1000 points (81.6): not harmed |
+| Planner on the run of 2026-11-11 at 40 s, where it had nowhere to go | 0.17 m² of ground to drive on and 34 frontier cells in reach; with the circle, 0.06 m² and none |
+| New guard over the run of 2026-11-10 | Says blocked at 69.4 s, 4 cm of travel and 0.9 s before the robot tilted against the wall end. Of 281 steps of turning on the spot, none refused |
+| Harness, wheels that grip (maze, 3 seeds) | Both branches explored in 74 to 81 s, no contact (the outline is now the harness's robot too) |
+| Harness, wheels that slip: the ground follows a wheel no faster than 0.15 m/s², and now and then one wheel loses half its grip for half a second (maze, 3 seeds; openings and odd shapes, 2 seeds each) | All explored as without slip, no contact. The pose ends 2 to 21 mm from the truth |
+| The same with the commands sent as jumps, as before (maze, 3 seeds) | Explored, no contact, but the pose ends 16 to 39 mm from the truth |
+| Guard cost | 0.6 ms a check, 1.2 ms to test a point to steer for (33 ms at worst, against a wall) |
+
+The harness's slip is a model, and a kind one: it has no tail to drag and no day like 2026-11-11.
+It shows the code holds together with wheels that slip, not how much the robot will slip.
+
+**Not changed, and why.**
+
+- Slip of both wheels alike is invisible to this check, and it was about half of what the bad run
+  lost. Fix 6 (distance checked against what the robot sees) is still the answer to that.
+- Jerk is not limited, only acceleration. The firmware's speed loop smooths a 5 mm/s step.
+- Turns are not widened. On the spot the tail slides sideways, which is where the grip goes; an
+  arc drags it mostly along its length. Worth trying if the next run still slips in turns.
+- The firmware is untouched, since it cannot be tested from here. Two things would help there:
+  ease the target inside the 100 Hz loop, and measure speed over a longer window when slow (at
+  30 mm/s a wheel gives five counts a tick).
+- Traction itself is hardware: clean treads, weight over the wheels, a tail that slides freely.
+- Fixes 2, 5, 7 and 8 are as they were.
+- The plan no longer knows whether the robot can turn round where it lets it drive. The guard
+  refuses the turn if not, and the robot backs out. A plan that knows the heading would do better.

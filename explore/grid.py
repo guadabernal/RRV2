@@ -7,9 +7,12 @@ whatever is in the way, whatever its shape, and from how well that thing's posit
 `room` is, for every cell, the distance to the nearest thing in the way (occupied or suspect) less
 what is not known about where that thing is: K_SIGMA times the range noise at the nearest range it
 was seen from (3 mm + 2.5% of range, measured on the maze run of 2026-11-10; phase2_plan.md). A
-robot's centre may be in a free cell when `room` covers its radius, how far it strays from a path,
-half a cell, and whatever the pose has lost to a push (analysis/odometry.py `lost_m`). That gives
-three answers, not two:
+robot's centre may be in a free cell when `room` covers half its width, how far it strays from a
+path, half a cell, and whatever the pose has lost to a push (analysis/odometry.py `lost_m`). Half
+the width, not the circle round the whole chassis: that is what driving on takes, and the plan
+does not know which way the robot will face. Whether it can turn where it stands, where its tail
+sweeps a wider circle, is the guard's to say when the time comes (safety.py). That gives three
+answers, not two:
 - clear: a free cell where the robot may be;
 - blocked: it would not have that room there even if the occupied cells were exactly where
   they seem and nothing suspect were real;
@@ -107,12 +110,12 @@ def in_the_way(grid: PlanGrid, cell):
 
 
 def need(grid: PlanGrid, radius_m: float, lost_m: float = 0.0) -> float:
-    """The room a robot's centre needs: its radius and everything that may put it off its path."""
+    """The room a robot's centre needs: half its width (`radius_m`) and everything that may put it off its path."""
     return radius_m + TRACK_M + grid.cell_m / 2 + lost_m
 
 
 def passable(grid: PlanGrid, radius_m: float, lost_m: float = 0.0, others=()):
-    """(clear, maybe) boolean arrays for a robot of `radius_m` whose pose has lost `lost_m`: where
+    """(clear, maybe) boolean arrays for a robot `radius_m` to each side whose pose has lost `lost_m`: where
     its centre may be, and where it might be if every doubt were settled in its favour (clear
     cells included). `others` are (x, y, radius) of the other robots, kept clear like things in the way."""
     rows, cols = np.indices(grid.state.shape)

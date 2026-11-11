@@ -56,10 +56,18 @@ class Profile:
     # roll and clouds are levelled; None: only how far the robot is tilted is known (analysis/replay.py).
     imu_forward: tuple | None = None
     has_camera: bool = False
-    footprint_radius_m: float = 0.08    # circle that contains the chassis; explore/ keeps this far from walls
+    footprint_radius_m: float = 0.08    # circle that contains the chassis: the room it needs to turn on the spot
+    # How far the chassis reaches from the origin in evenly spaced directions, counter-clockwise from
+    # straight ahead: with 16 values, every 22.5 degrees. Empty: only the circle is known.
+    outline_m: tuple = ()
     height_m: float = 0.08              # top of the chassis: points higher than this are not obstacles
     # ToF sensor index -> TofMount. The default is the previous robots' layout.
     tof_mounts: dict = field(default_factory=lambda: _ring(0.05, 0.045))
+
+    @property
+    def half_width_m(self) -> float:
+        """The chassis' reach to the side: the room it needs on each side to drive straight on."""
+        return self.outline_m[len(self.outline_m) // 4] if self.outline_m else self.footprint_radius_m
 
     @property
     def tof_mount_deg(self) -> dict:
@@ -73,15 +81,19 @@ class Profile:
         return hashlib.sha1(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()[:8]
 
 
-# Wide; one motor runs inverted, and which one varies, so signs are per robot. Track, footprint, height
-# and ToF positions from the CAD (structure.html); the sensors' roll is assumed, not checked. The IMU
+# Wide; one motor runs inverted, and which one varies, so signs are per robot. Track, footprint, outline,
+# height and ToF positions from the CAD (structure.html; the outline is its top view, mirrored: 41.5 mm
+# to the front, 42.4 to each side at the wheels, 70.6 to the back). The sensors' roll is assumed, not checked. The IMU
 # board stands on edge with its z axis along the robot's x (CAD). The captures of 2026-11-10 agree on the
 # sign: the board's z reads +0.12 m/s2 as the robot sets off and -0.13 as it stops.
-TYPE_A = Profile("Type A", track_width_m=0.0484, footprint_radius_m=0.071, height_m=0.062, imu_forward=(0.0, 0.0, 1.0), tof_mounts={
-    0: TofMount(0.0378, 0.0205, 0.0335, 25.0),
-    1: TofMount(0.0415, 0.0, 0.0335, 0.0),
-    2: TofMount(0.0378, -0.0205, 0.0335, -25.0),
-})
+TYPE_A = Profile("Type A", track_width_m=0.0484, footprint_radius_m=0.071, height_m=0.062, imu_forward=(0.0, 0.0, 1.0),
+                 outline_m=(0.0415, 0.0432, 0.0444, 0.0428, 0.0424, 0.0460, 0.0590, 0.0677,
+                            0.0706, 0.0677, 0.0590, 0.0460, 0.0424, 0.0428, 0.0444, 0.0432),
+                 tof_mounts={
+                     0: TofMount(0.0378, 0.0205, 0.0335, 25.0),
+                     1: TofMount(0.0415, 0.0, 0.0335, 0.0),
+                     2: TofMount(0.0378, -0.0205, 0.0335, -25.0),
+                 })
 TYPE_B = Profile("Type B")    # compressed
 
 # Chip ID -> TYPE_A or TYPE_B. arduino/connection_test prints a robot's chip ID, and the

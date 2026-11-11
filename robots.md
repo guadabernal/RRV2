@@ -30,8 +30,12 @@ so a wheel may run backwards and maps will be wrong. Try each robot with its whe
 ground first; the speed loop stops a wrong-signed wheel after 300 ms. No robot may run
 `main/autonomy` or `explore/` (except as a dry run) until its type is marked `calibrated`.
 `explore/` also needs each type's `footprint_radius_m` (circle around the axle centre containing the
-chassis) and `height_m` (top of the chassis). Type A: 71 mm (the back of the case) and 62 mm (the
-wheel tops). Type B: placeholders.
+chassis: the room it takes to turn on the spot), `outline_m` (how far the chassis reaches from the
+axle centre every 22.5 degrees, counter-clockwise from straight ahead: what the guard checks and,
+to the sides, the room it takes to drive on) and `height_m` (top of the chassis). Type A, from
+the top view in `structure.html`: 71 mm (the back of the case); 41.5 mm to the front, 42.4 mm to
+each side at the wheels, 70.6 mm to the back; 62 mm (the wheel tops). Type B: placeholders, and no
+outline, so the circle is used for everything.
 
 `tof_mounts` in `analysis/profiles.py` says where each ToF sensor sits (position, the way it
 looks, tilt, and roll about its own axis); `analysis/pointcloud.py` builds point clouds from it.

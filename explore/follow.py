@@ -14,10 +14,10 @@ import math
 class FollowConfig:
     lookahead_m: float = 0.15
     cruise_mps: float = 0.06
-    slow_mps: float = 0.03          # within slow_within_m of the target, and through tight places
-    slow_within_m: float = 0.2
+    slow_mps: float = 0.045         # through tight places. Not slower: at 0.03 one wheel ran at half speed (2026-11-11)
     tight_lookahead_m: float = 0.08
     max_turn_rads: float = 0.6
+    pivot_rads: float = 0.5         # turning on the spot
     turn_in_place_deg: float = 45.0
     arrive_m: float = 0.10
     spacing_m: float = 0.02         # candidate points to steer for are this far apart along the path
@@ -54,7 +54,7 @@ def pure_pursuit(pose, path, cfg: FollowConfig, tight: bool = False, clear=None)
     distance = math.hypot(aim[0] - x, aim[1] - y)
     alpha = wrap(math.atan2(aim[1] - y, aim[0] - x) - heading)
     if abs(alpha) > math.radians(cfg.turn_in_place_deg):
-        return 0.0, math.copysign(cfg.max_turn_rads, alpha), False
-    speed = cfg.slow_mps if tight or remaining < cfg.slow_within_m else cfg.cruise_mps
+        return 0.0, math.copysign(cfg.pivot_rads, alpha), False
+    speed = cfg.slow_mps if tight else cfg.cruise_mps
     turn = 2 * speed * math.sin(alpha) / max(distance, 1e-3)
     return speed, max(-cfg.max_turn_rads, min(cfg.max_turn_rads, turn)), False

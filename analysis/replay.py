@@ -89,7 +89,7 @@ class Mapper:
             self.odometry.update(data["encoder_left"], data["encoder_right"], self.yaw if fresh else None, hold=self.tilted)
             p = self.odometry.pose
             live.add_pose(uptime_ms, p.x_m, p.y_m, p.heading_rad)
-            live.clear_disc(live.pose[0], live.pose[1], self.profile.footprint_radius_m)
+            live.clear_disc(live.pose[0], live.pose[1], self.profile.half_width_m)      # what the chassis covers however it is turned
         elif kind == TOF:
             if self.tilted:             # a tilted robot's cloud is not where the mounts say; it is set aside
                 self.tilt_frames += 1
@@ -227,6 +227,9 @@ def report(mapper: Mapper) -> list[str]:
     trouble = []
     if mapper.odometry.lost_m:
         trouble.append(f"the wheels turned {1000 * mapper.odometry.lost_m:.0f} mm that the pose did not follow (no IMU, or tilted)")
+    if mapper.odometry.slip_m > 0.005:
+        trouble.append(f"the wheels slipped {1000 * mapper.odometry.slip_m:.0f} mm that was seen and left out, "
+                       f"{100 * mapper.odometry.slip_m / (mapper.odometry.moved_m + mapper.odometry.slip_m):.0f}% of their travel")
     if mapper.tilts:
         trouble.append(f"tilted more than {TILT_DEG:.0f} deg {mapper.tilts} time(s), {mapper.tilt_frames} frames set aside")
     lines.append("pose: " + ("; ".join(trouble) if trouble else "no trouble"))

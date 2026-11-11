@@ -1,4 +1,4 @@
-"""One robot's part of the mission, ten times a second.
+"""One robot's part of the mission, twenty times a second.
 
 learn -> spin -> wait -> follow -> look -> wait ... with hold (another robot in the way) and
 recover (something in the way, an edge ahead, or the robot tilted against something). The
@@ -15,6 +15,14 @@ In recover the robot backs straight out, over ground the map knows to be free an
 than ESCAPE_M (it has no rear sensors), and asks for a new plan. Blocked twice on the way to
 the same target, the target has failed.
 
+The states say how the robot should move; drive() gets the wheels there gently. A wheel's speed
+changes by at most ACCEL_MPS2 when speeding up and DECEL_MPS2 when slowing down, because a jump in
+the command is what makes the wheels slip: on 2026-11-11 they turned twice what the robot did
+in the 0.3 s after each jump and 1.6 times after that (phase2_plan.md, section 10). Only a stop
+the guard asks for is not eased. Before any move, the guard is asked whether the robot's outline
+has room for it (safety.py): driving on, backing out, and turning on the spot, where the tail
+sweeps a wider circle than the wheels.
+
 Every change of state, with its reason, and every change in what the guard says goes into the
 capture, so a replay can tell why the robot did what it did (analysis/replay.py).
 
@@ -29,10 +37,12 @@ import time
 from follow import FollowConfig, pure_pursuit, wrap
 from safety import Guard
 
-STEP_S = 0.1
+STEP_S = 0.05
+ACCEL_MPS2 = 0.10           # a wheel speeds up no faster than this: 0.6 s to cruising speed...
+DECEL_MPS2 = 0.25           # ...and slows down no faster than this, unless the guard stops it
 LEARN_TIMEOUT_S = 3.0       # CliffDetector learns the floor while standing still
-SPIN_RADS = 0.5
-SPIN_STEP_DEG = 30.0        # turn this far, then stand still and take sharp frames
+SPIN_RADS = 0.5             # slow: the wheels held this well on 2026-11-10
+SPIN_STEP_DEG = 60.0        # turn this far, then stand still and take sharp frames: every stop and start is a chance to slip
 SPIN_TOTAL_DEG = 380.0      # a full turn and a little overlap
 SPIN_TIMEOUT_S = 60.0
 HOLD_M = 0.35               # closer than this to a robot with a lower chip ID: wait for it
@@ -44,8 +54,15 @@ MAX_ESCAPES = 2             # blocked this many times on the way to one target: 
 MAX_FAILURES = 3
 LOOK_ALIGN_DEG = 10.0       # on arrival: turn until facing the target's unknown side this closely...
 LOOK_TURN_S = 8.0           # ...giving up after this
-LOOK_SETTLE_S = 0.3         # then stand still this long before the frames count...
+LOOK_SETTLE_S = 0.5         # then stand still this long (the wheels ease to a stop first) before the frames count...
 LOOK_FRAMES_S = 2.0         # ...and wait at most this long for the map to take them
+
+
+def eased(now: float, to: float) -> float:
+    """One step of a wheel's speed from `now` toward `to`, m/s."""
+    if now * to < 0 or abs(to) < abs(now):      # slowing down: to the new speed, or to a stop before turning the other way
+        return math.copysign(max(abs(to) if now * to > 0 else 0.0, abs(now) - DECEL_MPS2 * STEP_S), now)
+    return math.copysign(min(abs(to), abs(now) + ACCEL_MPS2 * STEP_S), to)
 
 
 class Runner:
@@ -58,7 +75,9 @@ class Runner:
         self.follow_look = FollowConfig(arrive_m=0.04)      # a spot to look from is chosen for its distance: stand on it
         self.state, self.since, self.reason = "learn", time.monotonic(), ""
         self.running = True
-        self.commanded = (0.0, 0.0)
+        self.commanded = (0.0, 0.0)     # the wheel speeds sent last
+        self.brake = False              # the guard wants the robot stopped: this step's stop is not eased
+        self.in_way = False             # the guard said no to the last move asked of it
         self.moving = False
         self.driven_m = 0.0
         self.last_xy = None
@@ -108,15 +127,23 @@ class Runner:
                     pass
 
     def drive(self, forward: float, turn: float):
+        """Wheel speeds for this motion (m/s, rad/s), eased from the ones sent last."""
         half = self.robot.profile.track_width_m / 2
-        self.commanded = (forward - turn * half, forward + turn * half)
+        want = (forward - turn * half, forward + turn * half)
+        self.commanded = (0.0, 0.0) if self.brake else tuple(eased(now, to) for now, to in zip(self.commanded, want))
+        self.brake = False
         if self.dry_run or not self.running:
             return
-        if forward or turn:
+        if any(self.commanded):
             self.moving = self.fleet.drive_speed(self.id, *self.commanded)
         elif self.moving:
             self.fleet.stop(self.id)
             self.moving = False
+
+    def blocked(self, pose, forward: float, turn: float) -> bool:
+        """The robot's outline has no room to move like this."""
+        self.in_way = not self.dry_run and self.guard.blocked(pose, self.hazards, forward, turn)
+        return self.in_way
 
     def step(self, now: float) -> tuple[float, float]:
         world = self.mission.world
@@ -130,18 +157,22 @@ class Runner:
         if not self.dry_run:
             self.hazards = world.hazards(self.id)
             check = self.guard.check(self.robot, pose, self.hazards, world.tilted(self.id), self.commanded, now)
-            said = ", ".join(k for k in ("contact", "cliff", "blocked") if check[k]) or "clear"
-            if said != self.said:
-                self.said = said
-                self.mission.record(guard=self.id, verdict=said)
             if check["stop"]:
                 self.stop(check["stop"])
                 return 0.0, 0.0
-            if check["contact"] and self.state not in ("learn", "recover"):
-                self.reason = "tilted: against something"
-                return self.back_out(pose)
-        state = getattr(self, "_" + self.state, None)       # None: stopped from another thread meanwhile
-        return state(pose, check, now) if state else (0.0, 0.0)
+        self.in_way = False
+        if check and check["contact"] and self.state not in ("learn", "recover"):
+            self.reason = "tilted: against something"
+            move = self.back_out(pose)
+        else:
+            state = getattr(self, "_" + self.state, None)       # None: stopped from another thread meanwhile
+            move = state(pose, check, now) if state else (0.0, 0.0)
+        if check:
+            said = ", ".join(k for k, v in (("contact", check["contact"]), ("cliff", check["cliff"]), ("blocked", self.in_way)) if v) or "clear"
+            if said != self.said:
+                self.said = said
+                self.mission.record(guard=self.id, verdict=said)
+        return move
 
     # ---- states: each returns (forward m/s, turn rad/s) ----
     def _learn(self, pose, check, now):
@@ -171,6 +202,11 @@ class Runner:
             self.pausing, self.step_from = False, self.spun
         if self.spun - self.step_from >= math.radians(SPIN_STEP_DEG):
             self.pausing = True
+            return 0.0, 0.0
+        if self.blocked(pose, 0.0, SPIN_RADS):      # the tail would sweep into something: explore with what it has seen
+            self.reason, self.brake = "no room to turn all the way round", True
+            self.mission.notify(self.id, "spun")
+            self.enter("wait")
             return 0.0, 0.0
         return 0.0, SPIN_RADS
 
@@ -218,8 +254,11 @@ class Runner:
             self.plan_seen, self.target, self.looking = plan.version, target, None
             self.enter("look")
             return 0.0, 0.0
-        if check and forward > 0 and (check["blocked"] or check["cliff"]):
-            self.reason = "edge ahead" if check["cliff"] else "something in the way"
+        if check and forward > 0 and check["cliff"]:
+            self.reason = "edge ahead"
+            return self.back_out(pose)
+        if self.blocked(pose, forward, turn):
+            self.reason = "something in the way" if forward else "no room to turn"
             return self.back_out(pose)
         return forward, turn
 
@@ -248,8 +287,12 @@ class Runner:
                 if self.dry_run:
                     self.reason = "turn it by hand to face the target"
                     return 0.0, 0.0
+                turn = math.copysign(SPIN_RADS, error)
+                if self.blocked(pose, 0.0, turn):
+                    self.reason, self.brake = "no room to turn to face the target", True
+                    return self.failed()
                 if now - self.since < LOOK_TURN_S:
-                    return 0.0, math.copysign(SPIN_RADS, error)
+                    return 0.0, turn
                 self.reason = "could not turn to face the target"
                 return self.failed()
         seen = self.stand_and_look(now) if aim else True
@@ -269,14 +312,14 @@ class Runner:
 
     def back_out(self, pose):
         """Start backing out of where the robot is, as far as the map knows the ground behind is free."""
-        self.back_from = pose[:2]
+        self.back_from, self.brake = pose[:2], True
         self.back_room = 0.0 if self.dry_run else self.mission.world.room_behind(self.id, ESCAPE_M)
         self.enter("recover")
         return 0.0, 0.0
 
     def _recover(self, pose, check, now):
         backed = math.hypot(pose[0] - self.back_from[0], pose[1] - self.back_from[1])
-        if backed < self.back_room and now - self.since < ESCAPE_S:
+        if backed < self.back_room and now - self.since < ESCAPE_S and not self.blocked(pose, -BACKUP_MPS, 0.0):
             return -BACKUP_MPS, 0.0
         self.escapes += 1
         self.target = self.mission.plan.targets.get(self.id)

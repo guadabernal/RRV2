@@ -37,12 +37,12 @@ from what has been seen so far. `phase2_plan.md` has the measurements behind the
 
 | Step | Method | Code |
 | --- | --- | --- |
-| Pose | Encoder distance along IMU heading, from the start pose on. No scan matching: odometry closes a loop within a centimetre on the recorded runs and the matcher made it 5 to 10 cm. The encoders are never used for heading (the wheels creep up to 18° per metre, depending on the floor). A robot tilted more than 4° is against something: its frames are set aside and its pose holds still, and how far the wheels turned meanwhile is added to the room it must keep | `analysis/odometry.py`, `analysis/replay.py` |
+| Pose | Encoder distance along IMU heading, from the start pose on. No scan matching: odometry closes a loop within a centimetre on the recorded runs and the matcher made it 5 to 10 cm. The encoders are never used for heading (the wheels creep up to 18° per metre, depending on the floor). A robot tilted more than 4° is against something: its frames are set aside and its pose holds still, and how far the wheels turned meanwhile is added to the room it must keep. The wheels slip at times (they turned 1.5 to 1.9 times what the robot did on 2026-11-11). With the turn known from the IMU, each wheel alone says how far the centre moved; when the two differ by more than a quarter, one slipped, and the smaller account is used, since slipping only adds travel. The replay report says how much was left out. Both wheels slipping alike cannot be seen this way | `analysis/odometry.py`, `analysis/replay.py` |
 | Map | Per 2 cm cell and 2 cm of height up to the robot's top: returns that would stop the robot (spread across the zone's width, so a near return counts for more than a far one), doubtful returns, and zones that saw through. A cell is **occupied** when clean returns outweigh a sixth of the passes, **suspect** when it has some return that has not been seen through since, **free** when seen through, else **unknown**. Every state follows from the counts and can change back. Every frame that went in is kept with its pose, and the map can be rebuilt from them | `analysis/mapping.py` |
 | Doubtful returns | A return is doubtful when its zone is at an edge (a neighbouring zone reads 15% nearer or farther, or nothing, and the surface is not simply seen at a slant) or its range sigma is 5 mm or more. On the maze run of 2026-11-10 that caught 92% of the returns that landed where nothing was. Doubtful returns are kept, since a thin real thing looks the same; they make a cell suspect, never occupied | `analysis/cloud.py` |
 | The floor | The floor is missing only where a zone looking down 13° or more reads below it. Shallower zones that read below the floor say nothing; no return says nothing | `analysis/cloud.py` |
-| Spin | A full turn plus 20° in place, in 30° steps; after each the robot stands still and the map takes three sharp frames per sensor | `runner.py` |
-| Where a robot may be | The room at a cell is the distance to the nearest occupied or suspect cell, less twice the range noise at the nearest range that thing was seen from (3 mm + 2.5% of range). The robot needs its radius, 15 mm of path error, half a cell and whatever a push has cost the pose: 96 mm for Type A, so a passage of about 20 cm between things seen from close by. A free cell is **clear** when the room covers that; **blocked** when it would not even if the occupied cells were exactly where they seem and nothing suspect were real; **doubtful** otherwise. Only clear cells are driven | `grid.py` |
+| Spin | A full turn plus 20° in place, in 60° steps; after each the robot stands still and the map takes three sharp frames per sensor. It ends early if the tail would sweep into something | `runner.py` |
+| Where a robot may be | The room at a cell is the distance to the nearest occupied or suspect cell, less twice the range noise at the nearest range that thing was seen from (3 mm + 2.5% of range). The robot needs half its width (the plan does not know which way it will face, and driving on takes no more), 15 mm of path error, half a cell and whatever a push has cost the pose: 67 mm for Type A, so nothing narrower than about 16 cm between things seen from close by (in the harness a 26 cm opening is driven and an 18 cm one stays doubtful). Whether it can turn where it stands, where its tail sweeps a 71 mm circle, the guard says at the time. A free cell is **clear** when the room covers that; **blocked** when it would not even if the occupied cells were exactly where they seem and nothing suspect were real; **doubtful** otherwise. Only clear cells are driven | `grid.py` |
 | Travel cost | Burgard et al. 2005 deterministic value iteration on the 2 cm grid; a step costs its length, up to three times as much where there is under 5 cm of room to spare, so the path through a tight place keeps to the middle | `grid.py` |
 | Frontiers | Free or suspect cells next to unknown ones (Yamauchi 1997), anywhere a robot might get to. Groups smaller than the robot are left; a failed target is left alone for 30 s and then tried again, three times at most | `frontiers.py`, `mission.py` |
 | Who goes where | Burgard, Moors, Stachniss, Schneider, *Coordinated Multi-Robot Exploration*, IEEE T-RO 2005: Algorithm 1 by default (best utility − cost pair, then nearby frontiers are discounted by P(d) = 1 − d/1.2 m unless a wall is between); Algorithm 2 on the page for comparison | `allocate.py` |
@@ -50,8 +50,9 @@ from what has been seen so far. `phase2_plan.md` has the measurements behind the
 | Arriving | A target is a place and a way to face. At the spot the robot turns to face the unknown side of its frontier (within 10°), stands still, and the map takes three fresh frames per sensor from that view; only then has it arrived. If it cannot face the target or the frames do not come, the target failed. A frontier still there after two such looks from the same spot is given up | `runner.py`, `mission.py` |
 | Doubts | Frontier a robot could reach only if something doubtful turned out in its favour (red on the page) is neither explored nor given up. On the way to it there is a first place a robot may not be, and one thing that leaves that place too little room: a suspect cell, or an occupied one seen only from far. That thing is the doubt's gate. A robot with nothing surer to do drives to a spot 10 to 25 cm from it, where a zone is narrower than the margin at stake, faces it and looks. If that opens up more ground the robot carries on from there, without stopping when the doubt clears as it drives. A gate that two looks have not opened, from different sides where there are two, is reported as unresolved | `mission.py`, `frontiers.py`, `grid.py` |
 | Finishing | The mission ends when nothing is left to try and nothing is waiting to be tried again, 2 s after the plan settles. It says which: `complete: no frontier left`, or `explored, with frontier cells unresolved:` and how many are behind something still doubtful after two looks, behind something it could not get a look at, given up after repeated tries, beyond anything a robot could fit through, or in groups smaller than the robot | `mission.py` |
-| Driving | Steepest descent of the cost gives the path, cut to corners by line of sight except where room is short; pure pursuit steers for the farthest point on it the robot can drive straight to with nothing in the way, turning in place when more than 45° off, and goes at half speed through tight places | `grid.py`, `follow.py` |
-| Safety | Every step: stale data and stalled wheels (`main/autonomy`); anything the robot is closing on that would come within 10 mm of its outline in the next 4 cm, from every zone of every sensor and from what it saw in the last 30 s, so a thing that has left the sensors' view still stops it; tilt, which means contact; a floor edge ahead, on a level robot. Stopped that way, the robot backs straight out over ground the map knows to be free, 15 cm at most, and asks for a new plan; twice on the way to one target and the target has failed. A robot gives way to a lower chip ID within 0.35 m | `safety.py`, `runner.py` |
+| Driving | Steepest descent of the cost gives the path, cut to corners by line of sight except where room is short; pure pursuit steers for the farthest point on it the robot can drive straight to with nothing in the way, turning in place when more than 45° off, and goes at 45 mm/s instead of 60 through tight places | `grid.py`, `follow.py` |
+| Wheel speeds | Twenty times a second. A wheel's speed changes by at most 0.10 m/s² speeding up and 0.25 m/s² slowing down, so cruising speed takes 0.6 s to reach: jumps in the command are what made the wheels slip most. Only a stop the guard asks for is immediate. Turns on the spot stay slow (0.5 rad/s) | `runner.py` |
+| Safety | Every step: stale data and stalled wheels (`main/autonomy`); anything the robot's outline (from the CAD) is closing on and would come within 10 mm of in the next 4 cm of travel or 20° of turning, whichever way it is about to move (ahead, back, on an arc, or on the spot, where the tail sweeps round), from every zone of every sensor and from what it saw in the last 30 s, so a thing that has left the sensors' view still stops it; tilt, which means contact; a floor edge ahead, on a level robot. Stopped that way, the robot backs straight out over ground the map knows to be free across its width, 15 cm at most, and asks for a new plan; twice on the way to one target and the target has failed. A robot gives way to a lower chip ID within 0.35 m | `safety.py`, `runner.py` |
 
 On the maps, black is occupied, orange suspect, white free and grey unknown.
 
@@ -85,7 +86,7 @@ HTTP:  /mission (JSON, polled at 5 Hz), /map/<shared|chip id>.png?extent=x0,x1,y
 
 Shared code is only imported: `main/host/fleet.py` and `api.py`, `analysis/` (pointcloud,
 cloud, mapping, replay's Mapper, profiles, odometry), and `main/autonomy/` (Safety, CliffDetector).
-Robot facts come from `analysis/profiles.py`: `footprint_radius_m`, `height_m`, the ToF mounts
+Robot facts come from `analysis/profiles.py`: `footprint_radius_m`, `outline_m`, `height_m`, the ToF mounts
 (`tof_mounts`) and which way the IMU board faces (`imu_forward`) are from the CAD for Type A and
 placeholders for Type B.
 
@@ -157,13 +158,19 @@ If clouds ever come from the firmware (a new packet kind), `fleet.py` must decod
 
 ## Not done yet
 
-- None of this version has run on a robot. It has run on the six recorded captures and in a
-  harness that feeds synthetic sensor frames, edge artefacts included, through the real map,
-  planner, guard, mission and runner (`phase2_plan.md`, section 9).
-- The numbers that still need the robot: each sensor's range offset against a tape, the chassis
-  outline (the guard uses the 71 mm circle, which turns freely, so turning in place is not
-  checked), how far the robot strays from a path (15 mm is a guess), a real floor edge, low
-  obstacles, and thin things (`phase2_plan.md`, section 5).
+- The first robot run of this version (2026-11-11) drove 0.27 m and gave up: the wheels slipped,
+  and the plan asked a circle's room for a robot that is narrower than it is long
+  (`phase2_plan.md`, section 10). What was changed since (eased wheel speeds, slip left out of
+  the pose, the chassis outline in the plan and the guard) has run only on the recordings and in
+  a harness that feeds synthetic sensor frames, edge artefacts and slipping wheels included,
+  through the real odometry, map, planner, guard, mission and runner.
+- Slip of both wheels at once is not seen, and a turn on the spot is still where the wheels slip
+  most: the tail drags sideways. Wider turns would spare it; they are not tried yet.
+- The plan lets the robot go where it can drive but perhaps not turn round. There the guard
+  refuses the turn, the robot backs out, and the target fails for a while.
+- The numbers that still need the robot: each sensor's range offset against a tape, how far the
+  robot strays from a path (15 mm is a guess), how far it rolls on after a stop, a real floor
+  edge, low obstacles, and thin things (`phase2_plan.md`, section 5).
 - A passage whose walls have only been seen from far is doubtful until the robot is nearer, so
   the robot stops to look about every 30 cm along a tight corridor. That is the rule working,
   and slow.

@@ -222,9 +222,9 @@ class Mission:
         costs, clears, might = {}, {}, np.zeros(grid.state.shape, bool)
         for rid in runners:
             others = [(x, y, snap.radii[o]) for o, (x, y, _) in snap.poses.items() if o != rid]
-            clear, maybe = passable(grid, snap.radii[rid], snap.lost[rid], others)
+            clear, maybe = passable(grid, snap.widths[rid], snap.lost[rid], others)
             here = grid.cell(*snap.poses[rid][:2])
-            costs[rid] = value_iteration(costmap(grid, clear, snap.radii[rid], snap.lost[rid]), start_cell(clear, here))
+            costs[rid] = value_iteration(costmap(grid, clear, snap.widths[rid], snap.lost[rid]), start_cell(clear, here))
             clears[rid] = clear
             might |= maybe
         reachable = np.logical_or.reduce([np.isfinite(V) for V in costs.values()])
@@ -234,7 +234,7 @@ class Mission:
         # is judged whole (one too small for a robot is left), then split: the cells a robot can reach
         # are targets; a group with none it can still try lies behind a doubt.
         front = frontier_mask(grid.state, wide, (FREE, SUSPECT))
-        min_cells = max(2, round(2 * max(snap.radii.values()) / grid.cell_m))
+        min_cells = max(2, round(2 * max(snap.widths.values()) / grid.cell_m))
         whole = clusters(front, min_cells)
         groups = [g for g in ([c for c in g if reachable[c]] for g in whole) if g]
         mask = np.zeros(grid.state.shape, bool)
@@ -295,6 +295,16 @@ class Mission:
         for rid in sorted(runners):
             if rid in targets or rid in self.gotos or not looks:
                 continue
+            # On its way to look at a gate that is still there: the same spot, not a slightly better one.
+            # A spot that shifts as the map fills in is never arrived at (the run of 2026-11-11).
+            old = self.plan.targets.get(rid)
+            if old and old.look_at and rid in self.reach_at:
+                gate = next((k for k in looks if math.dist(grid.xy(*k), old.look_at) < LOOKED_M), None)
+                cell = grid.cell(*old.xy)
+                if gate and grid.inside(cell) and np.isfinite(costs[rid][cell]):
+                    looks.remove(gate)
+                    targets[rid] = old
+                    continue
             spots = [(spot, k) for k in looks
                      for spot in [viewpoint([k], costs[rid], grid.occupied, LOOK_FROM_M / grid.cell_m, view_cells,
                                             sides[k], math.radians(LOOK_APART_DEG))] if spot]
@@ -312,7 +322,7 @@ class Mission:
                 continue
             # Where there is little room to spare the path keeps to the cells with the most room;
             # elsewhere it is cut to its corners.
-            snug = grid.room < need(grid, snap.radii[rid], snap.lost[rid]) + SPARE_M / 2
+            snug = grid.room < need(grid, snap.widths[rid], snap.lost[rid]) + SPARE_M / 2
             corners = shortcut(cells, ~clears[rid] | snug)
             paths[rid] = [snap.poses[rid][:2]] + [grid.xy(*c) for c in corners[1:-1]] + [target.xy]
             tight[rid] = bool(snug[tuple(np.array(cells[:max(1, round(TIGHT_AHEAD_M / grid.cell_m))]).T)].any())

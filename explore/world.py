@@ -12,7 +12,7 @@ import threading
 
 import numpy as np
 
-from analysis.mapping import FREE, UNKNOWN, MapConfig, png_bytes, state_rgb
+from analysis.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig, png_bytes, state_rgb
 from analysis.replay import Mapper, feed, shared_states
 
 MAP_SIZE_M = 8.0
@@ -32,7 +32,8 @@ class Snapshot:
     max_range_m: float
     touched: tuple | None           # (ix0, iy0, ix1, iy1) inclusive, over every robot's map
     poses: dict                     # robot id -> (x, y, heading), shared frame
-    radii: dict                     # robot id -> footprint radius
+    radii: dict                     # robot id -> footprint radius: the circle the robot turns in
+    widths: dict                    # robot id -> half its width: the room it needs on each side to drive on
     lost: dict                      # robot id -> metres its wheels turned that its pose did not follow
     trails: dict                    # robot id -> [(x, y), ...]
     extent: tuple                   # (x0, x1, y0, y1) metres the page draws
@@ -45,6 +46,7 @@ class World:
         self.lock = threading.Lock()
         self.maps: dict[str, Mapper] = {}
         self.radii: dict[str, float] = {}
+        self.widths: dict[str, float] = {}
         self.start_poses: dict[str, tuple] = {}
         self.judged = (None, None)      # the shared states, and the logs' lengths they were worked out at
 
@@ -61,6 +63,7 @@ class World:
             self.start_poses = dict(start_poses)
             self.maps = {rid: Mapper(rid, self.cfg, pose) for rid, pose in start_poses.items()}
             self.radii = {rid: m.profile.footprint_radius_m for rid, m in self.maps.items()}
+            self.widths = {rid: m.profile.half_width_m for rid, m in self.maps.items()}
 
     def reset(self):
         with self.lock:
@@ -125,22 +128,29 @@ class World:
             return points[np.hypot(points[:, 0] - live.pose[0], points[:, 1] - live.pose[1]) <= HAZARD_M]
 
     def room_behind(self, robot_id: str, most_m: float) -> float:
-        """How far straight back the robot may go over ground the map knows to be free, up to `most_m`."""
+        """How far straight back the robot may go, up to `most_m`: over ground the map knows to be free
+        across the robot's width behind its tail, with nothing known beside the tail either (the map
+        need not have seen the ground the robot stands over)."""
         with self.lock:
             mapper = self.maps.get(robot_id)
             if mapper is None:
                 return 0.0
-            live, state = mapper.live, self.shared()[0]
+            live, state, p = mapper.live, self.shared()[0], mapper.profile
             x, y, h = live.pose
-            c, r = live.cfg.cell_m, int(math.ceil(self.radii[robot_id] / live.cfg.cell_m))
-            rows, cols = np.ogrid[-r:r + 1, -r:r + 1]
-            disc = rows ** 2 + cols ** 2 <= r * r
+            c, w = live.cfg.cell_m, p.half_width_m
+            rear = p.outline_m[len(p.outline_m) // 2] if p.outline_m else p.footprint_radius_m
+            across = np.linspace(-w, w, 2 * math.ceil(2 * w / c) + 1)
+
+            def strip(d):       # the map across the robot's width, this far behind its centre
+                ix = ((x - d * math.cos(h) - across * math.sin(h) - live.origin) / c).astype(int)
+                iy = ((y - d * math.sin(h) + across * math.cos(h) - live.origin) / c).astype(int)
+                inside = (ix >= 0) & (ix < live.n) & (iy >= 0) & (iy < live.n)
+                return state[iy[inside], ix[inside]] if inside.all() else np.array([OCC])
+
+            if any(np.isin(strip(d), (OCC, SUSPECT)).any() for d in np.arange(c, rear + c, c)):
+                return 0.0
             back = 0.0
-            while back + c <= most_m:
-                ix = int((x - (back + c) * math.cos(h) - live.origin) / c)
-                iy = int((y - (back + c) * math.sin(h) - live.origin) / c)
-                if not (r <= ix < live.n - r and r <= iy < live.n - r) or (state[iy - r:iy + r + 1, ix - r:ix + r + 1][disc] != FREE).any():
-                    break
+            while back + c <= most_m and (strip(rear + back + c) == FREE).all():
                 back += c
             return back
 
@@ -153,7 +163,7 @@ class World:
             touched = [t for t in (live.touched for live in lives.values()) if t[2] >= 0]
             poses = {rid: tuple(live.pose) for rid, live in lives.items()}
             trails = {rid: list(live.path)[::TRAIL_EVERY] for rid, live in lives.items()}
-            radii = dict(self.radii)
+            radii, widths = dict(self.radii), dict(self.widths)
             lost = {rid: m.odometry.lost_m for rid, m in self.maps.items()}
         c, o = self.cfg.cell_m, -self.cfg.size_m / 2
         box = (min(t[0] for t in touched), min(t[1] for t in touched),
@@ -163,7 +173,7 @@ class World:
         m = EXTENT_MARGIN_M
         extent = (max(o, min(xs) - m), min(-o, max(xs) + m), max(o, min(ys) - m), min(-o, max(ys) + m))
         known = float((state != UNKNOWN).sum()) * c * c
-        return Snapshot(state, near, o, c, self.cfg.max_range_m, box, poses, radii, lost, trails, extent, known)
+        return Snapshot(state, near, o, c, self.cfg.max_range_m, box, poses, radii, widths, lost, trails, extent, known)
 
     def png(self, robot_id: str | None, extent) -> bytes | None:
         """One robot's map (or the shared one for None) cropped to `extent`: white free, black

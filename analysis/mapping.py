@@ -283,7 +283,7 @@ class LiveMap:
         if x0 >= x1 or y0 >= y1:
             return
         rows, cols = np.ogrid[y0:y1, x0:x1]
-        disc = (rows - iy) ** 2 + (cols - ix) ** 2 <= r * r
+        disc = (rows - iy) ** 2 + (cols - ix) ** 2 <= (radius / cell) ** 2
         for a in (self.hit, self.doubt):
             a[:, y0:y1, x0:x1][:, disc] = 0
         self.drop[y0:y1, x0:x1][disc] = 0
