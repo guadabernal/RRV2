@@ -119,6 +119,21 @@ From the recording (`analysis/replay.py`):
 - The walls are single lines. Things seen again 10 s or more later lie 13 mm apart (median), 90%
   within 73 mm, and the report shows no pose trouble.
 
+Phase 2 maze run, 2026-11-11 (second), `ccac` alone, code `1906b3c`
+(`data/explore_20261111T214342Z.jsonl.gz`). From the recording (`analysis/replay.py`):
+
+- 134 s in all: the spin took 25 s, then 108 s of exploring. It covered the whole maze (the loop
+  round the centre wall and the north room); the wheels travelled 3.3 m, the spin included.
+- The wheels slipped 63 mm that was seen and left out of the pose, 2% of their travel. It never
+  tilted more than 4°, the IMU was never stale, and the guard never stopped it.
+- The walls are single lines, also where it passed its start again. Things seen again 10 s or more
+  later lie 3 mm apart (median), 90% within 35 mm.
+- Three looks at a doubt, each recorded: at 40 s more ground came into reach (the south corridor);
+  at 76 s still doubtful; at 91 s nothing there, which opened the way north. Between 59 and 93 s it
+  changed target several times ("doubt moved on") before that.
+- It ended "explored", `complete` false: 37 frontier cells with no way to them a robot could fit
+  through, all outside the maze walls. No opening inside the maze was left untried.
+
 ## Adding a robot
 
 1. Flash `arduino/connection_test`; it prints the chip ID as `efuse_mac`.
