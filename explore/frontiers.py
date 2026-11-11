@@ -52,8 +52,8 @@ def viewpoint(group, V: np.ndarray, occupied: np.ndarray, least_cells: float, mo
     """Where to look at a group of cells from: the cheapest cell a robot can reach (finite V) that
     sees the group's middle with nothing occupied in between and is within `most_cells` of it; at
     least `least_cells` away if there is such a cell. `sides` are the directions (radians, from the
-    group to where the robot stood) it has been looked at from; a new look keeps `apart` from them
-    when it can. None if there is nowhere near enough to look from."""
+    group to where the robot stood) it has been looked at from; a new look keeps `apart` from all of
+    them: the same view again would only say the same thing again. None if there is nowhere to look from."""
     reach = np.argwhere(np.isfinite(V))
     if not len(reach):
         return None
@@ -69,7 +69,7 @@ def viewpoint(group, V: np.ndarray, occupied: np.ndarray, least_cells: float, mo
         fresh &= np.abs(np.arctan2(np.sin(side - seen), np.cos(side - seen))) >= apart
     goal = (int(round(middle[0])), int(round(middle[1])))
     near, back = d <= most_cells, d >= least_cells
-    for ok in (fresh & near & back, near & back, fresh & near, near):
+    for ok in (fresh & near & back, fresh & near):
         for j in np.nonzero(ok)[0][np.argsort(V[reach[ok, 0], reach[ok, 1]])][:200]:
             cell = (int(reach[j, 0]), int(reach[j, 1]))
             if line_clear(occupied, cell, goal):

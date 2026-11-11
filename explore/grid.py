@@ -11,8 +11,10 @@ robot's centre may be in a free cell when `room` covers half its width, how far 
 path, half a cell, and whatever the pose has lost to a push (analysis/odometry.py `lost_m`). Half
 the width, not the circle round the whole chassis: that is what driving on takes, and the plan
 does not know which way the robot will face. Whether it can turn where it stands, where its tail
-sweeps a wider circle, is the guard's to say when the time comes (safety.py). That gives three
-answers, not two:
+sweeps a wider circle, is the guard's to say when the time comes (safety.py); the mission sends
+it to stand only where the circle fits. And no part of that half-width may lie over ground the
+map has not seen (`unseen`): a line of free cells through the unknown is somewhere to look along,
+not somewhere to drive. That gives three answers, not two:
 - clear: a free cell where the robot may be;
 - blocked: it would not have that room there even if the occupied cells were exactly where
   they seem and nothing suspect were real;
@@ -32,7 +34,7 @@ import math
 
 import numpy as np
 
-from analysis.mapping import FREE, OCC, SUSPECT
+from analysis.mapping import FREE, OCC, SUSPECT, UNKNOWN
 
 MARGIN_M = 0.3          # known area plus this is all the planner looks at; the rest is unknown anyway
 TRACK_M = 0.015         # how far a robot strays from its path: a guess until measured from recorded paths
@@ -54,6 +56,7 @@ class PlanGrid:
     thing: np.ndarray       # for each occupied or suspect cell, minus what is not known about where it is; inf elsewhere
     room: np.ndarray        # metres to the nearest thing in the way, less what is not known about where it is
     solid: np.ndarray       # metres to the nearest occupied cell, taken at face value
+    unseen: np.ndarray      # metres to the nearest unknown cell
     occupied: np.ndarray    # state == OCC
 
     def cell(self, x: float, y: float) -> tuple[int, int]:
@@ -94,7 +97,8 @@ def plan_grid(snap) -> PlanGrid | None:
     unsure = K_SIGMA * (SIGMA0_M + SIGMA_PER_M * np.minimum(near, snap.max_range_m))
     thing = np.where(occupied, -unsure, np.where(state == SUSPECT, 0.0, np.inf))
     solid = nearest(np.where(occupied, 0.0, np.inf), c)
-    return PlanGrid(c, snap.origin + ix0 * c, snap.origin + iy0 * c, state, thing, nearest(thing, c), solid, occupied)
+    unseen = nearest(np.where(state == UNKNOWN, 0.0, np.inf), c)
+    return PlanGrid(c, snap.origin + ix0 * c, snap.origin + iy0 * c, state, thing, nearest(thing, c), solid, unseen, occupied)
 
 
 def in_the_way(grid: PlanGrid, cell):
@@ -116,15 +120,16 @@ def need(grid: PlanGrid, radius_m: float, lost_m: float = 0.0) -> float:
 
 def passable(grid: PlanGrid, radius_m: float, lost_m: float = 0.0, others=()):
     """(clear, maybe) boolean arrays for a robot `radius_m` to each side whose pose has lost `lost_m`: where
-    its centre may be, and where it might be if every doubt were settled in its favour (clear
-    cells included). `others` are (x, y, radius) of the other robots, kept clear like things in the way."""
+    its centre may be, and where it might be if every doubt were settled in its favour and the unseen
+    ground were free (clear cells included). `others` are (x, y, radius) of the other robots, kept
+    clear like things in the way."""
     rows, cols = np.indices(grid.state.shape)
     taken = np.zeros(grid.state.shape, bool)
     for x, y, r in others:
         row, col = grid.cell(x, y)
         taken |= (rows - row) ** 2 + (cols - col) ** 2 <= ((radius_m + r) / grid.cell_m) ** 2
     room = need(grid, radius_m, lost_m)
-    clear = (grid.state == FREE) & (grid.room >= room) & ~taken
+    clear = (grid.state == FREE) & (grid.room >= room) & (grid.unseen >= radius_m + grid.cell_m / 2) & ~taken
     return clear, np.isin(grid.state, (FREE, SUSPECT)) & (grid.solid >= room) & ~taken
 
 
@@ -153,6 +158,18 @@ def value_iteration(step: np.ndarray, start) -> np.ndarray:
         if np.array_equal(best, core):
             return core
         V[1:-1, 1:-1] = best
+
+
+def reach_out(V: np.ndarray, cells: int) -> np.ndarray:
+    """The least V within `cells` of each cell: what it costs to get that near it."""
+    h, w = V.shape
+    pad = np.pad(V, cells, constant_values=np.inf)
+    out = V.copy()
+    for dr in range(-cells, cells + 1):
+        for dc in range(-cells, cells + 1):
+            if dr * dr + dc * dc <= cells * cells:
+                np.minimum(out, pad[cells + dr:cells + dr + h, cells + dc:cells + dc + w], out=out)
+    return out
 
 
 def start_cell(clear: np.ndarray, cell, within_cells: int = 4):

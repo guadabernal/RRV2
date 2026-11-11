@@ -12,8 +12,10 @@ count as arrived at or looked at; if the robot cannot face it or the frames neve
 The spin's pauses take their frames the same way.
 
 In recover the robot backs straight out, over ground the map knows to be free and no farther
-than ESCAPE_M (it has no rear sensors), and asks for a new plan. Blocked twice on the way to
-the same target, the target has failed.
+than ESCAPE_M (it has no rear sensors), and asks for a new plan. How far it has backed is the
+larger of what the pose says and what the wheels turned: a tilted robot's pose stands still
+(analysis/replay.py), and the wheels cannot have carried it farther than they turned. Blocked
+twice on the way to the same target, the target has failed.
 
 The states say how the robot should move; drive() gets the wheels there gently. A wheel's speed
 changes by at most ACCEL_MPS2 when speeding up and DECEL_MPS2 when slowing down, because a jump in
@@ -49,7 +51,7 @@ HOLD_M = 0.35               # closer than this to a robot with a lower chip ID: 
 HOLD_S = 5.0                # then ask for a new plan that goes round it
 BACKUP_MPS = 0.04
 ESCAPE_M = 0.15             # back out at most this far
-ESCAPE_S = 6.0
+ESCAPE_SPARE_S = 1.5        # ...and for no longer than that takes at BACKUP_MPS, plus this for easing in and out
 MAX_ESCAPES = 2             # blocked this many times on the way to one target: the target has failed
 MAX_FAILURES = 3
 LOOK_ALIGN_DEG = 10.0       # on arrival: turn until facing the target's unknown side this closely...
@@ -85,7 +87,7 @@ class Runner:
         self.said = None            # what the guard said last, as recorded
         self.failures = 0
         self.escapes, self.escape_xy = 0, None      # times it backed out on the way to the target at escape_xy
-        self.back_from, self.back_room = None, 0.0
+        self.back_from, self.back_room, self.back_wheels = None, 0.0, 0.0
         self.plan_seen = -1         # plan version when this robot last arrived, failed or gave way
         self.spun = self.step_from = 0.0
         self.last_heading = None
@@ -210,16 +212,17 @@ class Runner:
             return 0.0, 0.0
         return 0.0, SPIN_RADS
 
-    def stand_and_look(self, now):
+    def stand_and_look(self, now, at=None):
         """Call every step while standing still. After a moment to settle, the map takes fresh frames
-        from here. None while that goes on, then True, or False if the frames never came."""
+        from here (of the thing at `at`, if the look is for one). None while that goes on, then True,
+        or False if the frames never came."""
         world = self.mission.world
         if self.looking is None:
             self.looking, self.look_time = "settle", now + LOOK_SETTLE_S
         if self.looking == "settle":
             if now < self.look_time:
                 return None
-            world.look(self.id)
+            world.look(self.id, at)
             self.mission.record(look=self.id)       # a replay lets the same frames in (analysis/replay.py)
             self.looking, self.look_time = "frames", now + LOOK_FRAMES_S
         left = world.looking(self.id)
@@ -295,16 +298,16 @@ class Runner:
                     return 0.0, turn
                 self.reason = "could not turn to face the target"
                 return self.failed()
-        seen = self.stand_and_look(now) if aim else True
+        seen = self.stand_and_look(now, target.look_at) if aim else True
         if seen is None:
             return 0.0, 0.0
         if not seen:
             self.reason = "no fresh frames while looking"
             return self.failed()
         self.failures, self.reason = 0, ""
-        if target.look_at:          # with the side it was looked at from, so the next look can take another
+        if target.look_at:          # with the side it was looked at from, so the next look can take another, and whether a view reached it
             from_side = math.atan2(pose[1] - target.look_at[1], pose[0] - target.look_at[0])
-            self.mission.notify(self.id, "looked", (*target.look_at, from_side))
+            self.mission.notify(self.id, "looked", (*target.look_at, from_side, self.mission.world.look_reached(self.id)))
         else:
             self.mission.notify(self.id, "arrived", target.xy if aim else None)
         self.enter("wait")
@@ -313,13 +316,16 @@ class Runner:
     def back_out(self, pose):
         """Start backing out of where the robot is, as far as the map knows the ground behind is free."""
         self.back_from, self.brake = pose[:2], True
+        self.back_wheels = self.mission.world.wheel_travel(self.id)
         self.back_room = 0.0 if self.dry_run else self.mission.world.room_behind(self.id, ESCAPE_M)
         self.enter("recover")
         return 0.0, 0.0
 
     def _recover(self, pose, check, now):
-        backed = math.hypot(pose[0] - self.back_from[0], pose[1] - self.back_from[1])
-        if backed < self.back_room and now - self.since < ESCAPE_S and not self.blocked(pose, -BACKUP_MPS, 0.0):
+        backed = max(math.hypot(pose[0] - self.back_from[0], pose[1] - self.back_from[1]),
+                     self.mission.world.wheel_travel(self.id) - self.back_wheels)
+        in_time = now - self.since < self.back_room / BACKUP_MPS + ESCAPE_SPARE_S
+        if backed < self.back_room and in_time and not self.blocked(pose, -BACKUP_MPS, 0.0):
             return -BACKUP_MPS, 0.0
         self.escapes += 1
         self.target = self.mission.plan.targets.get(self.id)

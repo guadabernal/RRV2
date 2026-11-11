@@ -49,7 +49,7 @@ OTHER_MARGIN_M = 0.03   # points this close to another robot are that robot, not
 REST_SAMPLES = 50       # IMU samples, standing still, that say which way is up when the robot stands on the floor
 REST_DEG = 0.3          # ...if they agree with each other this well
 TILT_DEG = 4.0          # tilted this far from that: against something. Driving alone tilts it 1.3 degrees at most
-RETHINK_MS = 5000       # "tilted" and standing still for this long: it is the idea of level that was wrong
+RETHINK_MS = 5000       # "tilted" and standing still for this long before it has ever driven: it is the idea of level that was wrong
 HAZARD_S = 30.0         # how long obstacle points are remembered for the guard after they leave the view
 
 
@@ -69,6 +69,7 @@ class Mapper:
         self.yaw = self.yaw_ms = None
         self.rest, self._rest = None, []        # up in the board's axes with the robot standing on the floor
         self.counts, self.still_ms = None, None # the encoder counts, and since when they have not changed
+        self.driven = False                     # the wheels have turned since this map began
         self.axes = None                        # the robot's forward, left and up in the board's axes
         self.up = None                          # straight up in the robot's axes, when it is known and not level
         self.tilt_deg, self.tilted = 0.0, False
@@ -84,6 +85,7 @@ class Mapper:
         elif kind == STATE:
             counts = (data["encoder_left"], data["encoder_right"])
             if counts != self.counts or self.still_ms is None:
+                self.driven |= self.counts is not None
                 self.counts, self.still_ms, self._rest = counts, uptime_ms, []
             fresh = self.yaw_ms is not None and (uptime_ms - self.yaw_ms) & 0xFFFFFFFF < IMU_FRESH_MS
             self.odometry.update(data["encoder_left"], data["encoder_right"], self.yaw if fresh else None, hold=self.tilted)
@@ -106,9 +108,11 @@ class Mapper:
 
     def _tilt(self, up, uptime_ms):
         """Which way is up for a level robot is learned while it stands still, wheels and all, and
-        learned again if it then seems tilted for a long time without moving: a robot can be set down
-        or started crooked, but it cannot lean on something for seconds with its wheels still."""
-        still = self.still_ms is not None and (self.rest is None or (self.tilted and uptime_ms - self.still_ms > RETHINK_MS))
+        learned again if it then seems tilted for a long time, but only until its wheels first turn: a
+        robot can be set down crooked before it starts. Once it has driven, a tilt is contact until
+        the tilt goes, however long the robot rests there: it can lean on a thing with its wheels still."""
+        still = self.still_ms is not None and (
+            self.rest is None or (self.tilted and not self.driven and uptime_ms - self.still_ms > RETHINK_MS))
         if still:
             self._rest.append(up)
             if len(self._rest) >= REST_SAMPLES:
@@ -151,7 +155,8 @@ def shared_states(mappers: dict[str, Mapper]):
     nearest range each cell's returns came from)."""
     lives = [m.live for m in mappers.values()]
     total = lambda name: sum(getattr(live, name) for live in lives)  # noqa: E731
-    states = column_states(lives[0].cfg, *(total(name) for name in ("hit", "doubt", "passes", "since", "drop", "floor", "floor_since")))
+    states = column_states(lives[0].cfg, *(total(name) for name in ("hit", "doubt", "passes", "since", "drop", "floor", "floor_since")),
+                           np.bitwise_or.reduce([live.views for live in lives]))
     return states, np.minimum.reduce([live.near for live in lives])
 
 

@@ -16,8 +16,13 @@ farther along the way). A robot with nothing surer to do goes to a spot it can r
 gate, near enough for its zones to be small there, faces it and looks (runner.py). The map decides what the
 look showed: if the doubt was nothing the gate moves on or opens, and the next look starts from
 there. A gate that has not moved is looked at once more, from another side, since an edge that
-fooled one view rarely fools one from elsewhere; after that it is reported as unresolved. A look
-counts against a gate only if it opened up no more ground for the robots.
+fooled one view rarely fools one from elsewhere (and the map takes doubtful returns from two sides
+for a thing that is there); after that it is reported as unresolved. With no other side to stand
+on, it is reported as that. A look counts against a gate only if a view reached the gate and it
+opened up no more ground for the robots; each look goes into the capture with what it showed.
+
+A robot keeps its body off ground the map has not seen (grid.py), so it cannot stand on a
+frontier: it stands a little back from it, where it has room to turn, and faces it.
 
 A target is a place and a way to face: a robot has arrived when it stands there, faces the
 unknown side (or the doubtful thing) and the map has taken fresh frames from that view. A
@@ -35,10 +40,10 @@ import traceback
 import numpy as np
 
 from allocate import burgard_alg1, burgard_alg2
-from analysis.mapping import FREE, SUSPECT
+from analysis.mapping import FREE, OCC, SUSPECT
 from analysis.pointcloud import ZONE_SPREAD
 from frontiers import Tried, clusters, frontier_mask, unknown_side, viewpoint
-from grid import SPARE_M, TRACK_M, costmap, descend, in_the_way, need, passable, plan_grid, shortcut, start_cell, value_iteration
+from grid import SPARE_M, TRACK_M, costmap, descend, in_the_way, need, passable, plan_grid, reach_out, shortcut, start_cell, value_iteration
 from runner import Runner
 
 TICK_S = 0.5
@@ -52,6 +57,7 @@ GROWTH_M2 = 0.01            # ...unless the ground a robot can reach has grown t
 MAX_LOOKS = 2               # looks at one gate, from different sides, before its doubt is reported as unresolved
 LOOK_APART_DEG = 25.0       # how different the second side must be
 LOOK_FROM_M = 0.10          # stand at least this far short of a gate to look at it
+STAND_BACK_M = 0.06         # frontier this near to where a robot may be is in its reach: it stands back and looks
 TIGHT_AHEAD_M = 0.25        # a robot goes slowly when its path within this distance has little room to spare
 FAILED_M = 0.2              # frontier this close to a target that failed waits with it
 ARRIVED_M = 0.1             # a target this close to one already arrived at is the same place again
@@ -166,11 +172,11 @@ class Mission:
             self.events.append((robot_id, event, xy))
         self.wake.set()
 
-    def finish(self, phase: str, reason: str):
+    def finish(self, phase: str, reason: str, **outcome):
         self.phase, self.reason = phase, reason
         for runner in self.runners.values():
             runner.stop(reason, "done" if phase == "done" else "stopped")
-        self.record(phase=phase, reason=reason)
+        self.record(phase=phase, reason=reason, **outcome)
 
     def default_start_poses(self, robot_ids) -> dict:
         return {rid: (0.0, -START_SPACING_M * k, 0.0) for k, rid in enumerate(sorted(robot_ids))}
@@ -191,6 +197,7 @@ class Mission:
         if self.phase not in ("spin", "explore"):
             return
         now = time.monotonic()
+        just_looked = []
         for rid, event, xy in events:
             if event == "spun":
                 self.spun.add(rid)
@@ -200,8 +207,8 @@ class Mission:
                 self.visited.add(xy, now, ARRIVED_M, failed=False)
             if event in ("arrived", "failed") and not xy:
                 self.gotos.pop(rid, None)
-            if event == "looked" and xy:            # the map says what the look showed; this only counts the sides
-                self.looked.append((*xy, self.reach_at.pop(rid, 0)))
+            if event == "looked" and xy:            # judged below, from the map the look has changed
+                just_looked.append((rid, xy))
             if event == "look failed" and xy:       # not looked at: try again later
                 self.look_tries.add(xy, now, LOOKED_M)
         runners = {rid: r for rid, r in self.runners.items() if r.running}
@@ -219,24 +226,28 @@ class Mission:
         if grid is None:
             return
         # Where each robot may go, what it costs, and where it might go if every doubt went its way.
-        costs, clears, might = {}, {}, np.zeros(grid.state.shape, bool)
+        costs, clears, stand, might = {}, {}, {}, np.zeros(grid.state.shape, bool)
         for rid in runners:
             others = [(x, y, snap.radii[o]) for o, (x, y, _) in snap.poses.items() if o != rid]
             clear, maybe = passable(grid, snap.widths[rid], snap.lost[rid], others)
             here = grid.cell(*snap.poses[rid][:2])
             costs[rid] = value_iteration(costmap(grid, clear, snap.widths[rid], snap.lost[rid]), start_cell(clear, here))
             clears[rid] = clear
+            # ...and where it may stand and turn to face something: where the circle round its whole body fits.
+            stand[rid] = np.where(grid.room >= need(grid, snap.radii[rid], snap.lost[rid]), costs[rid], np.inf)
             might |= maybe
         reachable = np.logical_or.reduce([np.isfinite(V) for V in costs.values()])
+        near_costs = {rid: reach_out(V, round(STAND_BACK_M / grid.cell_m)) for rid, V in costs.items()}
+        in_reach = np.logical_or.reduce([np.isfinite(V) for V in near_costs.values()])
         beyond = value_iteration(np.where(might, 1.0, np.inf), reachable)   # steps past what a robot can reach, over what it might
         wide = np.isfinite(beyond)
         # Frontier: free or suspect cells that touch the unknown, anywhere a robot might get to. A group
-        # is judged whole (one too small for a robot is left), then split: the cells a robot can reach
-        # are targets; a group with none it can still try lies behind a doubt.
+        # is judged whole (one too small for a robot is left), then split: the cells a robot can get
+        # to within STAND_BACK_M of are targets; a group with none it can still try lies behind a doubt.
         front = frontier_mask(grid.state, wide, (FREE, SUSPECT))
         min_cells = max(2, round(2 * max(snap.widths.values()) / grid.cell_m))
         whole = clusters(front, min_cells)
-        groups = [g for g in ([c for c in g if reachable[c]] for g in whole) if g]
+        groups = [g for g in ([c for c in g if in_reach[c]] for g in whole) if g]
         mask = np.zeros(grid.state.shape, bool)
         for g in groups:
             mask[tuple(np.array(g).T)] = True
@@ -257,12 +268,31 @@ class Mission:
                 same = next((k for k in gates if math.dist(k, gate) * grid.cell_m < LOOKED_M), gate)
                 gates[same] = gates.get(same, 0) + len(g)
         reach_cells = int(reachable.sum())
+        growth = GROWTH_M2 / grid.cell_m ** 2
+        for rid, (x, y, side, reached) in just_looked:      # what did the look show?
+            before = self.reach_at.pop(rid, 0)
+            r, c = grid.cell(x, y)
+            there = grid.state[max(0, r - 1):r + 2, max(0, c - 1):c + 2]
+            outcome = ("not seen: no view reached it" if not reached else "opened: more ground in reach" if reach_cells >= before + growth
+                       else "confirmed: something is there" if (there == OCC).any() else "cleared: nothing there"
+                       if not (there == SUSPECT).any() else "still doubtful")
+            self.record(looked=rid, at=(round(x, 3), round(y, 3)), side_deg=round(math.degrees(side)), outcome=outcome)
+            if reached:
+                self.looked.append((x, y, side, before))
+            else:                                           # no look at all: try again later
+                self.look_tries.add((x, y), now, LOOKED_M)
         sides = {k: [side for x, y, side, reach in self.looked     # looks at this gate that did not open up more ground
-                     if math.dist(grid.xy(*k), (x, y)) < LOOKED_M and reach_cells < reach + GROWTH_M2 / grid.cell_m ** 2]
+                     if math.dist(grid.xy(*k), (x, y)) < LOOKED_M and reach_cells < reach + growth]
                  for k in gates}
         settled = [k for k in gates if len(sides[k]) >= MAX_LOOKS]             # looked at enough: unresolved
         unlooked = [(k, self.look_tries.state(grid.xy(*k), now)) for k in gates if len(sides[k]) < MAX_LOOKS]
-        looks = [k for k, state in unlooked if state is None]
+        def spot(rid, k):       # where to look at gate k from: somewhere the robot can turn, if there is such a place
+            return next((cell for V in (stand[rid], costs[rid]) for cell in [viewpoint(
+                [k], V, grid.occupied, LOOK_FROM_M / grid.cell_m, view_cells, sides[k], math.radians(LOOK_APART_DEG))] if cell), None)
+
+        # A gate looked at before needs another side to stand on: the same view again says the same again.
+        one_sided = [k for k, state in unlooked if state is None and sides[k] and not any(spot(rid, k) for rid in runners)]
+        looks = [k for k, state in unlooked if state is None and k not in one_sided]
         waiting = sum(state == "waiting" for state in tried.values()) + sum(gates[k] for k, state in unlooked if state == "waiting")
 
         targets = {rid: t for rid, t in self.plan.targets.items()
@@ -283,7 +313,7 @@ class Mission:
                      for t in targets.values()):
                 reason = "target explored"
         if reason:
-            targets = self.allocate(grid, costs, groups, candidates, runners)
+            targets = self.allocate(grid, near_costs, groups, candidates, runners)
             self.allocated = now
             self.allocated_at = {rid: snap.poses[rid][:2] for rid in runners}
         for rid, xy in self.gotos.items():
@@ -305,9 +335,7 @@ class Mission:
                     looks.remove(gate)
                     targets[rid] = old
                     continue
-            spots = [(spot, k) for k in looks
-                     for spot in [viewpoint([k], costs[rid], grid.occupied, LOOK_FROM_M / grid.cell_m, view_cells,
-                                            sides[k], math.radians(LOOK_APART_DEG))] if spot]
+            spots = [(cell, k) for k in looks for cell in [spot(rid, k)] if cell]
             if spots:       # the gate that hides the most for the least travel
                 cell, gate = min(spots, key=lambda s: (1.0 + costs[rid][s[0]]) / gates[s[1]])
                 looks.remove(gate)
@@ -316,7 +344,10 @@ class Mission:
 
         paths, tight = {}, {}
         for rid, target in list(targets.items()):
-            cells = descend(costs[rid], start_cell(clears[rid], grid.cell(*target.xy), 2))
+            # To the target itself, or as near it as the robot may stand and turn (failing that, as near as it may be).
+            there = grid.cell(*target.xy)
+            end = start_cell(np.isfinite(stand[rid]), there, 5)
+            cells = descend(costs[rid], end) or descend(costs[rid], start_cell(clears[rid], there, 4))
             if cells is None:
                 del targets[rid]          # unreachable now; the next tick reassigns
                 continue
@@ -324,22 +355,26 @@ class Mission:
             # elsewhere it is cut to its corners.
             snug = grid.room < need(grid, snap.widths[rid], snap.lost[rid]) + SPARE_M / 2
             corners = shortcut(cells, ~clears[rid] | snug)
-            paths[rid] = [snap.poses[rid][:2]] + [grid.xy(*c) for c in corners[1:-1]] + [target.xy]
+            paths[rid] = [snap.poses[rid][:2]] + [grid.xy(*c) for c in corners[1:-1]] + [target.xy if cells[-1] == there else grid.xy(*cells[-1])]
             tight[rid] = bool(snug[tuple(np.array(cells[:max(1, round(TIGHT_AHEAD_M / grid.cell_m))]).T)].any())
 
         busy = candidates or targets        # something to try, or a robot on its way
         self.reason = "" if busy or not waiting else f"waiting to try {waiting} frontier cells again: the last try failed"
         self.empty_since = None if busy or waiting else self.empty_since or now
         if self.phase == "explore" and self.empty_since and now - self.empty_since >= DONE_AFTER_S:
-            left = {f"behind something doubtful, looked at {MAX_LOOKS} times and still doubtful": sum(gates[k] for k in settled),
-                    "behind something doubtful it could not get a look at": sum(gates[k] for k, _ in unlooked),
+            real = [k for k in settled if grid.occupied[k]]         # the thing is there; what is unsure is the room beside it
+            left = {f"behind something doubtful, looked at {MAX_LOOKS} times and still doubtful": sum(gates[k] for k in settled if k not in real),
+                    f"past something looked at {MAX_LOOKS} times and found to be there, with too little room beside it to be sure of":
+                        sum(gates[k] for k in real),
+                    "behind something doubtful, looked at from the only side there is to stand on": sum(gates[k] for k in one_sided),
+                    "behind something doubtful it could not get a look at": sum(gates[k] for k, _ in unlooked if k not in one_sided),
                     "given up after repeated tries": sum(state == "closed" for state in tried.values()),
                     "with no way to them that a robot could fit through":
                         sum(len(g) for g in clusters(frontier_mask(grid.state, ~wide), min_cells)),
                     "in groups smaller than the robot": int(front.sum()) - sum(len(g) for g in whole)}
             parts = [f"{n} {what}" for what, n in left.items() if n]
             self.finish("done", "explored, with frontier cells unresolved: " + "; ".join(parts) if parts
-                        else "complete: no frontier left")
+                        else "complete: no frontier left", complete=not parts, unresolved={what: n for what, n in left.items() if n})
         frontiers = [[grid.xy(*c) for c in g] for g in groups]
         self.plan = Plan(self.plan.version + 1, reason or self.plan.reason, frontiers, targets, paths,
                          [[grid.xy(*c) for c in g] for g in hidden], tight)

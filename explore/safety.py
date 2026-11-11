@@ -1,6 +1,7 @@
 """Checks that run every step, whatever the plan says.
 
-- Stale data and stalled wheels: main/autonomy's Safety.
+- Stale data and stalled wheels: main/autonomy's Safety. And a stale IMU: without it the pose
+  stands still while the robot does not.
 - Something in the way: any obstacle point the robot's outline is closing on and would touch,
   moving as it is told to (ahead, back, on an arc, or turning on the spot, where the long tail
   sweeps round), from every zone of every sensor and from what it saw in the last 30 s
@@ -22,6 +23,7 @@ import numpy as np
 from autonomy.explorer import CliffDetector, config_for
 from autonomy.safety import Safety
 
+IMU_STALE_S = 0.5       # no IMU sample for this long stops a robot that has one
 STOP_MARGIN_M = 0.01    # something that would come this close to the outline...
 AHEAD_M = 0.04          # ...within this much more travel...
 TURN_AHEAD = math.radians(20)   # ...or this much more turning, whichever comes first, stops the robot
@@ -88,6 +90,8 @@ class Guard:
         learned; contact: tilted against something; cliff: the floor ends ahead."""
         ages = [now - robot.tof[i][1] if i in robot.tof else float("inf") for i in self.roles.values()]
         stop = self.safety.check(robot.state, now - robot.state_at, ages, commanded, now)
+        if not stop and robot.profile.has_imu and now - robot.imu_at > IMU_STALE_S:
+            stop = "IMU data stale"
         if tilted:
             cliff = dict(self.cliff.verdict(), any=False)
         else:

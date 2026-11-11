@@ -36,6 +36,9 @@ def merge(maps: dict[str, LiveMap], start_poses: dict | None = None, cfg: MapCon
         for name in ("hit", "doubt", "passes", "since", "drop", "floor", "floor_since"):
             getattr(merged, name)[..., inside] += getattr(live, name)[..., iy[inside], ix[inside]]
         merged.near[inside] = np.minimum(merged.near[inside], live.near[iy[inside], ix[inside]])
+        turn = round(heading / (math.pi / 8)) % 16      # the sides each cell was seen from, turned into the shared frame
+        views = live.views[..., iy[inside], ix[inside]]
+        merged.views[..., inside] |= (views << turn) | (views >> (16 - turn)) if turn else views
         merged.path.extend((c * px - s * py + tx, s * px + c * py + ty) for px, py in live.path)
     rows, columns = np.nonzero(merged.passes.any(axis=0))
     if rows.size:

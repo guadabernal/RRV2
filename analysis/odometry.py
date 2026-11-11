@@ -44,7 +44,9 @@ class Odometry:
     (phase2_plan.md, section 10). With the turn known from the IMU, each wheel alone says how far
     the centre moved. When the two disagree, one wheel slipped, and since slipping only ever adds
     travel to a wheel, the smaller account is believed (none, if they point opposite ways). What
-    was not believed adds up in `slip_m`, what was in `moved_m`. Both wheels slipping alike cannot be seen this way."""
+    was not believed adds up in `slip_m`, what was in `moved_m`. `slip_m` is wheel travel left out,
+    not how far the pose may still be off. `wheels_m` is everything the wheels turned, believed or
+    not: the most the robot can have moved, whatever the pose says. Both wheels slipping alike cannot be seen this way."""
 
     def __init__(self, profile: Profile):
         self.profile = profile
@@ -54,6 +56,7 @@ class Odometry:
         self.lost_m = 0.0
         self.slip_m = 0.0
         self.moved_m = 0.0
+        self.wheels_m = 0.0
 
     def update(self, left: int, right: int, yaw: float | None = None, hold: bool = False):
         """`left` and `right` are chassis-side encoder counts."""
@@ -66,6 +69,7 @@ class Odometry:
         dr = count_delta(right, self.previous[1]) * p.encoder_sign_right * metres / p.counts_per_rev_right
         distance, turn = (dl + dr) / 2, (dr - dl) / p.track_width_m
         self.previous = (left, right)
+        self.wheels_m += max(abs(dl), abs(dr))
         if p.has_imu:
             if yaw is None:
                 self.lost_m += abs(distance)

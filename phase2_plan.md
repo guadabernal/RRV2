@@ -639,3 +639,81 @@ It shows the code holds together with wheels that slip, not how much the robot w
 - Fixes 2, 5, 7 and 8 are as they were.
 - The plan no longer knows whether the robot can turn round where it lets it drive. The guard
   refuses the turn if not, and the robot backs out. A plan that knows the heading would do better.
+
+## 11. The review of 2026-11-11 and what was changed for it
+
+An outside review of the first milestone found the approach sound and the milestone only partly
+met: the robot finds doubts and looks at them, but nothing yet shows it opening a false blockage
+and driving through, or keeping a real one. It listed defects, each with a small case that shows
+it. All of those I tried reproduce on the code as it stood (commit `3cce15e`). This section says
+what was changed, in the order the review and I agreed on, what was tried and left out, and what
+is still open. None of it has run on a robot.
+
+### 11.1 Changed
+
+| Review | Was | Now | Where |
+| --- | --- | --- | --- |
+| Backing out can pass its limit (5.3) | How far the robot had backed was read from the pose, which stands still while the robot is tilted: with 0.14 m of room it backed for the full 6 s, 0.235 m of wheel command | The larger of what the pose says and what the wheels turned, and no longer than the distance takes at backing speed plus 1.5 s: 0.141 m in the same case | `explore/runner.py`, `analysis/odometry.py` (`wheels_m`) |
+| A leaning robot is learned as level (5.4) | Tilted and still for 5 s, the idea of level was learned again, so a robot resting against a thing stopped being in contact | Level is learned again only until the wheels first turn. After that a tilt is contact until it goes | `analysis/replay.py` |
+| Driving on a pose that is not following | A stale IMU froze the pose and nothing stopped the robot | The guard stops the robot after 0.5 s without an IMU sample | `explore/safety.py` |
+| One high view frees a whole column (4.3) | Any pass at any height up to 12 cm made a cell free | Only passes below 8 cm, where a robot's body would be. Costs 1 to 6% of the free cells on the two maze recordings | `analysis/mapping.py` |
+| Doubtful returns clear at full strength (4.2) | A zone astride a depth step cleared everything up to its own return, at weight 1 | It clears only up to the nearer side of the step, and every return clears with its own weight | `analysis/cloud.py` (`Cloud.clear`), `analysis/mapping.py` |
+| Doubt can never confirm (4.1, fix 5) | Any number of doubtful returns left a cell suspect | The map keeps the sides each cell's returns came from, in sixteenths of a turn. Doubtful returns from two views more than 22.5° apart count like hits. Any number from one side still only make it suspect. A cell seen through since starts afresh | `analysis/mapping.py` (`views`) |
+| The range a thing was seen from outlives the thing | `near` kept the least range ever | It goes when the returns it described go: under the robot, or when the cell has been seen through before its next return | `analysis/mapping.py` |
+| A line of free cells in the unknown is driven (4.4) | Only the centre cell had to be free | No unknown cell within half the robot's width. A robot therefore cannot stand on a frontier: frontier within 6 cm of where it may be is in its reach, and it stands back, where the circle round its whole body fits if there is such a place | `explore/grid.py`, `explore/mission.py` |
+| A look can repeat the same view and still count (4.5) | The second look fell back to the first side when no other was free; three frames arriving was a look | A second look needs a side 25° from the first; with none, the gate is reported as having one side only. A look counts only if one of its views passed over the gate or ended on it; otherwise it is tried again later | `explore/frontiers.py`, `explore/mission.py`, `analysis/mapping.py` (`look_reached`) |
+| A look has no recorded result | Only the map changed | Each look is recorded with its gate, side and outcome: opened, confirmed, cleared, still doubtful, not seen. The final record carries `complete` and the unresolved counts as fields | `explore/mission.py` |
+| Where the robot turns to look | Anywhere it could drive to | Where the 71 mm circle fits, when there is such a place within reach; otherwise as before, and the guard refuses the turn if there is no room | `explore/mission.py` |
+
+### 11.2 Checked
+
+| Check | Result |
+| --- | --- |
+| The review's cases, run again (`data/phase3/review_checks.py`) | Doubt from one side: suspect; two doubtful returns from sides 45° apart: occupied; the same then seen through: free. One pass at 80 to 100 mm: unknown. A doubtful return of half weight, at a step whose nearer side is at half its range, clears a quarter of what a clean one does. A 2 cm free strip in the unknown: none of it drivable. `near` resets. A robot leaning after it has driven stays in contact for 30 s. Backing stops at 0.141 m |
+| Run of 2026-11-10 replayed | 439 occupied, 256 suspect, 1603 free (427, 258, 1746 before). Things seen again lie 5 mm apart, as before |
+| Run of 2026-11-11 replayed | 300 occupied, 257 suspect, 982 free (285, 249, 1071 before). 7 mm apart, as before |
+| Planner on the run of 2026-11-11 at 40 s | 0.14 m² to drive on and 26 frontier cells in reach (0.17 m² and 34 before the stricter rules; 0.06 m² and none with the circle) |
+| Guard over the run of 2026-11-10 | Unchanged: blocked at 69.4 s, before the tilt at 70.3 s |
+| Harness, slipping wheels: maze, 4 seeds | All explore both branches (6312 to 6408 cm²), no contact |
+| Harness: 26 cm opening, 2 seeds | Driven through, no contact |
+| Harness: 26 cm opening with a 1 cm rod standing in it, 2 seeds | Not driven; the rod stays in the map as suspect; reported as doubtful after two looks |
+| Harness: 18 cm opening, 2 seeds | Not driven. The looks confirm the wall ends as things that are there, and the report says there is too little room beside them to be sure of |
+| Harness: slanted wall, post and rod, 2 seeds | Explored, no contact |
+
+The harness has one level row of zones and no floor, so it cannot show the height rule at work;
+that rests on the case above and on the recordings.
+
+### 11.3 Tried and left out
+
+- **Yaw at the encoders' own time (5.2).** Carrying the yaw forward to each encoder reading changed
+  the slip found by 3 mm at most and made the good run slightly worse (things seen again 6 mm
+  apart, not 5). The case that fools the slip check needs the yaw 50 ms late; on the recordings
+  it is never more than 12 ms late, and with that jitter the check discards nothing it should
+  keep. Not adopted.
+- **Distance checked against what the robot sees (fix 6).** Tried offline on four recordings
+  (`data/phase3/distance_check.py`): every 4 cm of travel, the newest clean returns are slid along
+  the heading against older ones. On the good run, where the right answer is no slide, the best
+  slide scatters by 5 to 10 mm with outliers at the edge of the search, which is the size of the
+  slip it would have to find (8 mm in 4 cm on the bad run). On the bad run there are three
+  checks, and they disagree. It needs a longer baseline, the sensors' range offsets measured, and
+  a taped distance to judge it against. Not adopted. So slip of both wheels alike is still not
+  seen.
+
+### 11.4 Still open from the review
+
+- Clean returns repeated from one pose still make a cell occupied (two at 0.4 m). That errs on
+  the safe side and is kept.
+- A place tried three times is closed for good, even if the map changes later.
+- The cliff rule of fix 8 is not built, and should not be in its blanket form: a floor reading
+  lost beside a wall should count as floor not yet seen, not as no cliff.
+- Guarded creep into a tight opening (fix 7) is not built. The 18 cm case above is where it
+  would be used.
+- Saved maps do not carry the code revision and profile they were made with.
+- "Seen again 10 s or more later" in the replay report is really 5 s or more.
+
+### 11.5 The test that decides the milestone
+
+Needs the robot and a measured opening, in two forms: passable but hidden by edge returns, and
+the same with a real thin thing standing in it. Pass is the first driven through without
+contact and the second left alone, each with the capture showing the look, what it showed, and
+why the plan changed. Then the same with the opening moved and turned.

@@ -66,6 +66,9 @@ class Cloud:
     doubt: np.ndarray           # (N,) bool: a HIT that may belong to neither side of an edge
     zones: np.ndarray           # (N,) zone index
     frame: dict | None
+    # (N,) the share of each ray known to be clear: 1, or for a doubtful return at a depth step, up to
+    # the nearer side of the step. The zone saw two things; nothing is known beyond the nearer one.
+    clear: np.ndarray | None = None
 
     @property
     def hits_xy(self) -> np.ndarray:
@@ -108,6 +111,14 @@ def doubtful(depth: np.ndarray, hit: np.ndarray, sigma: np.ndarray) -> np.ndarra
     return hit & (out | (sigma >= SIGMA_MM))
 
 
+def nearer_side(depth: np.ndarray) -> np.ndarray:
+    """For each zone, the least of its own depth and its four neighbours', as a share of its own."""
+    d = np.pad(depth, 1, constant_values=np.nan)
+    around = np.stack([depth, d[:-2, 1:-1], d[2:, 1:-1], d[1:-1, :-2], d[1:-1, 2:]])
+    with np.errstate(invalid="ignore", all="ignore"):
+        return np.fmin.reduce(around, axis=0) / depth
+
+
 def clouds_from_packet(profile, kind: int, data: dict, max_range_m: float = MAX_RANGE_M, robot: str = "",
                        up=None) -> list[Cloud]:
     """Every cloud in one decoded packet (none for packets that carry no points). `up` is straight
@@ -138,5 +149,6 @@ def clouds_from_packet(profile, kind: int, data: dict, max_range_m: float = MAX_
     hit[zones] = what == HIT
     sigma[zones] = [first(data["sigma"][zone]) for zone in zones] if "sigma" in data else 0
     doubt = doubtful(depth.reshape(n, n), hit.reshape(n, n), sigma.reshape(n, n)).reshape(-1)[zones]
+    clear = np.where(doubt, nearer_side(depth.reshape(n, n)).reshape(-1)[zones], 1.0)
     return [Cloud(robot, data["sensor"], data.get("seq", -1), c["t_ms"], profile.version, origin, points, what,
-                  np.array(c["weights"], float), doubt, zones, data)]
+                  np.array(c["weights"], float), doubt, zones, data, clear)]

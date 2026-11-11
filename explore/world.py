@@ -74,11 +74,17 @@ class World:
         with self.lock:
             feed(self.maps, robot.id, kind, data, uptime_ms)
 
-    def look(self, robot_id: str):
-        """The robot has stopped to look: its next few frames go into the map although it is not moving."""
+    def look(self, robot_id: str, at=None):
+        """The robot has stopped to look, at the thing at `at` if given: its next few frames go into the
+        map although it is not moving."""
         with self.lock:
             if robot_id in self.maps:
-                self.maps[robot_id].live.look()
+                self.maps[robot_id].live.look(at)
+
+    def look_reached(self, robot_id: str) -> bool:
+        """A view of the frames of the robot's last look passed over what it was for, or ended on it."""
+        with self.lock:
+            return robot_id in self.maps and self.maps[robot_id].live.look_reached
 
     def looking(self, robot_id: str) -> int:
         """Frames still to come from that look; 0 when they are all in the map."""
@@ -99,6 +105,12 @@ class World:
         with self.lock:
             mapper = self.maps.get(robot_id)
             return mapper.odometry.pose.heading_rad if mapper else None
+
+    def wheel_travel(self, robot_id: str) -> float:
+        """Everything the robot's wheels have turned, metres: it cannot have moved farther."""
+        with self.lock:
+            mapper = self.maps.get(robot_id)
+            return mapper.odometry.wheels_m if mapper else 0.0
 
     def tilted(self, robot_id: str) -> bool:
         """The robot is tilted against something (analysis/replay.py TILT_DEG)."""
