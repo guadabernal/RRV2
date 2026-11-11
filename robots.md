@@ -54,7 +54,7 @@ shrinks by the distance driven. It only reports. On the three captures of 2026-1
 - Distance: only three short straight runs (0.22 m in all), reading about 0.85 m per metre of odometry.
   Too little to act on: drive it straight at a wall for a metre or so and run the check again.
 
-Maze run of 2026-11-10, `ccac` alone (`data/explore_20261110T234807Z.jsonl`, not committed):
+Maze run of 2026-11-10, `ccac` alone (`data/explore_20261110T234807Z.jsonl.gz`):
 
 - The map drifted. The robot hit a wall, and when it came back near its start the map showed the
   same wall twice, about 5-10 cm apart. Whether the encoders or the IMU drifted is not known yet.
@@ -63,8 +63,8 @@ Maze run of 2026-11-10, `ccac` alone (`data/explore_20261110T234807Z.jsonl`, not
   runs (0.28 m); the floor within 3 mm for all three sensors, but sensor A read a floor drop in 41%
   of frames (B 6%, C 7%; 2-3% each with the robot standing still before the run).
 
-Straight drives at a wall, 2026-11-10, `ccac` (`data/fleet_20261111T005505Z.jsonl` and
-`data/fleet_20261111T010241Z.jsonl`, not committed): driven forward through the test page from
+Straight drives at a wall, 2026-11-10, `ccac` (`data/fleet_20261111T005505Z.jsonl.gz` and
+`data/fleet_20261111T010241Z.jsonl.gz`): driven forward through the test page from
 about 1.2 m to 0.14 m on a hallway floor, twice. The angle to the wall at the start and end comes
 from sensors A, B and C together (fits within 1-3 mm):
 
