@@ -151,6 +151,9 @@ going home, so nothing was measured against the tape. From the recording:
   to face the target, 3 times in a row" (304 s).
 - `analysis/replay.py`: 22% of the wheel travel was slip left out of the pose (2% on the run before),
   and the north part of the map is skewed.
+- Checked straight after, from the test page: no problem with the wheels or motors. Turning in
+  place for 2 s each way, both wheels turned about 50 mm in opposite directions, and the robot
+  turned 80° left and 87° right by the IMU, about 70% of what the wheels give.
 
 ## Adding a robot
 
