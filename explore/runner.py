@@ -55,6 +55,7 @@ ESCAPE_SPARE_S = 1.5        # ...and for no longer than that takes at BACKUP_MPS
 MAX_ESCAPES = 2             # blocked this many times on the way to one target: the target has failed
 MAX_FAILURES = 3
 LOOK_ALIGN_DEG = 10.0       # on arrival: turn until facing the target's unknown side this closely...
+HOME_ALIGN_DEG = 3.0        # ...and at home, the way the robot faced at the start this closely
 LOOK_TURN_S = 8.0           # ...giving up after this
 LOOK_SETTLE_S = 0.5         # then stand still this long (the wheels ease to a stop first) before the frames count...
 LOOK_FRAMES_S = 2.0         # ...and wait at most this long for the map to take them
@@ -75,6 +76,7 @@ class Runner:
         self.guard = Guard(robot.profile)
         self.follow = FollowConfig()
         self.follow_look = FollowConfig(arrive_m=0.04)      # a spot to look from is chosen for its distance: stand on it
+        self.follow_home = FollowConfig(arrive_m=0.02)      # home is the start mark itself
         self.state, self.since, self.reason = "learn", time.monotonic(), ""
         self.running = True
         self.commanded = (0.0, 0.0)     # the wheel speeds sent last
@@ -251,7 +253,7 @@ class Runner:
             self.enter("hold")
             return 0.0, 0.0
         clear = None if self.dry_run else lambda aim: self.guard.clear_to(pose, self.hazards, aim)
-        forward, turn, arrived = pure_pursuit(pose, path, self.follow_look if target.look_at else self.follow,
+        forward, turn, arrived = pure_pursuit(pose, path, self.follow_home if target.home else self.follow_look if target.look_at else self.follow,
                                               plan.tight.get(self.id, False), clear)
         if arrived:                 # at the spot: now face what the target is for and look
             self.plan_seen, self.target, self.looking = plan.version, target, None
@@ -286,7 +288,7 @@ class Runner:
             return 0.0, 0.0
         if aim and self.looking is None:
             error = wrap(math.atan2(aim[1] - pose[1], aim[0] - pose[0]) - pose[2])
-            if abs(error) > math.radians(LOOK_ALIGN_DEG):
+            if abs(error) > math.radians(HOME_ALIGN_DEG if target.home else LOOK_ALIGN_DEG):
                 if self.dry_run:
                     self.reason = "turn it by hand to face the target"
                     return 0.0, 0.0

@@ -44,6 +44,7 @@ STEEP_DEG = 13.0        # zones looking down at least this much meet a level flo
 STEP = 0.15             # a neighbouring zone this much nearer or farther (share of the nearer range): an edge...
 SLOPE = 2.5             # ...unless the zone on the other side changes the same way, within this factor
 SIGMA_MM = 5            # range sigma from this up: doubtful whatever the neighbours read
+SLANT_DEG = 50.0        # a surface seen this far from square on, or more: its range reads short
 HIT, FLOOR, OVER, DROP, BELOW = range(5)
 
 
@@ -69,6 +70,9 @@ class Cloud:
     # (N,) the share of each ray known to be clear: 1, or for a doubtful return at a depth step, up to
     # the nearer side of the step. The zone saw two things; nothing is known beyond the nearer one.
     clear: np.ndarray | None = None
+    # (N,) bool: a HIT on a surface seen far from square on, whose range reads short (`slanted`). It is
+    # still a thing in the way, a little nearer than it is drawn; it is not to be matched against.
+    slant: np.ndarray | None = None
 
     @property
     def hits_xy(self) -> np.ndarray:
@@ -111,6 +115,30 @@ def doubtful(depth: np.ndarray, hit: np.ndarray, sigma: np.ndarray) -> np.ndarra
     return hit & (out | (sigma >= SIGMA_MM))
 
 
+def slanted(ray: np.ndarray, hit: np.ndarray) -> np.ndarray:
+    """Which zones' HITs lie on a surface seen more than SLANT_DEG from square on. `ray` (rows,
+    columns, 3): from the sensor to each zone's return; `hit` (rows, columns) bool.
+
+    A zone is 5.6 degrees wide. On a surface seen at a slant its patch is long, and the sensor
+    reports about the patch's near edge: 8% short at 60 degrees, 17% at 70 (phase3_plan.md, 2.2), so
+    a wall seen from one spot bends toward the robot at its far ends. Which way the surface runs
+    comes from the returns either side of the zone at about its own height, whichever way the
+    sensor is turned on its mount."""
+    flat = np.hypot(ray[..., 0], ray[..., 1])
+    climb = np.arctan2(ray[..., 2], flat)
+    steps = [np.abs(np.diff(climb, axis=axis)) for axis in (0, 1)]
+    steps = [d[np.isfinite(d)].mean() if np.isfinite(d).any() else np.inf for d in steps]
+    across = int(np.argmin(steps))                      # along this axis the zones stay level
+    xy = np.moveaxis(np.where(hit[..., None], ray[..., :2], np.nan), across, 0)
+    before, after = np.full_like(xy, np.nan), np.full_like(xy, np.nan)
+    before[1:], after[:-1] = xy[:-1], xy[1:]
+    along = np.where(np.isnan(after), xy, after) - np.where(np.isnan(before), xy, before)
+    with np.errstate(invalid="ignore", divide="ignore"):    # 1: seen square on; 0: edge on; nan: nothing either side
+        square = np.abs(along[..., 0] * xy[..., 1] - along[..., 1] * xy[..., 0]) / (np.hypot(along[..., 0], along[..., 1]) * np.hypot(xy[..., 0], xy[..., 1]))
+        out = square < math.cos(math.radians(SLANT_DEG))
+    return np.moveaxis(out, 0, across) & hit
+
+
 def nearer_side(depth: np.ndarray) -> np.ndarray:
     """For each zone, the least of its own depth and its four neighbours', as a share of its own."""
     d = np.pad(depth, 1, constant_values=np.nan)
@@ -149,6 +177,9 @@ def clouds_from_packet(profile, kind: int, data: dict, max_range_m: float = MAX_
     hit[zones] = what == HIT
     sigma[zones] = [first(data["sigma"][zone]) for zone in zones] if "sigma" in data else 0
     doubt = doubtful(depth.reshape(n, n), hit.reshape(n, n), sigma.reshape(n, n)).reshape(-1)[zones]
+    rays = np.full((n * n, 3), np.nan)
+    rays[zones] = ray
+    slant = slanted(rays.reshape(n, n, 3), hit.reshape(n, n)).reshape(-1)[zones]
     clear = np.where(doubt, nearer_side(depth.reshape(n, n)).reshape(-1)[zones], 1.0)
     return [Cloud(robot, data["sensor"], data.get("seq", -1), c["t_ms"], profile.version, origin, points, what,
-                  np.array(c["weights"], float), doubt, zones, data, clear)]
+                  np.array(c["weights"], float), doubt, zones, data, clear, slant)]

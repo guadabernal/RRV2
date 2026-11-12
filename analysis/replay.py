@@ -28,10 +28,12 @@ went into the map and the pose each was placed at). Needs numpy and matplotlib.
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
 from collections import deque
 import gzip
 import json
 import math
+import subprocess
 from pathlib import Path
 import sys
 
@@ -328,8 +330,11 @@ def main():
         raise SystemExit("no usable ToF zones with a pose in this capture")
     recorded = {r["robot_id"]: r.get("calibration") for r in records if r.get("event") == "hello"}
     code = next((r["code"] for r in records if r.get("event") == "host"), None)
-    if code:
-        print(f"recorded by code {code}")
+    try:        # which code is drawing this map now: not always the code that drove the robot
+        here = subprocess.run(["git", "describe", "--always", "--dirty"], cwd=Path(__file__).parent, capture_output=True, text=True).stdout.strip()
+    except OSError:
+        here = ""
+    print(f"recorded by code {code or 'unknown'}, replayed by code {here or 'unknown'}")
     print(f"mission {pieces.index(piece) + 1} of {len(pieces)}" if piece[0].get("event") == "mission" else "no mission in this capture")
     for rid, m in mappers.items():
         was = recorded.get(rid)
@@ -345,8 +350,11 @@ def main():
     render(mappers, out / f"{stem}_map.png", out / f"{stem}_hits.png", stem)
     first = next(iter(mappers.values())).live
     states = shared_states(mappers)[0]
+    # With what made it: a map differs with the code, the profile and the settings as much as with the run.
     np.savez_compressed(out / f"{stem}_map.npz", states=states, free=FREE, occupied=OCC, suspect=SUSPECT,
                         cell_m=first.cfg.cell_m, origin=first.origin,
+                        capture=a.capture.name, mission=pieces.index(piece) + 1, recorded_by=code or "unknown", replayed_by=here or "unknown",
+                        profiles=json.dumps({rid: m.profile.version for rid, m in mappers.items()}), config=json.dumps(asdict(first.cfg)),
                         **{f"path_{rid}": np.array(m.live.path) for rid, m in mappers.items()},
                         **{f"observations_{rid}": np.array(m.live.observations) for rid, m in mappers.items()})
     print("wrote", out / f"{stem}_map.png", "and", out / f"{stem}_hits.png", "and", out / f"{stem}_map.npz")

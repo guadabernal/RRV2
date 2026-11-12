@@ -99,7 +99,7 @@ function build() {
 }
 
 function cards() {
-  const running = M.phase === 'spin' || M.phase === 'explore';
+  const running = M.phase === 'spin' || M.phase === 'explore' || M.phase === 'home';
   for (const r of M.robots) {
     const card = $('card' + r.id);
     card.querySelector('.state').textContent = (r.connected ? r.state : 'disconnected') + (r.reason ? ': ' + r.reason : '') +

@@ -71,8 +71,19 @@ the sensor reports about the near edge of its zone, not the middle: a zone is 5.
 what was measured. So a wall seen from one spot bends toward the robot at its far ends: the west
 wall was drawn 7° off during the spin and 0.4° off when the robot later drove along it. These
 returns are not flagged doubtful: the wall slopes smoothly across the zones, which the doubt test
-allows on purpose. Only about 5% of wall returns are beyond 55°, but they are the ones that draw
-the second trace, and a matcher would try to fit them.
+allows on purpose. Only about 5% of wall returns are beyond 55°, and a matcher would try to fit
+them.
+
+Added while building Stage 0: the slant is not the whole of the second trace. Taken apart, the
+returns from after the spin show the table above (nothing up to 55°, 6% short at 55 to 65°, 15%
+at 65 to 75°). The returns from the spin itself read 5% short already at 40 to 55°, from only
+15 cm away, where the slant alone gives nothing. During the spin the robot's centre wanders:
+when one wheel grips and the other slips the robot turns about the gripping wheel, and the pose,
+which takes "no travel" when the wheels disagree in a turn, stands still. Two centimetres of
+that over the spin bends a near wall as measured. So the frames of a spin are placed up to a
+couple of centimetres off, and that, more than the slant, drew the west wall twice. It is one
+more thing the matching of Stage 2 has to put right, and a reason not to trust the spin's
+frames more than others'.
 
 ### 2.3 Heading: good to a few degrees, and this run cannot say better
 
@@ -185,15 +196,21 @@ these sensors on one drone; the swarm work reports 12 cm with up to four drones.
 odometry alone is at 3 mm against itself over one small arena, so the bar is not accuracy in the
 arena but holding it over a long path, agreement between robots, and never making a good pose worse.
 
-### Stage 0. Fix what this run showed, and add going home (2.5 days)
+### Stage 0. Fix what this run showed, and add going home (built 2026-11-11)
 
-| Change | Why | Check |
+| Change | As built | Checked |
 | --- | --- | --- |
-| Slant: work out each return's slant from the zones either side of it. Beyond 55°, mark it doubtful and let it clear only up to the near edge's range. Between 40 and 55° keep it | 2.2. Otherwise every later match chases the bent ends of walls | The west and north-west walls of this run become one trace each; suspect cells along walls drop; the first run's map comes out no worse |
-| Looks: a robot on its way to a gate keeps going while any gate lies within 10 cm of it, and a look is not planned across the arena while frontier is nearer | The 35 s of section 1 | This run replanned: no "doubt moved on" between 59 and 93 s. Harness scenarios as before |
-| Holes in far walls: frontier no robot can stand near, but which is in view from somewhere a robot can stand within 25 cm, gets one look from there, like a gate | The east wall of section 1 | This run replanned: a look at the east wall is planned. In the harness, a wall seen only from far gets visited and the run ends complete |
-| Going home: when nothing is left to explore the robot drives back to its start pose and turns to its start heading, and the capture records where it believes it ended | The heading test on every run, and a demo should end where it began | Harness: ends within 2 cm and 3° of the start |
-| Saved maps and reports carry the capture, the code revision, the profile version and the map settings | Later stages compare maps across runs and revisions | Fields present |
+| Slant | Each return's slant is worked out from the zones either side of it. Beyond 50° it is marked on the cloud (`Cloud.slant`). **It is not made doubtful, which the plan had said.** Tried as doubt, every far wall became something to go and look at: the harness maze took 155 to 185 s where it takes 100, and the map of the real run hardly changed (the second traces come mostly from the spin, 2.2). A slanted return is still a thing in the way, drawn a little near; a nearer view corrects it. The mark is for Stage 2, which must not fit to these | On this run's walls the mark catches 71% of returns beyond 55° (52% of those taken while driving), 23% between 40 and 55°, 2% below 40°. 10% of all returns are marked. Maps of the three recorded runs are unchanged, cell for cell |
+| Looks | A look once begun is finished: the robot carries on to the thing it was sent to look at while that thing is still in the map, though the gate may have hopped to a neighbour. (The plan's wording, "while any gate lies within 10 cm", would not have caught hops of 15 cm, which is what the run had.) | On the recording, at 4 of the 7 moments the robot was turned away from a look the thing was still there, among them the two that cost most: at 58.6 s it was 4 cm from its spot when sent across the arena |
+| Holes in far walls | Frontier no robot could stand near, at least two robot widths of it, gets one look from nearby like a gate, and one look serves the holes within 25 cm | Harness: the 26 cm opening now ends `complete` where it ended with 14 to 28 cells "no way to them". Shorter stretches are left and reported, as before |
+| Going home | When nothing is left the robots drive back to their start poses (within 2 cm) and turn to their start headings (within 3°), over ground that is clear or that they have driven before. The last record carries, per robot, the pose it believes it ended at and how far that is from its start | Harness, slipping wheels, 14 runs: home every time, by its own pose 11 to 19 mm and 0.8 to 1.9° from the start, truly 9 to 31 mm, no contact. Without "ground it has driven before" two of six maze runs could not get home: the slipped pose had drawn the way back too narrow |
+| What made a map | The saved map carries the capture, the mission, the code that recorded it, the code that replayed it, each robot's calibration version and the map's settings; the report prints both codes | Fields present |
+
+Harness times with all of it: the maze 98 to 105 s with going home (76 to 96 s before, without);
+openings and odd shapes 58 to 75 s. No contact in any run. A real thin thing in an opening is
+still left alone and reported.
+
+Not done from this stage: nothing. Found and left for Stage 2: the spin's wandering centre (2.2).
 
 ### Stage 1. The next set of physical tests (your time; no code beyond Stage 0)
 
@@ -291,7 +308,7 @@ tests show they are needed.
 
 | Order | Stage | Days | Needs from the robot |
 | --- | --- | --- | --- |
-| 1 | 0 Fixes and going home | 2.5 | Nothing new |
+| 1 | 0 Fixes and going home | done | Nothing new |
 | 2 | 1 Physical tests | yours | Section 5 |
 | 3 | 2 Submaps and matching | 4 | Stage 1's recordings |
 | 4 | 3 Pose graph | 3 | |
@@ -305,12 +322,11 @@ correcting: the hallway recording will say whether an uncorrected pose survives 
 
 ## 5. The next set of physical tests
 
-In this order, each recorded (`--record`). The first three run on the code as it is; they are
-better run after Stage 0, which adds going home.
+In this order, each recorded (`--record`), on the code with Stage 0 in it.
 
 | # | Test | How | What it settles |
 | --- | --- | --- | --- |
-| 1 | Home and heading | Tape the robot's outline at the start. Let it explore. With Stage 0 it drives home by itself; without, note where it stops and the page's pose. Measure with a ruler how far and how many degrees it is from the tape | 2.3: whether heading drifts, and by how much |
+| 1 | Home and heading | Tape the robot's outline at the start. Let it explore. It drives home by itself when it is done. Measure with a ruler how far and how many degrees it is from the tape; the capture's last record says what the robot believes | 2.3: whether heading drifts, and by how much |
 | 2 | A thing in an opening | Stand something thin and taller than the robot (a pencil in a lump of clay) in the middle of an opening the robot must pass. Then the same opening without it | The review's deciding test: the opening with the thing in it is left alone and reported, the empty one is driven |
 | 3 | A second start | The same arena, started from a second taped mark at least two cells from the first and turned a different way. Measure the second mark from the first with a tape | Stands in for a second robot in Stages 2 and 6 |
 | 4 | A hallway, by hand | Drive the robot with the teleop window: 10 m along one wall about 30 cm from it, turn round, back to a taped start. Then once down the middle | 2.7: what the sensors see there, how the floor grips, whether the pose survives the distance |

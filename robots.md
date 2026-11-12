@@ -132,7 +132,9 @@ Phase 2 maze run, 2026-11-11 (second), `ccac` alone, code `1906b3c`
   at 76 s still doubtful; at 91 s nothing there, which opened the way north. Between 59 and 93 s it
   changed target several times ("doubt moved on") before that.
 - It ended "explored", `complete` false: 37 frontier cells with no way to them a robot could fit
-  through, all outside the maze walls. No opening inside the maze was left untried.
+  through. 33 of them are free cells beside holes in the east wall and its north corner, which the
+  robot saw only from across the arena; 4 are by the north room's wall end (`phase3_plan.md`,
+  section 1). No opening inside the maze was left untried.
 
 ## Adding a robot
 
