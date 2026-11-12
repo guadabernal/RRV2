@@ -136,6 +136,22 @@ Phase 2 maze run, 2026-11-11 (second), `ccac` alone, code `1906b3c`
   robot saw only from across the arena; 4 are by the north room's wall end (`phase3_plan.md`,
   section 1). No opening inside the maze was left untried.
 
+Home-and-heading test (test 1), attempt of 2026-11-11, `ccac` alone, code `d8a9862`
+(`data/explore_20261112T025916Z.jsonl.gz`, cut to this attempt). Not completed: it stopped before
+going home, so nothing was measured against the tape. From the recording:
+
+- The spin took the wheels round 773° and the robot 380° (IMU).
+- From 40 to 166 s it explored normally: the IMU and the wheels agree on every turn within about
+  10%, and it made six looks (more ground twice, something there twice, still doubtful, not seen).
+- From 172 s it did not move again. In the next 47 s of following, the left wheel turned 1.14 m and
+  the right 0.10 m. The IMU read no turn, and all three sensors read the same 11-20 cm in every row.
+  It never tilted, and the guard never stopped it.
+- Three turns in place to face a target (219, 258 and 296 s) each ran the wheels about 200° of turn
+  with no turn by the IMU and no change in any sensor. After the third it stopped: "could not turn
+  to face the target, 3 times in a row" (304 s).
+- `analysis/replay.py`: 22% of the wheel travel was slip left out of the pose (2% on the run before),
+  and the north part of the map is skewed.
+
 ## Adding a robot
 
 1. Flash `arduino/connection_test`; it prints the chip ID as `efuse_mac`.
