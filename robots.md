@@ -154,6 +154,14 @@ going home, so nothing was measured against the tape. From the recording:
 - Checked straight after, from the test page: no problem with the wheels or motors. Turning in
   place for 2 s each way, both wheels turned about 50 mm in opposite directions, and the robot
   turned 80° left and 87° right by the IMU, about 70% of what the wheels give.
+- From 172 to 219 s the PC asked for a hard turn (one wheel 18,391 counts, the other 1,763) and
+  the encoders counted 18,325 and 1,621, within 8% of what was sent; the robot did not turn. The
+  pursuit kept asking for the turn because the heading never changed. So the commands were carried
+  out as far as the motor shafts, where the encoders are, and the motion was lost between them and
+  the floor. Each wheel carried half the load in the bench check; here one wheel did all the work.
+- What the PC side lacks: nothing notices that commanded motion is not happening. It drove for
+  47 s, then tried three turns, with no turn by the IMU, and took 130 s to give up. A check such as
+  "a turn commanded and none seen by the IMU for 2 s: stop and report" would catch it at once.
 
 ## Adding a robot
 
