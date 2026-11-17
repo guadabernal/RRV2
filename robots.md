@@ -7,7 +7,7 @@ The code reads these facts from `analysis/profiles.py`, so keep the two in step.
 | | Type A | Type B |
 | --- | --- | --- |
 | Shape | wide | compressed |
-| Chip IDs | `68b639d9b4dc`, `ccac39d9b4dc`, `f0b239d9b4dc` | not recorded |
+| Chip IDs | `68b639d9b4dc`, `ccac39d9b4dc`, `f0b239d9b4dc`, `b0f21aad4f7c` | not recorded |
 | Board and build | not recorded | not recorded |
 | ToF sensors and mounting | three VL53L5CX, positions from the CAD (`structure.html`); roll not checked | not recorded |
 | IMU | not recorded | not recorded |
@@ -21,6 +21,9 @@ The code reads these facts from `analysis/profiles.py`, so keep the two in step.
 | Type A | 62 mm (CAD) | 48.4 mm (CAD) | not measured | per robot | per robot | not measured |
 | `ccac39d9b4dc` | | 50 mm in turns | 3120 / 3120 | -1 / +1 | +1 / -1 | yes |
 | `ccac39d9b4dc` ToF | A and C as the CAD; B looks 5° up (`pitch_deg=-5`) | | | | | |
+| `68b639d9b4dc` | | CAD (not measured) | 3100 / 3100 (within 1% on 1 m) | -1 / +1 | +1 / -1 | no |
+| `68b639d9b4dc` ToF | as the CAD (floor within 4 mm) | | | | | |
+| `b0f21aad4f7c` | | | | -1 / +1 | +1 / -1 | yes (by the encoders, wheels off; not yet checked by eye) |
 | Type B | not measured | not measured | not measured | not measured | not measured | not measured |
 
 Left and right are the chassis sides, after any swap.
@@ -162,6 +165,47 @@ going home, so nothing was measured against the tape. From the recording:
 - What the PC side lacks: nothing notices that commanded motion is not happening. It drove for
   47 s, then tried three turns, with no turn by the IMU, and took 130 s to give up. A check such as
   "a turn commanded and none seen by the IMU for 2 s: stop and report" would catch it at once.
+
+`68b6` on the ground, 2026-11-16, hallway floor (`data/fleet_20261117T014831Z.jsonl.gz`,
+`data/fleet_20261117T015710Z.jsonl.gz`), driven straight from the test page:
+
+- With `min_pwm` 20 the right wheel ran 8% more counts than the left (5,029 against 4,657 over 30 cm,
+  three runs) and the robot curved left: its PWM sat on the floor of 20 while the speed loop wanted
+  less. With `min_pwm` 10 (as `ccac`) the two wheels count within 0.3%.
+- Distance: 30 cm by the encoders against 31.5 cm by tape, and about 101 cm of path against 100.5 cm
+  over 1 m: 3,100 counts per turn is within about 1%.
+- With equal counts it still curved right on this floor: 37° over 1 m (93 cm forward, 35 cm to the
+  right by tape), then 80° on the next run. The right gearmotor's output shaft had play and was
+  replaced; after that 43° (about 25 cm to the right), most of it in the second half metre. The
+  IMU agreed with the tape each time; on the maze floor the wheels and the IMU agree (below).
+- ToF: `analysis/calibrate.py` puts the floor at +4, +1 and +2 mm (A, B, C; 7 mm at worst) with the
+  CAD mounts, so the profile keeps them. The turning and distance parts of that capture are not
+  usable: the robot was handled during the turns.
+- The IMU board is mounted upside down compared with `ccac` (gravity on -y, not +y); its z still
+  points forward. Nothing needs changing: heading comes from the quaternion and "up" is learned at
+  rest. A short check standing still: 0.03° in 10 s.
+
+Explore runs, 2026-11-16, code `df07217`, one robot each. During `68b6`'s run the maze floor was
+slightly lifted in one place; it was flattened before `ccac`'s runs, and nothing else changed.
+
+- `68b6` (`data/explore_20261117T022533Z.jsonl.gz`, map `data/explore_20261117T022533Z.png`):
+  `complete`, no frontier left, home in 143 s; it believed it ended 8 mm and 3.2° from its start.
+  Slip 3% of the wheel travel, walls single lines (3 mm, 90% within 19 mm). At 74-86 s it rode up
+  about 3° on the lifted floor (under the 4° contact threshold), then the left wheel pushed while the
+  robot did not turn; it was lifted free at about 84 s, before the 3 s stuck check fired.
+- `ccac`, first attempt: stopped 16 s into the spin, "encoder data stale". Every kind of packet
+  stopped for 0.7 s and then 1.0 s at once, with the signal at -48 dBm; a link stall, not a sensor.
+  Not kept.
+- `ccac` (`data/explore_20261117T024001Z.jsonl.gz`, map `data/explore_20261117T024001Z.png`): went
+  home after 82 s, "explored, with frontier cells unresolved": 113 behind something doubtful,
+  looked at twice; 19 with no way a robot could fit; 1 too small. The doubt is a line of suspect
+  cells across the north room just past the west end of the centre wall, between the robot and the
+  whole east part; `68b6` had driven through that place. The two looks came from 148° and 160°,
+  nearly the same side. Home within 1 mm and 1° by its own pose. Slip 2%, walls 3 mm.
+
+ToF recordings for a marker test, 2026-11-16, `68b6` (`data/marker_testing/`): the test page's
+**Start ToF recording** button, one CSV per recording with every zone of every frame, ambient
+(kcps/SPAD) included (`test/README.md`). The three smallest files are a few frames each.
 
 ## Adding a robot
 

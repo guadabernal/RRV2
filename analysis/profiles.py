@@ -99,7 +99,8 @@ TYPE_B = Profile("Type B")    # compressed
 # Chip ID -> TYPE_A or TYPE_B. arduino/connection_test prints a robot's chip ID, and the
 # test page shows it. A robot not listed here is Type A: Type B production is paused.
 ROBOTS: dict[str, Profile] = {
-    "68b639d9b4dc": TYPE_A,
+    "68b639d9b4dc": replace(TYPE_A, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
+                            encoder_sign_right=-1, min_pwm=10, calibrated=True),
     "ccac39d9b4dc": replace(TYPE_A, swap_sides=True, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
                             encoder_sign_right=-1, counts_per_rev_left=3120, counts_per_rev_right=3120, min_pwm=10,
                             track_width_m=0.050, calibrated=True,    # effective in turns on the lab floor; the CAD says 48.4 mm
@@ -107,6 +108,8 @@ ROBOTS: dict[str, Profile] = {
                             # (between -4.2 and -5.8). With the CAD's 0 the floor 0.3 m ahead read as a drop in 9 frames of 10.
                             tof_mounts={**TYPE_A.tof_mounts, 1: replace(TYPE_A.tof_mounts[1], pitch_deg=-5.0)}),
     "f0b239d9b4dc": TYPE_A,
+    "b0f21aad4f7c": replace(TYPE_A, swap_sides=True, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
+                            encoder_sign_right=-1),
 }
 
 
