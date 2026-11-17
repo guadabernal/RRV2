@@ -38,6 +38,7 @@ from pathlib import Path
 import sys
 
 import numpy as np
+from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analysis.cloud import HIT, clouds_from_packet  # noqa: E402
@@ -53,6 +54,38 @@ REST_DEG = 0.3          # ...if they agree with each other this well
 TILT_DEG = 4.0          # tilted this far from that: against something. Driving alone tilts it 1.3 degrees at most
 RETHINK_MS = 5000       # "tilted" and standing still for this long before it has ever driven: it is the idea of level that was wrong
 HAZARD_S = 30.0         # how long obstacle points are remembered for the guard after they leave the view
+STUCK_MS = 3000         # over this long...
+STUCK_DEG = 30.0        # ...the wheels claim at least this much turn...
+STUCK_SHARE = 0.2       # ...and the IMU saw less than this share of it: the wheels turn and the robot does not.
+                        # On the slippery run of 2026-11-11 the IMU saw 0.68 of the wheels' turn (median) and
+                        # never under 0.2 for a second; stuck, on 2026-11-12, it saw 0.00 to 0.05 for 47 s
+AHEAD_MS = 2000         # over this long, with under AHEAD_TURN_DEG of turn...
+AHEAD_M = 0.04          # ...the wheels claim at least this far forward...
+AHEAD_SHARE = 0.25      # ...and the range straight ahead moved by less than this share of it, all the while: the robot
+                        # is not moving. Driving, the range shrinks by 0.96 of the claim (median; never under 0.7 on 2026-11-11)
+AHEAD_TURN_DEG = 10.0
+AHEAD_ZONE_DEG = 9.0    # "straight ahead": the forward sensor's zones within this of its axis...
+AHEAD_RANGE_M = 0.4     # ...with something nearer than this in them all the while: farther off the range is too noisy to say
+AHEAD_HELD_M = 0.01     # stuck that way, it stays stuck until the range ahead changes by this much
+LEAN_MS = 600           # tilted for this long: leaning on something. Shorter: a bump under a wheel, which passes
+FIX_MS = 500            # how often the pose is checked against what the robot sees...
+SEEN_MS = 2000          # ...by sliding the clean returns of this long...
+FIX_OLD_MS = 2500       # ...over the places where clean returns first fell longer ago than this
+FIX_CELL_M = 0.01       # the older ones are kept on a grid this fine...
+FIX_NEAR_M = 0.8        # ...from returns no farther off than this, where the range is good to a centimetre
+FIX_SIGMA_M = 0.015     # a return this far from any older one counts for little
+FIX_POINTS = 150        # with fewer returns than this, or fewer older cells near them, nothing is checked
+FIX_MOST_M = 0.04       # a check looks no farther from the pose than this...
+FIX_SHARE = 0.6         # ...nor farther than this share of what the wheels turned since the last check, plus a centimetre
+FIX_FIT = 0.35          # a move is believed when the returns then fit this well...
+FIX_GAIN = 0.03         # ...and this much better than where the pose is
+FIX_TIE = 0.01          # places that fit within this of the best are as good as it: the nearest of them is taken
+FIX_PART = 0.4          # the pose is moved this much of the way: the next checks do the rest. Moving it all the way
+                        # at once, even on a much better fit, made the maps of the recorded runs worse
+FIX_TURN_DEG = 8.0      # no check while the robot has turned more than this since the last one
+ASTRAY_MOST_M = 0.15    # after a tilt the pose is looked for up to this far ahead of where it stood...
+ASTRAY_FIT = 0.45       # ...and taken where the returns fit this well...
+ASTRAY_TRIES = 10       # ...within this many checks
 
 
 def up_in_board(quat) -> np.ndarray:
@@ -76,7 +109,19 @@ class Mapper:
         self.up = None                          # straight up in the robot's axes, when it is known and not level
         self.tilt_deg, self.tilted = 0.0, False
         self.tilts, self.tilt_frames = 0, 0     # times it tilted, and frames set aside while it was
+        self.turns = deque()                    # (uptime ms, turn by the wheels, turn by the IMU) of the last STUCK_MS
+        self.ahead = deque()                    # (uptime ms, range straight ahead, distance claimed, heading) of the last AHEAD_MS
+        self.ahead_at = None                    # the range ahead that did not shrink, while the robot is stuck that way
+        self.forward = min(self.profile.tof_mounts, key=lambda i: abs(self.profile.tof_mounts[i].yaw_deg))
+        self.stuck, self.stucks, self.stuck_ms = False, 0, 0    # the wheels turn and the robot does not; times; ms in all
         self.recent = deque()                   # (uptime ms, (K, 2) map points): what the guard still remembers
+        self.leaning, self.tilt_ms = False, 0   # tilted for LEAN_MS or more; since when it has been tilted
+        size = int(round(self.live.cfg.size_m / FIX_CELL_M))
+        self.marks = np.full((size, size), np.inf)      # uptime ms of the first clean return in each FIX_CELL_M cell
+        self.seen = deque()                     # [uptime ms, (K, 2) map points]: the clean returns of the last SEEN_MS
+        self.fix_ms, self.fix_wheels, self.fix_heading = 0, 0.0, 0.0   # when the pose was last checked, what the wheels had turned and the heading then
+        self.fixes, self.fixed_m = 0, 0.0       # times the pose was moved by what the robot saw, and how far in all
+        self.astray, self.astray_tries, self.lost_before = 0.0, 0, 0.0     # how far the pose may be behind after a tilt
 
     def feed(self, kind: int, data: dict, uptime_ms: int, others=()):
         """`others` are ((x, y, heading), radius) of the other robots in this map's frame."""
@@ -90,23 +135,172 @@ class Mapper:
                 self.driven |= self.counts is not None
                 self.counts, self.still_ms, self._rest = counts, uptime_ms, []
             fresh = self.yaw_ms is not None and (uptime_ms - self.yaw_ms) & 0xFFFFFFFF < IMU_FRESH_MS
-            self.odometry.update(data["encoder_left"], data["encoder_right"], self.yaw if fresh else None, hold=self.tilted)
+            self.odometry.update(data["encoder_left"], data["encoder_right"], self.yaw if fresh else None, hold=self.tilted, still=self.stuck)
+            self._stuck(uptime_ms, fresh)
             p = self.odometry.pose
             live.add_pose(uptime_ms, p.x_m, p.y_m, p.heading_rad)
+            self._fix(uptime_ms)
             live.clear_disc(live.pose[0], live.pose[1], self.profile.half_width_m)      # what the chassis covers however it is turned
         elif kind == TOF:
             if self.tilted:             # a tilted robot's cloud is not where the mounts say; it is set aside
                 self.tilt_frames += 1
                 return
             for cloud in clouds_from_packet(self.profile, kind, data, live.cfg.max_range_m, self.id, self.up):
+                if cloud.sensor == self.forward:
+                    self._ahead(cloud, uptime_ms)
                 keep = np.ones(len(cloud.points), bool)
                 world = live.to_world(cloud.points)
                 for (x, y, _), radius in others:
                     keep &= np.hypot(world[:, 0] - x, world[:, 1] - y) > radius + OTHER_MARGIN_M
                 live.add_cloud(cloud, keep)
+                good = keep & (cloud.kind == HIT) & ~cloud.doubt & ~cloud.slant
+                good &= np.hypot(*(cloud.points[:, :2] - cloud.origin[:2]).T) <= FIX_NEAR_M
+                then = live.odom_at(cloud.t_ms)         # where the robot was when the frame was taken, as the map places it
+                if then is not None and good.any():
+                    self._seen(uptime_ms, live.to_world(cloud.points[good], live.in_map(*then)))
                 self.recent.append((uptime_ms, world[keep & (cloud.kind == HIT)]))
                 while self.recent and (uptime_ms - self.recent[0][0]) & 0xFFFFFFFF > HAZARD_S * 1000:
                     self.recent.popleft()
+
+    def _stuck(self, uptime_ms, fresh):
+        """The wheels turn and the robot does not: it is hung on something, pushing on something, or
+        has a wheel off the floor. Two signs, either is enough. The wheels have turned the robot, by
+        their own account, and the IMU saw next to none of it (wheels that slip in a turn still turn
+        the robot some; these do not). Or the wheels have driven it forward and the range straight
+        ahead has not shrunk (`_ahead`), which is all there is to go by when it is not turning."""
+        o = self.odometry
+        if fresh:
+            self.turns.append((uptime_ms, *o.turned))
+        while self.turns and (uptime_ms - self.turns[0][0]) & 0xFFFFFFFF > STUCK_MS:
+            self.turns.popleft()
+        wheels, imu = (sum(abs(t[i]) for t in self.turns) for i in (1, 2))
+        stuck = (wheels >= math.radians(STUCK_DEG) and imu < STUCK_SHARE * wheels) or self.ahead_at is not None
+        self.stucks += stuck and not self.stuck
+        self.stuck_ms += 50 * stuck
+        self.stuck = stuck
+
+    def _seen(self, uptime_ms, points):
+        """Clean returns of one frame, in the map: remembered for the next check of the pose, and
+        marked where they fell for the checks after that."""
+        if len(points):
+            self.seen.append([uptime_ms, points])
+        if len(points) and not self.stuck:      # a stuck robot's pose is not to be drawn from
+            cell = np.floor((points - self.live.origin) / FIX_CELL_M).astype(int)
+            cell = cell[((cell >= 0) & (cell < len(self.marks))).all(axis=1)]
+            self.marks[cell[:, 1], cell[:, 0]] = np.minimum(self.marks[cell[:, 1], cell[:, 0]], uptime_ms)
+
+    def _fix(self, uptime_ms):
+        """Check the pose against what the robot sees. The clean returns of the last SEEN_MS are slid
+        over the cells where older clean returns fell; if they fit clearly better a little way off,
+        within what the wheels' travel allows, the pose is moved part of the way there. Heading is
+        the IMU's and is left alone. Where the fit does not change with the slide (along a wall) the
+        slide stays nought: the nearest of the equally good places is the one taken. After a tilt the
+        search reaches ahead as far as the wheels turned while the pose stood still."""
+        o, live = self.odometry, self.live
+        if (uptime_ms - self.fix_ms) & 0xFFFFFFFF < FIX_MS or self.tilted:
+            return
+        self.fix_ms = uptime_ms
+        while self.seen and (uptime_ms - self.seen[0][0]) & 0xFFFFFFFF > SEEN_MS:
+            self.seen.popleft()
+        turned = o.wheels_m - self.fix_wheels
+        swung = abs(math.atan2(math.sin(o.pose.heading_rad - self.fix_heading), math.cos(o.pose.heading_rad - self.fix_heading)))
+        self.fix_heading = o.pose.heading_rad
+        if swung > math.radians(FIX_TURN_DEG):      # turning: what one sensor drew is now seen by another, and they do not
+            self.seen.clear()                       # agree to the millimetre. The pose is checked when the robot drives on
+            self.fix_wheels = o.wheels_m
+            return
+        if not self.seen or (turned < 0.005 and not self.astray):
+            return
+        points = np.vstack([p for _, p in self.seen])
+        if len(points) < FIX_POINTS:
+            return
+        self.fix_wheels = o.wheels_m
+        points = points[::max(1, len(points) // 800)]
+        step = FIX_CELL_M / 2
+        reach = min(FIX_MOST_M, FIX_SHARE * turned + 0.01)
+        if self.astray:
+            along = np.arange(-4, round(min(self.astray, ASTRAY_MOST_M) / step) + 5) * step
+            across = np.arange(-4, 5) * step
+        else:
+            along = across = np.arange(-round(reach / step), round(reach / step) + 1) * step
+        c, s = math.cos(live.pose[2]), math.sin(live.pose[2])
+        a, b = (v.reshape(-1) for v in np.meshgrid(along, across, indexing="ij"))
+        slides = np.stack([c * a - s * b, s * a + c * b], axis=1)
+        # the cells of older returns round these points, as a field: 1 on a cell, falling off round it
+        margin = float(np.abs(slides).max()) + 4 * FIX_SIGMA_M
+        lo = np.maximum(0, np.floor((points.min(axis=0) - margin - live.origin) / FIX_CELL_M).astype(int))
+        hi = np.minimum(len(self.marks), np.ceil((points.max(axis=0) + margin - live.origin) / FIX_CELL_M).astype(int))
+        old = self.marks[lo[1]:hi[1], lo[0]:hi[0]] < uptime_ms - FIX_OLD_MS
+        if old.sum() < FIX_POINTS // 3:
+            self._astray_tried()
+            return
+        field = np.exp(-(ndimage.distance_transform_edt(~old) * FIX_CELL_M / FIX_SIGMA_M) ** 2 / 2)
+        at = np.floor((points[None] + slides[:, None] - live.origin) / FIX_CELL_M).astype(int) - lo
+        inside = ((at >= 0) & (at < np.array(old.shape)[::-1])).all(axis=2)
+        fit = np.where(inside, field[np.clip(at[..., 1], 0, old.shape[0] - 1), np.clip(at[..., 0], 0, old.shape[1] - 1)], 0.0).mean(axis=1)
+        far = np.hypot(*slides.T)
+        here = int(np.argmin(far))
+        good = np.nonzero(fit >= fit.max() - FIX_TIE)[0]
+        best = int(good[np.argmin(far[good])])
+        if self.astray:
+            if fit[best] >= ASTRAY_FIT:
+                self._nudge(slides[best])
+                o.lost_m = max(0.0, o.lost_m - self.astray)
+                self.astray = 0.0
+            else:
+                self._astray_tried()
+        elif fit[best] >= FIX_FIT and fit[best] - fit[here] >= FIX_GAIN and far[best] >= step:
+            self._nudge(FIX_PART * slides[best])
+
+    def _astray_tried(self):
+        self.astray_tries -= 1
+        if self.astray_tries <= 0:      # no place found: the pose stays where it stood, and what was lost stays lost
+            self.astray = 0.0
+
+    def _nudge(self, move):
+        """The robot is `move` (map frame) from where the pose has it."""
+        o, live = self.odometry, self.live
+        c, s = math.cos(live.start[2]), math.sin(live.start[2])
+        dx, dy = c * move[0] + s * move[1], -s * move[0] + c * move[1]
+        o.pose.x_m, o.pose.y_m = o.pose.x_m + dx, o.pose.y_m + dy
+        live.nudge(dx, dy)
+        for entry in self.seen:
+            entry[1] = entry[1] + move
+        self.fixes, self.fixed_m = self.fixes + 1, self.fixed_m + float(np.hypot(*move))
+
+    def _ahead(self, cloud, uptime_ms):
+        """One frame of the forward sensor: is the range straight ahead shrinking as the wheels say?"""
+        ray = cloud.points[:, :2] - cloud.origin[:2]
+        level = (cloud.kind == HIT) & ~cloud.doubt & (np.abs(np.degrees(np.arctan2(ray[:, 1], ray[:, 0]))) < AHEAD_ZONE_DEG)
+        now = float(np.median(np.hypot(*ray[level].T))) if level.sum() >= 3 else None
+        o = self.odometry
+        self.ahead.append((uptime_ms, now, o.claimed_m, o.pose.heading_rad))
+        while (uptime_ms - self.ahead[0][0]) & 0xFFFFFFFF > AHEAD_MS:
+            self.ahead.popleft()
+        then, was, claimed, heading = self.ahead[0]
+        if self.ahead_at is not None:       # stuck: until the view ahead changes
+            if now is None or abs(now - self.ahead_at) >= AHEAD_HELD_M:
+                self.ahead_at = None
+        elif now is not None and (uptime_ms - then) & 0xFFFFFFFF > 0.75 * AHEAD_MS:
+            # The range held still through the whole stretch, not only at its two ends: when the view ahead
+            # passes from one thing to another the ends can agree by chance. The middle reading of each
+            # third of the stretch stands for that third.
+            seen = [v[1] for v in self.ahead if v[1] is not None]
+            thirds = [float(np.median(part)) for part in np.array_split(seen, 3)] if len(seen) >= 6 else []
+            turned = abs(math.atan2(math.sin(o.pose.heading_rad - heading), math.cos(o.pose.heading_rad - heading)))
+            forward = o.claimed_m - claimed
+            # ...and from its first readings to its last the range shrank by little of what the pose moved.
+            moved = max(0.0, float(np.median(seen[:3]) - np.median(seen[-3:]))) if thirds else 0.0
+            steady = bool(thirds) and len(seen) >= 0.8 * len(self.ahead) and max(seen) < AHEAD_RANGE_M
+            if steady and turned < math.radians(AHEAD_TURN_DEG) and forward >= AHEAD_M \
+                    and max(max(thirds) - min(thirds), moved) < AHEAD_SHARE * forward:
+                self.ahead_at = now
+
+    def unstick(self):
+        """The robot is about to try something else: judge it afresh."""
+        self.turns.clear()
+        self.ahead.clear()
+        self.stuck, self.ahead_at = False, None
 
     def _tilt(self, up, uptime_ms):
         """Which way is up for a level robot is learned while it stands still, wheels and all, and
@@ -131,10 +325,22 @@ class Mapper:
         if self.rest is None:
             return
         self.tilt_deg = math.degrees(math.acos(max(-1.0, min(1.0, float(up @ self.rest)))))
-        tilted = self.tilt_deg > TILT_DEG
-        self.tilts += tilted and not self.tilted
-        self.tilted = tilted
+        self.tilts += self.tilt_deg > TILT_DEG and not self.tilted
+        self._tilted(self.tilt_deg > TILT_DEG, uptime_ms)
         self.up = self.axes @ up if self.axes is not None else None
+
+    def _tilted(self, tilted, uptime_ms):
+        """The robot is, or is no longer, tilted. While it is, its pose stands still and its frames are
+        set aside. A tilt that passes within LEAN_MS was a bump under a wheel; one that lasts is a
+        robot leaning on something. Either way, once it is level again the pose is looked for ahead
+        of where it stood, as far as the wheels turned meanwhile (`_fix`)."""
+        if tilted and not self.tilted:
+            self.tilt_ms, self.lost_before = uptime_ms, self.odometry.lost_m
+        elif self.tilted and not tilted:
+            self.astray, self.astray_tries = self.odometry.lost_m - self.lost_before, ASTRAY_TRIES
+            self.seen.clear()
+        self.tilted = tilted
+        self.leaning = tilted and (uptime_ms - self.tilt_ms) & 0xFFFFFFFF >= LEAN_MS
 
     def hazards(self, radius_m: float) -> np.ndarray:
         """(K, 2) obstacle points of the last HAZARD_S within `radius_m` of the robot, in the map's frame."""
@@ -237,6 +443,10 @@ def report(mapper: Mapper) -> list[str]:
     if mapper.odometry.slip_m > 0.005:
         trouble.append(f"the wheels slipped {1000 * mapper.odometry.slip_m:.0f} mm that was seen and left out, "
                        f"{100 * mapper.odometry.slip_m / (mapper.odometry.moved_m + mapper.odometry.slip_m):.0f}% of their travel")
+    if mapper.fixes:
+        trouble.append(f"moved {mapper.fixes} time(s) to fit what the robot saw, {1000 * mapper.fixed_m:.0f} mm in all")
+    if mapper.stucks:
+        trouble.append(f"the wheels turned and the robot did not {mapper.stucks} time(s), {mapper.stuck_ms / 1000:.0f} s in all")
     if mapper.tilts:
         trouble.append(f"tilted more than {TILT_DEG:.0f} deg {mapper.tilts} time(s), {mapper.tilt_frames} frames set aside")
     lines.append("pose: " + ("; ".join(trouble) if trouble else "no trouble"))

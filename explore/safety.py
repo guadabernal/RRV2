@@ -7,8 +7,9 @@
   sweeps round), from every zone of every sensor and from what it saw in the last 30 s
   (World.hazards), so a thing that has slipped out of the sensors' view beside the robot still
   stops it. The robot hit a wall end exactly that way on 2026-11-10 (phase2_plan.md).
-- Tilt: a robot tilted more than a few degrees is against something. Its floor readings mean
-  nothing then, so the edge detector is not asked.
+- Tilt: a robot tilted more than a few degrees has floor readings that mean nothing, so the edge
+  detector is not asked. Tilted for more than a moment, it is against something (the runner asks
+  World.leaning); a tilt that passes was a bump under a wheel.
 - An edge of the floor ahead: main/autonomy's CliffDetector, on a level robot.
 
 The outline is the profile's (analysis/profiles.py `outline_m`: the chassis' reach in evenly spaced
@@ -87,7 +88,7 @@ class Guard:
 
     def check(self, robot, pose, hazards: np.ndarray, tilted: bool, commanded, now: float) -> dict:
         """stop: why the robot must stop for good, or None; learning: the floor is still being
-        learned; contact: tilted against something; cliff: the floor ends ahead."""
+        learned; contact: tilted; cliff: the floor ends ahead."""
         ages = [now - robot.tof[i][1] if i in robot.tof else float("inf") for i in self.roles.values()]
         stop = self.safety.check(robot.state, now - robot.state_at, ages, commanded, now)
         if not stop and robot.profile.has_imu and now - robot.imu_at > IMU_STALE_S:

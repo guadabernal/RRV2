@@ -149,6 +149,12 @@ class LiveMap:
         self.pose = self.in_map(x, y, heading)
         self.path.append(self.pose[:2])
 
+    def nudge(self, dx: float, dy: float):
+        """The robot is (dx, dy) from where its odometry had it, and was so for the poses still remembered."""
+        self.poses = deque(((t, x + dx, y + dy, h) for t, x, y, h in self.poses), maxlen=self.poses.maxlen)
+        if self.poses:
+            self.pose = self.in_map(*self.poses[-1][1:])
+
     def odom_at(self, ms: float, poses=None):
         poses = self.poses if poses is None else poses
         if not poses:

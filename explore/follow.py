@@ -1,5 +1,10 @@
 """Pure pursuit (Coulter 1992) along a planned path, turning in place first when far off course.
 
+A turn in place once begun is carried on until the robot nearly faces where it is going. With one
+threshold for starting and stopping, a robot that turns slowly hovers at it: on 2026-11-12 it
+changed between turning and driving an arc 18 times in 47 s, reversing one wheel each time, and
+that wheel spent most of the time standing still (phase3_plan.md, Stage 0b).
+
 The ToF sensors only look forward, so the robot never reverses along a path. The point it steers
 for is the farthest one along the path, up to the lookahead, that it can drive straight to with
 nothing in the way: aiming past a corner is how a robot clips it.
@@ -18,7 +23,8 @@ class FollowConfig:
     tight_lookahead_m: float = 0.08
     max_turn_rads: float = 0.6
     pivot_rads: float = 0.5         # turning on the spot
-    turn_in_place_deg: float = 45.0
+    turn_in_place_deg: float = 45.0    # farther off course than this: turn in place...
+    aligned_deg: float = 25.0          # ...and keep turning until this near
     arrive_m: float = 0.10
     spacing_m: float = 0.02         # candidate points to steer for are this far apart along the path
 
@@ -41,10 +47,10 @@ def ahead_on(path, x: float, y: float, reach_m: float, spacing_m: float) -> list
     return out or [path[-1]]
 
 
-def pure_pursuit(pose, path, cfg: FollowConfig, tight: bool = False, clear=None) -> tuple[float, float, bool]:
+def pure_pursuit(pose, path, cfg: FollowConfig, tight: bool = False, clear=None, turning: bool = False) -> tuple[float, float, bool]:
     """(forward m/s, turn rad/s with left positive, arrived) for pose (x, y, heading) and path
     [(x, y), ...]. `tight`: go slowly and steer for a nearer point. `clear(point)` says whether the
-    robot can drive straight to a point."""
+    robot can drive straight to a point. `turning`: it is in the middle of a turn in place."""
     x, y, heading = pose
     remaining = math.hypot(path[-1][0] - x, path[-1][1] - y)
     if remaining < cfg.arrive_m:
@@ -53,7 +59,7 @@ def pure_pursuit(pose, path, cfg: FollowConfig, tight: bool = False, clear=None)
     aim = next((p for p in reversed(points) if clear is None or clear(p)), points[0])
     distance = math.hypot(aim[0] - x, aim[1] - y)
     alpha = wrap(math.atan2(aim[1] - y, aim[0] - x) - heading)
-    if abs(alpha) > math.radians(cfg.turn_in_place_deg):
+    if abs(alpha) > math.radians(cfg.aligned_deg if turning else cfg.turn_in_place_deg):
         return 0.0, math.copysign(cfg.pivot_rads, alpha), False
     speed = cfg.slow_mps if tight else cfg.cruise_mps
     turn = 2 * speed * math.sin(alpha) / max(distance, 1e-3)

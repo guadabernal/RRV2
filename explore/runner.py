@@ -11,6 +11,20 @@ robot that is not moving, so it is told to take these (World.look). Only then do
 count as arrived at or looked at; if the robot cannot face it or the frames never come, it failed.
 The spin's pauses take their frames the same way.
 
+A turn on the spot is asked for as a rate, and what counts is the rate the robot turns at, which
+the IMU knows. When the robot turns at under TURN_LOW of what was asked, the wheels are driven
+faster, up to TURN_MOST times, and eased back when it turns faster than asked. On 2026-11-12 the
+wheels turned at the 12.5 mm/s asked and the robot hardly turned; at twice that, from the test
+page, it turned.
+
+A tilt is a contact only when it lasts: a wheel going over something small tilts the robot for
+a moment, and the robot drives on. Its pose stands still while it is tilted and is found again
+from what it sees once it is level (analysis/replay.py `_fix`).
+
+A robot whose wheels turn while it does not move is stuck, whatever the reason (analysis/replay.py).
+Its pose stands still meanwhile, and it backs out and tries again as from a contact; three times
+running and it stops and says so. On 2026-11-12 nothing noticed for 130 s.
+
 In recover the robot backs straight out, over ground the map knows to be free and no farther
 than ESCAPE_M (it has no rear sensors), and asks for a new plan. How far it has backed is the
 larger of what the pose says and what the wheels turned: a tilted robot's pose stands still
@@ -44,6 +58,10 @@ ACCEL_MPS2 = 0.10           # a wheel speeds up no faster than this: 0.6 s to cr
 DECEL_MPS2 = 0.25           # ...and slows down no faster than this, unless the guard stops it
 LEARN_TIMEOUT_S = 3.0       # CliffDetector learns the floor while standing still
 SPIN_RADS = 0.5             # slow: the wheels held this well on 2026-11-10
+TURN_LOW, TURN_HIGH = 0.7, 1.1      # a turn on the spot at under / over this share of the rate asked: drive the wheels faster / slower
+TURN_MOST = 2.5             # ...up to this many times the rate asked...
+TURN_GAIN = 0.75            # ...changing by this much of it a second
+TURN_SEEN_S = 0.5           # the rate the robot turns at is taken over this long
 SPIN_STEP_DEG = 60.0        # turn this far, then stand still and take sharp frames: every stop and start is a chance to slip
 SPIN_TOTAL_DEG = 380.0      # a full turn and a little overlap
 SPIN_TIMEOUT_S = 60.0
@@ -82,6 +100,9 @@ class Runner:
         self.commanded = (0.0, 0.0)     # the wheel speeds sent last
         self.brake = False              # the guard wants the robot stopped: this step's stop is not eased
         self.in_way = False             # the guard said no to the last move asked of it
+        self.turning = False            # the follower is in the middle of a turn in place
+        self.boost = 1.0                # how much faster than asked turns on the spot are being driven
+        self.headings = []              # (time, heading by the IMU) over the turn on the spot now under way
         self.moving = False
         self.driven_m = 0.0
         self.last_xy = None
@@ -110,7 +131,7 @@ class Runner:
         return dict(state=self.state, reason=self.reason, driven_m=round(self.driven_m, 2), running=self.running)
 
     def enter(self, state: str):
-        self.state, self.since = state, time.monotonic()
+        self.state, self.since, self.turning = state, time.monotonic(), False
         self.mission.record(runner=self.id, state=state, reason=self.reason)
 
     def run(self):
@@ -130,8 +151,32 @@ class Runner:
                 except OSError:
                     pass
 
+    def sure_turn(self, turn: float) -> float:
+        """The rate to drive the wheels at so that the robot turns on the spot at `turn`, by what the
+        IMU has seen of this turn so far."""
+        now, heading = time.monotonic(), self.mission.world.odometry_heading(self.id)
+        if heading is None or (self.headings and self.headings[-1][2] * turn < 0):
+            self.headings = []                      # no IMU, or the turn has changed direction
+        if heading is None:
+            return turn
+        self.headings.append((now, heading, turn))
+        while now - self.headings[0][0] > TURN_SEEN_S:
+            self.headings.pop(0)
+        then, was, _ = self.headings[0]
+        if now - then >= 0.8 * TURN_SEEN_S:
+            share = wrap(heading - was) / (now - then) / turn
+            if share < TURN_LOW:
+                self.boost = min(TURN_MOST, self.boost + TURN_GAIN * STEP_S)
+            elif share > TURN_HIGH:
+                self.boost = max(1.0, self.boost - TURN_GAIN * STEP_S)
+        return turn * self.boost
+
     def drive(self, forward: float, turn: float):
         """Wheel speeds for this motion (m/s, rad/s), eased from the ones sent last."""
+        if turn and not forward and not self.dry_run:
+            turn = self.sure_turn(turn)
+        else:
+            self.headings = []
         half = self.robot.profile.track_width_m / 2
         want = (forward - turn * half, forward + turn * half)
         self.commanded = (0.0, 0.0) if self.brake else tuple(eased(now, to) for now, to in zip(self.commanded, want))
@@ -165,14 +210,21 @@ class Runner:
                 self.stop(check["stop"])
                 return 0.0, 0.0
         self.in_way = False
-        if check and check["contact"] and self.state not in ("learn", "recover"):
+        stuck = bool(check) and self.state in ("follow", "look") and world.stuck(self.id)
+        leaning = bool(check) and world.leaning(self.id)    # tilted for a while: a bump under a wheel passes, and is driven on over
+        if leaning and self.state not in ("learn", "recover"):
             self.reason = "tilted: against something"
             move = self.back_out(pose)
+        elif stuck:             # hung on something, or a wheel off the floor: back out the way it came and try again
+            self.reason = "the wheels turn and the robot does not"
+            world.stuck(self.id, clear=True)
+            move = self.back_out(world.pose(self.id))
         else:
             state = getattr(self, "_" + self.state, None)       # None: stopped from another thread meanwhile
             move = state(pose, check, now) if state else (0.0, 0.0)
         if check:
-            said = ", ".join(k for k, v in (("contact", check["contact"]), ("cliff", check["cliff"]), ("blocked", self.in_way)) if v) or "clear"
+            said = ", ".join(k for k, v in (("contact", leaning), ("bump", check["contact"] and not leaning), ("cliff", check["cliff"]), ("blocked", self.in_way),
+                                            ("stuck", stuck)) if v) or "clear"
             if said != self.said:
                 self.said = said
                 self.mission.record(guard=self.id, verdict=said)
@@ -254,7 +306,8 @@ class Runner:
             return 0.0, 0.0
         clear = None if self.dry_run else lambda aim: self.guard.clear_to(pose, self.hazards, aim)
         forward, turn, arrived = pure_pursuit(pose, path, self.follow_home if target.home else self.follow_look if target.look_at else self.follow,
-                                              plan.tight.get(self.id, False), clear)
+                                              plan.tight.get(self.id, False), clear, self.turning)
+        self.turning = bool(turn) and not forward
         if arrived:                 # at the spot: now face what the target is for and look
             self.plan_seen, self.target, self.looking = plan.version, target, None
             self.enter("look")

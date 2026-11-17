@@ -212,6 +212,92 @@ still left alone and reported.
 
 Not done from this stage: nothing. Found and left for Stage 2: the spin's wandering centre (2.2).
 
+### Stage 0b. Wheels that turn while the robot does not (built 2026-11-12, after the first home-and-heading attempt)
+
+The attempt (`data/explore_20261112T025916Z.jsonl.gz`, code `d8a9862`) explored normally for
+174 s and then stood nearly still for 130 s with its wheels turning, before giving up. Nothing
+was wrong with the robot: driven from the test page straight afterwards it moved without trouble.
+My first reading, that it had hung on something low, was a guess from the lean and is withdrawn:
+the recording cannot show why the robot stopped moving at 174 s, and it does show what the
+software then did.
+
+| When | What the recording shows |
+| --- | --- |
+| 0 to 40 s | The spin: the wheels turned 773° and the robot 380°, with stretches of 2 s in which the wheels turned and the robot did not. Turns on the spot at the 12.5 mm/s per wheel the mission asks for were weak from the first second |
+| 40 to 166 s | Explored as on the run before: six looks, each finished; 30 s of it spent waiting after a look that no view reached |
+| 174.2 s | Driving an arc with both wheels turning as asked (61 and 30 mm/s), the robot stopped advancing: the range to the wall ahead stopped at 26.0 cm. Why is not in the data. The pose went on |
+| 175.4 to 219 s | Because the pose went on and the heading did not, the path was now more than 45° off, so the follower asked for a turn on the spot; a moment later it was under 45° and asked for an arc; then over again. 18 times in 47 s. Each change reversed the right wheel. That wheel, started or reversed, stands still for 0.5 to 1 s: the speed loop starts it at 10% power and it needs about 20%. So it stood still most of the time, the left wheel alone ran 1.14 m, and one wheel alone did not turn the robot |
+| 219 to 304 s | Three tries at turning to face a target at 12.5 mm/s per wheel. Both wheels turned; the robot turned 20° and no more. Then "could not turn to face the target, 3 times in a row" |
+| After | From the test page, 2 s each way at about 25 mm/s per wheel: the robot turned 80° and 87° |
+
+Three faults in the software, then, whatever stopped the robot at 174 s:
+
+1. The follower flips between turning on the spot and driving an arc when the heading hovers at
+   its one threshold, and each flip costs the right wheel a second.
+2. Turns on the spot are asked for as wheel speeds and never checked against the turn the IMU
+   sees. At 12.5 mm/s per wheel the robot barely turned that day; at 25 it turned.
+3. Nothing noticed that the wheels were turning and the robot was not, for 130 s, and the pose
+   went 14 cm on meanwhile and bent the map.
+
+| Built | How | Checked |
+| --- | --- | --- |
+| A turn on the spot is carried through | It starts when the path is more than 45° off and goes on until it is within 25° | Harness below |
+| Turns on the spot driven by the IMU | The rate is asked for as before (0.5 rad/s). While the robot turns at under 0.7 of it, the wheels are driven faster, up to 2.5 times (31 mm/s per wheel); when it turns faster than asked, slower again | Harness below. On a floor that grips nothing changes |
+| Stuck, seen in a turn | Over 3 s the wheels claim at least 30° of turn and the IMU saw under a fifth of it | On this run it holds from 176 s. On the slippery run of 2026-11-11 it shows for half a second once outside the spin; on the two good runs never |
+| Stuck, seen driving on | Over 2 s with under 10° of turn the wheels claim at least 4 cm forward, and the range to something within 40 cm straight ahead holds still | On this run it shows at 175.9 s, 1.7 s after the robot stopped. Never on the good runs or the wall drives. With nothing within 40 cm ahead it cannot tell |
+| The pose while stuck | It stands still (taking back what it had advanced was tried and removed, Stage 0c) | Harness |
+| What the robot does | In `follow` and `look` it stops, backs out as from a contact, and plans again; three times running and it stops and says "the wheels turn and the robot does not". In the spin it carries on | Harness |
+
+Harness, each on the maze with three or more seeds:
+
+| Model | Before these changes | With them |
+| --- | --- | --- |
+| Wheels as traced on this run: the right wheel stands still for a second when started slowly or reversed; a slow turn on the spot turns the robot at a third of what the wheels do, a faster one at 0.7; one wheel alone does not move it | 173 to 235 s, "could not turn to face the target" once or twice a run, never home | 138 to 164 s, home every time, the pose within 3 mm of the truth |
+| Wheels that only slip now and then, as before | 98 to 105 s | 106 to 132 s: turns on the spot now run on to 25° |
+| A spot where forward and turning wheels spin and backing frees the robot | The run of 2026-11-12: 130 s | Stuck is seen within 2 to 3 s each time; the robot backs out and tries again; the mission ends by itself |
+
+No contact and no false "stuck" in any of the ordinary scenarios (14 runs).
+
+Not done: the 30 s wait after a look that no view reached; a robot that stops advancing in the
+open while driving straight, with nothing within 40 cm ahead; and the right wheel's slow start,
+which is the firmware's speed loop (one minimum power for both wheels, 10%, where the right wheel
+needs about 20%): a per-wheel minimum, or a short kick when a wheel starts, would shorten every
+start and every turn. That cannot be tested from here.
+
+### Stage 0c. A pose that follows what the robot sees (built 2026-11-16)
+
+The requirement, as you put it: the code has to be robust to physical oddities. When the wheels
+slip the place has to come from how the points change and from the IMU, and a small rock under a
+wheel must not throw the robot. This brings the core of Stage 2 forward in a small form.
+
+| Built | How |
+| --- | --- |
+| The pose checked against the points | Twice a second, while driving on, the clean returns of the last 2 s (within 0.8 m, not slanted) are slid over the places where older clean returns fell (a 1 cm grid, a likelihood field). If they fit clearly better up to 4 cm off, and no farther than the wheels turned, the pose is moved 0.4 of the way. Heading is the IMU's. Where the fit is the same along a direction (a wall alongside), nothing moves along it. No check while turning |
+| A bump is not a contact | A tilt over 4° that passes within 0.6 s is a wheel going over something. The robot drives on. A tilt that lasts is a contact, as before |
+| Finding its place after a tilt | While tilted the pose stands still and frames are set aside, as before. Once level, the pose is looked for up to 15 cm ahead of where it stood (as far as the wheels turned meanwhile), and when found, the room the planner had been told to add for a lost pose is given back. Before, every tilt cost that room for the rest of the run |
+| Taken out | The "pose put back" step of Stage 0b's forward check: one false verdict in the harness moved the pose 10 cm. The check still says stuck; the pose is no longer moved by it |
+
+| Checked | Without | With |
+| --- | --- | --- |
+| Seven recordings: how sharp the map is, how far apart things seen again lie | | The same within 1.5 cells per 1000 points and 1 mm on every one; 2 to 26 small moves a run. No harm, and no clear gain on runs where little slipped |
+| The failed run of 2026-11-12: 90% of things seen again within | 53 mm | 42 mm |
+| Harness: both wheels slipping alike by 40% across the middle of the maze (3 seeds): the pose at its worst | 149 to 167 mm off | 118 to 129 mm off |
+| Harness: three small rocks on the way, driven over without backing out (3 seeds) | 4 cm of lost-pose room left for good, and less of the maze explored in one run | The room given back; home in all three; the pose ends 35 to 58 mm off |
+| Harness: ordinary runs (maze 3 seeds, openings, rod, odd shapes) | | As before: no contact, no false stuck, the pose within 4 to 20 mm at the end |
+
+What it does not do, measured:
+
+- **It is gentle on purpose.** Moving the pose all the way on a strong fit, or checking against
+  older returns, each made the recorded maps or the harness worse. At 0.4 of 4 cm twice a second
+  it follows slip of up to about 2 cm a second; a robot standing still with its wheels driving
+  straight runs on faster than that.
+- **A robot that stops advancing in the open, driving straight, is still not caught** until it is
+  asked to turn (harness: the pose ends 15 to 44 cm off after 16 to 26 s of that). Nothing it sees
+  changes, and in a corridor nothing would change if it were moving either. Only something that
+  measures travel without the wheels could tell the two apart.
+- **Turns.** The centre wanders in a turn on the spot (2.2) and the check is off then.
+- A rock still costs a centimetre or two each time.
+
 ### Stage 1. The next set of physical tests (your time; no code beyond Stage 0)
 
 Section 5. These recordings are what Stages 2 to 4 are built and checked on.

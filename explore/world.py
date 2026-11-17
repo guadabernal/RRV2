@@ -112,11 +112,27 @@ class World:
             mapper = self.maps.get(robot_id)
             return mapper.odometry.wheels_m if mapper else 0.0
 
+    def stuck(self, robot_id: str, clear: bool = False) -> bool:
+        """The robot's wheels are turning and it is not moving (analysis/replay.py `_stuck`).
+        `clear`: it is about to try something else, so judge it afresh from now."""
+        with self.lock:
+            mapper = self.maps.get(robot_id)
+            was = bool(mapper and mapper.stuck)
+            if mapper and clear:
+                mapper.unstick()
+            return was
+
     def tilted(self, robot_id: str) -> bool:
-        """The robot is tilted against something (analysis/replay.py TILT_DEG)."""
+        """The robot is tilted (analysis/replay.py TILT_DEG): its floor readings mean nothing."""
         with self.lock:
             mapper = self.maps.get(robot_id)
             return bool(mapper and mapper.tilted)
+
+    def leaning(self, robot_id: str) -> bool:
+        """The robot has been tilted for a while: it is against something, not over a bump (LEAN_MS)."""
+        with self.lock:
+            mapper = self.maps.get(robot_id)
+            return bool(mapper and mapper.leaning)
 
     def hazards(self, robot_id: str) -> np.ndarray:
         """(K, 2) obstacle points near the robot, in the shared frame, for its guard: everything it

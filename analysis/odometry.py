@@ -46,7 +46,12 @@ class Odometry:
     travel to a wheel, the smaller account is believed (none, if they point opposite ways). What
     was not believed adds up in `slip_m`, what was in `moved_m`. `slip_m` is wheel travel left out,
     not how far the pose may still be off. `wheels_m` is everything the wheels turned, believed or
-    not: the most the robot can have moved, whatever the pose says. Both wheels slipping alike cannot be seen this way."""
+    not: the most the robot can have moved, whatever the pose says. Both wheels slipping alike cannot be seen this way.
+
+    `turned` is the last step's turn by the wheels and by the IMU, and `claimed_m` the distance the
+    wheels are believed to have covered whether or not the pose followed, for whoever watches
+    whether the robot is doing what its wheels are (analysis/replay.py `stuck`). With `still` set
+    the caller knows the robot is not moving: the pose stands still and the travel counts as slip."""
 
     def __init__(self, profile: Profile):
         self.profile = profile
@@ -57,8 +62,10 @@ class Odometry:
         self.slip_m = 0.0
         self.moved_m = 0.0
         self.wheels_m = 0.0
+        self.turned = (0.0, 0.0)
+        self.claimed_m = 0.0
 
-    def update(self, left: int, right: int, yaw: float | None = None, hold: bool = False):
+    def update(self, left: int, right: int, yaw: float | None = None, hold: bool = False, still: bool = False):
         """`left` and `right` are chassis-side encoder counts."""
         if self.previous is None:
             self.previous, self.previous_yaw = (left, right), yaw
@@ -74,15 +81,21 @@ class Odometry:
             if yaw is None:
                 self.lost_m += abs(distance)
                 return
+            by_wheels = turn
             turn = p.imu_yaw_sign * wrap(yaw - self.previous_yaw) if self.previous_yaw is not None else 0.0
             self.previous_yaw = yaw
+            self.turned = (by_wheels, turn)
             by_left, by_right = dl + turn * p.track_width_m / 2, dr - turn * p.track_width_m / 2
             if abs(by_left - by_right) > max(SLIP_MIN_M, SLIP * max(abs(by_left), abs(by_right))):
                 lesser = min(by_left, by_right, key=abs) if by_left * by_right > 0 else 0.0
                 self.slip_m += abs(distance - lesser)
                 distance = lesser
+        self.claimed_m += distance
         if hold:
             self.lost_m += abs(distance)
+            distance = 0.0
+        elif still:
+            self.slip_m += abs(distance)
             distance = 0.0
         self.moved_m += abs(distance)
         scale = math.sin(turn / 2) / (turn / 2) if abs(turn) > 1e-8 else 1.0
