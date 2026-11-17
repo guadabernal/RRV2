@@ -1,0 +1,291 @@
+"""The RRV2 website: one page, two tabs. Plug the PC into the router, power the robots, then:
+
+    python web/server.py [--record]    and open http://127.0.0.1:8000
+
+Test tab: which robots are connected, what every sensor reads, a point cloud view, arrow-key
+driving, and ToF recordings to data/tof/. Explore tab: Start, and the connected robots map the
+space together. --record writes everything the robots send, with the mission's decisions, to
+data/runs/ for analysis/replay.py. Needs numpy and scipy.
+
+The page is served to this PC only, since it can drive robots.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, TextIO
+from urllib.parse import parse_qs, urlparse
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from host.fleet import PORT, ROOT, TOF, Fleet, new_path  # noqa: E402
+from host.pointcloud import frame_cloud, rotation  # noqa: E402
+from explore.mission import Mission  # noqa: E402
+from explore.world import World  # noqa: E402
+
+PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/test.js": ("test.js", "text/javascript"),
+         "/explore.js": ("explore.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+FORWARD_MPS = 0.05      # driving by hand: both wheels, straight lines
+TURN_MPS = 0.03         # each wheel, opposed, turning on the spot
+RAW_PWM = 80            # robots without the speed loop
+DIRECTIONS = {"forward": (1, 1, FORWARD_MPS), "back": (-1, -1, FORWARD_MPS), "left": (-1, 1, TURN_MPS), "right": (1, -1, TURN_MPS)}
+CAMERA_STREAM = "http://{address}:81/stream"     # served by the robot itself (firmware/src/camera_stream.cpp)
+TOF_COLUMNS = ["host_time_s", "robot_id", "sensor", "frame_seq", "esp_millis", "uptime_ms", "resolution", "zone",
+               "ambient_kcps_per_spad", "spads_enabled", "targets_detected", "target", "distance_mm", "status",
+               "signal_kcps_per_spad", "sigma_mm", "reflectance_pct"]
+
+
+def move(fleet: Fleet, robot_id: str, direction: str) -> bool:
+    """One gentle drive command, or a stop for anything that is not a direction."""
+    robot = fleet.robots.get(robot_id)
+    if robot is None:
+        return False
+    if direction not in DIRECTIONS:
+        fleet.stop(robot_id)
+        return True
+    left, right, speed = DIRECTIONS[direction]
+    if robot.profile.speed_control:
+        return fleet.drive_speed(robot_id, left * speed, right * speed)
+    return fleet.drive(robot_id, left * RAW_PWM, right * RAW_PWM)
+
+
+def cloud(robot, now: float) -> dict:
+    """The latest frame of every ToF sensor as body-frame points (host/pointcloud.py), in mm."""
+    p = robot.profile
+    mm = lambda v: [round(1000 * c) for c in v]  # noqa: E731
+    sensors = []
+    for i, (frame, at) in sorted(dict(robot.tof).items()):
+        mount = p.tof_mounts.get(i)
+        c = frame_cloud(p, frame) or dict(points=[], weights=[], open_dirs=[])
+        sensors.append(dict(sensor=i, label="ABC"[i] if i < 3 else str(i), seq=frame["seq"], age_s=round(now - at, 2),
+                            origin=mm((mount.x_m, mount.y_m, mount.z_m)) if mount else None,
+                            axis=[round(r[0], 3) for r in rotation(mount)] if mount else None,
+                            points=[mm(q) for q in c["points"]], weights=c["weights"],
+                            open=[[round(v, 3) for v in d] for d in c["open_dirs"]]))
+    return dict(robot=robot.id, radius_mm=round(1000 * p.footprint_radius_m), height_mm=round(1000 * p.height_m),
+                sensors=sensors)
+
+
+@dataclass
+class Recording:
+    path: Path
+    file: TextIO
+    writer: Any
+    frames: int = 0
+
+
+class TofLog:
+    """The Test tab's ToF recording: every ToF frame of one robot to data/tof/<M_D_HHMM>.csv, a row per
+    zone and target, from Start to Stop. Frames arrive on each robot's link thread."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.active: dict[str, Recording] = {}
+        self.finished: dict[str, Recording] = {}     # the last one per robot, so the page can say where it went
+
+    def on_packet(self, robot, kind, frame, uptime):
+        if kind != TOF:
+            return
+        now = f"{time.time():.6f}"
+        label = "ABC"[frame["sensor"]] if frame["sensor"] < 3 else str(frame["sensor"])
+        with self.lock:
+            rec = self.active.get(robot.id)
+            if rec is None:
+                return
+            for z in range(frame["resolution"]):
+                for t in range(frame["targets_per_zone"]):
+                    rec.writer.writerow([now, robot.id, label, frame["seq"], frame["esp_millis"], uptime,
+                                         frame["resolution"], z, frame["amb"][z], frame["spads"][z],
+                                         frame["ntgt"][z], t, frame["dist"][z][t], frame["status"][z][t],
+                                         frame["sig"][z][t], frame["sigma"][z][t], frame["refl"][z][t]])
+            rec.file.flush()
+            rec.frames += 1
+
+    def start(self, robot_id: str):
+        with self.lock:
+            if robot_id in self.active:
+                return
+            path = new_path(ROOT / "data" / "tof", ".csv")
+            file = path.open("w", newline="", encoding="utf-8")
+            writer = csv.writer(file)
+            writer.writerow(TOF_COLUMNS)
+            self.active[robot_id] = Recording(path, file, writer)
+        print(f"ToF recording started: {path.relative_to(ROOT)}", flush=True)
+
+    def stop(self, robot_id: str):
+        with self.lock:
+            rec = self.active.pop(robot_id, None)
+            if rec is None:
+                return
+            rec.file.close()
+            self.finished[robot_id] = rec
+        print(f"ToF recording stopped: {rec.path.relative_to(ROOT)}, {rec.frames} frames", flush=True)
+
+    def status(self, robot_id: str) -> dict:
+        with self.lock:
+            rec = self.active.get(robot_id) or self.finished.get(robot_id)
+            return dict(recording=robot_id in self.active, path=rec.path.relative_to(ROOT).as_posix() if rec else None,
+                        frames=rec.frames if rec else 0)
+
+    def close(self):
+        for robot_id in list(self.active):
+            self.stop(robot_id)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    mission: Mission = None
+    tof_log: TofLog = None
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, body: bytes, kind: str = "application/json", status: int = 200):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def reply_json(self, value, status: int = 200):
+        self.reply(json.dumps(value).encode(), status=status)
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        path, query = url.path, parse_qs(url.query)
+        arg = lambda name: query.get(name, [""])[0]  # noqa: E731
+        fleet = self.mission.fleet
+        if path in PAGES:
+            name, kind = PAGES[path]
+            self.reply((HERE / name).read_bytes(), kind)
+        elif path == "/api/state":
+            now = time.monotonic()
+            robots = fleet.active()
+            summaries = [r.summary(now) for r in robots]
+            for robot, summary in zip(robots, summaries):
+                summary["camera"] = CAMERA_STREAM.format(address=robot.address[0]) if robot.profile.has_camera else None
+            detail = next((r.detail(now) for r in robots if r.id == arg("robot")), None)
+            self.reply_json(dict(robots=summaries, detail=detail))
+        elif path == "/api/cloud":
+            robot = fleet.robots.get(arg("robot"))
+            self.reply_json(cloud(robot, time.monotonic()) if robot else {}, status=200 if robot else 404)
+        elif path == "/api/tof_record":
+            self.reply_json(self.tof_log.status(arg("robot")))
+        elif path == "/api/mission":
+            self.reply_json(self.mission.status())
+        elif path.startswith("/api/map/") and path.endswith(".png"):
+            name = path[len("/api/map/"):-len(".png")]
+            try:
+                extent = [float(v) for v in arg("extent").split(",")]
+            except ValueError:
+                extent = []
+            png = self.mission.world.png(None if name == "shared" else name, extent) if len(extent) == 4 else None
+            self.reply(png or b"", "image/png", 200 if png else 404)
+        else:
+            self.reply(b"{}", status=404)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        # A JSON content type makes browsers preflight, so another site cannot post here.
+        if self.headers.get("Content-Type") != "application/json":
+            self.reply(b"{}", status=404)
+            return
+        try:
+            data = json.loads(body or b"{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            self.reply_json(dict(error="expected a JSON object"), 400)
+            return
+        path = urlparse(self.path).path
+        mission = self.mission
+        try:
+            if path == "/api/drive":        # driving by hand takes the robot out of the mission
+                runner = mission.runners.get(data.get("robot"))
+                if runner and runner.running:
+                    runner.stop("manual control")
+                self.reply_json(dict(ok=move(mission.fleet, data["robot"], data["direction"])))
+                return
+            if path == "/api/tof_record":
+                robot_id, on = data["robot"], bool(data["on"])
+                ok = not on or robot_id in mission.fleet.robots      # only a connected robot can start one
+                if ok:
+                    (self.tof_log.start if on else self.tof_log.stop)(robot_id)
+                self.reply_json(dict(ok=ok, **self.tof_log.status(robot_id)))
+                return
+            action, _, robot_id = path[len("/api/"):].partition("/") if path.startswith("/api/") else ("", "", "")
+            if action == "start":
+                robots = data.get("robots") or [r.id for r in mission.fleet.active()]
+                mission.start(robots, data.get("start_poses") or {}, data.get("dry_run", False), data.get("algorithm", 1))
+            elif action == "stop":
+                mission.stop(robot_id or None)
+                if not robot_id:            # STOP ALL also stops robots driven by hand
+                    for robot in mission.fleet.active():
+                        mission.fleet.stop(robot.id)
+            elif action == "reset":
+                mission.reset()
+            elif action == "goto" and robot_id:
+                mission.goto(robot_id, (float(data["x"]), float(data["y"])))
+            else:
+                self.reply_json(dict(error="not found"), 404)
+                return
+            self.reply_json(dict(ok=True))
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            self.reply_json(dict(error=str(error)), 409)
+
+
+def code_version() -> str:
+    try:
+        return subprocess.run(["git", "describe", "--always", "--dirty"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return ""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=8000, help="web page port")
+    ap.add_argument("--robot-port", type=int, default=PORT, help="port the robots dial")
+    ap.add_argument("--record", action="store_true", help="write a capture to data/runs/")
+    a = ap.parse_args()
+    world, tof_log = World(), TofLog()
+
+    def on_packet(robot, kind, data, uptime):
+        world.feed(robot, kind, data, uptime)
+        tof_log.on_packet(robot, kind, data, uptime)
+
+    capture = new_path(ROOT / "data" / "runs", ".jsonl") if a.record else None
+    try:
+        fleet = Fleet(a.robot_port, capture=capture, on_packet=on_packet)
+    except OSError as error:
+        raise SystemExit(f"cannot listen for robots on port {a.robot_port} ({error}): is another server running?")
+    if fleet.capture:       # which code made the decisions in this capture
+        fleet.capture.write(event="host", code=code_version() or "unknown")
+        print(f"recording to {capture.relative_to(ROOT)}")
+    Handler.mission, Handler.tof_log = Mission(fleet, world), tof_log
+    server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    server.daemon_threads = True
+    addresses = sorted({info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)})
+    print(f"robots dial port {fleet.port} on one of: {', '.join(addresses)}")
+    print(f"open http://127.0.0.1:{a.port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        Handler.mission.stop(reason="server closed")
+        fleet.close()
+        tof_log.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RRV2</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <b>RRV2</b>
+  <nav id="tabs"><a href="#test">Test</a><a href="#explore">Explore</a></nav>
+  <span id="topNote"></span>
+  <button id="stopAll">STOP ALL</button>
+</header>
+
+<section id="tab-test" class="tab" hidden>
+  <nav id="side"><h1>Robots</h1><div id="robots"></div><div id="empty">Waiting for robots...</div></nav>
+  <main id="page" hidden>
+    <h2 id="name"></h2>
+    <div id="info"></div>
+    <div id="rec"><button id="recBtn">Start ToF recording</button> <span class="note" id="recNote"></span></div>
+    <div id="sensors"></div>
+    <div id="reading"></div>
+    <div id="drive">
+      <b>Drive</b> <span class="note">hold the arrow keys or these buttons; let go to stop</span>
+      <div id="pad">
+        <span></span><button data-d="forward">&#8593;</button><span></span>
+        <button data-d="left">&#8592;</button><button data-d="back">&#8595;</button><button data-d="right">&#8594;</button>
+      </div>
+    </div>
+    <div id="log"></div>
+  </main>
+</section>
+
+<section id="tab-explore" class="tab" hidden>
+  <div class="bar">
+    <button id="ex-start" class="primary">Start</button>
+    <button id="ex-reset">Reset maps</button>
+    <label><input type="checkbox" id="ex-dry"> dry run (plan only, push robots by hand)</label>
+    <label>allocation <select id="ex-alg"><option value="1">Burgard alg. 1</option><option value="2">Burgard alg. 2</option></select></label>
+    <span id="ex-note"></span>
+  </div>
+  <div id="ex-status"></div>
+  <div id="ex-cards"></div>
+  <div class="maps">
+    <div class="panel"><h3>Shared map <span id="ex-sharedinfo" class="info"></span></h3><canvas id="ex-shared" class="map"></canvas></div>
+    <div id="ex-mine"></div>
+  </div>
+</section>
+
+<script src="test.js"></script>
+<script src="explore.js"></script>
+<script>
+// The tabs (kept in location.hash) and STOP ALL. Each tab's script listens for 'rrv2:tab' and polls
+// only while its tab is shown.
+(() => {
+  const TABS = ['test', 'explore'], $ = id => document.getElementById(id);
+  function show() {
+    const asked = location.hash.slice(1), tab = TABS.includes(asked) ? asked : 'test';
+    for (const t of TABS) {
+      $('tab-' + t).hidden = t !== tab;
+      document.querySelector(`#tabs a[href="#${t}"]`).classList.toggle('on', t === tab);
+    }
+    document.title = 'RRV2 ' + tab;
+    dispatchEvent(new CustomEvent('rrv2:tab', {detail: tab}));
+  }
+  addEventListener('hashchange', show);
+
+  let noteTimer = 0;
+  $('stopAll').onclick = async () => {
+    dispatchEvent(new Event('rrv2:stopall'));     // let go of any hand driving first
+    let text = 'all stopped', ok = true;
+    try {
+      const reply = await (await fetch('/api/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json();
+      if (reply.error) { text = reply.error; ok = false; }
+    } catch (e) { text = 'no answer from the server'; ok = false; }
+    $('topNote').textContent = text;
+    $('topNote').className = ok ? 'ok' : 'bad';
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { $('topNote').textContent = ''; }, 5000);
+  };
+  show();
+})();
+</script>
+</body>
+</html>

@@ -17,7 +17,7 @@ import math
 
 import numpy as np
 
-from grid import line_clear
+from explore.grid import line_clear
 
 BETA = 1.0              # the paper's choice; exploration time hardly changed for 0.01..50
 MAX_CENTRES = 10        # Algorithm 2 searches every combination, so it only looks at the cheapest few

@@ -12,8 +12,8 @@ import math
 
 import numpy as np
 
-from analysis.mapping import FREE, UNKNOWN
-from grid import NEIGHBOURS, line_clear
+from host.mapping import FREE, UNKNOWN
+from explore.grid import NEIGHBOURS, line_clear
 
 
 def frontier_mask(state: np.ndarray, region: np.ndarray, kinds=(FREE,)) -> np.ndarray:

@@ -19,7 +19,7 @@ page, it turned.
 
 A tilt is a contact only when it lasts: a wheel going over something small tilts the robot for
 a moment, and the robot drives on. Its pose stands still while it is tilted and is found again
-from what it sees once it is level (analysis/replay.py `_fix`).
+from what it sees once it is level (host/mapper.py `_fix`).
 
 A robot whose wheels turn while it does not move is stuck, whatever the reason (analysis/replay.py).
 Its pose stands still meanwhile, and it backs out and tries again as from a contact; three times
@@ -34,7 +34,7 @@ twice on the way to the same target, the target has failed.
 The states say how the robot should move; drive() gets the wheels there gently. A wheel's speed
 changes by at most ACCEL_MPS2 when speeding up and DECEL_MPS2 when slowing down, because a jump in
 the command is what makes the wheels slip: on 2026-11-11 they turned twice what the robot did
-in the 0.3 s after each jump and 1.6 times after that (phase2_plan.md, section 10). Only a stop
+in the 0.3 s after each jump and 1.6 times after that (run 11_10_2329). Only a stop
 the guard asks for is not eased. Before any move, the guard is asked whether the robot's outline
 has room for it (safety.py): driving on, backing out, and turning on the spot, where the tail
 sweeps a wider circle than the wheels.
@@ -55,8 +55,9 @@ import math
 import threading
 import time
 
-from follow import FollowConfig, pure_pursuit, wrap
-from safety import Guard
+from explore.follow import FollowConfig, pure_pursuit
+from host.odometry import wrap
+from explore.safety import Guard
 
 STEP_S = 0.05
 ACCEL_MPS2 = 0.10           # a wheel speeds up no faster than this: 0.6 s to cruising speed...

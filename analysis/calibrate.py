@@ -1,8 +1,8 @@
 """Check a robot's ToF mounts and odometry against captures, with no tape measure.
 
-    python analysis/calibrate.py data/explore_*.jsonl.gz
+    python analysis/calibrate.py data/runs/*.jsonl.gz
 
-It only reports; put what you accept into analysis/profiles.py and robots.md. Per robot:
+It only reports; put what you accept into host/profiles.py and robots.md. Per robot:
 
 - ToF mounts. On a level floor the zones that look down see the floor, so their points must
   lie at z = 0. A reading counts as floor when the zones above it, looking the same way, see
@@ -10,7 +10,7 @@ It only reports; put what you accept into analysis/profiles.py and robots.md. Pe
   prints where the floor lies with the profile's mount, and the pitch and roll that would put
   it at z = 0 (the height is taken as given: one floor cannot tell a higher sensor from one
   tilted up). It also prints how many frames explore/ would read as "the floor drops away"
-  (analysis/cloud.py), which on a floor without edges is wrong. Yaw is not checked: the floor
+  (host/cloud.py), which on a floor without edges is wrong. Yaw is not checked: the floor
   says nothing about it.
 - Turning. Heading comes from the IMU. The encoders see the same turn scaled by the track
   width, plus a curve the wheels make on their own as they creep on the floor: IMU turn =
@@ -22,7 +22,7 @@ It only reports; put what you accept into analysis/profiles.py and robots.md. Pe
   nearly straight stretch. The first checks wheel diameter and counts per turn.
 
 Only frames taken within a few seconds of the wheels turning are used: a robot being carried
-or set down sees things no calibration explains. Needs numpy.
+or set down sees things no calibration explains. Needs numpy and scipy.
 """
 from __future__ import annotations
 
@@ -37,11 +37,12 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from analysis.cloud import DROP, clouds_from_packet  # noqa: E402
-from analysis.odometry import count_delta, wrap, yaw_from_quat  # noqa: E402
-from analysis.pointcloud import MIN_MM, WEIGHTS, capture_ms, zone_rays  # noqa: E402
-from analysis.profiles import profile_for  # noqa: E402
-from analysis.replay import IMU, IMU_FRESH_MS, STATE, TOF, load  # noqa: E402
+from host.cloud import DROP, clouds_from_packet  # noqa: E402
+from host.odometry import count_delta, wrap, yaw_from_quat  # noqa: E402
+from host.pointcloud import MIN_MM, WEIGHTS, capture_ms, zone_rays  # noqa: E402
+from host.profiles import profile_for  # noqa: E402
+from analysis.replay import load  # noqa: E402
+from host.mapper import IMU, IMU_FRESH_MS, STATE, TOF  # noqa: E402
 
 FLOOR_DOWN_DEG = 12.0       # zones looking down more than this are floor zones
 BEHIND = 1.3                # a floor reading: the zones above it see nothing nearer than this many times as far

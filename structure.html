@@ -43,10 +43,10 @@
 <body>
 <main>
 <h1>RRV2 structure</h1>
-<p class="sub">How the robot firmware, the link and the PC tools fit together, and what every file in the repository is for.</p>
+<p class="sub">How the robot firmware, the link, the website and the analysis fit together, how the robots explore, and what every file in the repository is for.</p>
 <nav>
   <a href="#system">System</a><a href="#geometry">Geometry</a><a href="#firmware">Firmware</a><a href="#link">Link</a>
-  <a href="#pc">PC tools</a><a href="#explore">Explore</a><a href="#files">Files</a><a href="#builds">Builds</a>
+  <a href="#pc">Website and analysis</a><a href="#explore">Explore</a><a href="#decides">How it decides</a><a href="#clouds">Point clouds</a><a href="#files">Files</a><a href="#builds">Builds</a>
 </nav>
 
 <h2 id="system">System</h2>
@@ -61,7 +61,7 @@ it, records it, and sends drive commands. A robot never drives without a fresh c
 <svg viewBox="0 0 1000 400" role="img" aria-label="Robots, router and PC" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <defs><marker id="ar-system" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7682"/></marker></defs>
 <rect x="20" y="20" width="260" height="360" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
-<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Robot: XIAO ESP32-S3, main/</text>
+<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Robot: XIAO ESP32-S3, firmware/</text>
 <rect x="640" y="20" width="340" height="360" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
 <text x="652" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">PC: 192.168.8.2</text>
 <rect x="40" y="60" width="220" height="60" rx="6" fill="#e8f1fb" stroke="#9cbfe3"/>
@@ -96,30 +96,29 @@ it, records it, and sends drive commands. A robot never drives without a fresh c
 <text x="360" y="228" font-size="12" fill="#5d6874" text-anchor="middle">COMMAND, 300 ms leases</text>
 <rect x="660" y="60" width="300" height="60" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
 <text x="810.0" y="79.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Robot link</text>
-<text x="810.0" y="94.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">fleet.py: TCP server on 7447</text>
+<text x="810.0" y="94.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">host/fleet.py: TCP server on 7447</text>
 <text x="810.0" y="109.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">keeps each robot's latest STATE, TOF, IMU</text>
 <rect x="660" y="150" width="300" height="60" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="810.0" y="169.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">One tool at a time</text>
-<text x="810.0" y="184.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">test page, explore, website, or run.py</text>
-<text x="810.0" y="199.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">each listens on port 7447</text>
+<text x="810.0" y="169.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">web/server.py</text>
+<text x="810.0" y="184.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">one server, port 8000</text>
+<text x="810.0" y="199.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">Test tab and Explore tab</text>
 <rect x="660" y="240" width="140" height="50" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
 <text x="730.0" y="261.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Browser page</text>
 <text x="730.0" y="276.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">polls JSON and PNGs</text>
 <rect x="820" y="240" width="140" height="50" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="890.0" y="261.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">teleop/window.py</text>
-<text x="890.0" y="276.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">arrow keys</text>
+<text x="890.0" y="261.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">explore/</text>
+<text x="890.0" y="276.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">mission, a runner each</text>
 <path d="M660,327 a70.0,7 0 0 1 140,0 v30 a70.0,7 0 0 1 -140,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M660,327 a70.0,7 0 0 0 140,0" fill="none" stroke="#b9a3dc"/>
-<text x="730.0" y="338.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Captures</text>
-<text x="730.0" y="353.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">data/*.jsonl</text>
+<text x="730.0" y="338.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Runs</text>
+<text x="730.0" y="353.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">data/runs/</text>
 <rect x="820" y="320" width="140" height="44" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="890.0" y="338.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/replay.py</text>
-<text x="890.0" y="353.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">capture to map</text>
+<text x="890.0" y="338.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/</text>
+<text x="890.0" y="353.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">replay, figures</text>
 <path d="M600,190 L640,190" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-system)"/>
 <text x="620" y="180" font-size="12" fill="#5d6874" text-anchor="middle">cable</text>
 <path d="M810.0,120 L810.0,150" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-system)"/>
 <path d="M729.0,210 L729.0,225.0 L730.0,225.0 L730.0,240" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-system)"/>
-<path d="M890.0,240 L890.0,225.0 L891.0,225.0 L891.0,210" fill="none" stroke="#6b7682" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ar-system)"/>
-<text x="890" y="232" font-size="12" fill="#5d6874" text-anchor="middle">POST /api/drive</text>
+<path d="M891.0,210 L891.0,225.0 L890.0,225.0 L890.0,240" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-system)"/>
 <path d="M660,90 L648,90 L648,342 L660,342" fill="none" stroke="#6b7682" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ar-system)"/>
 <rect x="618.56" y="221" width="58.88" height="16" fill="#fff" fill-opacity="0.92"/>
 <text x="648" y="232" font-size="12" fill="#5d6874" text-anchor="middle">--record</text>
@@ -188,7 +187,7 @@ z up, and angles are counter-clockwise positive.</p>
   <tr><td>B</td><td>41.5 mm</td><td>centred</td><td>41.5 mm</td><td>straight</td><td>33.5 mm</td></tr>
   <tr><td>C</td><td>37.8 mm</td><td>20.5 mm right</td><td>43.0 mm</td><td>25° right</td><td>33.5 mm</td></tr>
 </table>
-<p class="sub" style="margin-top:6px">Positions are the centres of the mounting faces. <code>TYPE_A</code>'s <code>tof_mounts</code> in <code>analysis/profiles.py</code> holds the same numbers.</p>
+<p class="sub" style="margin-top:6px">Positions are the centres of the mounting faces. <code>TYPE_A</code>'s <code>tof_mounts</code> in <code>host/profiles.py</code> holds the same numbers.</p>
 <div class="card" style="margin-top:12px"><h3>Side view (sensor B; A and C match along their own direction)</h3>
 <svg style="max-width:780px" viewBox="0 0 720 300" role="img" aria-label="Side view of the robot body, wheel and sensor B rays, from the CAD">
 <defs><marker id="tip2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d232b"/></marker></defs>
@@ -229,7 +228,7 @@ z up, and angles are counter-clockwise positive.</p>
 </div>
 
 <h2 id="firmware">Robot firmware</h2>
-<p><code>main/src/main.cpp</code> starts the motors first (driver inputs low), then serial, the sensor tasks and Wi-Fi.
+<p><code>firmware/src/main.cpp</code> starts the motors first (driver inputs low), then serial, the sensor tasks and Wi-Fi.
 Everything after that runs concurrently. Sensor data flows down through small queues; commands come back from the
 PC and reach the motors through a mutex. The motor timer is the only thing that can stop the wheels on its own, so it runs
 whatever the loop is doing.</p>
@@ -330,8 +329,8 @@ whatever the loop is doing.</p>
 <p>Sensor packets wait in small queues between the tasks and the loop; when a queue is full, the newest packet is dropped.</p>
 
 <h2 id="link">Robot ↔ PC link</h2>
-<p>TCP to <code>192.168.8.2:7447</code>, little endian, no padding. <code>main/include/packets.h</code> and
-<code>main/host/fleet.py</code> describe the same packets: change them together. Every packet starts with a 26-byte header:
+<p>TCP to <code>192.168.8.2:7447</code>, little endian, no padding. <code>firmware/include/packets.h</code> and
+<code>host/fleet.py</code> describe the same packets: change them together. Every packet starts with a 26-byte header:
 <code>"RR"</code>, version (1), kind, payload length, robot ID, session, sequence, uptime.</p>
 <p>One session, from the robot dialling in to a drive. The PC never holds a robot moving: it repeats a short lease while
 a key is held or a runner asks, and the robot's own timer coasts the wheels when the lease ends.</p>
@@ -352,8 +351,8 @@ a key is held or a runner asks, and the robot's own timer coasts the wheels when
 <text x="560.0" y="51.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">fleet.py</text>
 <line x1="560" y1="60" x2="560" y2="630" stroke="#6b7682" stroke-dasharray="3 3"/>
 <rect x="805" y="20" width="150" height="40" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="880.0" y="36.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Tool or page</text>
-<text x="880.0" y="51.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">test, explore, teleop</text>
+<text x="880.0" y="36.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Website</text>
+<text x="880.0" y="51.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">Test or Explore tab</text>
 <line x1="880" y1="60" x2="880" y2="630" stroke="#6b7682" stroke-dasharray="3 3"/>
 <path d="M190,95 L560,95" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-link)"/>
 <text x="375.0" y="89" font-size="12" fill="#1d232b" text-anchor="middle">TCP connect, retried every 1 s</text>
@@ -380,7 +379,7 @@ a key is held or a runner asks, and the robot's own timer coasts the wheels when
 <rect x="499.7" y="414" width="240.60000000000002" height="22" rx="4" fill="#fbf3e4" stroke="#e0c48a"/>
 <text x="620.0" y="429" font-size="12" fill="#1d232b" text-anchor="middle">3 s without a packet: robot dropped</text>
 <path d="M880,465 L560,465" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-link)"/>
-<text x="720.0" y="459" font-size="12" fill="#1d232b" text-anchor="middle">drive_speed(left, right): page key, runner step or teleop</text>
+<text x="720.0" y="459" font-size="12" fill="#1d232b" text-anchor="middle">drive_speed(left, right): a held key or a runner step</text>
 <path d="M560,495 L190,495" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-link)"/>
 <text x="375.0" y="489" font-size="12" fill="#1d232b" text-anchor="middle">DRIVE_SPEED, lease 300 ms, uptime = the last STATE's</text>
 <path d="M560,552 L190,552" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-link)"/>
@@ -503,83 +502,77 @@ motors, and the ACK carries the result, which the PC logs as "command N refused"
 <!-- /diagram:guard -->
 </div>
 
-<h2 id="pc">PC tools</h2>
-<p>Only one of the first four can run at a time, because each listens on port 7447.</p>
+<h2 id="pc">Website and analysis</h2>
+<p>One server runs the robot link and the website; the analysis works from what it records.</p>
 <table>
   <tr><th>Command</th><th>For</th><th>Needs</th></tr>
-  <tr><td><code>python test/run.py</code></td><td>Test page at <a href="http://127.0.0.1:8000">127.0.0.1:8000</a>: one tab per robot, live sensors, arrow-key driving. <code>--record</code> writes a capture.</td><td>Python 3.10+ only</td></tr>
-  <tr><td><code>python explore/run.py</code></td><td>Exploration page at <a href="http://127.0.0.1:8080">127.0.0.1:8080</a>: the robots spin, then split the frontiers and map the space together. Dry run plans without driving; only calibrated robots drive. <code>--record</code> writes a capture.</td><td>numpy</td></tr>
-  <tr><td><code>python main/host/website/server.py</code></td><td>Fleet website at <a href="http://127.0.0.1:8080">127.0.0.1:8080</a>: each robot's live map, the merged map, the camera, Start/Stop for autonomy (calibrated robots only).</td><td>numpy</td></tr>
-  <tr><td><code>python main/host/run.py --record --map</code></td><td>No page: records to <code>data/</code> and rewrites <code>data/map_&lt;chip id&gt;.png</code> every few seconds.</td><td>numpy for <code>--map</code></td></tr>
-  <tr><td><code>python main/host/teleop/window.py</code></td><td>Desktop arrow-key driving through whichever page is running (<code>--url</code>).</td><td>Python only</td></tr>
-  <tr><td><code>python analysis/replay.py data/&lt;capture&gt;.jsonl.gz</code></td><td>Rebuilds a capture's map through the same code the mission ran, and reports on the run: what went in, drift, pose trouble, and what each robot did and why. Writes <code>_map.png</code>, <code>_hits.png</code>, <code>_map.npz</code>.</td><td>numpy, matplotlib</td></tr>
-  <tr><td><code>python analysis/calibrate.py data/explore_*.jsonl.gz</code></td><td>Checks a robot's ToF mounts (where each puts the floor) and odometry (turns against the IMU, distance against the range ahead) from captures. Only reports.</td><td>numpy</td></tr>
+  <tr><td><code>python web/server.py</code></td><td>The website at <a href="http://127.0.0.1:8000">127.0.0.1:8000</a>, served to this PC only. <b>Test</b> tab: which robots are connected, ToF zone grids, IMU axes and dial, encoders and PWM, a 3-D point cloud, the camera on robots with one, arrow-key driving, and ToF recordings to <code>data/tof/</code>. <b>Explore</b> tab: Start, and the robots spin, split the frontiers, map the space together and go home; dry run plans without driving; only calibrated robots drive; click to send one robot somewhere. Driving from the Test tab takes that robot out of the mission. <code>--record</code> writes the run to <code>data/runs/</code>.</td><td>numpy, scipy</td></tr>
+  <tr><td><code>python analysis/replay.py data/runs/&lt;run&gt;.jsonl.gz</code></td><td>Rebuilds a run's map through the same code the mission ran, and reports on it: what went in, drift, pose trouble, and what each robot did and why. Draws <code>analysis/figures/&lt;run&gt;_map.png</code> and, in <code>raw_runs/</code>, what the run collected: <code>_points</code> (obstacle points and paths) and <code>_motion</code> (wheel speeds and heading). <code>--npz</code> saves the map with what made it.</td><td>numpy, scipy, matplotlib</td></tr>
+  <tr><td><code>python analysis/calibrate.py data/runs/*.jsonl.gz</code></td><td>Checks a robot's ToF mounts (where each puts the floor) and odometry (turns against the IMU, distance against the range ahead) from runs. Only reports.</td><td>numpy, scipy</td></tr>
+  <tr><td><code>python analysis/tof.py data/tof/&lt;run&gt;.csv</code></td><td>Draws a ToF recording: each sensor's zone grid of distance, signal and ambient, as <code>raw_runs/&lt;run&gt;_zones.png</code>.</td><td>numpy, matplotlib</td></tr>
 </table>
-<p style="margin-top:14px">Every tool is the same core, <code>Fleet</code> plus the small HTTP API, with its own page and extras on top. Captures are
-the one thing they all produce, and the analysis tools start from those. A capture records the code version and each robot's
-profile when it connects, so a replay can tell which calibration a run used.</p>
+<p style="margin-top:14px">Runs and recordings are named by the local date and time they started, month_day_HHMM (<code>11_16_2140</code>), and
+every figure by its run and what it shows. A run records the code version and each robot's profile when it connects, so a replay
+can tell which calibration a run used. <code>data/notes.md</code> says what each run was.</p>
 <div class="card">
 <!-- diagram:tools -->
-<svg viewBox="0 0 1000 430" role="img" aria-label="What each PC tool is made of" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
+<svg viewBox="0 0 1000 450" role="img" aria-label="The website, the runs it records, and the analysis" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <defs><marker id="ar-tools" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7682"/></marker></defs>
 <rect x="20" y="20" width="960" height="96" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
-<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Shared by every tool</text>
+<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">host/: shared by everything</text>
+<rect x="20" y="136" width="960" height="120" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
+<text x="968" y="154" font-size="13" font-weight="600" fill="#5d6874" text-anchor="end">web/server.py :8000, one link for both tabs</text>
 <rect x="40" y="48" width="290" height="52" rx="6" fill="#fff" stroke="#9aa4ae"/>
 <text x="185.0" y="70.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">fleet.py Fleet</text>
 <text x="185.0" y="85.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">accept, a reader per robot, control thread</text>
 <rect x="350" y="48" width="290" height="52" rx="6" fill="#fff" stroke="#9aa4ae"/>
-<text x="495.0" y="70.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">api.py Handler</text>
-<text x="495.0" y="85.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">/api/state, /api/cloud, /api/drive</text>
+<text x="495.0" y="70.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">pointcloud, cloud, mapping, mapper</text>
+<text x="495.0" y="85.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">packets to points to the evidence map</text>
 <rect x="660" y="48" width="300" height="52" rx="6" fill="#fff" stroke="#9aa4ae"/>
-<text x="810.0" y="70.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/profiles.py</text>
+<text x="810.0" y="70.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">profiles.py</text>
 <text x="810.0" y="85.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">signs, outline, ToF mounts, calibrated</text>
-<rect x="40" y="170" width="210" height="56" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="145.0" y="194.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">test/run.py :8000</text>
-<text x="145.0" y="209.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">test page: tabs, raw frames, point cloud, keys</text>
-<path d="M145,116 L145,170" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
-<rect x="280" y="170" width="210" height="56" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="385.0" y="194.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">explore/run.py :8080</text>
-<text x="385.0" y="209.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">World, Mission, a Runner per robot</text>
-<path d="M385,116 L385,170" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
-<rect x="520" y="170" width="210" height="56" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="625.0" y="194.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">website/server.py :8080</text>
-<text x="625.0" y="209.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">Mapper per robot, merged map, Pilot</text>
-<path d="M625,116 L625,170" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
-<rect x="760" y="170" width="210" height="56" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="865.0" y="194.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">main/host/run.py</text>
-<text x="865.0" y="209.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">no page: record, write map PNGs</text>
-<path d="M865,116 L865,170" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
-<rect x="40" y="290" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="145.0" y="310.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">teleop/window.py</text>
-<text x="145.0" y="325.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">arrow keys, Tk window</text>
-<path d="M103.0,290 L103.0,226" fill="none" stroke="#6b7682" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ar-tools)"/>
-<text x="110" y="278" font-size="12" fill="#5d6874" text-anchor="start">POST /api/drive, to any page</text>
-<path d="M520,297 a105.0,7 0 0 1 210,0 v38 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M520,297 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
-<text x="625.0" y="312.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Captures</text>
-<text x="625.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">data/fleet_*.jsonl, explore_*.jsonl</text>
-<path d="M187,226 L187,258 L625,258 L625,290" fill="none" stroke="#6b7682" stroke-width="1.4"/>
-<path d="M385,226 L385,258 L625,258 L625,290" fill="none" stroke="#6b7682" stroke-width="1.4"/>
-<path d="M625,226 L625,290" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
-<path d="M865,226 L865,258 L625,258 L625,290" fill="none" stroke="#6b7682" stroke-width="1.4"/>
-<rect x="595.56" y="241" width="58.88" height="16" fill="#fff" fill-opacity="0.92"/>
-<text x="625" y="252" font-size="12" fill="#5d6874" text-anchor="middle">--record</text>
+<rect x="40" y="176" width="440" height="56" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
+<text x="260.0" y="200.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Test tab: test.js</text>
+<text x="260.0" y="215.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">/api/state, /api/cloud, /api/drive, /api/tof_record</text>
+<rect x="520" y="176" width="440" height="56" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
+<text x="740.0" y="200.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Explore tab: explore.js</text>
+<text x="740.0" y="215.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">/api/mission, /api/map, /api/start, /api/stop; explore/</text>
+<path d="M185,100 L185,176" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<path d="M611,100 L611,176" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<path d="M40,297 a105.0,7 0 0 1 210,0 v38 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M40,297 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
+<text x="145.0" y="312.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">ToF recordings</text>
+<text x="145.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">data/tof/&lt;run&gt;.csv</text>
+<path d="M400,297 a105.0,7 0 0 1 210,0 v38 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M400,297 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
+<text x="505.0" y="312.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Runs</text>
+<text x="505.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">data/runs/&lt;run&gt;.jsonl, --record</text>
 <path d="M760,297 a105.0,7 0 0 1 210,0 v38 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M760,297 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
-<text x="865.0" y="312.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Committed captures</text>
-<text x="865.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">*.jsonl.gz, the ones worth keeping</text>
-<path d="M730,316.0 L760,316.0" fill="none" stroke="#6b7682" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ar-tools)"/>
-<text x="745.0" y="314.0" font-size="12" fill="#5d6874" text-anchor="middle">gzip</text>
-<rect x="280" y="372" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="385.0" y="392.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/calibrate.py</text>
-<text x="385.0" y="407.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">checks ToF mounts and odometry</text>
-<rect x="520" y="372" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="625.0" y="392.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/replay.py</text>
-<text x="625.0" y="407.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">the same Mapper, plus a report</text>
-<path d="M760,379 a105.0,7 0 0 1 210,0 v34 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M760,379 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
-<text x="865.0" y="392.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Maps and reports</text>
-<text x="865.0" y="407.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">_map.png, _hits.png, _map.npz</text>
-<path d="M551,342 L551,357 L385,357 L385,372" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
-<path d="M625.0,342 L625.0,372" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
-<path d="M730,396.0 L760,396.0" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<text x="865.0" y="312.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Kept runs</text>
+<text x="865.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">&lt;run&gt;.jsonl.gz, committed</text>
+<path d="M128.0,232 L128.0,261.0 L145.0,261.0 L145.0,290" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<text x="155" y="268" font-size="12" fill="#5d6874" text-anchor="start">Start ToF recording</text>
+<path d="M392,232 L392,262 L473.5,262 L473.5,290" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<path d="M608,232 L608,262 L536.5,262 L536.5,290" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<rect x="475.56" y="245" width="58.88" height="16" fill="#fff" fill-opacity="0.92"/>
+<text x="505" y="256" font-size="12" fill="#5d6874" text-anchor="middle">--record</text>
+<path d="M610,316.0 L760,316.0" fill="none" stroke="#6b7682" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ar-tools)"/>
+<text x="685.0" y="314.0" font-size="12" fill="#5d6874" text-anchor="middle">gzip</text>
+<rect x="40" y="380" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
+<text x="145.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/tof.py</text>
+<text x="145.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">zone grids</text>
+<rect x="280" y="380" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
+<text x="385.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/calibrate.py</text>
+<text x="385.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">checks ToF mounts and odometry</text>
+<rect x="520" y="380" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
+<text x="625.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/replay.py</text>
+<text x="625.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">the same Mapper, plus a report</text>
+<path d="M760,387 a105.0,7 0 0 1 210,0 v34 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M760,387 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
+<text x="865.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/figures/</text>
+<text x="865.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">maps; raw_runs/</text>
+<path d="M145.0,342 L145.0,380" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<path d="M452.5,342 L452.5,380" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<path d="M557.5,342 L557.5,380" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<path d="M730,404.0 L760,404.0" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
+<path d="M145,428 L145,440 L865,440 L865,428" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
 </svg>
 <!-- /diagram:tools -->
 </div>
@@ -588,14 +581,14 @@ profile when it connects, so a replay can tell which calibration a run used.</p>
 <p>What happens between a packet arriving and a wheel turning in <code>explore/</code>. Three loops run at different rates:
 the link threads put each packet into its robot's map as it arrives, the coordinator replans twice a second, and each
 robot's runner drives twenty times a second. Nothing in it knows what the place looks like: every number comes from the
-robot's outline and height, from the sensor as measured, or from what has been seen so far. <code>explore/README.md</code>
-has the methods and the papers behind them, and <code>phase2_plan.md</code> the measurements.</p>
+robot's outline and height, from the sensor as measured, or from what has been seen so far. <a href="#decides">How it decides</a>
+has the methods and the papers behind them.</p>
 <div class="card">
 <!-- diagram:explore -->
 <svg viewBox="0 0 1000 580" role="img" aria-label="Mapping, planning and driving in explore/" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <defs><marker id="ar-explore" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7682"/></marker></defs>
 <rect x="20" y="20" width="920" height="130" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
-<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Mapping: in each robot's link thread, as packets arrive · world.py, analysis/cloud.py, mapping.py</text>
+<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Mapping: in each robot's link thread, as packets arrive · explore/world.py, host/cloud.py, mapping.py, mapper.py</text>
 <rect x="20" y="170" width="920" height="180" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
 <text x="32" y="188" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Planning: twice a second, or sooner on an event · mission.py, grid.py, allocate.py</text>
 <rect x="20" y="370" width="920" height="190" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
@@ -604,7 +597,7 @@ has the methods and the papers behind them, and <code>phase2_plan.md</code> the 
 <text x="100.0" y="92.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">packets</text>
 <text x="100.0" y="107.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">fleet.py on_packet</text>
 <rect x="190" y="46" width="210" height="44" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="295.0" y="64.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/cloud.py</text>
+<text x="295.0" y="64.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">host/cloud.py</text>
 <text x="295.0" y="79.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">TOF → hit, floor, drop; doubt</text>
 <rect x="190" y="100" width="210" height="44" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
 <text x="295.0" y="118.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">odometry</text>
@@ -690,31 +683,37 @@ has the methods and the papers behind them, and <code>phase2_plan.md</code> the 
 <defs><marker id="ar-phases" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7682"/></marker></defs>
 <rect x="40" y="60" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
 <text x="95.0" y="82.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">idle</text>
-<rect x="220" y="60" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
-<text x="275.0" y="82.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">spin</text>
-<rect x="460" y="60" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
-<text x="515.0" y="82.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">explore</text>
-<rect x="760" y="60" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
-<text x="815.0" y="82.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">done</text>
-<rect x="760" y="122" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
-<text x="815.0" y="144.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">stopped</text>
+<rect x="200" y="60" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
+<text x="255.0" y="82.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">spin</text>
+<rect x="400" y="60" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
+<text x="455.0" y="82.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">explore</text>
+<rect x="600" y="60" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
+<text x="655.0" y="82.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">home</text>
+<rect x="790" y="60" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
+<text x="845.0" y="82.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">done</text>
+<rect x="790" y="122" width="110" height="36" rx="18.0" fill="#fff" stroke="#9aa4ae"/>
+<text x="845.0" y="144.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">stopped</text>
 <circle cx="26" cy="78" r="6" fill="#1d232b"/>
 <path d="M32,78 L40,78" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
-<path d="M150,78.0 L220,78.0" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
-<text x="185.0" y="76.0" font-size="12" fill="#5d6874" text-anchor="middle">Start</text>
-<path d="M330,78.0 L460,78.0" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
-<text x="395.0" y="62.0" font-size="12" fill="#5d6874" text-anchor="middle">every robot spun,</text>
-<text x="395.0" y="76.0" font-size="12" fill="#5d6874" text-anchor="middle">or 70 s</text>
-<path d="M570,78.0 L760,78.0" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
-<text x="665.0" y="62.0" font-size="12" fill="#5d6874" text-anchor="middle">nothing left to try</text>
-<text x="665.0" y="76.0" font-size="12" fill="#5d6874" text-anchor="middle">for 2 s</text>
-<path d="M515,96 L515,140 L760,140" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
-<rect x="529.06" y="123" width="217.88000000000002" height="16" fill="#fff" fill-opacity="0.92"/>
-<text x="638" y="134" font-size="12" fill="#5d6874" text-anchor="middle">STOP ALL, or every runner stopped</text>
-<path d="M275,96 L275,140 L515,140" fill="none" stroke="#6b7682" stroke-width="1.4"/>
-<path d="M870,78 L900,78 L900,24 L95,24 L95,60" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
+<path d="M150,78.0 L200,78.0" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
+<text x="175.0" y="76.0" font-size="12" fill="#5d6874" text-anchor="middle">Start</text>
+<path d="M310,78.0 L400,78.0" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
+<text x="355.0" y="62.0" font-size="12" fill="#5d6874" text-anchor="middle">every robot spun,</text>
+<text x="355.0" y="76.0" font-size="12" fill="#5d6874" text-anchor="middle">or 70 s</text>
+<path d="M510,78.0 L600,78.0" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
+<text x="555.0" y="62.0" font-size="12" fill="#5d6874" text-anchor="middle">nothing left to try</text>
+<text x="555.0" y="76.0" font-size="12" fill="#5d6874" text-anchor="middle">for 2 s</text>
+<path d="M710,78.0 L790,78.0" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
+<text x="750.0" y="62.0" font-size="12" fill="#5d6874" text-anchor="middle">all home,</text>
+<text x="750.0" y="76.0" font-size="12" fill="#5d6874" text-anchor="middle">or 120 s</text>
+<path d="M655,96 L655,140 L790,140" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
+<rect x="451.06" y="123" width="217.88000000000002" height="16" fill="#fff" fill-opacity="0.92"/>
+<text x="560" y="134" font-size="12" fill="#5d6874" text-anchor="middle">STOP ALL, or every runner stopped</text>
+<path d="M455,96 L455,140 L655,140" fill="none" stroke="#6b7682" stroke-width="1.4"/>
+<path d="M255,96 L255,140 L455,140" fill="none" stroke="#6b7682" stroke-width="1.4"/>
+<path d="M900,78 L930,78 L930,24 L95,24 L95,60" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-phases)"/>
 <text x="460" y="18" font-size="12" fill="#5d6874" text-anchor="middle">Reset</text>
-<path d="M870,140 L900,140 L900,78" fill="none" stroke="#6b7682" stroke-width="1.4"/>
+<path d="M900,140 L930,140 L930,78" fill="none" stroke="#6b7682" stroke-width="1.4"/>
 </svg>
 <!-- /diagram:phases --></div>
 <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 6px;font-size:15px">One robot's runner</h3>
@@ -788,7 +787,7 @@ has the methods and the papers behind them, and <code>phase2_plan.md</code> the 
     <ul>
       <li>Evidence per 2 cm cell and 2 cm of height: returns that would stop the robot, doubtful returns (a zone astride an edge, or a noisy range), and zones that saw through.</li>
       <li><b>Occupied</b> when clean returns outweigh a sixth of the passes. <b>Suspect</b> when it holds some return not seen through since. <b>Free</b> when seen through. Else <b>unknown</b>.</li>
-      <li>Poses are odometry only: encoder distance along the IMU heading. No scan matching; a tilted robot's frames are set aside and a slipping wheel's extra travel is dropped.</li>
+      <li>Poses are encoder distance along the IMU heading, checked twice a second against what the robot sees. A tilted robot's frames are set aside and a slipping wheel's extra travel is dropped.</li>
       <li>Every frame that went in is kept with its pose, so a replay rebuilds the same map.</li>
     </ul></div>
   <div class="card"><h3>Where a robot may go</h3>
@@ -807,21 +806,78 @@ has the methods and the papers behind them, and <code>phase2_plan.md</code> the 
     </ul></div>
 </div>
 
+<h3 id="decides" style="margin:22px 0 8px">How it decides</h3>
+<table>
+  <tr><th>Step</th><th>Method</th><th>Code</th></tr>
+  <tr><td>Pose</td><td>Encoder distance along the IMU heading, from the start pose on. The encoders are never used for heading: the wheels creep up to 22° per metre, depending on the floor. A robot tilted more than 4° is against something: its frames are set aside, its pose holds still, and how far the wheels turned meanwhile is added to the room it must keep. With the turn known from the IMU, each wheel alone says how far the centre moved; when the two differ by more than a quarter, one slipped, and the smaller account is used, since slipping only adds travel. Both wheels slipping alike cannot be seen that way, so twice a second, while the robot drives on, its clean returns of the last 2 s are slid over where older clean returns fell; where they fit clearly better up to 4 cm off (never farther than the wheels turned), the pose is moved 0.4 of the way. Heading stays the IMU's, and there is no check while turning.</td><td><code>host/odometry.py</code>, <code>host/mapper.py</code></td></tr>
+  <tr><td>Map</td><td>Per 2 cm cell and 2 cm of height up to the robot's top: returns that would stop the robot (spread across the zone's width, so a near return counts for more than a far one), doubtful returns, the sides they were seen from, and zones that saw through. A cell is <b>occupied</b> when clean returns outweigh a sixth of the passes, or when doubtful ones do and they came from two views more than 22.5° apart; <b>suspect</b> when it has some return not seen through since; <b>free</b> when seen through below 8 cm, where a robot's body would be; else <b>unknown</b>. Every state follows from the counts and can change back, and every frame that went in is kept with its pose, so the map can be rebuilt.</td><td><code>host/mapping.py</code></td></tr>
+  <tr><td>Doubtful returns</td><td>A return is doubtful when its zone is at an edge (a neighbouring zone reads 15% nearer or farther, or nothing, and the surface is not simply seen at a slant) or its range sigma is 5 mm or more. That caught 92% of the returns that landed where nothing was on run <code>11_10_1848</code>. They are kept, since a thin real thing looks the same: from one side they make a cell suspect; the same doubt from a second side makes it occupied. A doubtful return at a depth step clears space only to the nearer side of the step.</td><td><code>host/cloud.py</code>, <code>host/mapping.py</code></td></tr>
+  <tr><td>Slanted returns</td><td>A surface seen more than 50° from square on reads short: the sensor reports the near edge of its zone, about 8% short at 60° and 17% at 70°. Such returns are marked; they still count as things in the way, a nearer view corrects them, and they are kept out of the pose check.</td><td><code>host/cloud.py</code></td></tr>
+  <tr><td>The floor and low things</td><td>The floor is missing only where a zone looking down 13° or more reads below it. A return can come from anywhere in its zone, which is a tenth of its range tall, so it counts as a thing only when the whole zone at that range is above 2 cm; otherwise it is the floor or too low to tell. A thing lower than the sensors (3.4 cm) is therefore seen as a thing only from within about 14 cm.</td><td><code>host/cloud.py</code></td></tr>
+  <tr><td>Spin</td><td>A full turn plus 20° in place, in 60° steps; after each the robot stands still and the map takes three sharp frames per sensor. It ends early if the tail would sweep into something.</td><td><code>explore/runner.py</code></td></tr>
+  <tr><td>Where a robot may be</td><td>The room at a cell is the distance to the nearest occupied or suspect cell, less twice the range noise at the nearest range it was seen from (3 mm + 2.5% of range). The robot needs half its width, 15 mm of path error, half a cell and whatever a push has cost the pose: 67 mm for Type A. No part of that half-width may lie over unseen ground. A free cell is <b>clear</b> when the room covers all that, <b>blocked</b> when it would not even if nothing suspect were real, <b>doubtful</b> otherwise. Only clear cells are driven; whether it can turn where it stands, the guard says at the time.</td><td><code>explore/grid.py</code></td></tr>
+  <tr><td>Travel cost</td><td>Burgard et al. 2005 deterministic value iteration on the 2 cm grid; a step costs its length, up to three times as much where there is under 5 cm to spare, so paths keep to the middle of tight places.</td><td><code>explore/grid.py</code></td></tr>
+  <tr><td>Frontiers</td><td>Free or suspect cells next to unknown ones (Yamauchi 1997). Frontier within 6 cm of where a robot may be is in its reach, and it stands back from it, where it has room to turn if there is such a place. Groups smaller than the robot are left; a failed target is left alone for 30 s and tried again, three times at most.</td><td><code>explore/frontiers.py</code>, <code>explore/mission.py</code></td></tr>
+  <tr><td>Who goes where</td><td>Burgard, Moors, Stachniss, Schneider, <i>Coordinated Multi-Robot Exploration</i>, IEEE T-RO 2005: Algorithm 1 by default (best utility − cost pair, then nearby frontiers are discounted by P(d) = 1 − d/1.2 m unless a wall is between); Algorithm 2 on the page for comparison.</td><td><code>explore/allocate.py</code></td></tr>
+  <tr><td>When to reassign</td><td>On arrival, failure, blocking, a robot joining or leaving, a target becoming explored, a doubt moving on; otherwise every 3 s or 0.3 m driven.</td><td><code>explore/mission.py</code></td></tr>
+  <tr><td>Arriving</td><td>At the target's spot the robot turns to face the unknown side (within 10°), stands still, and the map takes three fresh frames per sensor from that view; only then has it arrived. A frontier still there after two such looks from the same spot is given up.</td><td><code>explore/runner.py</code>, <code>explore/mission.py</code></td></tr>
+  <tr><td>Doubts</td><td>Frontier a robot could reach only if something doubtful turned out in its favour has a <b>gate</b>: the first thing on the way that leaves too little room. A robot with nothing surer to do drives 10 to 15 cm from it if it can (up to 25 cm if not), faces it and looks; a look counts only if a view passed over the gate or ended on it, and a look once begun is finished. A gate still there is looked at again only from a side at least 25° from every earlier look or, with no other side, from at most 0.7 of the distance. Each look is recorded with what it showed. A gate two looks have not opened is reported as unresolved. Holes in far walls get one look from nearby the same way.</td><td><code>explore/mission.py</code>, <code>explore/frontiers.py</code></td></tr>
+  <tr><td>Finishing</td><td>When nothing is left to try for 2 s, the robots go home: each drives back to its start pose (within 2 cm) and heading (within 3°). Measured against a taped mark, that is how far the pose drifted. The mission then says <code>complete: no frontier left</code>, or which frontier cells stayed unresolved and why; the run's last mission record carries the same, with where each robot believes it ended.</td><td><code>explore/mission.py</code></td></tr>
+  <tr><td>Driving</td><td>Steepest descent of the cost gives the path, cut to corners by line of sight except where room is short; pure pursuit steers for the farthest point on it the robot can drive straight to, turning in place when more than 45° off and until within 25°, at 60 mm/s or 45 mm/s through tight places.</td><td><code>explore/grid.py</code>, <code>explore/follow.py</code></td></tr>
+  <tr><td>Wheel speeds</td><td>Twenty times a second. A wheel's speed changes by at most 0.10 m/s² speeding up and 0.25 m/s² slowing down, since jumps in the command are what made the wheels slip; only a stop the guard asks for is immediate. Turns on the spot are asked for at 0.5 rad/s and driven by what the IMU sees: turning slower than 0.7 of that, the wheels are driven faster, up to 2.5 times.</td><td><code>explore/runner.py</code></td></tr>
+  <tr><td>Safety</td><td>Every step: stalled wheels; stale data (encoders 0.4 s, a sensor or the IMU 0.5 s), for which the robot stands still and waits up to 5 s for the link; anything the outline would come within 10 mm of in the next 4 cm of travel or 20° of turning, whichever way it is about to move, from every zone of every sensor and what it saw in the last 30 s; tilt lasting 0.6 s or more, which means contact (a shorter one is a bump: the robot drives on and then finds its place again from what it sees); wheels that turn while the robot does not (stuck: the robot backs out and tries again); a floor edge ahead. Stopped that way, it backs straight out over ground known to be free, 15 cm at most, and asks for a new plan. A robot gives way to a lower chip ID within 0.35 m.</td><td><code>explore/safety.py</code>, <code>explore/runner.py</code></td></tr>
+</table>
+<p class="sub" style="margin-top:6px">On the maps black is occupied, orange suspect, white free and grey unknown.</p>
+<div class="card" style="margin-top:12px"><h3 style="margin:0 0 6px;font-size:15px">Known limits</h3>
+  <ul>
+    <li>Which way is level is learned before the robot first drives, so it must start standing still on the floor it will drive on.</li>
+    <li>An opening whose sides are known but which leaves under about 16 cm is reported, not tried.</li>
+    <li>A robot hung up in the open while driving straight is not always noticed as stuck.</li>
+    <li>The plan lets a robot go where it can drive but perhaps not turn round; there the guard refuses the turn, the robot backs out, and the target fails for a while.</li>
+    <li>The map is a fixed 8 m square centred on the start, planned at 2 cm twice a second: fine for a few square metres, not for long hallways.</li>
+    <li>Robots look at doubts only when they have no frontier of their own.</li>
+    <li>Still to measure on the robots: each sensor's range offset against a tape, how far a robot strays from a path (15 mm is a guess), a real floor edge, low and thin obstacles.</li>
+  </ul></div>
+
+<h3 id="clouds" style="margin:22px 0 8px">Point clouds</h3>
+<p><code>host/pointcloud.py</code> <code>frame_cloud(profile, frame)</code> turns one decoded ToF frame (<code>host/fleet.py</code> <code>unpack_tof</code>)
+into points in the robot's body frame, from the sensor mounts in the profile: metres, x forward, y left, z up, origin midway between the
+wheel contact points on the floor, so <b>z = 0 is the floor</b> under a level robot. VL53L5CX <code>dist</code> is depth along the sensor axis,
+not ray length. <code>host/cloud.py</code> is the only file that calls it for a map; the Test tab's Point cloud view shows the same points.</p>
+<table>
+  <tr><th>Key</th><th>Meaning</th></tr>
+  <tr><td><code>origin</code></td><td>The sensor's position, where its rays start</td></tr>
+  <tr><td><code>points</code></td><td>The nearest usable return in each zone (status 5, 6 or 9), floor included</td></tr>
+  <tr><td><code>weights</code></td><td>1.0 for a good range (status 5), 0.5 for weaker ones (6, 9)</td></tr>
+  <tr><td><code>zones</code>, <code>open_zones</code></td><td>The zone each point, or each open direction, came from</td></tr>
+  <tr><td><code>open_dirs</code></td><td>Zones with no target looking between level and one zone up; shown on the Test tab, the map takes them to mean nothing</td></tr>
+  <tr><td><code>t_ms</code></td><td>Robot uptime of the pose the frame belongs to</td></tr>
+</table>
+<p style="margin-top:10px"><code>host/cloud.py</code> then says what each return is evidence of, by its height once the cloud is levelled with the IMU's roll and pitch:</p>
+<table>
+  <tr><th>Kind</th><th>Height</th><th>Evidence</th></tr>
+  <tr><td><code>HIT</code></td><td>Below chassis height + 30 mm, within 1.2 m, and the whole zone at that range above 20 mm</td><td>Something the robot would touch; free space up to it. May be marked doubtful</td></tr>
+  <tr><td><code>FLOOR</code></td><td>−30 to 20 mm, or higher with the zone reaching down to 20 mm</td><td>The floor, or something too low to tell from it; free space up to it</td></tr>
+  <tr><td><code>OVER</code></td><td>Above the robot, or beyond range</td><td>The beam crossed the robot's height unobstructed</td></tr>
+  <tr><td><code>DROP</code></td><td>Below −30 mm, from a zone looking down 13° or more</td><td>The floor is missing where that zone should have met it</td></tr>
+  <tr><td><code>BELOW</code></td><td>Below −30 mm, from a shallower zone</td><td>Nothing</td></tr>
+</table>
+<p style="margin-top:10px">The map takes a frame only when the robot has moved 2 cm or turned 2° since that sensor's last one, or has stopped to look;
+frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded frame, so any point leads back to its raw return.</p>
+
 <h2 id="files">Files</h2>
 <p><span class="tag robot">robot</span> runs on the ESP32 &nbsp; <span class="tag pc">PC</span> runs on the computer &nbsp; <span class="tag bench">bench</span> stand-alone test tool</p>
 
 <details open><summary>Top level <span>(docs and settings)</span></summary>
 <table>
-  <tr><td><code>README.md</code></td><td>The folders at a glance.</td></tr>
-  <tr><td><code>robots.md</code></td><td>Robot types, chip IDs and calibration: the readable version of <code>analysis/profiles.py</code>, with the notes from every recorded run.</td></tr>
-  <tr><td><code>phase2_plan.md</code></td><td>Phase 2 of <code>explore/</code>: what the maze run showed, the rules the code follows, the stages, what was built and checked, and the run of 2026-11-11.</td></tr>
+  <tr><td><code>README.md</code></td><td>The folders at a glance, and how to run the website and the analysis.</td></tr>
+  <tr><td><code>robots.md</code></td><td>Robot types, chip IDs and calibration, and what the checks found: the readable version of <code>host/profiles.py</code>.</td></tr>
+  <tr><td><code>router_notes.md</code></td><td>Router and PC network settings, and what to check when robots do not appear.</td></tr>
   <tr><td><code>structure.html</code></td><td>This page.</td></tr>
   <tr><td><code>structure_diagrams.py</code></td><td>Draws the diagrams on this page as SVG; run it after editing them.</td></tr>
-  <tr><td><code>router/README.md</code></td><td>Router and PC network settings, and what to check when robots do not appear.</td></tr>
-  <tr><td><code>data/</code></td><td>Captures, generated maps and CAD exports; git-ignored, except the gzipped captures worth keeping.</td></tr>
 </table></details>
 
-<details open><summary>main/ <span>firmware (PlatformIO)</span></summary>
+<details open><summary>firmware/ <span>robot firmware (PlatformIO)</span></summary>
 <table>
   <tr><td><code>platformio.ini</code></td><td>Build environments; see <a href="#builds">Builds</a>.</td></tr>
   <tr><td><code>src/main.cpp</code> <span class="tag robot">robot</span></td><td>Start-up order and the main loop.</td></tr>
@@ -838,68 +894,64 @@ has the methods and the papers behind them, and <code>phase2_plan.md</code> the 
   <tr><td><code>include/*.h</code> (others)</td><td>Interfaces for the files in <code>src/</code>.</td></tr>
 </table></details>
 
-<details open><summary>main/host/ <span>PC side of the link</span></summary>
+<details open><summary>host/ <span>PC side: the robot link, what the robots are, what they see, the map</span></summary>
 <table>
-  <tr><td><code>fleet.py</code> <span class="tag pc">PC</span></td><td>The robot link: accepts robots, decodes packets, keeps the latest readings, sends commands and keepalives, writes captures. Standard library only.</td></tr>
-  <tr><td><code>api.py</code> <span class="tag pc">PC</span></td><td>HTTP API shared by the test page, the website and teleop: <code>/api/state</code>, <code>/api/drive</code>, <code>/api/cloud</code> (one robot's point cloud).</td></tr>
-  <tr><td><code>run.py</code> <span class="tag pc">PC</span></td><td>Fleet without a page: record and map live.</td></tr>
-  <tr><td><code>website/server.py</code>, <code>index.html</code> <span class="tag pc">PC</span></td><td>Fleet website: maps, camera, autonomy Start/Stop.</td></tr>
-  <tr><td><code>teleop/window.py</code> <span class="tag pc">PC</span></td><td>Desktop arrow-key teleop through a running page.</td></tr>
-  <tr><td><code>merged_maps/merge.py</code> <span class="tag pc">PC</span></td><td>One map from several robots' maps, given their start poses: their evidence added up and judged as one.</td></tr>
-  <tr><td><code>marker_study/</code> <span class="tag pc">PC</span></td><td>Separate study of ToF markers (tape and LED) from CSV trials: <code>analyze.py</code> metrics, <code>quick_report.py</code> decision figures, <code>plot_*.py</code> grids, 3-D views and HTML videos, <code>orient.py</code> zone orientation. Does not use the robot link.</td></tr>
+  <tr><td><code>fleet.py</code> <span class="tag pc">PC</span></td><td>The robot link: accepts robots, decodes packets, keeps the latest readings, sends commands and keepalives, writes runs, names new files. Standard library only.</td></tr>
+  <tr><td><code>profiles.py</code> <span class="tag pc">PC</span></td><td>What each robot is: Type A or B, wheel signs per chip, track, footprint circle, outline every 22.5°, height, ToF mounts, which way the IMU board faces, <code>calibrated</code>. Unlisted robots are Type A.</td></tr>
+  <tr><td><code>pointcloud.py</code> <span class="tag pc">PC</span></td><td>One ToF frame to 3-D points in the robot's frame, from the sensor mounts in <code>profiles.py</code>; used by <code>cloud.py</code> and the Test tab.</td></tr>
+  <tr><td><code>cloud.py</code> <span class="tag pc">PC</span></td><td>What each return is evidence of, by its height: a hit, the floor, over the robot, a drop, or nothing; marks doubtful and slanted returns. The only way points reach a map.</td></tr>
+  <tr><td><code>odometry.py</code> <span class="tag pc">PC</span></td><td>Pose from encoder distance along the IMU heading. Holds still while tilted and counts what the wheels turned meanwhile; believes the smaller wheel when one slips.</td></tr>
+  <tr><td><code>mapping.py</code> <span class="tag pc">PC</span></td><td>The evidence map: per 2 cm cell and 2 cm of height, hits, doubtful returns and passes; judged as occupied, suspect, free or unknown.</td></tr>
+  <tr><td><code>mapper.py</code> <span class="tag pc">PC</span></td><td><code>Mapper</code>: one robot's odometry, tilt, stuck detection, pose check and map, fed packet by packet. The live mission and the replay of a run both use it.</td></tr>
 </table></details>
 
-<details open><summary>explore/ <span>team exploration page</span></summary>
+<details open><summary>explore/ <span>how the robots explore, run by the website's Explore tab</span></summary>
 <table>
-  <tr><td><code>run.py</code>, <code>index.html</code> <span class="tag pc">PC</span></td><td>Serves the page and runs the fleet, the shared map and the mission.</td></tr>
-  <tr><td><code>mission.py</code> <span class="tag pc">PC</span></td><td>Phases (spin, explore, done) and the coordinator: targets, paths, the gates of doubtful frontiers and who goes to look at them; says what stayed unresolved when it ends.</td></tr>
+  <tr><td><code>mission.py</code> <span class="tag pc">PC</span></td><td>Phases (spin, explore, home, done) and the coordinator: targets, paths, the gates of doubtful frontiers and who goes to look at them; says what stayed unresolved when it ends.</td></tr>
   <tr><td><code>runner.py</code> <span class="tag pc">PC</span></td><td>One robot's part, twenty times a second: learn, spin, wait, follow, look, hold, recover; eases the wheel speeds so they do not slip.</td></tr>
-  <tr><td><code>world.py</code> <span class="tag pc">PC</span></td><td>Every robot's Mapper in one shared frame; the shared map is their evidence judged as one. Also what the guard remembers and the room behind a robot.</td></tr>
+  <tr><td><code>world.py</code> <span class="tag pc">PC</span></td><td>Every robot's Mapper in one shared frame; the shared map is their evidence judged as one. Also what the guard remembers and the map PNGs for the page.</td></tr>
   <tr><td><code>grid.py</code> <span class="tag pc">PC</span></td><td>Planning grid at the map's 2 cm: room per cell, clear / doubtful / blocked, travel costs (Burgard et al. 2005) and paths.</td></tr>
   <tr><td><code>frontiers.py</code> <span class="tag pc">PC</span></td><td>Frontier cells and clusters, which way to face one, where to look at a gate from, and places already tried.</td></tr>
   <tr><td><code>allocate.py</code> <span class="tag pc">PC</span></td><td>Which robot takes which frontier (Burgard et al. 2005, Algorithms 1 and 2).</td></tr>
   <tr><td><code>follow.py</code> <span class="tag pc">PC</span></td><td>Pure pursuit for the farthest point on the path the robot can drive straight to; turns in place first when 45° off.</td></tr>
-  <tr><td><code>safety.py</code> <span class="tag pc">PC</span></td><td>Every step: whether the outline has room for the move (ahead, back, on an arc or on the spot), tilt, floor edges, stale data; reuses <code>main/autonomy</code>'s rules.</td></tr>
-  <tr><td><code>README.md</code></td><td>How to run it, how it decides, replaying a capture, and the point-cloud interface.</td></tr>
+  <tr><td><code>safety.py</code> <span class="tag pc">PC</span></td><td>Every step: whether the outline has room for the move (ahead, back, on an arc or on the spot), tilt, floor edges (<code>CliffDetector</code>), stale data and stalled wheels (<code>Safety</code>).</td></tr>
 </table></details>
 
-<details open><summary>main/autonomy/ <span>self-driving, run by the website; explore/ reuses its safety rules</span></summary>
+<details open><summary>web/ <span>the website</span></summary>
 <table>
-  <tr><td><code>explorer.py</code> <span class="tag pc">PC</span></td><td>Random maze exploration from the three front ToF sensors, with wall and table-edge handling.</td></tr>
-  <tr><td><code>pilot.py</code> <span class="tag pc">PC</span></td><td>Runs the explorer on one robot: read sensors, ask the explorer, check safety, drive.</td></tr>
-  <tr><td><code>safety.py</code> <span class="tag pc">PC</span></td><td>Sensing and wheel rules that stop a self-driving robot whatever the explorer wants.</td></tr>
+  <tr><td><code>server.py</code> <span class="tag pc">PC</span></td><td>Runs the robot link, the shared map and the mission, records runs and ToF recordings, and serves the page and its API on this PC only.</td></tr>
+  <tr><td><code>index.html</code>, <code>style.css</code></td><td>The page: the tab bar, STOP ALL, and both tabs.</td></tr>
+  <tr><td><code>test.js</code></td><td>The Test tab: robot list, sensor views, point cloud, driving, ToF recording.</td></tr>
+  <tr><td><code>explore.js</code></td><td>The Explore tab: Start and stop, start poses, robot cards, the shared and per-robot maps with targets, paths and frontiers, click to go.</td></tr>
 </table></details>
 
-<details open><summary>analysis/ <span>robot facts and mapping</span></summary>
+<details open><summary>analysis/ <span>post-processing of recorded runs</span></summary>
 <table>
-  <tr><td><code>profiles.py</code> <span class="tag pc">PC</span></td><td>What each robot is: Type A or B, wheel signs per chip, track, footprint circle, outline every 22.5°, height, ToF mounts, which way the IMU board faces, <code>calibrated</code>. Unlisted robots are Type A.</td></tr>
-  <tr><td><code>odometry.py</code> <span class="tag pc">PC</span></td><td>Pose from encoder distance along the IMU heading. Holds still while tilted and counts what the wheels turned meanwhile; believes the smaller wheel when one slips.</td></tr>
-  <tr><td><code>pointcloud.py</code> <span class="tag pc">PC</span></td><td>One ToF frame to 3-D points in the robot's frame, from the sensor mounts in <code>profiles.py</code>; used by <code>cloud.py</code> and the test page.</td></tr>
-  <tr><td><code>cloud.py</code> <span class="tag pc">PC</span></td><td>What each return is evidence of, by its height: a hit, the floor, over the robot, a drop, or nothing; marks doubtful returns. The only way points reach a map.</td></tr>
-  <tr><td><code>mapping.py</code> <span class="tag pc">PC</span></td><td>The evidence map: per 2 cm cell and 2 cm of height, hits, doubtful returns and passes; judged as occupied, suspect, free or unknown. Keyframes only, plus the frames of a look. No scan matching.</td></tr>
-  <tr><td><code>replay.py</code> <span class="tag pc">PC</span></td><td><code>Mapper</code>: one robot's odometry, tilt and map, fed packet by packet; the live maps and the replay of a capture both use it. Prints the run's report.</td></tr>
-  <tr><td><code>calibrate.py</code> <span class="tag pc">PC</span></td><td>Checks ToF mounts, track width and distance against captures; reports only.</td></tr>
+  <tr><td><code>replay.py</code> <span class="tag pc">PC</span></td><td>Rebuilds a run's map through <code>host/mapper.py</code>, prints the report and draws the run's figures.</td></tr>
+  <tr><td><code>calibrate.py</code> <span class="tag pc">PC</span></td><td>Checks ToF mounts, track width and distance against runs; reports only.</td></tr>
+  <tr><td><code>tof.py</code> <span class="tag pc">PC</span></td><td>Draws a ToF recording's zone grids.</td></tr>
+  <tr><td><code>figures/</code></td><td><code>&lt;run&gt;_map.png</code>: the map each run built. <code>raw_runs/</code>: what each run collected (<code>_points</code>, <code>_motion</code>, <code>_zones</code>).</td></tr>
 </table></details>
 
-<details open><summary>test/ <span>robot test page</span></summary>
+<details open><summary>data/ <span>what the robots recorded</span></summary>
 <table>
-  <tr><td><code>run.py</code> <span class="tag pc">PC</span></td><td>Serves the page on this PC only and runs the fleet.</td></tr>
-  <tr><td><code>index.html</code></td><td>The page: robot tabs, ToF grids, a 3-D point cloud, IMU axes and dial, encoders, drive buttons.</td></tr>
-  <tr><td><code>README.md</code></td><td>How to run it and what each display means.</td></tr>
+  <tr><td><code>runs/</code></td><td>Runs from <code>web/server.py --record</code>, gzipped: every packet, every command, the mission's decisions.</td></tr>
+  <tr><td><code>tof/</code></td><td>ToF recordings from the Test tab, one row per zone and target.</td></tr>
+  <tr><td><code>notes.md</code></td><td>What each run and recording was, and what it showed.</td></tr>
 </table></details>
 
-<details><summary>arduino/ <span>stand-alone bench sketches, no link to the PC</span></summary>
+<details><summary>arduino/ <span>one-file bench tests, no link to the PC; Serial Monitor at 115200</span></summary>
 <table>
-  <tr><td><code>connection_test/</code> <span class="tag bench">bench</span></td><td>USB flash path, serial both ways, both I2C lines; prints the chip ID. Read-only.</td></tr>
-  <tr><td><code>bringup/</code> <span class="tag bench">bench</span></td><td>Motor ramp with encoder direction check, I2C scan, ToF ID probe.</td></tr>
-  <tr><td><code>tof_test/</code> <span class="tag bench">bench</span></td><td>Three-ToF bring-up with commands (INIT, SCAN, WALK, SEL…). <code>tof_multi.*</code> are copies of the ones in <code>main/</code>: keep them in step.</td></tr>
-  <tr><td><code>encoder_serial/</code> <span class="tag bench">bench</span></td><td>Encoder counts and pin levels ten times a second, motors in coast: turn a wheel by hand.</td></tr>
+  <tr><td><code>connection_test/</code> <span class="tag bench">bench</span></td><td>The chip ID and the devices on both I2C lines, every 2 s.</td></tr>
   <tr><td><code>wt901_serial/</code> <span class="tag bench">bench</span></td><td>IMU readings five times a second.</td></tr>
-  <tr><td><code>camera_test/</code> <span class="tag bench">bench</span></td><td>XIAO Sense camera: one JPEG over serial.</td></tr>
+  <tr><td><code>encoder_serial/</code> <span class="tag bench">bench</span></td><td>Both encoder counts ten times a second, motors in coast: turn a wheel by hand.</td></tr>
+  <tr><td><code>motor_test/</code> <span class="tag bench">bench</span></td><td>Each motor forward and back in turn, with the encoder counts. Wheels off the ground.</td></tr>
+  <tr><td><code>tof_serial/</code> <span class="tag bench">bench</span></td><td>One ToF sensor at a time (a, b or c), its 8×8 distance grid once a second.</td></tr>
+  <tr><td><code>camera_test/</code> <span class="tag bench">bench</span></td><td>XIAO Sense camera: a frame every 2 s, its size and dimensions.</td></tr>
 </table></details>
 
 <h2 id="builds">Builds</h2>
-<p>From <code>main/</code>: <code>pio run -e plus -t upload</code>. Over Wi-Fi, set <code>RRV2_OTA_PASSWORD</code> and use the
+<p>From <code>firmware/</code>: <code>pio run -e plus -t upload</code>. Over Wi-Fi, set <code>RRV2_OTA_PASSWORD</code> and use the
 <code>_ota</code> environment with <code>--upload-port rrv2-&lt;chip id&gt;.local</code>.</p>
 <table>
   <tr><th>Environment</th><th>Board</th><th>Sensors</th></tr>
@@ -908,7 +960,7 @@ has the methods and the papers behind them, and <code>phase2_plan.md</code> the 
   <tr><td><code>cam_camera</code></td><td>Sense</td><td>as <code>cam</code>, plus the camera stream</td></tr>
 </table>
 <p>A robot reports its build stamp (<code>RRV2 &lt;date&gt; &lt;time&gt;</code>) in HELLO. The stamp is set when <code>net.cpp</code> compiles,
-so delete <code>main/.pio/build/&lt;env&gt;/src/net.cpp.o</code> before flashing to refresh it.</p>
+so delete <code>firmware/.pio/build/&lt;env&gt;/src/net.cpp.o</code> before flashing to refresh it.</p>
 
 </main>
 </body>

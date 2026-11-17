@@ -153,7 +153,7 @@ class Diagram:
 # ---------------------------------------------------------------------------
 def system() -> Diagram:
     d = Diagram("system", 1000, 400, "Robots, router and PC")
-    d.lane(20, 20, 260, 360, "Robot: XIAO ESP32-S3, main/")
+    d.lane(20, 20, 260, 360, "Robot: XIAO ESP32-S3, firmware/")
     d.box("sens", 40, 60, 220, 60, "Sensors", "3 × ToF at 10 Hz, IMU at 100 Hz", "sensors.cpp, imu_wt901.cpp", kind="robot")
     d.box("link", 40, 160, 220, 60, "Link", "packets out, commands in", "main.cpp loop, net.cpp", kind="robot")
     d.box("mot", 40, 260, 220, 60, "Motors", "lease, speed loop, encoders", "motors.cpp", kind="robot")
@@ -166,16 +166,16 @@ def system() -> Diagram:
     d.edge("router.l@0.8", "link.r@0.8", "COMMAND, 300 ms leases", lpos=(360, 228))
 
     d.lane(640, 20, 340, 360, "PC: 192.168.8.2")
-    d.box("fleet", 660, 60, 300, 60, "Robot link", "fleet.py: TCP server on 7447", "keeps each robot's latest STATE, TOF, IMU", kind="pc")
-    d.box("tool", 660, 150, 300, 60, "One tool at a time", "test page, explore, website, or run.py", "each listens on port 7447", kind="pc")
+    d.box("fleet", 660, 60, 300, 60, "Robot link", "host/fleet.py: TCP server on 7447", "keeps each robot's latest STATE, TOF, IMU", kind="pc")
+    d.box("tool", 660, 150, 300, 60, "web/server.py", "one server, port 8000", "Test tab and Explore tab", kind="pc")
     d.box("page", 660, 240, 140, 50, "Browser page", "polls JSON and PNGs", kind="pc")
-    d.box("teleop", 820, 240, 140, 50, "teleop/window.py", "arrow keys", kind="pc")
-    d.box("cap", 660, 320, 140, 44, "Captures", "data/*.jsonl", kind="file", shape="cyl")
-    d.box("replay", 820, 320, 140, 44, "analysis/replay.py", "capture to map", kind="pc")
+    d.box("ex", 820, 240, 140, 50, "explore/", "mission, a runner each", kind="pc")
+    d.box("cap", 660, 320, 140, 44, "Runs", "data/runs/", kind="file", shape="cyl")
+    d.box("replay", 820, 320, 140, 44, "analysis/", "replay, figures", kind="pc")
     d.edge("router.r", "fleet.l", "cable", pts=[(600, 190), (640, 190)], lpos=(620, 180), bg=False)
     d.edge("fleet.b@0.5", "tool.t@0.5")
     d.edge("tool.b@0.23", "page.t")
-    d.edge("teleop.t", "tool.b@0.77", "POST /api/drive", dotted=True, lpos=(890, 232), bg=False)
+    d.edge("tool.b@0.77", "ex.t")
     d.edge("fleet.l@0.5", "cap.l", "--record", dotted=True, pts=[(660, 90), (648, 90), (648, 342), (660, 342)], lpos=(648, 232), anchor="middle")
     d.edge("cap.r", "replay.l")
     return d
@@ -219,7 +219,7 @@ def firmware() -> Diagram:
 def link() -> Diagram:
     d = Diagram("link", 1000, 640, "One session on the link")
     R, F, A = 190, 560, 880
-    for x, name, sub in ((R, "Robot", "net.cpp"), (F, "PC", "fleet.py"), (A, "Tool or page", "test, explore, teleop")):
+    for x, name, sub in ((R, "Robot", "net.cpp"), (F, "PC", "fleet.py"), (A, "Website", "Test or Explore tab")):
         d.box(name, x - 75, 20, 150, 40, name, sub, kind="robot" if x == R else "pc")
         d.body.append(f'<line x1="{x}" y1="60" x2="{x}" y2="{d.h - 10}" stroke="{LINE}" stroke-dasharray="3 3"/>')
 
@@ -251,7 +251,7 @@ def link() -> Diagram:
     msg(385, F, R, "SENSORS = 1 every 1 s: keepalive, keeps ranging")
     note(425, R, "5 s without a PC packet, or a send stalled 1.5 s: drop and redial")
     note(425, F + 60, "3 s without a packet: robot dropped")
-    msg(465, A, F, "drive_speed(left, right): page key, runner step or teleop")
+    msg(465, A, F, "drive_speed(left, right): a held key or a runner step")
     msg(495, F, R, "DRIVE_SPEED, lease 300 ms, uptime = the last STATE's")
     frame(508, 592, 100, 650, "every 100 ms, while drive_speed is repeated within 0.3 s")
     msg(552, F, R, "DRIVE_SPEED again, lease 300 ms")
@@ -306,42 +306,41 @@ def guard() -> Diagram:
 
 
 def tools() -> Diagram:
-    d = Diagram("tools", 1000, 430, "What each PC tool is made of")
-    d.lane(20, 20, 960, 96, "Shared by every tool")
+    d = Diagram("tools", 1000, 450, "The website, the runs it records, and the analysis")
+    d.lane(20, 20, 960, 96, "host/: shared by everything")
     d.box("fleet", 40, 48, 290, 52, "fleet.py Fleet", "accept, a reader per robot, control thread", kind="plain")
-    d.box("api", 350, 48, 290, 52, "api.py Handler", "/api/state, /api/cloud, /api/drive", kind="plain")
-    d.box("prof", 660, 48, 300, 52, "analysis/profiles.py", "signs, outline, ToF mounts, calibrated", kind="plain")
-    tools_ = (("t1", "test/run.py :8000", "test page: tabs, raw frames, point cloud, keys"),
-              ("t2", "explore/run.py :8080", "World, Mission, a Runner per robot"),
-              ("t3", "website/server.py :8080", "Mapper per robot, merged map, Pilot"),
-              ("t4", "main/host/run.py", "no page: record, write map PNGs"))
-    for i, (id, title, sub) in enumerate(tools_):
-        x = 40 + 240 * i
-        d.box(id, x, 170, 210, 56, title, sub, kind="pc")
-        d.edge("fleet.b", f"{id}.t", pts=[(x + 105, 116), (x + 105, 170)])
-    d.box("teleop", 40, 290, 210, 48, "teleop/window.py", "arrow keys, Tk window", kind="pc")
-    d.edge("teleop.t@0.3", "t1.b@0.3", "POST /api/drive, to any page", dotted=True, lpos=(110, 278), anchor="start", bg=False)
-    d.box("cap", 520, 290, 210, 52, "Captures", "data/fleet_*.jsonl, explore_*.jsonl", kind="file", shape="cyl")
-    for id in ("t1", "t2", "t3", "t4"):
-        x = d.nodes[id][0] + (147 if id == "t1" else 105)
-        d.edge(f"{id}.b", "cap.t", pts=[(x, 226), (x, 258), (625, 258), (625, 290)] if id != "t3" else [(x, 226), (x, 290)], arrow=id == "t3")
-    d.label(625, 252, "--record", bg=True)
-    d.box("git", 760, 290, 210, 52, "Committed captures", "*.jsonl.gz, the ones worth keeping", kind="file", shape="cyl")
+    d.box("map", 350, 48, 290, 52, "pointcloud, cloud, mapping, mapper", "packets to points to the evidence map", kind="plain")
+    d.box("prof", 660, 48, 300, 52, "profiles.py", "signs, outline, ToF mounts, calibrated", kind="plain")
+    d.lane(20, 136, 960, 120, "web/server.py :8000, one link for both tabs", title_at="right")
+    d.box("t1", 40, 176, 440, 56, "Test tab: test.js", "/api/state, /api/cloud, /api/drive, /api/tof_record", kind="pc")
+    d.box("t2", 520, 176, 440, 56, "Explore tab: explore.js", "/api/mission, /api/map, /api/start, /api/stop; explore/", kind="pc")
+    d.edge("fleet.b", "t1.t", pts=[(185, 100), (185, 176)])
+    d.edge("map.b@0.9", "t2.t@0.2", pts=[(611, 100), (611, 176)])
+    d.box("tof", 40, 290, 210, 52, "ToF recordings", "data/tof/<run>.csv", kind="file", shape="cyl")
+    d.box("cap", 400, 290, 210, 52, "Runs", "data/runs/<run>.jsonl, --record", kind="file", shape="cyl")
+    d.box("git", 760, 290, 210, 52, "Kept runs", "<run>.jsonl.gz, committed", kind="file", shape="cyl")
+    d.edge("t1.b@0.2", "tof.t", "Start ToF recording", lpos=(155, 268), anchor="start", bg=False)
+    d.edge("t1.b@0.8", "cap.t@0.35", pts=[(392, 232), (392, 262), (473.5, 262), (473.5, 290)])
+    d.edge("t2.b@0.2", "cap.t@0.65", pts=[(608, 232), (608, 262), (536.5, 262), (536.5, 290)])
+    d.label(505, 256, "--record", bg=True)
     d.edge("cap.r", "git.l", "gzip", dotted=True, loff=(0, -6), bg=False)
-    d.box("cal", 280, 372, 210, 48, "analysis/calibrate.py", "checks ToF mounts and odometry", kind="pc")
-    d.box("replay", 520, 372, 210, 48, "analysis/replay.py", "the same Mapper, plus a report", kind="pc")
-    d.box("out", 760, 372, 210, 48, "Maps and reports", "_map.png, _hits.png, _map.npz", kind="file", shape="cyl")
-    d.edge("cap.b@0.15", "cal.t", pts=[(551, 342), (551, 357), (385, 357), (385, 372)])
-    d.edge("cap.b", "replay.t")
+    d.box("tofpy", 40, 380, 210, 48, "analysis/tof.py", "zone grids", kind="pc")
+    d.box("cal", 280, 380, 210, 48, "analysis/calibrate.py", "checks ToF mounts and odometry", kind="pc")
+    d.box("replay", 520, 380, 210, 48, "analysis/replay.py", "the same Mapper, plus a report", kind="pc")
+    d.box("out", 760, 380, 210, 48, "analysis/figures/", "maps; raw_runs/", kind="file", shape="cyl")
+    d.edge("tof.b", "tofpy.t")
+    d.edge("cap.b@0.25", "cal.t", pts=[(452.5, 342), (452.5, 380)])
+    d.edge("cap.b@0.75", "replay.t", pts=[(557.5, 342), (557.5, 380)])
     d.edge("replay.r", "out.l")
+    d.edge("tofpy.b", "out.b", pts=[(145, 428), (145, 440), (865, 440), (865, 428)])
     return d
 
 
 def explore() -> Diagram:
     d = Diagram("explore", 1000, 580, "Mapping, planning and driving in explore/")
-    d.lane(20, 20, 920, 130, "Mapping: in each robot's link thread, as packets arrive · world.py, analysis/cloud.py, mapping.py")
+    d.lane(20, 20, 920, 130, "Mapping: in each robot's link thread, as packets arrive · explore/world.py, host/cloud.py, mapping.py, mapper.py")
     d.box("pk", 40, 70, 120, 52, "packets", "fleet.py on_packet", kind="plain")
-    d.box("cl", 190, 46, 210, 44, "analysis/cloud.py", "TOF → hit, floor, drop; doubt", kind="pc")
+    d.box("cl", 190, 46, 210, 44, "host/cloud.py", "TOF → hit, floor, drop; doubt", kind="pc")
     d.box("od", 190, 100, 210, 44, "odometry", "STATE, IMU → pose; tilt, slip", kind="pc")
     d.box("cm", 420, 70, 220, 52, "Mapper per robot", "evidence per 2 cm cell and height", kind="pc")
     d.box("snap", 660, 70, 260, 52, "World", "maps summed and judged as one; poses", kind="plain")
@@ -388,18 +387,20 @@ def explore() -> Diagram:
 
 def phases() -> Diagram:
     d = Diagram("phases", 1000, 170, "Mission phases")
-    for id, x, y, text in (("idle", 40, 60, "idle"), ("spin", 220, 60, "spin"), ("explore", 460, 60, "explore"),
-                           ("done", 760, 60, "done"), ("stopped", 760, 122, "stopped")):
+    for id, x, y, text in (("idle", 40, 60, "idle"), ("spin", 200, 60, "spin"), ("explore", 400, 60, "explore"),
+                           ("home", 600, 60, "home"), ("done", 790, 60, "done"), ("stopped", 790, 122, "stopped")):
         d.box(id, x, y, 110, 36, text, shape="round")
     d.dot(26, 78)
     d.edge("idle.l", "idle.l", pts=[(32, 78), (40, 78)])
     d.edge("idle.r", "spin.l", "Start", loff=(0, -6), bg=False)
     d.edge("spin.r", "explore.l", "every robot spun,\nor 70 s", loff=(0, -20), bg=False)
-    d.edge("explore.r", "done.l", "nothing left to try\nfor 2 s", loff=(0, -20), bg=False)
-    d.edge("explore.b", "stopped.l", "STOP ALL, or every runner stopped", pts=[(515, 96), (515, 140), (760, 140)], lpos=(638, 134))
-    d.edge("spin.b", "stopped.l", pts=[(275, 96), (275, 140), (515, 140)], arrow=False)
-    d.edge("done.r", "idle.t", "Reset", pts=[(870, 78), (900, 78), (900, 24), (95, 24), (95, 60)], lpos=(460, 18), bg=False)
-    d.edge("stopped.r", "done.r", pts=[(870, 140), (900, 140), (900, 78)], arrow=False)
+    d.edge("explore.r", "home.l", "nothing left to try\nfor 2 s", loff=(0, -20), bg=False)
+    d.edge("home.r", "done.l", "all home,\nor 120 s", loff=(0, -20), bg=False)
+    d.edge("home.b", "stopped.l", "STOP ALL, or every runner stopped", pts=[(655, 96), (655, 140), (790, 140)], lpos=(560, 134))
+    d.edge("explore.b", "stopped.l", pts=[(455, 96), (455, 140), (655, 140)], arrow=False)
+    d.edge("spin.b", "stopped.l", pts=[(255, 96), (255, 140), (455, 140)], arrow=False)
+    d.edge("done.r", "idle.t", "Reset", pts=[(900, 78), (930, 78), (930, 24), (95, 24), (95, 60)], lpos=(460, 18), bg=False)
+    d.edge("stopped.r", "done.r", pts=[(900, 140), (930, 140), (930, 78)], arrow=False)
     return d
 
 

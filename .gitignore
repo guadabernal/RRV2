@@ -1,7 +1,5 @@
-# Captures and generated plots stay on this machine; gzipped captures worth keeping are committed
-data/*
-!data/.gitkeep
-!data/*.jsonl.gz
+# Captures as written; gzip the ones worth keeping (data/runs/*.jsonl.gz is kept)
+data/runs/*.jsonl
 
 # Build output
 .pio/

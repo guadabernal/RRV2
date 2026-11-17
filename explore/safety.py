@@ -1,29 +1,282 @@
 """Checks that run every step, whatever the plan says.
 
-- Stale data and stalled wheels: main/autonomy's Safety. And a stale IMU: without it the pose
+- Stale data and stalled wheels (Safety). And a stale IMU: without it the pose
   stands still while the robot does not. Stale data is a reason to stand still and wait, not to
   stop for good: the link stalls for a second now and then (the runner decides how long to wait).
 - Something in the way: any obstacle point the robot's outline is closing on and would touch,
   moving as it is told to (ahead, back, on an arc, or turning on the spot, where the long tail
   sweeps round), from every zone of every sensor and from what it saw in the last 30 s
   (World.hazards), so a thing that has slipped out of the sensors' view beside the robot still
-  stops it. The robot hit a wall end exactly that way on 2026-11-10 (phase2_plan.md).
+  stops it. The robot hit a wall end exactly that way on 2026-11-10.
 - Tilt: a robot tilted more than a few degrees has floor readings that mean nothing, so the edge
   detector is not asked. Tilted for more than a moment, it is against something (the runner asks
   World.leaning); a tilt that passes was a bump under a wheel.
-- An edge of the floor ahead: main/autonomy's CliffDetector, on a level robot.
+- An edge of the floor ahead (CliffDetector), on a level robot.
 
-The outline is the profile's (analysis/profiles.py `outline_m`: the chassis' reach in evenly spaced
+The outline is the profile's (host/profiles.py `outline_m`: the chassis' reach in evenly spaced
 directions, from the CAD), or the footprint circle for a robot without one.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 
 import numpy as np
 
-from autonomy.explorer import CliffDetector, config_for
-from autonomy.safety import Safety
+VALID_STATUS = (5, 9)        # VL53L5CX per-zone target status values that carry a usable range
+
+
+@dataclass
+class SensorConfig:
+    """Which sensor looks where, how its zones are laid out, and the edge-of-floor detector's settings."""
+    sensor_left: int = 0         # sensor index (0 = A, 1 = B, 2 = C) pointing left, -1 for none
+    sensor_center: int = 1       # sensor index pointing straight ahead
+    sensor_right: int = 2        # sensor index pointing right
+    rows_horizontal: bool = True     # zone row*8+col: `row` runs horizontally
+    left_is_high_index: bool = True  # the horizontal index increases toward the robot's left
+    floor_zones: int = 3             # vertical positions at the bottom of each grid that see the floor (12-28 cm ahead)
+    clear_mm: int = 200          # something in a sector nearer than this: its floor row sees that thing's base, no verdict
+    # The bottom `floor_zones` positions of each grid look at the floor; a zone that suddenly reads
+    # much farther, or no target, has lost the floor.
+    cliff_rows: int = 1              # bottom positions used, nearest first: the far floor rows swing as the chassis pitches
+    cliff_margin_mm: int = 100       # a floor zone reading this much beyond its learned range has no floor under it
+    cliff_frames: int = 2            # consecutive frames a sector must show it before it counts
+    cliff_min_zones: int = 2         # floor zones in a sector that must agree
+    cliff_learn_s: float = 1.0       # the robot stands still this long at start to learn the floor ranges
+    cliff_floor_max_mm: int = 350    # no floor zone can see the floor farther than this (mount geometry); longer = not floor
+
+
+def config_for(profile) -> SensorConfig:
+    """The sensor layout of a robot profile: a sensor more than 10 degrees off straight ahead is a side one."""
+    mounts = profile.tof_mount_deg
+    pick = lambda test: next((i for i, angle in mounts.items() if test(angle)), -1)  # noqa: E731
+    return SensorConfig(sensor_left=pick(lambda a: a > 10), sensor_center=pick(lambda a: abs(a) <= 10),
+                        sensor_right=pick(lambda a: a < -10))
+
+
+@dataclass
+class SafetyConfig:
+    state_stale_s: float = 0.4      # encoders older than this: the position is unknown
+    tof_stale_s: float = 0.5        # a used ToF sensor older than this: the robot is blind
+    stall_s: float = 2.0            # a wheel commanded to move but not moving for this long
+    stall_fraction: float = 0.2     # "not moving" is under this share of the command
+    stall_min_mps: float = 0.03     # slower commands are not judged: the inner wheel of an arc
+
+
+class Safety:
+    def __init__(self, profile, cfg: SafetyConfig | None = None):
+        self.profile = profile
+        self.cfg = cfg or SafetyConfig()
+        self.previous = None
+        self.stalled_since = {}
+
+    def wheel_speeds(self, state: dict, now: float):
+        """Measured chassis wheel speeds in m/s since the last call, or None on the first."""
+        counts = state["encoder_left"], state["encoder_right"]
+        previous, self.previous = self.previous, (now, counts)
+        if previous is None or now <= previous[0]:
+            return None
+        p = self.profile
+        metres = math.pi * p.wheel_diameter_m / (now - previous[0])
+        return ((counts[0] - previous[1][0]) * p.encoder_sign_left * metres / p.counts_per_rev_left,
+                (counts[1] - previous[1][1]) * p.encoder_sign_right * metres / p.counts_per_rev_right)
+
+    def check(self, state: dict | None, state_age: float, tof_ages, commanded, now: float) -> str | None:
+        """`commanded` is the (left, right) speed in m/s sent last. Returns why to stop, or None."""
+        cfg = self.cfg
+        if state is None or state_age > cfg.state_stale_s:
+            return "encoder data stale"
+        if any(age > cfg.tof_stale_s for age in tof_ages):
+            return "ToF data stale"
+        measured = self.wheel_speeds(state, now)
+        if measured is None:
+            return None
+        for name, target, actual in zip(("left", "right"), commanded, measured):
+            moving = abs(target) < cfg.stall_min_mps or actual * target > 0 and abs(actual) >= cfg.stall_fraction * abs(target)
+            if moving:
+                self.stalled_since.pop(name, None)
+            elif now - self.stalled_since.setdefault(name, now) >= cfg.stall_s:
+                return f"{name} wheel stalled"
+        return None
+
+
+def sector_ranges_mm(frame: dict | None, cfg: SensorConfig) -> tuple[int | None, int | None, int | None]:
+    """(left third, middle third, right third) of one sensor's view, floor zones excluded.
+
+    Each value is the second-smallest valid range in its sector, so a thin
+    obstacle counts and a single bad zone does not. None means no target."""
+    if not frame:
+        return None, None, None
+    dist, status = frame["dist"], frame["status"]
+    n = int(round(math.sqrt(len(dist))))
+    if n * n != len(dist) or n == 0:
+        return None, None, None
+    floor = min(cfg.floor_zones, n - 1)
+    sectors = ([], [], [])                      # left, middle, right as seen by the robot
+    for z in range(n * n):
+        row, col = divmod(z, n)
+        horizontal, vertical = (row, col) if cfg.rows_horizontal else (col, row)
+        if vertical >= n - floor:               # bottom of the view: the floor
+            continue
+        d, st = dist[z], status[z]
+        d, st = (d[0], st[0]) if isinstance(d, list) else (d, st)
+        if st not in VALID_STATUS or d <= 0:
+            continue
+        third = min(2, horizontal * 3 // n)     # 0..2 along the horizontal index
+        sector = 2 - third if cfg.left_is_high_index else third
+        sectors[sector].append(int(d))
+    out = []
+    for values in sectors:
+        values.sort()
+        out.append(values[min(1, len(values) - 1)] if values else None)
+    return tuple(out)
+
+
+def floor_zones_mm(frame: dict | None, cfg: SensorConfig, rows: int | None = None) -> dict:
+    """The floor-looking zones of one sensor: {sector: [(zone id, range mm or None), ...]} for the
+    left / middle / right thirds of the view, bottom `rows` positions only (default: all
+    `floor_zones`, exactly the zones sector_ranges_mm() drops; the detector uses `cliff_rows`)."""
+    out = {0: [], 1: [], 2: []}
+    if not frame:
+        return out
+    dist, status = frame["dist"], frame["status"]
+    n = int(round(math.sqrt(len(dist))))
+    if n * n != len(dist) or n == 0:
+        return out
+    floor = min(cfg.floor_zones if rows is None else min(rows, cfg.floor_zones), n - 1)
+    for z in range(n * n):
+        row, col = divmod(z, n)
+        horizontal, vertical = (row, col) if cfg.rows_horizontal else (col, row)
+        if vertical < n - floor:
+            continue
+        d, st = dist[z], status[z]
+        d, st = (d[0], st[0]) if isinstance(d, list) else (d, st)
+        third = min(2, horizontal * 3 // n)
+        sector = 2 - third if cfg.left_is_high_index else third
+        out[sector].append((z, int(d) if st in VALID_STATUS and d > 0 else None))
+    return out
+
+
+class CliffDetector:
+    """Edge-of-ground detection from the floor rows of the front ToF sensors.
+
+    Learns each floor zone's floor range while the robot stands still, then flags a
+    sector of a sensor when `cliff_min_zones` of its floor zones read more than
+    `cliff_margin_mm` beyond it, or no target at all, for `cliff_frames` frames in a
+    row. The floor range of a zone is the farthest it reads while there is floor
+    (anything standing on the floor reads shorter), so the baseline is the largest
+    plausible reading (at most `cliff_floor_max_mm`) seen while learning, and it
+    keeps creeping up afterwards whenever a zone reads a little farther than it
+    but still within the margin: a wall in view at start therefore cannot leave a
+    too-short baseline behind. Zones that never saw the floor while learning are
+    ignored; a sensor with too few usable zones takes no part; with no usable
+    sensor the detector is inactive (logged) and exploration behaves as before.
+    A sector with an obstacle inside `clear_mm` gives no verdict: near a wall the
+    floor row reads the wall's base or saturates, which is not a cliff."""
+
+    ROLES = ("left", "center", "right")
+
+    def __init__(self, cfg: SensorConfig):
+        self.cfg = cfg
+        self.samples = {r: {} for r in self.ROLES}      # role -> zone -> [ranges] while learning
+        self.baseline = {r: {} for r in self.ROLES}     # role -> zone -> normal range mm
+        self.learned_max = {r: {} for r in self.ROLES}  # the baseline may creep a little above what was learned, no more
+        self.usable = {r: False for r in self.ROLES}
+        self.streak = {}                                # (role, sector) -> consecutive flagged frames
+        self.flags = {r: [False, False, False] for r in self.ROLES}
+        self.floor_seen = {r: True for r in self.ROLES}
+        self.last_seq = {}
+        self.learn_started = None
+        self.learned = False
+        self.active = False
+        self.events = 0
+        self.log = []
+
+    def _learn(self, role, zones, now):
+        if self.learn_started is None:
+            self.learn_started = now
+        for sector in zones.values():
+            for z, d in sector:
+                if d is not None:
+                    self.samples[role].setdefault(z, []).append(d)
+        if now - self.learn_started >= self.cfg.cliff_learn_s:
+            for r in self.ROLES:
+                for z, v in self.samples[r].items():
+                    ok = [d for d in v if d <= self.cfg.cliff_floor_max_mm]
+                    if len(ok) >= 3:
+                        self.baseline[r][z] = max(ok)
+                        self.learned_max[r][z] = max(ok)
+                self.usable[r] = len(self.baseline[r]) >= self.cfg.cliff_min_zones
+            self.learned = True
+            self.active = any(self.usable.values())
+            desc = ", ".join(f"{r} {len(self.baseline[r])} zones" for r in self.ROLES if self.usable[r])
+            self.log.append(f"cliff detection {'active: ' + desc if self.active else 'INACTIVE: no sensor saw the floor while learning'}")
+
+    def update(self, frames: dict, now: float) -> dict:
+        """frames: {role: decoded ToF frame or None}. Returns the current verdict."""
+        for role, frame in frames.items():
+            if frame is None:
+                continue
+            seq = frame.get("seq")
+            if seq is not None and self.last_seq.get(role) == seq:
+                continue                                  # same frame as last time
+            self.last_seq[role] = seq
+            zones = floor_zones_mm(frame, self.cfg, self.cfg.cliff_rows)
+            if not self.learned:
+                self._learn(role, zones, now)
+                continue
+            if not self.usable[role]:
+                continue
+            walls = sector_ranges_mm(frame, self.cfg)
+            seen = 0
+            for sector, cells in zones.items():
+                if walls[sector] is not None and walls[sector] < self.cfg.clear_mm:
+                    # Something stands within the clear distance in this sector: the floor row is
+                    # looking at its base or saturating on it, not at the floor. No verdict here.
+                    self.streak[(role, sector)] = 0
+                    self.flags[role][sector] = False
+                    seen += self.cfg.cliff_min_zones
+                    continue
+                missing = 0
+                for z, d in cells:
+                    base = self.baseline[role].get(z)
+                    if base is None:
+                        continue
+                    if d is None or d > base + self.cfg.cliff_margin_mm:
+                        missing += 1
+                    else:
+                        seen += 1
+                        if d > base:   # a little farther than known, still floor: the floor range creeps up, within limits
+                            cap = min(self.cfg.cliff_floor_max_mm, self.learned_max[role][z] + self.cfg.cliff_margin_mm * 0.4)
+                            self.baseline[role][z] = min(cap, base + 0.3 * (d - base))
+                key = (role, sector)
+                if missing >= self.cfg.cliff_min_zones:
+                    self.streak[key] = self.streak.get(key, 0) + 1
+                else:
+                    self.streak[key] = 0
+                flagged = self.streak[key] >= self.cfg.cliff_frames
+                if flagged and not self.flags[role][sector]:
+                    self.events += 1
+                    self.log.append(f"cliff: {role} sensor, {('left', 'middle', 'right')[sector]} of its view lost the floor")
+                self.flags[role][sector] = flagged
+            self.floor_seen[role] = seen >= self.cfg.cliff_min_zones
+        return self.verdict()
+
+    def verdict(self) -> dict:
+        f = self.flags
+        left = any(f["left"]) or f["center"][0]
+        right = any(f["right"]) or f["center"][2]
+        front = f["center"][1] or f["left"][2] or f["right"][0]
+        floor_ok = all(self.floor_seen[r] for r in self.ROLES if self.usable[r])
+        return dict(active=self.active, learning=not self.learned, left=left, front=front, right=right,
+                    any=left or front or right, floor_ok=floor_ok)
+
+    def snapshot(self) -> dict:
+        v = self.verdict()
+        v.update(events=self.events, usable={r: self.usable[r] for r in self.ROLES},
+                 flags={r: list(self.flags[r]) for r in self.ROLES})
+        return v
+
 
 IMU_STALE_S = 0.5       # no IMU sample for this long stops a robot that has one
 STOP_MARGIN_M = 0.01    # something that would come this close to the outline...
