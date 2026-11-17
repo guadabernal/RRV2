@@ -40,6 +40,9 @@
   #tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid #bbb; border-radius: 3px; padding: 4px 6px; font-size: 12px; white-space: nowrap; }
   #heightScale { width: 200px; height: 10px; background: linear-gradient(to right, #2a78d6, #8a8984 33%, #e34948); }
   .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  #rec { margin: -4px 0 12px; }
+  #recBtn { padding: 6px 12px; border: 1px solid #bbb; background: #fff; border-radius: 3px; cursor: pointer; }
+  #recBtn.on { background: #c33; color: #fff; border-color: #c33; }
   #log { font: 12px monospace; color: #555; white-space: pre-wrap; max-height: 90px; overflow-y: auto; margin-top: 10px; }
 </style>
 </head>
@@ -48,6 +51,7 @@
 <main id="page" hidden>
   <h2 id="name"></h2>
   <div id="info"></div>
+  <div id="rec"><button id="recBtn">Start ToF recording</button> <span class="note" id="recNote"></span></div>
   <div id="sensors"></div>
   <div id="reading"></div>
   <div id="drive">
@@ -356,6 +360,32 @@ function showDetail(d) {
   $('log').textContent = d.logs.slice(-5).join('\n');
 }
 
+// ToF recording: every frame of this robot's ToF sensors, with ambient and SPADs, to a CSV in data/.
+// A poll sent before the last click may answer after it: recClicks drops those stale answers.
+let recording = false, recClicks = 0;
+function showRec(r) {
+  recording = r.recording;
+  $('recBtn').textContent = recording ? 'Stop ToF recording' : 'Start ToF recording';
+  $('recBtn').classList.toggle('on', recording);
+  $('recNote').textContent = r.path ? `${recording ? 'recording to' : 'saved'} ${r.path}, ${r.frames} frames` : '';
+}
+async function pollRec() {
+  const clicks = recClicks, r = await (await fetch('/api/tof_record?robot=' + robotId)).json();
+  if (clicks === recClicks && !$('recBtn').disabled) showRec(r);
+}
+$('recBtn').onclick = async () => {
+  if (!robotId) return;
+  recClicks++;
+  $('recBtn').disabled = true;
+  try {
+    const r = await fetch('/api/tof_record', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                               body: JSON.stringify({robot: robotId, on: !recording})});
+    showRec(await r.json());
+  } finally {
+    $('recBtn').disabled = false;
+  }
+};
+
 let busy = false;
 async function refresh() {
   if (busy) return;
@@ -364,7 +394,10 @@ async function refresh() {
     const url = '/api/state' + (robotId ? '?robot=' + robotId : '');
     const state = await (await fetch(url)).json();
     showRobots(state.robots);
-    if (state.detail && state.detail.summary.id === robotId) showDetail(detail = state.detail);
+    if (state.detail && state.detail.summary.id === robotId) {
+      showDetail(detail = state.detail);
+      await pollRec();
+    }
     else if (!robotId) { $('page').hidden = true; reading = null; }
     if (sensorKey === 'cloud' && robotId) {
       cloud = await (await fetch('/api/cloud?robot=' + robotId)).json();

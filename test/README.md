@@ -27,6 +27,10 @@ Nothing stops a robot driving off a table here; `explore/` does that when it dri
 
 `--record` also writes a capture to `data/` for `analysis/replay.py`.
 
+**Start ToF recording** writes every ToF frame of the robot shown to `data/tof_<robot>_<UTC>.csv` until
+**Stop**: one row per zone (and target), with the PC time, the robot's `esp_millis`, ambient (kcps/SPAD),
+SPADs enabled, targets detected, distance, status, signal (kcps/SPAD), sigma and reflectance.
+
 ## Files
 
 - `run.py`: serves the page; the API is `main/host/api.py` (`/api/cloud` for the point cloud)
