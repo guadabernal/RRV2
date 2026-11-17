@@ -48,12 +48,15 @@ def clusters(mask: np.ndarray, min_cells: int) -> list[list[tuple[int, int]]]:
     return sorted(out, key=len, reverse=True)
 
 
-def viewpoint(group, V: np.ndarray, occupied: np.ndarray, least_cells: float, most_cells: float, sides=(), apart: float = 0.0):
+def viewpoint(group, V: np.ndarray, occupied: np.ndarray, least_cells: float, most_cells: float, looks=(), apart: float = 0.0,
+              nearer: float = 0.0, close_cells: float = 0.0):
     """Where to look at a group of cells from: the cheapest cell a robot can reach (finite V) that
     sees the group's middle with nothing occupied in between and is within `most_cells` of it; at
-    least `least_cells` away if there is such a cell. `sides` are the directions (radians, from the
-    group to where the robot stood) it has been looked at from; a new look keeps `apart` from all of
-    them: the same view again would only say the same thing again. None if there is nowhere to look from."""
+    least `least_cells` away if there is such a cell, and within `close_cells` if there is such a
+    cell. `looks` are the looks it has had: (the direction, radians, from the group to where the
+    robot stood, how many cells off it stood). A new look keeps `apart` from each of them: the same
+    view again would only say the same thing again. Where there is no other side to stand on, it
+    stands within `nearer` of the distance it stood at before. None if there is nowhere to look from."""
     reach = np.argwhere(np.isfinite(V))
     if not len(reach):
         return None
@@ -64,12 +67,13 @@ def viewpoint(group, V: np.ndarray, occupied: np.ndarray, least_cells: float, mo
         diff = reach[:, None, :] - cells[None, i:i + 64, :]
         d = np.minimum(d, np.hypot(diff[..., 0], diff[..., 1]).min(axis=1))
     side = np.arctan2(reach[:, 0] - middle[0], reach[:, 1] - middle[1])     # rows are y, columns x
-    fresh = np.ones(len(reach), bool)
-    for seen in sides:
-        fresh &= np.abs(np.arctan2(np.sin(side - seen), np.cos(side - seen))) >= apart
+    aside = closer = np.ones(len(reach), bool)
+    for seen, far in looks:
+        other = np.abs(np.arctan2(np.sin(side - seen), np.cos(side - seen))) >= apart
+        aside, closer = aside & other, closer & (other | (d <= nearer * far))
     goal = (int(round(middle[0])), int(round(middle[1])))
     near, back = d <= most_cells, d >= least_cells
-    for ok in (fresh & near & back, fresh & near):
+    for ok in [fresh & where for fresh in (aside, closer) for where in (back & (d <= close_cells), near & back, near)]:
         for j in np.nonzero(ok)[0][np.argsort(V[reach[ok, 0], reach[ok, 1]])][:200]:
             cell = (int(reach[j, 0]), int(reach[j, 1]))
             if line_clear(occupied, cell, goal):

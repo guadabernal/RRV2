@@ -15,11 +15,18 @@ far. That thing is the doubt's gate (or, if no robot can get a view of it, a poi
 farther along the way). A robot with nothing surer to do goes to a spot it can reach near the
 gate, near enough for its zones to be small there, faces it and looks (runner.py). The map decides what the
 look showed: if the doubt was nothing the gate moves on or opens, and the next look starts from
-there. A gate that has not moved is looked at once more, from another side, since an edge that
-fooled one view rarely fools one from elsewhere (and the map takes doubtful returns from two sides
-for a thing that is there); after that it is reported as unresolved. With no other side to stand
-on, it is reported as that. A look counts against a gate only if a view reached the gate and it
-opened up no more ground for the robots; each look goes into the capture with what it showed.
+there. A gate that has not moved is looked at once more, from another side, whatever the first
+look showed: an edge that fooled one view rarely fools one from elsewhere (and the map takes
+doubtful returns from two sides for a thing that is there). With no other side to stand on, the
+robot stands clearly nearer, where its zones are smaller. After that the gate is reported as
+unresolved. With nowhere else to stand, it is reported as that. A look counts against a gate only if a view reached the gate and it
+opened up no more ground for the robots, then or since: once it has, it is never counted again,
+whatever the map comes to doubt later. Each look goes into the capture with what it showed.
+
+A spot within LOOK_NEAR_M of the gate is taken if there is one. On 2026-11-16 a look from 25 cm
+drew a line of doubt across the opening it was sent to look into (analysis/cloud.py), the second
+look was taken from the same spot, and the first, which had opened up ground, was counted as
+failed when the new doubt took that ground away again: the robot went home with half the maze unseen.
 
 A robot keeps its body off ground the map has not seen (grid.py), so it cannot stand on a
 frontier: it stands a little back from it, where it has room to turn, and faces it.
@@ -66,9 +73,11 @@ DONE_AFTER_S = 2.0          # nothing left to try for this long (the plan has se
 START_SPACING_M = 0.30      # default start poses: a row along -y, all facing +x
 LOOKED_M = 0.10             # a gate this close to one looked at before is that gate again...
 GROWTH_M2 = 0.01            # ...unless the ground a robot can reach has grown this much since: then the look did some good
-MAX_LOOKS = 2               # looks at one gate, from different sides, before its doubt is reported as unresolved
-LOOK_APART_DEG = 25.0       # how different the second side must be
-LOOK_FROM_M = 0.10          # stand at least this far short of a gate to look at it
+MAX_LOOKS = 2               # looks at one gate, from different places, before its doubt is reported as unresolved
+LOOK_APART_DEG = 25.0       # how different the side of the next look must be...
+LOOK_NEARER = 0.7           # ...or, with no other side to stand on, how much nearer it must stand (share of the distance before)
+LOOK_FROM_M = 0.10          # stand at least this far short of a gate to look at it...
+LOOK_NEAR_M = 0.15          # ...and no farther than this, where there is such a spot: a zone is 1.5 cm across there
 STAND_BACK_M = 0.06         # frontier this near to where a robot may be is in its reach: it stands back and looks
 HOLE_M = 0.25               # one look at a wall's holes serves the holes this near it: about what a look from 15 cm takes in
 HOME_S = 120.0              # going home takes no longer than this
@@ -106,6 +115,16 @@ class Plan:
     tight: dict = field(default_factory=dict)         # robot id -> its path ahead has little room to spare
 
 
+@dataclass
+class Look:
+    """A look a robot has had at a doubtful thing."""
+    xy: tuple
+    side: float             # the direction it was looked at from: radians, from the thing to the robot...
+    far_m: float            # ...and how far off the robot stood
+    reach: int              # cells in reach when the robot was sent
+    good: bool = False      # it opened up more ground, then or since: it does not count against the gate
+
+
 class Mission:
     def __init__(self, fleet, world):
         self.fleet, self.world = fleet, world
@@ -114,7 +133,7 @@ class Mission:
         self.plan = Plan()
         self.runners: dict[str, Runner] = {}
         self.events, self.gotos, self.spun = [], {}, set()
-        self.looked = []            # (x, y, side it was looked at from, cells reachable then) of every gate looked at
+        self.looked = []            # every Look a robot has had
         self.homing, self.outcome = {}, None    # robot id -> home (True), cannot get there (False), on its way (None); how exploring ended
         self.reach_at = {}          # robot id -> cells reachable when it was sent to look
         self.new_tries()
@@ -298,21 +317,22 @@ class Mission:
                        if not (there == SUSPECT).any() else "still doubtful")
             self.record(looked=rid, at=(round(x, 3), round(y, 3)), side_deg=round(math.degrees(side)), outcome=outcome)
             if reached:
-                self.looked.append((x, y, side, before))
+                self.looked.append(Look((x, y), side, math.dist(snap.poses.get(rid, (x, y))[:2], (x, y)), before))
             else:                                           # no look at all: try again later
                 self.look_tries.add((x, y), now, LOOKED_M)
-        sides = {k: [side for x, y, side, reach in self.looked     # looks at this gate that did not open up more ground
-                     if math.dist(grid.xy(*k), (x, y)) < LOOKED_M and reach_cells < reach + growth]
-                 for k in gates}
-        settled = [k for k in gates if len(sides[k]) >= MAX_LOOKS]             # looked at enough: unresolved
-        unlooked = [(k, self.look_tries.state(grid.xy(*k), now)) for k in gates if len(sides[k]) < MAX_LOOKS]
+        for look in self.looked:
+            look.good |= reach_cells >= look.reach + growth
+        had = {k: [look for look in self.looked if math.dist(grid.xy(*k), look.xy) < LOOKED_M] for k in gates}
+        sides = {k: [(look.side, look.far_m / grid.cell_m) for look in had[k]] for k in gates}      # where each gate has been looked at from
+        settled = [k for k in gates if sum(not look.good for look in had[k]) >= MAX_LOOKS]         # looked at enough: unresolved
+        unlooked = [(k, self.look_tries.state(grid.xy(*k), now)) for k in gates if k not in settled]
         # Frontier no robot could ever stand near: mostly free cells beside holes in a wall seen only from
         # far. Each such place gets one look from nearby, and counts for what it hides like a gate.
         shut = clusters(frontier_mask(grid.state, ~wide), min_cells)
         holes = {}
         for g in shut:          # a stretch at least two robots wide, with no look yet within what one look takes in
             k = middle_cell(g)
-            near = any(math.dist(grid.xy(*k), (x, y)) < HOLE_M for x, y, *_ in self.looked) or any(
+            near = any(math.dist(grid.xy(*k), look.xy) < HOLE_M for look in self.looked) or any(
                 math.dist(k, q) * grid.cell_m < HOLE_M for q in list(gates) + list(holes))
             if len(g) >= 2 * min_cells and not near:
                 holes[k] = len(g)
@@ -326,9 +346,10 @@ class Mission:
 
         def spot(rid, k):       # where to look at gate k from: somewhere the robot can turn, if there is such a place
             return next((cell for V in (stand[rid], costs[rid]) for cell in [viewpoint(
-                [k], V, grid.occupied, LOOK_FROM_M / grid.cell_m, view_cells, sides[k], math.radians(LOOK_APART_DEG))] if cell), None)
+                [k], V, grid.occupied, LOOK_FROM_M / grid.cell_m, view_cells, sides[k], math.radians(LOOK_APART_DEG),
+                LOOK_NEARER, LOOK_NEAR_M / grid.cell_m)] if cell), None)
 
-        # A gate looked at before needs another side to stand on: the same view again says the same again.
+        # A gate looked at before needs another place to stand: the same view again says the same again.
         one_sided = [k for k, state in unlooked if state is None and sides[k] and not any(spot(rid, k) for rid in runners)]
         looks = [k for k, state in unlooked if state is None and k not in one_sided]
         waiting = sum(state == "waiting" for state in tried.values()) + sum(hides[k] for k, state in unlooked if state == "waiting")
@@ -403,7 +424,7 @@ class Mission:
             left = {f"behind something doubtful, looked at {MAX_LOOKS} times and still doubtful": sum(gates[k] for k in settled if k not in real),
                     f"past something looked at {MAX_LOOKS} times and found to be there, with too little room beside it to be sure of":
                         sum(gates[k] for k in real),
-                    "behind something doubtful, looked at from the only side there is to stand on": sum(gates[k] for k in one_sided),
+                    "behind something doubtful, looked at from the only place there is to stand": sum(gates[k] for k in one_sided),
                     "behind something doubtful it could not get a look at": sum(gates[k] for k, _ in unlooked if k in gates and k not in one_sided),
                     "given up after repeated tries": sum(state == "closed" for state in tried.values()),
                     "with no way to them that a robot could fit through": sum(len(g) for g in shut),

@@ -1,7 +1,8 @@
 """Checks that run every step, whatever the plan says.
 
 - Stale data and stalled wheels: main/autonomy's Safety. And a stale IMU: without it the pose
-  stands still while the robot does not.
+  stands still while the robot does not. Stale data is a reason to stand still and wait, not to
+  stop for good: the link stalls for a second now and then (the runner decides how long to wait).
 - Something in the way: any obstacle point the robot's outline is closing on and would touch,
   moving as it is told to (ahead, back, on an arc, or turning on the spot, where the long tail
   sweeps round), from every zone of every sensor and from what it saw in the last 30 s
@@ -87,14 +88,17 @@ class Guard:
         return self.in_way(facing, hazards, reach_m=math.hypot(aim[0] - pose[0], aim[1] - pose[1])) < MIN_POINTS
 
     def check(self, robot, pose, hazards: np.ndarray, tilted: bool, commanded, now: float) -> dict:
-        """stop: why the robot must stop for good, or None; learning: the floor is still being
-        learned; contact: tilted; cliff: the floor ends ahead."""
+        """stop: why the robot must stop for good, or None; stale: what has not been heard from the
+        robot for too long, or None; learning: the floor is still being learned; contact: tilted;
+        cliff: the floor ends ahead."""
         ages = [now - robot.tof[i][1] if i in robot.tof else float("inf") for i in self.roles.values()]
         stop = self.safety.check(robot.state, now - robot.state_at, ages, commanded, now)
         if not stop and robot.profile.has_imu and now - robot.imu_at > IMU_STALE_S:
             stop = "IMU data stale"
+        stale = stop if stop and stop.endswith("stale") else None
         if tilted:
             cliff = dict(self.cliff.verdict(), any=False)
         else:
             cliff = self.cliff.update({role: robot.tof[i][0] if i in robot.tof else None for role, i in self.roles.items()}, now)
-        return dict(stop=stop, learning=cliff["learning"], contact=tilted, cliff=cliff["active"] and cliff["any"])
+        return dict(stop=None if stale else stop, stale=stale, learning=cliff["learning"], contact=tilted,
+                    cliff=cliff["active"] and cliff["any"])

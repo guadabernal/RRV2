@@ -21,7 +21,7 @@ The code reads these facts from `analysis/profiles.py`, so keep the two in step.
 | Type A | 62 mm (CAD) | 48.4 mm (CAD) | not measured | per robot | per robot | not measured |
 | `ccac39d9b4dc` | | 50 mm in turns | 3120 / 3120 | -1 / +1 | +1 / -1 | yes |
 | `ccac39d9b4dc` ToF | A and C as the CAD; B looks 5° up (`pitch_deg=-5`) | | | | | |
-| `68b639d9b4dc` | | CAD (not measured) | 3100 / 3100 (within 1% on 1 m) | -1 / +1 | +1 / -1 | no |
+| `68b639d9b4dc` | | 50 mm in turns | 3100 / 3100 (within 1% on 1 m) | -1 / +1 | +1 / -1 | no |
 | `68b639d9b4dc` ToF | as the CAD (floor within 4 mm) | | | | | |
 | `b0f21aad4f7c` | | | | -1 / +1 | +1 / -1 | yes (by the encoders, wheels off; not yet checked by eye) |
 | Type B | not measured | not measured | not measured | not measured | not measured | not measured |
@@ -202,6 +202,25 @@ slightly lifted in one place; it was flattened before `ccac`'s runs, and nothing
   cells across the north room just past the west end of the centre wall, between the robot and the
   whole east part; `68b6` had driven through that place. The two looks came from 148° and 160°,
   nearly the same side. Home within 1 mm and 1° by its own pose. Slip 2%, walls 3 mm.
+
+What these runs showed, worked out from the recordings on 2026-11-17 (`phase3_plan.md`, Stage 0d):
+
+- The line of doubt was the floor. The row of zones that looks nearly level returned from 20 to
+  35 cm away, at that place only, from both of `ccac`'s standing spots and for `68b6` too; drawn at
+  the middle of the zone that is 20 to 27 mm up, a hair over the 20 mm that makes a return a thing,
+  though the zone reaches down to about 1 cm there. Something low was there in both runs (`68b6`
+  stood 2.5° nose up on it); how high, the recordings cannot say. From 25 cm nothing sees through
+  those cells, so the doubt stayed. `68b6` met the same line and got through because its next look
+  spot happened to be 8 cm nearer, where the line cleared.
+- `ccac`'s first look opened up ground, so it set no side for the second to keep away from; the
+  second came from the same spot; then the new doubt took the ground away again and the first look
+  was counted as failed after all. Two failed looks: home.
+- `68b6` on the lifted floor, 80 to 87 s: twice it swung left at 55 to 80°/s while driving a
+  right-hand arc, the left wheel turning without moving it; it drove on at the third try.
+- `68b6`'s track in turns: 50.3 to 51.1 mm over the first 74 s (63 mm on the lifted floor, 56 mm
+  after it). `calibrate.py` on the whole run says 58 mm; that is the slip, not the robot.
+- The pose check, live for the first time: for `68b6`, 90% of things seen again lie within 19 mm
+  with it and 33 mm without; for `ccac` 20 and 21 mm.
 
 ToF recordings for a marker test, 2026-11-16, `68b6` (`data/marker_testing/`): the test page's
 **Start ToF recording** button, one CSV per recording with every zone of every frame, ambient

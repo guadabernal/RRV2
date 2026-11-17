@@ -10,9 +10,10 @@ sensor's (how big a zone is, what a doubtful return looks like, fitted on record
 phase2_plan.md) or a height above the floor.
 
 What a return is, by the height of its point once the cloud is levelled:
-- HIT: between OBSTACLE_MIN_Z and the top of the robot plus CLEARANCE_Z, within range: something
-  the robot would touch. The space up to it is free.
-- FLOOR: at floor height. The space up to it is free and the floor is there.
+- HIT: below the top of the robot plus CLEARANCE_Z, within range, and the whole of its zone at that
+  range above OBSTACLE_MIN_Z: something the robot would touch. The space up to it is free.
+- FLOOR: at floor height, or its zone reaches down to floor height there: the floor, or something
+  too low to tell from it from that far. The space up to it is free and the floor is there.
 - OVER: above the robot, or beyond range: the beam crossed the robot's height unobstructed.
 - DROP: below the floor, from a zone steep enough to have met the floor close by (STEEP_DEG): the
   floor is missing where that zone should have met it.
@@ -20,6 +21,13 @@ What a return is, by the height of its point once the cloud is levelled:
   caught by a zone that looks at the floor (a wall, usually), so they say nothing: not that the
   floor is missing, not that the way is free.
 A zone with no return says nothing either.
+
+A point is drawn at the middle of its zone, but the return can come from anywhere in the zone, and
+a zone is ZONE_SPREAD of its range high. The row that looks nearly level reaches down to a
+centimetre above the floor 25 cm out, and a low rise in the floor there came back drawn 20 to 27 mm
+up: a line of doubt across an opening that nothing could clear from where the robot stood, and
+half the maze left unexplored (2026-11-16, phase3_plan.md Stage 0d). So a thing lower than the
+sensors is a thing only from near, where its zone is small enough to say so.
 
 A HIT is `doubt`ful when its zone is at an edge (the zone beside it reads much nearer or farther,
 or nothing, and the surface is not simply seen at a slant) or when its range sigma is high: the
@@ -33,7 +41,7 @@ import math
 
 import numpy as np
 
-from analysis.pointcloud import frame_cloud
+from analysis.pointcloud import ZONE_SPREAD, frame_cloud
 
 TOF = 3
 MAX_RANGE_M = 1.2       # farther returns are not mapped
@@ -147,6 +155,22 @@ def nearer_side(depth: np.ndarray) -> np.ndarray:
         return np.fmin.reduce(around, axis=0) / depth
 
 
+def kinds(points: np.ndarray, origin: np.ndarray, top_m: float, max_range_m: float = MAX_RANGE_M) -> np.ndarray:
+    """What each return is: HIT, FLOOR, OVER, DROP or BELOW (the module text). `points` (N, 3) levelled,
+    `origin` the sensor they were seen from, `top_m` the height below which a thing is in the robot's way."""
+    ray = points - origin
+    reach = np.hypot(ray[:, 0], ray[:, 1])
+    z = points[:, 2]
+    low = z - np.linalg.norm(ray, axis=1) * ZONE_SPREAD / 2     # the lowest its zone reaches at that range
+    thing = (z > OBSTACLE_MIN_Z) & (z < top_m) & (reach <= max_range_m)
+    what = np.full(len(points), OVER, np.uint8)
+    what[thing & (low > OBSTACLE_MIN_Z)] = HIT
+    what[(thing & (low <= OBSTACLE_MIN_Z)) | ((z <= OBSTACLE_MIN_Z) & (z >= DROP_Z))] = FLOOR
+    what[z < DROP_Z] = BELOW
+    what[(z < DROP_Z) & (np.degrees(np.arctan2(-ray[:, 2], reach)) >= STEEP_DEG)] = DROP
+    return what
+
+
 def clouds_from_packet(profile, kind: int, data: dict, max_range_m: float = MAX_RANGE_M, robot: str = "",
                        up=None) -> list[Cloud]:
     """Every cloud in one decoded packet (none for packets that carry no points). `up` is straight
@@ -161,15 +185,7 @@ def clouds_from_packet(profile, kind: int, data: dict, max_range_m: float = MAX_
         origin, points = level(origin[None], up)[0], level(points, up)
     zones = np.array(c["zones"], int)
     ray = points - origin
-    reach = np.hypot(ray[:, 0], ray[:, 1])
-    down = np.degrees(np.arctan2(-ray[:, 2], reach))
-    z = points[:, 2]
-    top = profile.height_m + CLEARANCE_Z
-    what = np.full(len(points), OVER, np.uint8)
-    what[(z > OBSTACLE_MIN_Z) & (z < top) & (reach <= max_range_m)] = HIT
-    what[(z <= OBSTACLE_MIN_Z) & (z >= DROP_Z)] = FLOOR
-    what[z < DROP_Z] = BELOW
-    what[(z < DROP_Z) & (down >= STEEP_DEG)] = DROP
+    what = kinds(points, origin, profile.height_m + CLEARANCE_Z, max_range_m)
     n = int(round(math.sqrt(len(data["dist"]))))
     depth, hit, sigma = np.full(n * n, np.nan), np.zeros(n * n, bool), np.zeros(n * n)
     first = lambda v: v[0] if isinstance(v, (list, tuple)) else v  # noqa: E731

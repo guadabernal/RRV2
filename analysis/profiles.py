@@ -100,7 +100,10 @@ TYPE_B = Profile("Type B")    # compressed
 # test page shows it. A robot not listed here is Type A: Type B production is paused.
 ROBOTS: dict[str, Profile] = {
     "68b639d9b4dc": replace(TYPE_A, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
-                            encoder_sign_right=-1, min_pwm=10, calibrated=True),
+                            encoder_sign_right=-1, min_pwm=10, calibrated=True,
+                            # Effective in turns: 50.3 to 51.1 mm over the first 74 s of the run of 2026-11-16, before the
+                            # lifted floor, where a wheel spun (63 mm there, 56 after). The CAD says 48.4 mm.
+                            track_width_m=0.050),
     "ccac39d9b4dc": replace(TYPE_A, swap_sides=True, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
                             encoder_sign_right=-1, counts_per_rev_left=3120, counts_per_rev_right=3120, min_pwm=10,
                             track_width_m=0.050, calibrated=True,    # effective in turns on the lab floor; the CAD says 48.4 mm

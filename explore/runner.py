@@ -39,6 +39,11 @@ the guard asks for is not eased. Before any move, the guard is asked whether the
 has room for it (safety.py): driving on, backing out, and turning on the spot, where the tail
 sweeps a wider circle than the wheels.
 
+When nothing is heard from the robot (encoders, a sensor or the IMU gone stale) it stands still and
+waits up to LINK_WAIT_S for the link to come back, and then carries on where it was: on 2026-11-16
+every packet stopped for a second, twice, and the mission ended there. The firmware stops the
+wheels by itself 300 ms after the last command it heard.
+
 Every change of state, with its reason, and every change in what the guard says goes into the
 capture, so a replay can tell why the robot did what it did (analysis/replay.py).
 
@@ -57,6 +62,7 @@ STEP_S = 0.05
 ACCEL_MPS2 = 0.10           # a wheel speeds up no faster than this: 0.6 s to cruising speed...
 DECEL_MPS2 = 0.25           # ...and slows down no faster than this, unless the guard stops it
 LEARN_TIMEOUT_S = 3.0       # CliffDetector learns the floor while standing still
+LINK_WAIT_S = 5.0           # nothing heard from the robot: stand still this long before giving up
 SPIN_RADS = 0.5             # slow: the wheels held this well on 2026-11-10
 TURN_LOW, TURN_HIGH = 0.7, 1.1      # a turn on the spot at under / over this share of the rate asked: drive the wheels faster / slower
 TURN_MOST = 2.5             # ...up to this many times the rate asked...
@@ -108,6 +114,7 @@ class Runner:
         self.last_xy = None
         self.hazards = ()           # obstacle points near the robot, this step
         self.said = None            # what the guard said last, as recorded
+        self.silent = None          # since when nothing has been heard from the robot
         self.failures = 0
         self.escapes, self.escape_xy = 0, None      # times it backed out on the way to the target at escape_xy
         self.back_from, self.back_room, self.back_wheels = None, 0.0, 0.0
@@ -209,6 +216,15 @@ class Runner:
             if check["stop"]:
                 self.stop(check["stop"])
                 return 0.0, 0.0
+            if check["stale"]:
+                self.silent = self.silent or now
+                if now - self.silent > LINK_WAIT_S:
+                    self.stop(check["stale"])
+                self.say("waiting: " + check["stale"])
+                self.brake = True
+                return 0.0, 0.0
+            if self.silent:         # heard again: the wait is not counted against what the robot was doing
+                self.since, self.look_time, self.silent = self.since + now - self.silent, self.look_time + now - self.silent, None
         self.in_way = False
         stuck = bool(check) and self.state in ("follow", "look") and world.stuck(self.id)
         leaning = bool(check) and world.leaning(self.id)    # tilted for a while: a bump under a wheel passes, and is driven on over
@@ -223,12 +239,15 @@ class Runner:
             state = getattr(self, "_" + self.state, None)       # None: stopped from another thread meanwhile
             move = state(pose, check, now) if state else (0.0, 0.0)
         if check:
-            said = ", ".join(k for k, v in (("contact", leaning), ("bump", check["contact"] and not leaning), ("cliff", check["cliff"]), ("blocked", self.in_way),
-                                            ("stuck", stuck)) if v) or "clear"
-            if said != self.said:
-                self.said = said
-                self.mission.record(guard=self.id, verdict=said)
+            self.say(", ".join(k for k, v in (("contact", leaning), ("bump", check["contact"] and not leaning), ("cliff", check["cliff"]),
+                                              ("blocked", self.in_way), ("stuck", stuck)) if v) or "clear")
         return move
+
+    def say(self, said: str):
+        """What the guard says, into the capture whenever it changes."""
+        if said != self.said:
+            self.said = said
+            self.mission.record(guard=self.id, verdict=said)
 
     # ---- states: each returns (forward m/s, turn rad/s) ----
     def _learn(self, pose, check, now):

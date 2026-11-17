@@ -298,6 +298,46 @@ What it does not do, measured:
 - **Turns.** The centre wanders in a turn on the spot (2.2) and the check is off then.
 - A rock still costs a centimetre or two each time.
 
+### Stage 0d. What the first runs on Stage 0c showed (built 2026-11-17)
+
+Two runs on 2026-11-16, one robot each (`robots.md`). `68b6` explored the whole arena and came
+home in 143 s. `ccac` went home after 82 s with the east half unseen: "113 frontier cells behind
+something doubtful, looked at 2 times". A third attempt ended 16 s in on "encoder data stale".
+
+| Found | Fixed |
+| --- | --- |
+| The doubt was the floor. A return is drawn at the middle of its zone, and a zone is a tenth of its range high. The row that looks nearly level returned from a low rise in the floor 20 to 35 cm away; drawn 20 to 27 mm up, over the 20 mm that makes a return a thing, though the zone reaches down to 1 cm there. From that distance nothing sees through those cells, so the line stayed | A return is a thing only when the whole of its zone at that range is above 2 cm; otherwise it is the floor or something too low to tell from it (`analysis/cloud.py` `kinds`) |
+| A look that had opened up ground was counted as failed later, when new doubt took the ground away again: every look was judged afresh at every tick | Once a look has opened up ground it is never counted against the gate again |
+| The second look was taken from the spot of the first, 12° apart: the first had opened ground, so it set no side to keep away from | The next look keeps 25° from every look the gate has had, whatever they showed; with no other side to stand on, the robot stands at most 0.7 of the distance |
+| Looks were taken from as far as allowed, 25 cm: the cheapest spot is the farthest. `68b6` met the same line of doubt and got through only because its next spot happened to be 8 cm nearer | A spot 10 to 15 cm from the gate is taken where there is one |
+| A link that stalls for a second ended the mission | The robot stands still and waits up to 5 s for data, then carries on where it was |
+| `68b6`'s track was the CAD's 48.4 mm; its turns say 50.3 to 51.1 mm where nothing slipped | 50 mm in its profile |
+
+| Checked | Before | After |
+| --- | --- | --- |
+| `ccac`'s recording, replayed: what the planner had at 80 s, when it gave up | 479 cells in reach, no frontier in reach, 113 frontier cells behind the doubt | 839 cells in reach, 81 frontier cells in reach, no doubt in the way |
+| Nine recordings replayed: the maps | | Walls as before: 0 to 3% fewer occupied cells, 8 to 16% fewer returns (the low ones). Things seen again: the median as before on seven (3 to 6 mm) and 7 to 8 mm farther on the two poorest early ones; the 90% mark within 2 mm on five, 3 to 8 mm farther on four |
+| Harness, a 1.5 cm rise across the only opening (6 seeds) | The opening closed in all 6: 6600 cm2 known | Through in all 6: 6950 cm2 |
+| Harness, the same rise across an opening of the maze (6 seeds) | 3 of 6 left a third of the maze unseen | All 6 explored it all |
+| Harness, the link silent for 1 s three times (2 seeds) | Stopped at the first, 8 s in | Finished both; silent for 8 s, it stops after 5 as meant |
+| Harness, the plain maze (6 seeds) | 116 s, 6265 cm2 | 126 s, 6245 cm2: the nearer look spots cost about 10 s (115 s without them) |
+| Harness, a narrow opening and a rod in an opening (6 seeds each): frontier cells left behind a doubt | 87 and 56 | 40 and 38 |
+| Harness, the other cases (odd shapes, wide opening, slip, rocks, sticky wheel) | | As before; no contact in any of 51 runs |
+
+What this costs, and what is still open:
+
+- **Low things are seen later.** A thing between 2 cm and the sensors' height (3.4 cm) is now a
+  thing only from within about 14 cm; from farther it reads as floor. The guard still stops for
+  it, since it looks 4 cm ahead. A thing under 2 cm was never seen, and the robot has to get over
+  it or notice it is stuck.
+- `68b6` on the lifted floor swung round twice with one wheel spinning, 7 s, and no check fired:
+  the wheels' turn and the IMU's disagreed in sign for under a second each time.
+- The check on the range ahead still says "stuck" falsely now and then in the harness (twice in
+  one of 51 runs): the robot backs out and tries again.
+- In the harness's patch where both wheels slip by 40%, the robot does not get home, before or
+  after (the pose is off by up to 10 cm there): Stage 2's matching is what that needs.
+- Not run on a robot.
+
 ### Stage 1. The next set of physical tests (your time; no code beyond Stage 0)
 
 Section 5. These recordings are what Stages 2 to 4 are built and checked on.
