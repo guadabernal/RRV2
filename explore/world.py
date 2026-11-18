@@ -1,6 +1,6 @@
 """Every robot's map, all in one shared frame, fed by the robot link.
 
-Each robot keeps its own Mapper (odometry and evidence map) from analysis/replay.py, the same one
+Each robot keeps its own Mapper (odometry and evidence map) from dust/analysis/replay.py, the same one
 a replay of the capture uses. It is started at the robot's start pose, which puts every robot in
 the shared frame, and the shared map is the robots' evidence added up and judged as one.
 """
@@ -123,7 +123,7 @@ class World:
             return was
 
     def tilted(self, robot_id: str) -> bool:
-        """The robot is tilted (analysis/replay.py TILT_DEG): its floor readings mean nothing."""
+        """The robot is tilted (dust/analysis/replay.py TILT_DEG): its floor readings mean nothing."""
         with self.lock:
             mapper = self.maps.get(robot_id)
             return bool(mapper and mapper.tilted)

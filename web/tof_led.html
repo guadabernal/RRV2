@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ToF IR-LED test viewer</title>
+<!--
+  ToF IR-LED test viewer
+  ----------------------
+  Served by web/server.py at /tof_led.html (needs internet once, for d3 from cdnjs). Pick a
+  recording from shape/data/tof/ (the Test tab's ToF recording) or drop in a CSV logged from the robot. Everything is computed in the page:
+    1. parse the CSV (one row per sensor x frame x zone)
+    2. fit the Arduino LED schedule (tests / test length / gap) to the recording
+    3. regress every zone's ambient IR on the three commanded LED states -> each LED's footprint
+    4. sub-zone bearing + dark-frame ToF range per sensor, fused with the bracket geometry -> LED x/y
+  Required CSV columns: sensor, frame_seq, zone, ambient_kcps_per_spad, distance_mm, status,
+  and esp_millis or host_time_s. Optional: resolution, target, robot_id.
+  Zone layout (as seen by the sensor): zone 56 top-left, 0 top-right, 63 bottom-left, 7 bottom-right
+  (for 4x4: 12 top-left, 0 top-right).
+-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+.viz-root{
+  color-scheme:light;
+  --page:#f9f9f7; --surface-1:#fcfcfb; --text-primary:#0b0b0b; --text-secondary:#52514e; --muted:#898781;
+  --grid:#e1e0d9; --axis:#c3c2b7; --border:rgba(11,11,11,0.10); --invalid:#e9e8e2; --band:#f1f0ec; --critical:#d03b3b;
+  --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a;
+}
+@media (prefers-color-scheme: dark){
+  :root:where(:not([data-theme="light"])) .viz-root{
+    color-scheme:dark;
+    --page:#0d0d0d; --surface-1:#1a1a19; --text-primary:#f0efec; --text-secondary:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,0.10); --invalid:#262624; --band:#222220;
+    --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70;
+  }
+}
+:root[data-theme="dark"] .viz-root{
+  color-scheme:dark;
+  --page:#0d0d0d; --surface-1:#1a1a19; --text-primary:#f0efec; --text-secondary:#c3c2b7; --muted:#898781;
+  --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,0.10); --invalid:#262624; --band:#222220;
+  --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70;
+}
+html,body{margin:0;background:var(--page,#f9f9f7)}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.viz-root{background:var(--page);color:var(--text-primary);min-height:100vh;padding:20px 16px 48px;box-sizing:border-box}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:22px;font-weight:650;margin:0 0 4px}
+h2{font-size:16px;font-weight:650;margin:0 0 4px}
+.sub{color:var(--text-secondary);font-size:13.5px;line-height:1.45;margin:0 0 12px}
+.card{background:var(--surface-1);border:1px solid var(--border);border-radius:12px;padding:16px;margin-top:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.stat{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.stat .k{font-size:12px;color:var(--text-secondary)}
+.stat .v{font-size:20px;font-weight:600;margin-top:2px}
+.stat .n{font-size:11.5px;color:var(--muted);margin-top:2px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0 12px}
+button,select,input[type=number],input[type=text],textarea{font:inherit;font-size:13px;color:var(--text-primary);background:var(--surface-1);border:1px solid var(--border);border-radius:8px;padding:6px 10px}
+textarea{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;width:100%;box-sizing:border-box;resize:vertical}
+button{cursor:pointer}
+button:hover{background:var(--band)}
+button.primary{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent}
+.seg button.on{background:var(--text-primary);color:var(--surface-1)}
+input[type=range]{flex:1;min-width:160px;accent-color:var(--text-secondary)}
+.time{font-variant-numeric:tabular-nums;font-size:13px;color:var(--text-secondary);min-width:150px}
+.drop{border:1.5px dashed var(--axis);border-radius:12px;padding:18px;text-align:center;color:var(--text-secondary);font-size:13.5px;margin-top:14px}
+.drop.over{border-color:var(--text-primary);background:var(--band)}
+.drop b{color:var(--text-primary)}
+.status{font-size:13px;color:var(--text-secondary);margin-top:8px;min-height:18px}
+.status.err{color:var(--critical)}
+details.setup summary{cursor:pointer;font-weight:650;font-size:15px}
+.setup-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:12px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--text-secondary);margin-bottom:8px}
+.field input{width:100%;box-sizing:border-box}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grids{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media (max-width:640px){.grids{grid-template-columns:1fr}}
+.gridbox h3{font-size:14px;font-weight:600;margin:0 0 2px;display:flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px}
+.gridbox .cap{font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums;min-height:32px;line-height:1.35}
+.legend{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);margin-top:10px;flex-wrap:wrap}
+.legend canvas{border-radius:3px}
+.tip{position:fixed;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 4px 16px rgba(0,0,0,.12);opacity:0;transition:opacity .08s;z-index:10;font-variant-numeric:tabular-nums;max-width:280px}
+.tip b{font-weight:600}
+.tip .m{color:var(--text-secondary)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--text-secondary);font-size:12px;border-bottom:1px solid var(--axis);padding:6px 8px}
+td{border-bottom:1px solid var(--grid);padding:8px;vertical-align:middle}
+td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.pat{cursor:pointer}
+tr.pat:hover td,tr.pat.cur td{background:var(--band)}
+.tag{display:inline-block;font-weight:650;font-size:12px;border:1px solid var(--axis);border-radius:6px;padding:1px 6px}
+.tablewrap{overflow-x:auto}
+.tdgrid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:860px){.tdgrid{grid-template-columns:1fr}}
+#ledpos td,#ledpos th{padding:7px 6px}
+#ledpos td:first-child,#ledpos td:last-child{white-space:nowrap}
+.leds{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;align-items:start}
+.led{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.led .bulb{width:64px;height:64px;border-radius:50%;border:2px solid var(--axis);box-sizing:border-box}
+.led.on .bulb{background:var(--text-primary);border-color:var(--text-primary);box-shadow:0 0 0 6px var(--band),0 0 18px 4px var(--axis)}
+.led .nm{font-weight:650;font-size:14px}
+.led .st{font-size:12.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.led .meter{width:min(160px,90%);height:6px;border-radius:3px;background:var(--grid);overflow:hidden}
+.led .meter i{display:block;height:100%;border-radius:3px}
+.led .mt{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.testbar{font-size:13.5px;font-weight:600;margin-bottom:12px;font-variant-numeric:tabular-nums}
+ul.notes{margin:6px 0 0;padding-left:18px;font-size:13.5px;line-height:1.55}
+ul.notes li{margin-bottom:6px}
+.muted{color:var(--muted)}
+svg text{fill:var(--text-secondary);font-size:11px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="wrap">
+  <p class="sub"><a href="/#test">&larr; RRV2</a></p>
+  <h1>ToF IR-LED tracking test</h1>
+  <p class="sub" id="subtitle">Load a CSV logged from the robot to analyse it.</p>
+
+  <div class="drop" id="drop">
+    <label>Recording in shape/data/tof/: <select id="saved"><option value="">loading…</option></select></label>
+    <div style="margin-top:8px"><b>or drop a CSV here</b> or <button id="pick">Choose file…</button></div>
+    <input type="file" id="file" accept=".csv,text/csv" class="hidden">
+    <div class="status" id="status"></div>
+  </div>
+
+  <div class="card">
+    <details class="setup" id="setup">
+      <summary>Setup: LED schedule, sync and sensor geometry</summary>
+      <div class="setup-grid">
+        <div>
+          <div class="field">LED pins (left → right order isn't required)
+            <input type="text" id="cfg-pins" value="9, 11, 6"></div>
+          <div class="field">Tests: one line per test, Hz per pin (0 = off). Same as <code>tests[][]</code> in the sketch.
+            <textarea id="cfg-tests" rows="8">1, 1, 1
+2, 2, 2
+5, 5, 5
+1, 2, 3
+1, 0, 1
+1, 3, 5
+0.5, 2.5, 4</textarea></div>
+          <div class="row2">
+            <div class="field">TEST_MS<input type="number" id="cfg-test" value="5000" step="100"></div>
+            <div class="field">OFF_MS<input type="number" id="cfg-off" value="1000" step="100"></div>
+          </div>
+        </div>
+        <div>
+          <div class="field">Sync
+            <select id="cfg-sync"><option value="auto" selected>Auto-fit to the recording</option><option value="manual">Manual</option></select></div>
+          <div class="row2">
+            <div class="field">Test 1 start (s into log)<input type="number" id="cfg-s0" value="5.33" step="0.001"></div>
+            <div class="field">Test spacing (s)<input type="number" id="cfg-p" value="6.006" step="0.0005"></div>
+          </div>
+          <div class="field">Sensor names: left, centre, right
+            <input type="text" id="cfg-roles" value="A, B, C"></div>
+          <div class="field">Time base
+            <select id="cfg-time"><option value="esp" selected>esp_millis (device clock)</option><option value="host">host_time_s</option></select></div>
+        </div>
+        <div>
+          <div class="row2">
+            <div class="field">Centre face width (mm)<input type="number" id="cfg-cw" value="25" step="0.5"></div>
+            <div class="field">Wing length (mm)<input type="number" id="cfg-wl" value="18" step="0.5"></div>
+            <div class="field">Wing angle (°)<input type="number" id="cfg-wa" value="25" step="0.5"></div>
+            <div class="field">Sensor height (mm)<input type="number" id="cfg-h" value="33.5" step="0.5"></div>
+            <div class="field">Mount hole behind B (mm)<input type="number" id="cfg-hole" value="41.5" step="0.5"></div>
+            <div class="field">Sensor FOV (°)<input type="number" id="cfg-fov" value="45" step="1"></div>
+          </div>
+          <button class="primary" id="rerun">Re-run analysis</button>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <div id="results" class="hidden">
+  <div class="stats" id="stats"></div>
+
+  <div class="card" id="timeline-card">
+    <h2>Peak ambient IR per sensor over time</h2>
+    <p class="sub">Brightest zone's ambient reading (kcps/SPAD) in each frame. Each row has its own scale. Shaded bands are the tests from your schedule, and the bottom rows show each LED's commanded state. Click anywhere to jump the frame viewer there.</p>
+    <div id="timeline"></div>
+  </div>
+
+  <div class="card" id="leds-card">
+    <h2>LED commands at the playhead</h2>
+    <p class="sub" id="leds-sub"></p>
+    <div class="testbar" id="testbar"></div>
+    <div class="leds" id="leds"></div>
+  </div>
+
+  <div class="card" id="viewer-card">
+    <h2>Frame viewer: what each sensor sees</h2>
+    <p class="sub">Grids shown as the sensor sees them (zone 0 top-right). The outlined cell is the brightest zone. Hover a cell for zone, angle, ambient, range and status.</p>
+    <div class="controls">
+      <button id="play" aria-label="Play">▶ Play</button>
+      <input type="range" id="scrub" min="0" max="50" step="0.05" value="0" aria-label="Time">
+      <span class="time" id="tread"></span>
+      <select id="speed" aria-label="Playback speed">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+      </select>
+      <span class="seg" role="group" aria-label="Grid value">
+        <button id="m-amb" class="on">Ambient IR</button><button id="m-dist">Range</button>
+      </span>
+    </div>
+    <div class="grids" id="grids"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div class="card" id="topdown-card">
+    <h2>Top-down: estimated LED positions</h2>
+    <p class="sub">To scale from the bracket geometry in Setup (origin = centre of the centre sensor's face, x right, y forward). Each LED is placed by combining every sensor that sees it: sub-zone bearing from its footprint, plus that zone's ToF range while the LEDs are dark. Circles fill when the LED is commanded on. Lines show which sensors see which LED (dashed = only at the edge of that sensor's view).</p>
+    <div class="tdgrid"><div id="topdown"></div>
+    <div class="tablewrap"><table id="ledpos">
+      <thead><tr><th>LED</th><th>x (right)</th><th>y (ahead)</th><th>From centre</th><th>Height</th><th>Seen by</th></tr></thead>
+      <tbody></tbody>
+    </table></div></div>
+  </div>
+
+  <div class="card" id="findings-card">
+    <h2>What the data shows</h2>
+    <ul class="notes" id="notes"></ul>
+  </div>
+
+  <div class="card" id="patterns-card">
+    <h2>Tests</h2>
+    <p class="sub">Commanded rates from the schedule next to what the brightest sensor recorded (% of its full LED-on level, first ~2 s of each test). Click a row to jump to it.</p>
+    <div class="tablewrap"><table id="pattern-table">
+      <thead><tr><th>Test</th><th>Time (s)</th><th id="cmd-head">Commanded</th><th id="wave-head">Waveform</th><th>Notes</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </div>
+  </div>
+</div></div>
+<div class="tip" id="tip"></div>
+
+<script>
+(function(){
+// ======================================================================
+// helpers
+// ======================================================================
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(n).trim();
+const isDark = () => css('color-scheme') === 'dark';
+const tip = $('tip');
+const fmtK = v => v>=1000 ? (v/1000).toFixed(v>=10000?0:1)+'k' : String(Math.round(v));
+const sgn = (v,d=1) => (v>0?'+':'') + v.toFixed(d);
+const STATUS = s => (s===5||s===9) ? `${s} · valid` : s===255 ? '255 · no target' : `${s} · flagged`;
+const isValid = s => s===5 || s===9;
+const median = a => { if (!a.length) return null; const b = Float64Array.from(a).sort(); const m = b.length>>1; return b.length%2 ? b[m] : (b[m-1]+b[m])/2; };
+const quantile = (a,q) => { const b = Float64Array.from(a).sort(); return b[Math.min(b.length-1, Math.max(0, Math.floor(q*(b.length-1))))]; };
+function showTip(html, ev){
+  tip.innerHTML = html; tip.style.opacity = 1;
+  const r = tip.getBoundingClientRect(), pad = 12;
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + r.width > innerWidth - pad) x = ev.clientX - r.width - 14;
+  if (y + r.height > innerHeight - pad) y = ev.clientY - r.height - 14;
+  tip.style.left = Math.max(pad,x)+'px'; tip.style.top = Math.max(pad,y)+'px';
+}
+const hideTip = () => tip.style.opacity = 0;
+function setStatus(msg, err){ const s = $('status'); s.textContent = msg; s.classList.toggle('err', !!err); }
+
+// small dense linear solve (Gaussian elimination with partial pivoting)
+function solve(A, b){
+  const n = b.length, M = A.map((r,i)=>[...r, b[i]]);
+  for (let c=0;c<n;c++){
+    let p=c; for (let r=c+1;r<n;r++) if (Math.abs(M[r][c])>Math.abs(M[p][c])) p=r;
+    [M[c],M[p]]=[M[p],M[c]];
+    const d = M[c][c] || 1e-12;
+    for (let r=0;r<n;r++){ if (r===c) continue; const f=M[r][c]/d; if (!f) continue; for (let k=c;k<=n;k++) M[r][k]-=f*M[c][k]; }
+  }
+  return M.map((r,i)=>r[n]/(r[i]||1e-12));
+}
+function invert(A){ const n=A.length; return A.map((_,j)=>solve(A, A.map((__,i)=>i===j?1:0))).reduce((acc,col,j)=>{col.forEach((v,i)=>{acc[i][j]=v;});return acc;}, A.map(()=>new Array(n).fill(0))); }
+
+// ======================================================================
+// settings
+// ======================================================================
+function readSettings(){
+  const nums = s => s.split(/[,\s]+/).filter(Boolean).map(Number);
+  const pins = nums($('cfg-pins').value);
+  const tests = $('cfg-tests').value.split('\n').map(l=>l.replace(/(\/\/|#).*/,'').trim()).filter(Boolean).map(nums);
+  if (!pins.length) throw new Error('Enter at least one LED pin.');
+  tests.forEach((t,i)=>{ if (t.length!==pins.length || t.some(v=>!isFinite(v)||v<0)) throw new Error(`Test ${i+1} needs ${pins.length} non-negative rates.`); });
+  if (!tests.length) throw new Error('Enter at least one test.');
+  const roles = $('cfg-roles').value.split(',').map(s=>s.trim()).filter(Boolean);
+  if (roles.length!==3) throw new Error('Sensor names: give left, centre, right (3 names).');
+  return {
+    pins, tests, TEST: +$('cfg-test').value/1000, OFF: +$('cfg-off').value/1000,
+    sync: $('cfg-sync').value, S0: +$('cfg-s0').value, P: +$('cfg-p').value, roles, timebase: $('cfg-time').value,
+    geo: { cw:+$('cfg-cw').value, wl:+$('cfg-wl').value, wa:+$('cfg-wa').value, h:+$('cfg-h').value, hole:+$('cfg-hole').value, fov:+$('cfg-fov').value },
+  };
+}
+
+// ======================================================================
+// CSV parsing -> per-sensor frames
+// ======================================================================
+function parseCSV(text){
+  const lines = text.split(/\r?\n/);
+  const hdr = lines[0].split(',').map(s=>s.trim());
+  const ix = n => hdr.indexOf(n);
+  const need = ['sensor','frame_seq','zone','ambient_kcps_per_spad','distance_mm','status'];
+  const miss = need.filter(n=>ix(n)<0);
+  if (miss.length) throw new Error('CSV is missing column(s): '+miss.join(', '));
+  if (ix('esp_millis')<0 && ix('host_time_s')<0) throw new Error('CSV needs esp_millis or host_time_s.');
+  const iS=ix('sensor'), iF=ix('frame_seq'), iZ=ix('zone'), iA=ix('ambient_kcps_per_spad'), iD=ix('distance_mm'), iSt=ix('status'),
+        iE=ix('esp_millis'), iH=ix('host_time_s'), iR=ix('resolution'), iT=ix('target'), iRob=ix('robot_id');
+  const sens = new Map(); let res = 0, robot = '', firstHost = null;
+  for (let k=1;k<lines.length;k++){
+    const L = lines[k]; if (!L) continue;
+    const c = L.split(',');
+    if (iT>=0 && +c[iT]!==0) continue;              // keep the first target per zone
+    const s = c[iS]; let m = sens.get(s); if (!m){ m = new Map(); sens.set(s,m); }
+    const f = +c[iF]; let fr = m.get(f);
+    if (!fr){ fr = {seq:f, tE: iE>=0 ? +c[iE]/1000 : NaN, tH: iH>=0 ? +c[iH] : NaN, rows:[]}; m.set(f,fr); }
+    fr.rows.push(+c[iZ], +c[iA], +c[iD], +c[iSt]);
+    res = Math.max(res, iR>=0 ? +c[iR] : +c[iZ]+1);
+    if (!robot && iRob>=0) robot = c[iRob];
+    if (firstHost===null && iH>=0) firstHost = +c[iH];
+  }
+  const G = Math.round(Math.sqrt(res)), N = G*G;
+  if (G*G !== res) throw new Error(`Resolution ${res} isn't a square grid.`);
+  const out = {G, N, robot, firstHost, hasEsp: iE>=0, hasHost: iH>=0, sensors:{}};
+  for (const [s,m] of sens){
+    const frames = [...m.values()].sort((a,b)=>a.seq-b.seq);
+    const n = frames.length;
+    const S = {seq:new Int32Array(n), tE:new Float64Array(n), tH:new Float64Array(n),
+               amb:new Float32Array(n*N), dist:new Float32Array(n*N), status:new Uint16Array(n*N).fill(255), peak:new Float32Array(n)};
+    frames.forEach((fr,i)=>{
+      S.seq[i]=fr.seq; S.tE[i]=fr.tE; S.tH[i]=fr.tH;
+      const r = fr.rows;
+      for (let j=0;j<r.length;j+=4){
+        const z=r[j]; if (z<0||z>=N) continue;
+        const cell = (z % G)*G + (G-1 - Math.floor(z/G));   // row*G + col, as the sensor sees it
+        S.amb[i*N+cell]=r[j+1]; S.dist[i*N+cell]=r[j+2]; S.status[i*N+cell]=r[j+3];
+      }
+      let pk=0; for (let c=0;c<N;c++) pk=Math.max(pk,S.amb[i*N+c]); S.peak[i]=pk;
+    });
+    out.sensors[s] = S;
+  }
+  return out;
+}
+const zoneOf = (cell, G) => (G-1 - (cell % G))*G + Math.floor(cell / G);   // grid cell -> zone number
+
+// ======================================================================
+// analysis
+// ======================================================================
+let RAW = null, AN = null;
+
+function analyze(){
+  const cfg = readSettings(), R = RAW, G = R.G, N = R.N;
+  const names = cfg.roles;
+  const missing = names.filter(n=>!R.sensors[n]);
+  if (missing.length) throw new Error(`No sensor named ${missing.join(', ')} in this CSV (found: ${Object.keys(R.sensors).join(', ')}). Fix the names in Setup.`);
+  const useEsp = cfg.timebase==='esp' ? R.hasEsp : !R.hasHost;
+  let t0 = Infinity;
+  names.forEach(s=>{ const a = useEsp ? R.sensors[s].tE : R.sensors[s].tH; t0 = Math.min(t0, a[0]); });
+  const SE = {};
+  names.forEach(s=>{
+    const r = R.sensors[s], a = useEsp ? r.tE : r.tH;
+    SE[s] = {...r, t: Float64Array.from(a, v=>v - t0)};
+  });
+  const tMax = Math.max(...names.map(s=>SE[s].t.at(-1)));
+  const dts = []; const tc = SE[names[1]].t; for (let i=1;i<tc.length;i++) dts.push(tc[i]-tc[i-1]);
+  const dt = median(dts), fs = 1/dt, w = dt;
+  const FOV = cfg.geo.fov, step = FOV/G;
+  const azc = d3.range(G).map(c=>-FOV/2 + step*(c+0.5)), elr = d3.range(G).map(r=>FOV/2 - step*(r+0.5));
+  const nL = cfg.pins.length;
+
+  // per-sensor baseline / max of the peak trace
+  const base = {}, pmax = {};
+  names.forEach(s=>{ base[s] = quantile(SE[s].peak, 0.1); pmax[s] = d3.max(SE[s].peak); });
+
+  // ---- schedule ----
+  const sched = {tests:cfg.tests, TEST:cfg.TEST, S0:cfg.S0, P:cfg.P};
+  const ledOnAt = (T, p, sc) => {
+    const k = Math.floor((T - sc.S0)/sc.P); if (k<0 || k>=sc.tests.length) return 0;
+    const tau = T - sc.S0 - k*sc.P; if (tau>=sc.TEST) return 0;
+    const hz = sc.tests[k][p]; if (!hz) return 0;
+    return Math.floor(tau*2*hz) % 2 === 0 ? 1 : 0;
+  };
+  const SUB = 8;
+  const coverage = (t, p, sc) => { let c=0; for (let j=0;j<SUB;j++) c += ledOnAt(t - w*j/(SUB-1), p, sc); return c/SUB; };
+
+  // fit S0 and P: per sensor, least squares of normalised peak on [1, cov_1..cov_n]; minimise summed 1-R²
+  function syncCost(sc){
+    let cost = 0; const r2 = {};
+    names.forEach(s=>{
+      const S = SE[s], n = S.t.length, k = nL+1;
+      const A = Array.from({length:k},()=>new Array(k).fill(0)), b = new Array(k).fill(0);
+      let sy=0, syy=0; const x = new Array(k); x[0]=1;
+      for (let i=0;i<n;i++){
+        const y = (S.peak[i]-base[s])/(pmax[s]-base[s]);
+        for (let p=0;p<nL;p++) x[p+1] = coverage(S.t[i], p, sc);
+        for (let a=0;a<k;a++){ b[a]+=x[a]*y; for (let c=a;c<k;c++) A[a][c]+=x[a]*x[c]; }
+        sy+=y; syy+=y*y;
+      }
+      for (let a=0;a<k;a++){ for (let c=0;c<a;c++) A[a][c]=A[c][a]; A[a][a]+=1e-6; }
+      const beta = solve(A,b);
+      let bXy=0, bAb=0; for (let a=0;a<k;a++){ bXy+=beta[a]*b[a]; for (let c=0;c<k;c++) bAb+=beta[a]*A[a][c]*beta[c]; }
+      const sse = syy - 2*bXy + bAb, sst = syy - sy*sy/n;
+      r2[s] = 1 - sse/sst; cost += sse/sst;
+    });
+    return {cost, r2};
+  }
+  let syncInfo;
+  if (cfg.sync==='auto'){
+    // first frame where any sensor is clearly lit ~ test 1 start (all LEDs start ON together)
+    let tAct = Infinity;
+    names.forEach(s=>{ const S=SE[s], th = base[s] + 0.2*(pmax[s]-base[s]); for (let i=0;i<S.t.length;i++) if (S.peak[i]>th){ tAct=Math.min(tAct,S.t[i]); break; } });
+    const cyc = cfg.TEST + cfg.OFF;
+    let best = null;
+    const tryOne = (S0,P) => { const sc={...sched,S0,P}, r=syncCost(sc); if (!best || r.cost<best.cost) best={S0,P,...r}; };
+    for (let P=cyc; P<=cyc+0.05+1e-9; P+=0.002) for (let S0=tAct-0.3; S0<=tAct+0.05; S0+=0.01) tryOne(S0,P);
+    const c0 = {...best};
+    for (let P=c0.P-0.002; P<=c0.P+0.002+1e-9; P+=0.0002) for (let S0=c0.S0-0.012; S0<=c0.S0+0.012+1e-9; S0+=0.001) tryOne(S0,P);
+    sched.S0 = best.S0; sched.P = best.P; syncInfo = {mode:'auto', r2:best.r2};
+    $('cfg-s0').value = best.S0.toFixed(3); $('cfg-p').value = best.P.toFixed(4);
+  } else {
+    syncInfo = {mode:'manual', r2: syncCost(sched).r2};
+  }
+
+  // ---- coverage per frame (final schedule) ----
+  const COV = {};
+  names.forEach(s=>{ const S=SE[s]; COV[s] = d3.range(nL).map(p=>Float32Array.from(S.t, t=>coverage(t,p,sched))); });
+
+  // ---- footprints: regress each zone's ambient on LED coverage (skip frames with LEDs at/above ~Nyquist) ----
+  const nyq = 0.45*fs;
+  const aliasFrame = t => { const k = Math.floor((t-sched.S0)/sched.P); if (k<0||k>=sched.tests.length) return false; return sched.tests[k].some(h=>h>=nyq); };
+  const FP = {};
+  names.forEach(s=>{
+    const S=SE[s], n=S.t.length, k=nL+1;
+    const A = Array.from({length:k},()=>new Array(k).fill(0)), B = Array.from({length:k},()=>new Float64Array(N));
+    const x = new Array(k); x[0]=1;
+    for (let i=0;i<n;i++){
+      if (aliasFrame(S.t[i])) continue;
+      for (let p=0;p<nL;p++) x[p+1]=COV[s][p][i];
+      for (let a=0;a<k;a++){ for (let c=0;c<k;c++) A[a][c]+=x[a]*x[c]; if (x[a]) for (let z=0;z<N;z++) B[a][z]+=x[a]*S.amb[i*N+z]; }
+    }
+    const tr = A.reduce((u,r,i)=>u+r[i],0); for (let a=0;a<k;a++) A[a][a]+=1e-6*tr;
+    const Ai = invert(A);
+    FP[s] = d3.range(nL).map(p=>{ const c=new Float64Array(N); for (let z=0;z<N;z++){ let v=0; for (let a=0;a<k;a++) v+=Ai[p+1][a]*B[a][z]; c[z]=v; } return c; });
+  });
+
+  // ---- geometry ----
+  const g = cfg.geo, wa = g.wa*Math.PI/180;
+  const mid = [g.cw/2 + g.wl/2*Math.cos(wa), -g.wl/2*Math.sin(wa)];
+  const SENS = {};
+  SENS[names[0]] = {x:-mid[0], y:mid[1], yaw:-g.wa};
+  SENS[names[1]] = {x:0, y:0, yaw:0};
+  SENS[names[2]] = {x:mid[0], y:mid[1], yaw:g.wa};
+  const bracket = [[-(g.cw/2 + g.wl*Math.cos(wa)), -g.wl*Math.sin(wa)],[-g.cw/2,0],[g.cw/2,0],[g.cw/2 + g.wl*Math.cos(wa), -g.wl*Math.sin(wa)]];
+
+  // ---- observations per (sensor, LED) ----
+  const allDark = {};
+  names.forEach(s=>{ allDark[s] = Uint8Array.from(SE[s].t, (_,i)=>COV[s].every(c=>c[i]===0) ? 1 : 0); });
+  const OBS = d3.range(nL).map(p=>{
+    const maxL = d3.max(names, s=>d3.max(FP[s][p]));
+    return names.map(s=>{
+      const c = FP[s][p], pk = d3.max(c);
+      if (!(pk >= 1000 && pk >= 0.15*maxL)) return null;
+      const cell = d3.maxIndex(c), r = Math.floor(cell/G), q = cell%G;
+      let sw=0, saz=0, sel=0;
+      for (let rr=Math.max(0,r-1); rr<=Math.min(G-1,r+1); rr++) for (let qq=Math.max(0,q-1); qq<=Math.min(G-1,q+1); qq++){
+        const v = c[rr*G+qq]; if (v > 0.05*pk){ sw+=v; saz+=v*azc[qq]; sel+=v*elr[rr]; } }
+      const az = saz/sw, el = sel/sw, edge = (q===0 || q===G-1);
+      const S = SE[s], rngs = [];
+      let litN=0, litBad=0;
+      for (let i=0;i<S.t.length;i++){
+        const st = S.status[i*N+cell];
+        if (allDark[s][i] && isValid(st)) rngs.push(S.dist[i*N+cell]);
+        if (COV[s][p][i]>=0.99){ litN++; if (!isValid(st)) litBad++; }
+      }
+      const o = SENS[s];
+      return {s, p, pk, cell, az, el, edge, q: (edge && pk < 0.5*maxL) ? 'edge' : 'strong',
+              bearing: o.yaw + az, range: rngs.length>5 ? median(rngs) : null, nRange: rngs.length,
+              ox:o.x, oy:o.y, yaw:o.yaw, litBad: litN ? litBad/litN : null};
+    }).filter(Boolean);
+  });
+
+  // ---- localise: least squares over bearings (+ ranges for strong views) ----
+  const deg = Math.PI/180;
+  function cost(X, Y, obs){
+    let e = 0;
+    for (const o of obs){
+      const dx = X-o.ox, dy = Y-o.oy;
+      if (dy <= 5) return 1e9;
+      const b = Math.atan2(dx,dy)/deg, rel = b - o.yaw;
+      if (!o.edge) e += ((b - o.bearing)/2)**2;
+      else {
+        // edge zone: the window is truncated, so the true direction is at or beyond the centroid (outward)
+        const out = o.az>0 ? rel - o.az : o.az - rel;
+        if (out < 0) e += (out/3)**2;
+        const beyond = Math.abs(rel) - (FOV/2 + 12); if (beyond > 0) e += (beyond/3)**2;
+      }
+      if (o.q==='strong' && o.range!=null) e += ((Math.hypot(dx,dy) - o.range)/15)**2;
+    }
+    return e;
+  }
+  const LEDS = d3.range(nL).map(p=>{
+    const obs = OBS[p];
+    if (!obs.length) return {p, pin:cfg.pins[p], found:false};
+    let best=null;
+    for (let X=-400; X<=400; X+=4) for (let Y=20; Y<=900; Y+=4){ const e=cost(X,Y,obs); if (!best||e<best.e) best={e,X,Y}; }
+    const c0={...best};
+    for (let X=c0.X-6; X<=c0.X+6; X+=0.5) for (let Y=c0.Y-6; Y<=c0.Y+6; Y+=0.5){ const e=cost(X,Y,obs); if (e<best.e) best={e,X,Y}; }
+    const strong = obs.filter(o=>o.q==='strong'), withR = strong.filter(o=>o.range!=null);
+    const conf = strong.length>=2 ? 'good' : withR.length ? 'fair' : 'low';
+    const els = strong.map(o=>o.el);
+    const z = els.length ? Math.hypot(best.X,best.Y)*Math.tan(d3.mean(els)*deg) : 0;
+    return {p, pin:cfg.pins[p], found:true, x:best.X, y:best.Y, z, conf, obs, cost:best.e};
+  });
+
+  // best (sensor, cell) per LED, for the measured meter
+  const BEST = d3.range(nL).map(p=>{ let b=null; names.forEach(s=>{ const c=FP[s][p], i=d3.maxIndex(c); if (!b||c[i]>b.full) b={s, cell:i, full:c[i]}; }); return b; });
+
+  AN = {cfg, names, SE, G, N, tMax, dt, fs, azc, elr, FOV, sched, ledOnAt, base, pmax, COV, FP, SENS, bracket, OBS, LEDS, BEST, syncInfo, useEsp, nyq};
+}
+
+// ======================================================================
+// rendering
+// ======================================================================
+let T = 0, mode = 'amb', playing = false, last = null;
+let listeners = [];
+const COLV = () => ({[AN.names[0]]:'--series-1', [AN.names[1]]:'--series-2', [AN.names[2]]:'--series-3'});
+const ROLE = () => ({[AN.names[0]]:'left', [AN.names[1]]:'centre', [AN.names[2]]:'right'});
+const frameAt = (s, t) => { const a = AN.SE[s].t; return Math.max(0, Math.min(a.length-1, d3.bisectRight(a, t)-1)); };
+const isLit = (s, f) => AN.SE[s].peak[f] > AN.base[s] + 0.06*(AN.pmax[s]-AN.base[s]);
+const ledOn = (t, p) => AN.ledOnAt(t, p, AN.sched);
+const testAt = t => { const sc=AN.sched, k=Math.floor((t-sc.S0)/sc.P), tau=t-sc.S0-k*sc.P; return {k, tau, active: k>=0 && k<sc.tests.length && tau<sc.TEST}; };
+const hzTxt = v => v===0 ? 'off' : `${v} Hz`;
+function setT(v){ T = Math.max(0, Math.min(AN.tMax, v)); listeners.forEach(f=>f()); }
+
+function renderAll(){
+  listeners = [];
+  const A = AN, names = A.names, cv = COLV();
+  $('results').classList.remove('hidden');
+  const hz = A.fs.toFixed(1);
+  const when = RAW.firstHost ? new Date(RAW.firstHost*1000).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) : '';
+  $('subtitle').textContent = `${RAW.robot ? 'Robot '+RAW.robot+' · ' : ''}${when ? 'recorded '+when+' · ' : ''}${names.length} × ${A.G}×${A.G} ToF sensors at ${hz} Hz, ${A.FOV}° FOV, mounted ${A.cfg.geo.h} mm above the floor. Time base: ${A.useEsp ? 'esp_millis' : 'host_time_s'}.`;
+
+  // ---- stats ----
+  const stats = [
+    ['Run length', A.tMax.toFixed(1)+' s', `${A.SE[names[1]].t.length} frames per sensor`],
+    ['Sync', `${A.sched.S0.toFixed(2)} s`, `test 1 start · then every ${A.sched.P.toFixed(3)} s (${A.syncInfo.mode})`],
+    ...names.map(s=>[`Peak ambient · ${s}`, fmtK(A.pmax[s]), `kcps/SPAD · fit R² ${A.syncInfo.r2[s].toFixed(2)}`]),
+  ];
+  d3.select('#stats').selectAll('.stat').data(stats).join('div').attr('class','stat')
+    .html(d=>`<div class="k">${d[0]}</div><div class="v">${d[1]}</div><div class="n">${d[2]}</div>`);
+
+  const segs = A.sched.tests.map((f,i)=>({i, label:'T'+(i+1), start:A.sched.S0+i*A.sched.P, end:A.sched.S0+i*A.sched.P+A.sched.TEST, hz:f}));
+
+  // ---- timeline ----
+  const tl = d3.select('#timeline');
+  let tlUpd = ()=>{};
+  function drawTimeline(){
+    tl.selectAll('*').remove();
+    const W = tl.node().clientWidth, laneH = 74, gap = 10, m = {l:96, r:12, t:22, b:24};
+    const nL = A.cfg.pins.length, ledH = 14, ledGap = 5, ledTop = m.t + 3*laneH + 2*gap + 14;
+    const H = ledTop + nL*ledH + (nL-1)*ledGap + m.b;
+    const x = d3.scaleLinear([0, A.tMax], [m.l, W - m.r]);
+    const svg = tl.append('svg').attr('width', W).attr('height', H).attr('role','img').attr('aria-label','Peak ambient over time per sensor, with commanded LED states');
+    segs.forEach(g=>{
+      if (g.end < 0 || g.start > A.tMax) return;
+      svg.append('rect').attr('x', x(g.start)-2).attr('y', m.t-4).attr('width', Math.max(2,x(g.end)-x(g.start)+4))
+        .attr('height', H - m.b - m.t + 8).attr('fill', css('--band')).attr('rx',4);
+      svg.append('text').attr('x', (x(g.start)+x(g.end))/2).attr('y', m.t-8).attr('text-anchor','middle').style('font-weight',600).style('fill',css('--text-primary')).text(g.label);
+    });
+    names.forEach((s,k)=>{
+      const S = A.SE[s], y0 = m.t + k*(laneH+gap), y = d3.scaleLinear([0, A.pmax[s]*1.05], [y0+laneH, y0]);
+      svg.append('line').attr('x1',m.l).attr('x2',W-m.r).attr('y1',y0+laneH).attr('y2',y0+laneH).attr('stroke',css('--axis'));
+      y.ticks(2).filter(v=>v>0).forEach(v=>{
+        svg.append('line').attr('x1',m.l).attr('x2',W-m.r).attr('y1',y(v)).attr('y2',y(v)).attr('stroke',css('--grid'));
+        svg.append('text').attr('x',m.l-6).attr('y',y(v)+4).attr('text-anchor','end').style('font-variant-numeric','tabular-nums').text(fmtK(v));
+      });
+      svg.append('rect').attr('x',4).attr('y',y0+laneH/2-14).attr('width',10).attr('height',10).attr('rx',3).attr('fill',css(cv[s]));
+      svg.append('text').attr('x',18).attr('y',y0+laneH/2-5).style('font-weight',600).style('fill',css('--text-primary')).text('Sensor '+s);
+      svg.append('text').attr('x',4).attr('y',y0+laneH/2+10).text(ROLE()[s]);
+      svg.append('path').datum(Array.from(S.t, (t,i)=>[t, S.peak[i]])).attr('fill','none').attr('stroke',css(cv[s])).attr('stroke-width',1.5)
+        .attr('d', d3.line().x(d=>x(d[0])).y(d=>y(d[1])).curve(d3.curveStepAfter));
+    });
+    svg.append('text').attr('x',4).attr('y',ledTop-4).style('font-weight',600).style('fill',css('--text-primary')).text('LEDs (commanded)');
+    const ts = d3.range(0, A.tMax, 0.005);
+    A.cfg.pins.forEach((pin,p)=>{
+      const y0 = ledTop + p*(ledH+ledGap);
+      svg.append('text').attr('x',m.l-6).attr('y',y0+ledH-3).attr('text-anchor','end').text('pin '+pin);
+      svg.append('line').attr('x1',m.l).attr('x2',W-m.r).attr('y1',y0+ledH).attr('y2',y0+ledH).attr('stroke',css('--axis'));
+      let on=null; const runs=[];
+      ts.forEach(t=>{ const v=ledOn(t,p); if (v&&on===null) on=t; if (!v&&on!==null){ runs.push([on,t]); on=null; } });
+      if (on!==null) runs.push([on,A.tMax]);
+      svg.append('g').selectAll('rect').data(runs).join('rect').attr('x',d=>x(d[0])).attr('width',d=>Math.max(1,x(d[1])-x(d[0])-0.5))
+        .attr('y',y0).attr('height',ledH).attr('fill',css('--text-secondary'));
+    });
+    const xa = svg.append('g').attr('transform',`translate(0,${H-m.b+4})`);
+    x.ticks(Math.max(4, Math.floor(W/90))).forEach(v=>xa.append('text').attr('x',x(v)).attr('y',12).attr('text-anchor','middle').style('font-variant-numeric','tabular-nums').text(v+' s'));
+    const ph = svg.append('line').attr('y1',m.t-4).attr('y2',H-m.b).attr('stroke',css('--text-primary')).attr('stroke-width',1.5);
+    const ch = svg.append('line').attr('y1',m.t-4).attr('y2',H-m.b).attr('stroke',css('--muted')).attr('stroke-dasharray','3 3').style('opacity',0);
+    tlUpd = ()=> ph.attr('x1',x(T)).attr('x2',x(T));
+    svg.append('rect').attr('x',m.l).attr('y',0).attr('width',W-m.l-m.r).attr('height',H).attr('fill','transparent').style('cursor','crosshair')
+      .on('pointermove', ev=>{
+        const [px] = d3.pointer(ev), tt = x.invert(px), ta = testAt(tt);
+        ch.attr('x1',px).attr('x2',px).style('opacity',1);
+        const rows = names.map(s=>{ const v=A.SE[s].peak[frameAt(s,tt)]; return `<div><span class="sw" style="background:${css(cv[s])}"></span> ${s}: <b>${Math.round(v).toLocaleString()}</b> <span class="m">(${Math.round(100*v/A.pmax[s])}% of max)</span></div>`; }).join('');
+        const leds = A.cfg.pins.map((pin,p)=>`pin ${pin} <b>${ledOn(tt,p)?'ON':'off'}</b>`).join(' · ');
+        showTip(`<div><b>${tt.toFixed(2)} s</b> <span class="m">${ta.active ? '· Test '+(ta.k+1) : '· between tests'}</span></div>${rows}<div class="m" style="margin-top:4px">${leds}</div>`, ev);
+      })
+      .on('pointerleave', ()=>{ ch.style('opacity',0); hideTip(); })
+      .on('click', ev=>{ const [px]=d3.pointer(ev); setT(x.invert(px)); });
+    tlUpd();
+  }
+
+  // ---- LED panel ----
+  $('leds-sub').textContent = `Schedule aligned to the sensor clock (test 1 at ${A.sched.S0.toFixed(2)} s, then every ${A.sched.P.toFixed(3)} s). Circles show commanded ON/off at the playhead. The bar under each is what the sensor that sees that LED best measured at its spot, as % of its full-on level.`;
+  const ledDivs = d3.select('#leds').selectAll('.led').data(A.cfg.pins).join(enter=>{
+    const d = enter.append('div').attr('class','led');
+    d.append('div').attr('class','bulb'); d.append('div').attr('class','nm'); d.append('div').attr('class','st');
+    d.append('div').attr('class','meter').append('i'); d.append('div').attr('class','mt'); return d; });
+  ledDivs.select('.nm').text(d=>'Pin '+d);
+  listeners.push(()=>{
+    const s = testAt(T), sc = A.sched;
+    $('testbar').textContent = s.active ? `Test ${s.k+1} · ${sc.tests[s.k].map(hzTxt).join(' / ')} · ${s.tau.toFixed(2)} s in`
+      : s.k < 0 ? 'Before test 1 · all off' : s.k >= sc.tests.length ? 'Finished · all off' : `Gap after test ${s.k+1} · all off`;
+    ledDivs.each(function(pin,p){
+      const on = ledOn(T,p), b = A.BEST[p], f = frameAt(b.s, T);
+      const meas = b.full > 0 ? Math.max(0, Math.min(1, (A.SE[b.s].amb[f*A.N+b.cell]) / b.full)) : 0;
+      const el = d3.select(this).classed('on', on);
+      el.select('.st').text(`${on ? 'ON' : 'off'} · ${s.active ? hzTxt(sc.tests[s.k][p]) : '—'}`);
+      el.select('.meter i').style('width', (meas*100).toFixed(0)+'%').style('background', css(cv[b.s]));
+      el.select('.mt').text(`${b.s} zone ${zoneOf(b.cell, A.G)}: ${Math.round(meas*100)}%`);
+    });
+  });
+
+  // ---- heatmaps ----
+  const ambRamp = () => isDark() ? ['#1d232c','#112c52','#184f95','#2a78d6','#5598e7','#86b6ef','#b7d3f6','#eaf2fd'] : ['#f1f6fd','#cde2fb','#9ec5f4','#6da7ec','#3987e5','#256abf','#184f95','#0d366b'];
+  const distRamp = () => isDark() ? ['#fde8dc','#f8c3a8','#f39a72','#eb6834','#c24d1c','#8a3511','#4a1f0c'] : ['#5c1f06','#9a3a12','#d95926','#eb6834','#f39a72','#f8c3a8','#fde8dc'];
+  let ambScale, distScale, gridUpd = [];
+  function makeScales(){
+    const ai = d3.interpolateRgbBasis(ambRamp()), lg = d3.scaleLog([10, 100000],[0,1]).clamp(true);
+    ambScale = v => ai(lg(Math.max(10,v)));
+    const di = d3.interpolateRgbBasis(distRamp()), ln = d3.scaleLinear([0,1500],[0,1]).clamp(true);
+    distScale = v => di(ln(v));
+  }
+  function drawLegend(){
+    const L = d3.select('#legend'); L.selectAll('*').remove();
+    const c = L.append('canvas').attr('width',180).attr('height',10).node(), ctx = c.getContext('2d');
+    for (let i=0;i<180;i++){ const u=i/179; ctx.fillStyle = mode==='amb' ? ambScale(Math.pow(10,1+4*u)) : distScale(1500*u); ctx.fillRect(i,0,1,10); }
+    if (mode==='amb'){ L.insert('span','canvas').text('10'); L.append('span').text('100k kcps/SPAD (log scale)'); }
+    else { L.insert('span','canvas').text('0 mm'); L.append('span').text('1500+ mm');
+      L.append('span').html(`<span class="sw" style="background:${css('--invalid')};border:1px solid var(--border)"></span> no valid range (status ≠ 5/9)`); }
+  }
+  function drawGrids(){
+    makeScales(); gridUpd = [];
+    const G = A.G, N = A.N, ge = d3.select('#grids'); ge.selectAll('*').remove();
+    names.forEach(s=>{
+      const box = ge.append('div').attr('class','gridbox');
+      box.append('h3').html(`<span class="sw" style="background:${css(cv[s])}"></span>${s} · ${ROLE()[s]}`);
+      const W = box.node().clientWidth, ml = 30, mb = 18, size = Math.min(W-ml-4, 330), c = size/G;
+      const svg = box.append('svg').attr('width', ml+size+4).attr('height', size+mb+4).attr('role','img').attr('aria-label',`Sensor ${s} zone grid`);
+      const g = svg.append('g').attr('transform',`translate(${ml},2)`);
+      const cells = g.selectAll('rect.c').data(d3.range(N)).join('rect').attr('class','c')
+        .attr('x',i=>(i%G)*c+1).attr('y',i=>Math.floor(i/G)*c+1).attr('width',c-2).attr('height',c-2).attr('rx',3);
+      const dots = g.selectAll('circle').data(d3.range(N)).join('circle').attr('cx',i=>(i%G)*c+c/2).attr('cy',i=>Math.floor(i/G)*c+c/2).attr('r',Math.max(1.5,c/14)).attr('fill',css('--muted'));
+      const hl = g.append('rect').attr('width',c).attr('height',c).attr('rx',4).attr('fill','none').attr('stroke',css('--text-primary')).attr('stroke-width',2);
+      const hf = A.FOV/2;
+      [[0,`−${hf}°`],[G/2,'0°'],[G,`+${hf}°`]].forEach(([k,lab])=>svg.append('text').attr('x',ml+k*c).attr('y',size+mb).attr('text-anchor',k===0?'start':k===G?'end':'middle').text(lab));
+      [[0,`+${hf}°`],[G/2,'0°'],[G,`−${hf}°`]].forEach(([k,lab])=>svg.append('text').attr('x',ml-4).attr('y',2+k*c+(k===0?9:k===G?-2:4)).attr('text-anchor','end').text(lab));
+      const cap = box.append('div').attr('class','cap');
+      g.append('rect').attr('width',size).attr('height',size).attr('fill','transparent')
+        .on('pointermove', ev=>{
+          const [px,py]=d3.pointer(ev), col=Math.min(G-1,Math.max(0,Math.floor(px/c))), row=Math.min(G-1,Math.max(0,Math.floor(py/c)));
+          const i=row*G+col, S=A.SE[s], f=frameAt(s,T);
+          showTip(`<div><b>Sensor ${s} · zone ${zoneOf(i,G)}</b></div><div class="m">az ${sgn(A.azc[col])}°, el ${sgn(A.elr[row])}°</div>
+            <div>Ambient: <b>${Math.round(S.amb[f*N+i]).toLocaleString()}</b> kcps/SPAD</div>
+            <div>Range: <b>${S.dist[f*N+i]} mm</b> <span class="m">(status ${STATUS(S.status[f*N+i])})</span></div>`, ev);
+        }).on('pointerleave', hideTip);
+      gridUpd.push(()=>{
+        const S=A.SE[s], f=frameAt(s,T), o=f*N;
+        cells.attr('fill', i => mode==='amb' ? ambScale(S.amb[o+i]) : (isValid(S.status[o+i]) ? distScale(S.dist[o+i]) : css('--invalid')));
+        dots.style('opacity', i => mode==='dist' && !isValid(S.status[o+i]) ? 1 : 0);
+        let k=0; for (let i=1;i<N;i++) if (S.amb[o+i]>S.amb[o+k]) k=i;
+        const lit = isLit(s,f);
+        hl.attr('x',(k%G)*c).attr('y',Math.floor(k/G)*c).style('opacity', lit?1:0);
+        const az=A.azc[k%G], el=A.elr[Math.floor(k/G)];
+        cap.html(lit ? `LED lit · peak <b>${Math.round(S.peak[f]).toLocaleString()}</b> in zone ${zoneOf(k,G)}<br>${sgn(az)}° az, ${sgn(el)}° el${(k%G===0||k%G===G-1)?' <span class="muted">(at FOV edge)</span>':''}`
+                     : `Dark · peak ${Math.round(S.peak[f]).toLocaleString()} kcps/SPAD<br><span class="muted">frame ${S.seq[f]}</span>`);
+      });
+    });
+    drawLegend(); gridUpd.forEach(f=>f());
+  }
+
+  // ---- top-down ----
+  const td = d3.select('#topdown'); let tdUpd = ()=>{};
+  function drawTopdown(){
+    td.selectAll('*').remove();
+    const found = A.LEDS.filter(L=>L.found);
+    const W = td.node().clientWidth, H = Math.round(Math.min(560, Math.max(380, W*0.95)));
+    const ys = found.map(L=>L.y), xs = found.map(L=>L.x).concat([-40,40]);
+    const y0 = -A.cfg.geo.hole - 14, y1 = Math.max(150, ...ys) + 45;
+    const xmid = (d3.min(xs)+d3.max(xs))/2, xspan = d3.max(xs)-d3.min(xs)+80;
+    const k = Math.min((H-34)/(y1-y0), (W-16)/xspan);
+    const X = v => W/2 + (v-xmid)*k, Y = v => 8 + (y1-v)*k;
+    const svg = td.append('svg').attr('width',W).attr('height',H).attr('role','img').attr('aria-label','Top-down view of the sensor bracket and estimated LED positions');
+    svg.append('defs').append('clipPath').attr('id','td-clip').append('rect').attr('width',W).attr('height',H-22);
+    const g = svg.append('g').attr('clip-path','url(#td-clip)');
+    const xmin = xmid-(W/2)/k, xmax = xmid+(W/2)/k, gs = 50*k < 30 ? 100 : 50;
+    for (let v=Math.ceil(xmin/gs)*gs; v<=xmax; v+=gs) g.append('line').attr('x1',X(v)).attr('x2',X(v)).attr('y1',0).attr('y2',H).attr('stroke',css('--grid'));
+    for (let v=Math.ceil(y0/gs)*gs; v<=y1; v+=gs) g.append('line').attr('x1',0).attr('x2',W).attr('y1',Y(v)).attr('y2',Y(v)).attr('stroke',css('--grid'));
+    for (let v=gs; v<=y1; v+=gs) svg.append('text').attr('x',4).attr('y',Y(v)-3).text(v+' mm ahead');
+    const xs2 = gs*k < 44 ? gs*2 : gs;
+    for (let v=Math.ceil(xmin/xs2)*xs2; v<=xmax; v+=xs2) svg.append('text').attr('x',X(v)).attr('y',H-6).attr('text-anchor','middle').style('font-variant-numeric','tabular-nums').text(v===0?'0 mm':(v>0?'+':'')+v);
+    const rad = d=>d*Math.PI/180, R = 2000;
+    names.forEach(s=>{ const o=A.SENS[s], h=A.FOV/2;
+      const pts=[[o.x,o.y],[o.x+R*Math.sin(rad(o.yaw-h)),o.y+R*Math.cos(rad(o.yaw-h))],[o.x+R*Math.sin(rad(o.yaw+h)),o.y+R*Math.cos(rad(o.yaw+h))]];
+      g.append('path').attr('d','M'+pts.map(q=>X(q[0])+','+Y(q[1])).join('L')+'Z').attr('fill',css(cv[s])).attr('fill-opacity',0.07).attr('stroke',css(cv[s])).attr('stroke-opacity',0.45);
+    });
+    const rayData = found.flatMap(L=>L.obs.map(o=>({L,o})));
+    const rayEls = g.append('g').selectAll('line').data(rayData).join('line')
+      .attr('x1',d=>X(d.o.ox)).attr('y1',d=>Y(d.o.oy)).attr('x2',d=>X(d.L.x)).attr('y2',d=>Y(d.L.y))
+      .attr('stroke',d=>css(cv[d.o.s])).attr('stroke-width',1.5).attr('stroke-dasharray',d=>d.o.q==='edge'?'4 3':null);
+    g.append('path').attr('d','M'+A.bracket.map(q=>X(q[0])+','+Y(q[1])).join('L')).attr('fill','none').attr('stroke',css('--text-secondary')).attr('stroke-width',Math.max(2,1.5*k)).attr('stroke-linejoin','round');
+    g.append('circle').attr('cx',X(0)).attr('cy',Y(-A.cfg.geo.hole)).attr('r',4).attr('fill','none').attr('stroke',css('--text-secondary'));
+    g.append('text').attr('x',X(0)+8).attr('y',Y(-A.cfg.geo.hole)+4).text('mount hole');
+    names.forEach(s=>{ const o=A.SENS[s];
+      g.append('rect').attr('x',-6).attr('y',-3).attr('width',12).attr('height',6).attr('rx',1.5).attr('transform',`translate(${X(o.x)},${Y(o.y)}) rotate(${o.yaw})`).attr('fill',css(cv[s]));
+      g.append('text').attr('x',X(o.x)+(o.yaw<0?-10:o.yaw>0?10:0)).attr('y',Y(o.y)+(o.yaw===0?-8:16)).attr('text-anchor',o.yaw<0?'end':o.yaw>0?'start':'middle').style('font-weight',600).style('fill',css('--text-primary')).text(s);
+    });
+    const lg = g.append('g').selectAll('g').data(found).join('g').attr('transform',d=>`translate(${X(d.x)},${Y(d.y)})`);
+    lg.append('circle').attr('r',10*k).attr('fill','none').attr('stroke',css('--muted')).attr('stroke-dasharray','2 3');
+    const bulbs = lg.append('circle').attr('r',8).attr('stroke',css('--text-primary')).attr('stroke-width',2);
+    lg.append('text').attr('y',-14).attr('text-anchor','middle').style('font-weight',650).style('fill',css('--text-primary')).text(d=>'pin '+d.pin);
+    lg.on('pointermove',(ev,d)=>showTip(`<b>LED pin ${d.pin}</b><div>x ${sgn(d.x)} mm, y ${d.y.toFixed(1)} mm</div><div class="m">${Math.round(Math.hypot(d.x,d.y))} mm from centre at ${sgn(Math.atan2(d.x,d.y)*180/Math.PI)}° · confidence: ${d.conf}</div>`, ev)).on('pointerleave', hideTip);
+    tdUpd = ()=>{ bulbs.attr('fill', d=>ledOn(T,d.p) ? css('--text-primary') : css('--surface-1')); rayEls.attr('stroke-opacity', d=>ledOn(T,d.L.p) ? 1 : 0.18); };
+    tdUpd();
+  }
+  d3.select('#ledpos tbody').selectAll('tr').data(A.LEDS).join('tr').html(d=>{
+    if (!d.found) return `<td><b>pin ${d.pin}</b></td><td colspan="5" class="muted">not seen by any sensor</td>`;
+    const seen = d.obs.map(o=>`<span class="sw" style="background:${css(cv[o.s])}"></span> ${o.s}${o.q==='edge'?' <span class="muted">(edge)</span>':''}`).join('&nbsp; ');
+    return `<td><b>pin ${d.pin}</b>${d.conf!=='good'?` <span class="muted">(${d.conf})</span>`:''}</td><td class="num">${sgn(d.x)} mm</td><td class="num">${d.y.toFixed(1)} mm</td>
+      <td class="num">${Math.round(Math.hypot(d.x,d.y))} mm at ${sgn(Math.atan2(d.x,d.y)*180/Math.PI)}°</td><td class="num">≈${Math.round(A.cfg.geo.h + d.z)} mm</td><td>${seen}</td>`;
+  });
+
+  // ---- findings (generated) ----
+  const notes = [];
+  const r2txt = names.map(s=>`${s} ${A.syncInfo.r2[s].toFixed(2)}`).join(', ');
+  notes.push(`<b>Sync.</b> Test 1 starts ${A.sched.S0.toFixed(3)} s into the log, with tests every ${A.sched.P.toFixed(4)} s (schedule says ${(A.cfg.TEST+A.cfg.OFF).toFixed(3)} s; the extra is loop/Serial overhead). Fit of the commanded LEDs to each sensor's peak trace: R² ${r2txt}.`);
+  A.LEDS.forEach(L=>{
+    if (!L.found){ notes.push(`<b>Pin ${L.pin}</b> isn't visible to any sensor (or never switches on in this run).`); return; }
+    const seen = L.obs.map(o=>`${o.s}${o.q==='edge'?' (edge only)':''}`).join(', ');
+    notes.push(`<b>Pin ${L.pin}</b> at x ${sgn(L.x)} mm, y ${L.y.toFixed(0)} mm (${Math.round(Math.hypot(L.x,L.y))} mm from centre, ${sgn(Math.atan2(L.x,L.y)*180/Math.PI)}°), about ${Math.round(A.cfg.geo.h+L.z)} mm above the floor. Seen by ${seen}. Confidence: ${L.conf}${L.conf==='good'?' (two clear views agree)':L.conf==='fair'?' (one clear view plus its ToF range)':' (edge views only, so this is a rough guess)'}.`);
+  });
+  const kills = A.LEDS.filter(L=>L.found).flatMap(L=>L.obs.filter(o=>o.q==='strong'&&o.litBad!=null).map(o=>`pin ${L.pin} in ${o.s} ${Math.round(o.litBad*100)}%`));
+  if (kills.length) notes.push(`<b>A lit LED blanks ranging in its own zone.</b> Share of fully-lit frames where the LED's zone has no valid range (status ≠ 5/9): ${kills.join(', ')}. Take range from dark frames or neighbouring zones.`);
+  const alias = []; const short = [];
+  A.sched.tests.forEach((t,i)=>t.forEach((h,p)=>{ if (h>=A.nyq) alias.push(`T${i+1} pin ${A.cfg.pins[p]} (${h} Hz)`); else if (h>0 && 1/(2*h) < 2/A.fs) short.push(`T${i+1} pin ${A.cfg.pins[p]} (${h} Hz)`); }));
+  if (alias.length) notes.push(`<b>Aliased at ${A.fs.toFixed(1)} Hz frames</b> (LED at or near half the frame rate): ${alias.join(', ')}. These were left out of the footprint fit.`);
+  if (short.length) notes.push(`<b>Short pulses</b> (on for under 2 frames, so they read as weak blips): ${short.join(', ')}.`);
+  d3.select('#notes').selectAll('li').data(notes).join('li').html(d=>d);
+
+  // ---- tests table ----
+  const best = names.reduce((a,s)=>A.pmax[s]>A.pmax[a]?s:a, names[0]);
+  $('cmd-head').innerHTML = `Commanded<br>pin ${A.cfg.pins.join(' / ')}`;
+  $('wave-head').textContent = `Waveform (${best})`;
+  const rows = d3.select('#pattern-table tbody').selectAll('tr').data(segs).join('tr').attr('class','pat');
+  rows.html('');
+  rows.append('td').html(d=>`<span class="tag">${d.label}</span>`);
+  rows.append('td').attr('class','num').text(d=>`${d.start.toFixed(1)} – ${d.end.toFixed(1)}`);
+  rows.append('td').attr('class','num').text(d=>d.hz.map(v=>v===0?'off':v).join(' / ') + ' Hz');
+  rows.append('td').each(function(d){
+    const S=A.SE[best], i0=d3.bisectLeft(S.t, d.start-0.25), pts=[];
+    for (let i=i0; i<S.t.length && S.t[i]<=d.start+2.05; i++) pts.push([S.t[i]-S.t[i0], Math.min(1.05,(S.peak[i]-A.base[best])/(A.pmax[best]-A.base[best]))]);
+    const w=170, h=34, x=d3.scaleLinear([0,d3.max(pts,p=>p[0])||1],[2,w-2]), y=d3.scaleLinear([0,1.05],[h-2,2]);
+    const sv=d3.select(this).append('svg').attr('width',w).attr('height',h);
+    sv.append('line').attr('x1',2).attr('x2',w-2).attr('y1',y(0)).attr('y2',y(0)).attr('stroke',css('--axis'));
+    sv.append('path').datum(pts).attr('fill','none').attr('stroke',css(cv[best])).attr('stroke-width',1.5).attr('d',d3.line().x(p=>x(p[0])).y(p=>y(p[1])).curve(d3.curveStepAfter));
+  });
+  rows.append('td').text(d=>{
+    const n=[];
+    const al=d.hz.map((h,p)=>h>=A.nyq?A.cfg.pins[p]:null).filter(v=>v!=null); if (al.length) n.push(`aliases: pin ${al.join(', ')}`);
+    const sh=d.hz.map((h,p)=>h>0&&h<A.nyq&&1/(2*h)<2/A.fs?A.cfg.pins[p]:null).filter(v=>v!=null); if (sh.length) n.push(`short pulses: pin ${sh.join(', ')}`);
+    const off=d.hz.map((h,p)=>h===0?A.cfg.pins[p]:null).filter(v=>v!=null); if (off.length) n.push(`pin ${off.join(', ')} off`);
+    if (d.end > A.tMax) n.push('runs past end of log');
+    return n.join(' · ') || 'all rates readable';
+  });
+  rows.on('click',(ev,d)=>setT(d.start+0.05));
+
+  // ---- controls / sync ----
+  const scrub = $('scrub'); scrub.max = A.tMax.toFixed(2);
+  listeners.push(()=>{
+    scrub.value = T.toFixed(2);
+    const s = testAt(T);
+    $('tread').textContent = `t = ${T.toFixed(2)} s · ${s.active ? 'Test '+(s.k+1) : 'between tests'}`;
+    rows.classed('cur', d=>s.active && d.i===s.k);
+    tlUpd(); gridUpd.forEach(f=>f()); tdUpd();
+  });
+  const legendRedraw = ()=>{ drawLegend(); gridUpd.forEach(f=>f()); };
+  d3.select('#m-amb').on('click', ()=>{ mode='amb'; d3.select('#m-amb').classed('on',true); d3.select('#m-dist').classed('on',false); legendRedraw(); });
+  d3.select('#m-dist').on('click', ()=>{ mode='dist'; d3.select('#m-dist').classed('on',true); d3.select('#m-amb').classed('on',false); legendRedraw(); });
+
+  drawAllViews = ()=>{ drawTimeline(); drawGrids(); drawTopdown(); listeners.forEach(f=>f()); };
+  // start on the first lit frame of test 1
+  T = Math.max(0, Math.min(A.tMax, A.sched.S0 + 0.25));
+  drawAllViews();
+}
+let drawAllViews = ()=>{};
+
+// ======================================================================
+// wiring
+// ======================================================================
+$('scrub').addEventListener('input', ()=>{ if (AN) setT(+$('scrub').value); });
+$('play').addEventListener('click', ()=>{ if (!AN) return; playing=!playing; $('play').textContent = playing ? '❚❚ Pause' : '▶ Play'; last=null; if (playing) requestAnimationFrame(step); });
+function step(ts){ if (!playing) return; if (last!=null){ let nt = T + (ts-last)/1000*(+$('speed').value); if (nt > AN.tMax) nt = 0; setT(nt); } last=ts; requestAnimationFrame(step); }
+
+function run(){
+  if (!RAW) return;
+  setStatus('Analysing…');
+  setTimeout(()=>{
+    try {
+      const t0 = performance.now();
+      analyze(); renderAll();
+      setStatus(`${RAW.name} · ${Object.keys(RAW.sensors).length} sensors · analysed in ${Math.max(0.1,(performance.now()-t0)/1000).toFixed(1)} s`);
+    } catch(e){ console.error(e); setStatus(e.message, true); }
+  }, 20);
+}
+function loadText(text, name){
+  try { setStatus(`Reading ${name}…`); RAW = parseCSV(text); RAW.name = name; run(); }
+  catch(e){ console.error(e); setStatus(e.message, true); }
+}
+function loadFile(f){ if (!f) return; const r = new FileReader(); r.onload = ()=>loadText(r.result, f.name); r.onerror = ()=>setStatus('Could not read that file.', true); r.readAsText(f); }
+$('pick').addEventListener('click', ()=>$('file').click());
+$('file').addEventListener('change', e=>loadFile(e.target.files[0]));
+const drop = $('drop');
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e=>loadFile(e.dataTransfer.files[0]));
+$('rerun').addEventListener('click', run);
+['cfg-s0','cfg-p'].forEach(id=>$(id).addEventListener('input', ()=>{ $('cfg-sync').value='manual'; }));
+
+let rw = 0;
+new ResizeObserver(()=>{ const w = document.querySelector('.wrap').clientWidth; if (AN && Math.abs(w-rw)>4){ rw=w; drawAllViews(); } }).observe(document.querySelector('.wrap'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ()=>{ if (AN) drawAllViews(); });
+new MutationObserver(()=>{ if (AN) drawAllViews(); }).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+
+// The recordings in shape/data/tof/, newest first, from web/server.py.
+const saved = $('saved');
+fetch('/api/tof_files').then(r=>r.json()).then(files=>{
+  saved.innerHTML = '<option value="">choose…</option>' + files.map(f=>
+    `<option value="${f.name}">${f.name} · ${f.mb.toFixed(1)} MB</option>`).join('');
+  if (!files.length) saved.innerHTML = '<option value="">none yet</option>';
+}).catch(()=>{ saved.innerHTML = '<option value="">not served by web/server.py</option>'; });
+saved.addEventListener('change', ()=>{
+  const name = saved.value; if (!name) return;
+  setStatus(`Fetching ${name}…`);
+  fetch('/api/tof_file?name=' + encodeURIComponent(name)).then(r=>r.ok ? r.text() : Promise.reject(new Error(`could not fetch ${name}`)))
+    .then(t=>loadText(t, name)).catch(e=>setStatus(e.message, true));
+});
+})();
+</script>
+</body>
+</html>

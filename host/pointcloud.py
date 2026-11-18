@@ -18,7 +18,7 @@ How a VL53L5CX frame becomes points:
 - The firmware stamps a frame after reading it, but the range is an average over the whole
   ranging period, so the capture time is about half a period plus the read earlier. Against
   that, the pose the frame is placed with runs late (the IMU's own filter, the packet's trip);
-  POSE_LAG_MS is the shift that makes a map sharpest (analysis/replay.py reports it per capture).
+  POSE_LAG_MS is the shift that makes a map sharpest (dust/analysis/replay.py reports it per capture).
 - Every point keeps its zone, so with the frame's sensor and `seq` it can be traced back to the
   raw return and its quality (`status`, `sigma`, `sig`, `refl`, `spads`, `amb` in the frame).
 

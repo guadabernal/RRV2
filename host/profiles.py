@@ -53,7 +53,7 @@ class Profile:
     speed_control: bool = True      # false when an encoder is dead: the speed loop needs both
     has_imu: bool = True
     # Which way the robot's front points in the IMU board's own axes. With it, tilt is known as pitch and
-    # roll and clouds are levelled; None: only how far the robot is tilted is known (analysis/replay.py).
+    # roll and clouds are levelled; None: only how far the robot is tilted is known (dust/analysis/replay.py).
     imu_forward: tuple | None = None
     has_camera: bool = False
     footprint_radius_m: float = 0.08    # circle that contains the chassis: the room it needs to turn on the spot
@@ -107,7 +107,7 @@ ROBOTS: dict[str, Profile] = {
     "ccac39d9b4dc": replace(TYPE_A, swap_sides=True, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
                             encoder_sign_right=-1, counts_per_rev_left=3120, counts_per_rev_right=3120, min_pwm=10,
                             track_width_m=0.050, calibrated=True,    # effective in turns on the lab floor; the CAD says 48.4 mm
-                            # Sensor B looks 5 degrees up: analysis/calibrate.py on the three captures of 2026-11-10
+                            # Sensor B looks 5 degrees up: host/calibrate.py on the three captures of 2026-11-10
                             # (between -4.2 and -5.8). With the CAD's 0 the floor 0.3 m ahead read as a drop in 9 frames of 10.
                             tof_mounts={**TYPE_A.tof_mounts, 1: replace(TYPE_A.tof_mounts[1], pitch_deg=-5.0)}),
     "f0b239d9b4dc": TYPE_A,

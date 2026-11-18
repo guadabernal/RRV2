@@ -1,6 +1,6 @@
 """One robot's pose and map, fed one packet at a time: the only way packets become a map.
 
-The website's mission (explore/world.py) and analysis/replay.py feed the same Mapper the same
+The website's mission (explore/world.py) and dust/analysis/replay.py feed the same Mapper the same
 packets in the same order, so a replay rebuilds exactly the map the mission planned on.
 
 Pose: encoder distance along the IMU heading (host/odometry.py), with:

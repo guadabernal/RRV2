@@ -1,11 +1,12 @@
 """The RRV2 website: one page, two tabs. Plug the PC into the router, power the robots, then:
 
-    python web/server.py [--record]    and open http://127.0.0.1:8000
+    python web/server.py [--record dust|shape]    and open http://127.0.0.1:8000
 
 Test tab: which robots are connected, what every sensor reads, a point cloud view, arrow-key
-driving, and ToF recordings to data/tof/. Explore tab: Start, and the connected robots map the
-space together. --record writes everything the robots send, with the mission's decisions, to
-data/runs/ for analysis/replay.py. Needs numpy and scipy.
+driving, and ToF recordings to shape/data/tof/, which /tof_led.html (the IR-LED test viewer) loads.
+Explore tab: Start, and the connected robots map the space together. --record writes everything the
+robots send, with the mission's decisions, to that project's data/runs/ (plain --record: dust).
+Needs numpy and scipy.
 
 The page is served to this PC only, since it can drive robots.
 """
@@ -27,13 +28,16 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from host.fleet import PORT, ROOT, TOF, Fleet, new_path  # noqa: E402
+from host.capture import PROJECTS, ROOT, new_path, runs_dir  # noqa: E402
+from host.fleet import PORT, TOF, Fleet  # noqa: E402
 from host.pointcloud import frame_cloud, rotation  # noqa: E402
 from explore.mission import Mission  # noqa: E402
 from explore.world import World  # noqa: E402
 
 PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/test.js": ("test.js", "text/javascript"),
-         "/explore.js": ("explore.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+         "/explore.js": ("explore.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
+         "/tof_led.html": ("tof_led.html", "text/html; charset=utf-8")}
+TOF_DIR = ROOT / "shape" / "data" / "tof"
 FORWARD_MPS = 0.05      # driving by hand: both wheels, straight lines
 TURN_MPS = 0.03         # each wheel, opposed, turning on the spot
 RAW_PWM = 80            # robots without the speed loop
@@ -84,7 +88,7 @@ class Recording:
 
 
 class TofLog:
-    """The Test tab's ToF recording: every ToF frame of one robot to data/tof/<M_D_HHMM>.csv, a row per
+    """The Test tab's ToF recording: every ToF frame of one robot to shape/data/tof/<M_D_HHMM>.csv, a row per
     zone and target, from Start to Stop. Frames arrive on each robot's link thread."""
 
     def __init__(self):
@@ -114,7 +118,7 @@ class TofLog:
         with self.lock:
             if robot_id in self.active:
                 return
-            path = new_path(ROOT / "data" / "tof", ".csv")
+            path = new_path(TOF_DIR, ".csv")
             file = path.open("w", newline="", encoding="utf-8")
             writer = csv.writer(file)
             writer.writerow(TOF_COLUMNS)
@@ -181,6 +185,16 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(cloud(robot, time.monotonic()) if robot else {}, status=200 if robot else 404)
         elif path == "/api/tof_record":
             self.reply_json(self.tof_log.status(arg("robot")))
+        elif path == "/api/tof_files":      # the ToF recordings, newest first
+            files = sorted(TOF_DIR.glob("*.csv"), key=lambda f: f.stat().st_mtime, reverse=True)
+            self.reply_json([dict(name=f.name, mb=f.stat().st_size / 1e6) for f in files])
+        elif path == "/api/tof_file":       # one of them, by name only
+            name = arg("name")
+            file = TOF_DIR / name
+            if name == Path(name).name and name.endswith(".csv") and file.is_file():
+                self.reply(file.read_bytes(), "text/csv; charset=utf-8")
+            else:
+                self.reply(b"{}", status=404)
         elif path == "/api/mission":
             self.reply_json(self.mission.status())
         elif path.startswith("/api/map/") and path.endswith(".png"):
@@ -255,7 +269,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8000, help="web page port")
     ap.add_argument("--robot-port", type=int, default=PORT, help="port the robots dial")
-    ap.add_argument("--record", action="store_true", help="write a capture to data/runs/")
+    ap.add_argument("--record", nargs="?", const="dust", choices=PROJECTS, metavar="PROJECT",
+                    help="write a capture to <PROJECT>/data/runs/: dust (the default) or shape")
     a = ap.parse_args()
     world, tof_log = World(), TofLog()
 
@@ -263,7 +278,7 @@ def main():
         world.feed(robot, kind, data, uptime)
         tof_log.on_packet(robot, kind, data, uptime)
 
-    capture = new_path(ROOT / "data" / "runs", ".jsonl") if a.record else None
+    capture = new_path(runs_dir(a.record), ".jsonl") if a.record else None
     try:
         fleet = Fleet(a.robot_port, capture=capture, on_packet=on_packet)
     except OSError as error:

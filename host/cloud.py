@@ -2,12 +2,12 @@
 
 Nothing else knows how points are made: host/pointcloud.py turns each ToF frame into
 body-frame points from the robot's sensor mounts, and this says what each return is evidence of.
-The live mission (explore/) and replays of captures (analysis/replay.py) both come through here,
+The live mission (explore/) and replays of captures (dust/analysis/replay.py) both come through here,
 so a replay sees exactly what the mission saw.
 
 Nothing here knows about the place the robot is in. Every number is the robot's (its height), the
 sensor's (how big a zone is, what a doubtful return looks like, fitted on the recorded runs in
-data/runs/) or a height above the floor.
+dust/data/runs/) or a height above the floor.
 
 What a return is, by the height of its point once the cloud is levelled:
 - HIT: below the top of the robot plus CLEARANCE_Z, within range, and the whole of its zone at that
@@ -174,7 +174,7 @@ def kinds(points: np.ndarray, origin: np.ndarray, top_m: float, max_range_m: flo
 def clouds_from_packet(profile, kind: int, data: dict, max_range_m: float = MAX_RANGE_M, robot: str = "",
                        up=None) -> list[Cloud]:
     """Every cloud in one decoded packet (none for packets that carry no points). `up` is straight
-    up in the robot's axes when it is tilted (analysis/replay.py); None: level."""
+    up in the robot's axes when it is tilted (dust/analysis/replay.py); None: level."""
     if kind != TOF:
         return []
     c = frame_cloud(profile, data)

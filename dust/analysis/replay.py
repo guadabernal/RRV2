@@ -1,6 +1,6 @@
-"""Rebuild the map of a run in data/runs/, exactly as it was built live, report on the run, and draw it.
+"""Rebuild the map of a run in dust/data/runs/, exactly as it was built live, report on the run, and draw it.
 
-    python analysis/replay.py data/runs/11_16_2140.jsonl.gz [more runs...]
+    python dust/analysis/replay.py dust/data/runs/11_16_2140.jsonl.gz [more runs...]
 
 The website's mission and this replay feed the same Mapper (host/mapper.py) the same packets in the
 same order, so the map here is the map the mission planned on, as long as the code and
@@ -21,9 +21,9 @@ From a mission it also lists what each robot did and why: its states with their 
 guard's verdicts, as recorded.
 
 Figures, named after the run (--out moves them):
-  analysis/figures/<run>_map.png              the map with each robot's path
-  analysis/figures/raw_runs/<run>_points.png  what the run collected: obstacle points and paths
-  analysis/figures/raw_runs/<run>_motion.png  wheel speeds and IMU heading over time
+  dust/figures/<run>_map.png              the map with each robot's path
+  dust/figures/raw_runs/<run>_points.png  what the run collected: obstacle points and paths
+  dust/figures/raw_runs/<run>_motion.png  wheel speeds and IMU heading over time
 --npz also writes <run>_map.npz beside the map: the states, each robot's path and `observations`
 (which frames went into the map and the pose each was placed at), and what made the map (capture,
 code, calibration versions, settings). Needs numpy, scipy and matplotlib.
@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
-import gzip
 import json
 import math
 from pathlib import Path
@@ -41,20 +40,13 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from host.capture import load  # noqa: E402
 from host.cloud import HIT  # noqa: E402
 from host.mapper import IMU, STATE, TILT_DEG, Mapper, feed, shared_states  # noqa: E402
 from host.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
 from host.odometry import count_delta, yaw_from_quat  # noqa: E402
 from host.profiles import profile_for  # noqa: E402
-
-def load(path: Path):
-    """The records of a capture, .jsonl or .jsonl.gz, in file order."""
-    with (gzip.open(path, "rt", encoding="utf-8") if path.suffix == ".gz" else path.open(encoding="utf-8")) as fh:
-        for line in fh:
-            if line.strip():
-                yield json.loads(line)
-
 
 def missions(records) -> list[list[dict]]:
     """Split a capture at each mission start. Without one, the whole capture is one piece."""
@@ -182,7 +174,7 @@ def story(records, t0: float) -> list[str]:
 
 
 # ---- figures ----
-FIGURES = Path(__file__).resolve().parent / "figures"
+FIGURES = Path(__file__).resolve().parents[1] / "figures"
 ROBOT_COLORS = ("#2a78d6", "#1baf7a", "#6250d6", "#e87ba4")    # blue, aqua, violet, magenta: the map itself uses orange
 WHEEL_STYLES = {"left": "-", "right": "--"}
 STATE_COLORS = {OCC: "#000000", SUSPECT: "#f0961e", FREE: "#ebebeb", UNKNOWN: "#808080"}
@@ -342,7 +334,7 @@ def main():
     ap.add_argument("captures", type=Path, nargs="+")
     ap.add_argument("--mission", type=int, help="which Start in the capture, from 1; default: the last")
     ap.add_argument("--all", action="store_true", help="carry on after the mission ended, to the end of the capture")
-    ap.add_argument("--out", type=Path, help="figure folder (default: analysis/figures)")
+    ap.add_argument("--out", type=Path, help="figure folder (default: dust/figures)")
     ap.add_argument("--npz", action="store_true", help="also save the map and what made it as <run>_map.npz")
     a = ap.parse_args()
     for capture in a.captures:

@@ -21,14 +21,14 @@ A tilt is a contact only when it lasts: a wheel going over something small tilts
 a moment, and the robot drives on. Its pose stands still while it is tilted and is found again
 from what it sees once it is level (host/mapper.py `_fix`).
 
-A robot whose wheels turn while it does not move is stuck, whatever the reason (analysis/replay.py).
+A robot whose wheels turn while it does not move is stuck, whatever the reason (dust/analysis/replay.py).
 Its pose stands still meanwhile, and it backs out and tries again as from a contact; three times
 running and it stops and says so. On 2026-11-12 nothing noticed for 130 s.
 
 In recover the robot backs straight out, over ground the map knows to be free and no farther
 than ESCAPE_M (it has no rear sensors), and asks for a new plan. How far it has backed is the
 larger of what the pose says and what the wheels turned: a tilted robot's pose stands still
-(analysis/replay.py), and the wheels cannot have carried it farther than they turned. Blocked
+(dust/analysis/replay.py), and the wheels cannot have carried it farther than they turned. Blocked
 twice on the way to the same target, the target has failed.
 
 The states say how the robot should move; drive() gets the wheels there gently. A wheel's speed
@@ -45,7 +45,7 @@ every packet stopped for a second, twice, and the mission ended there. The firmw
 wheels by itself 300 ms after the last command it heard.
 
 Every change of state, with its reason, and every change in what the guard says goes into the
-capture, so a replay can tell why the robot did what it did (analysis/replay.py).
+capture, so a replay can tell why the robot did what it did (dust/analysis/replay.py).
 
 In a dry run nothing is driven: push the robot to the spot and turn it to face the target by hand.
 """
@@ -297,7 +297,7 @@ class Runner:
             if now < self.look_time:
                 return None
             world.look(self.id, at)
-            self.mission.record(look=self.id)       # a replay lets the same frames in (analysis/replay.py)
+            self.mission.record(look=self.id)       # a replay lets the same frames in (dust/analysis/replay.py)
             self.looking, self.look_time = "frames", now + LOOK_FRAMES_S
         left = world.looking(self.id)
         if left and now < self.look_time:

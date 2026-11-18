@@ -110,10 +110,10 @@ it, records it, and sends drive commands. A robot never drives without a fresh c
 <text x="890.0" y="276.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">mission, a runner each</text>
 <path d="M660,327 a70.0,7 0 0 1 140,0 v30 a70.0,7 0 0 1 -140,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M660,327 a70.0,7 0 0 0 140,0" fill="none" stroke="#b9a3dc"/>
 <text x="730.0" y="338.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Runs</text>
-<text x="730.0" y="353.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">data/runs/</text>
+<text x="730.0" y="353.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">&lt;project&gt;/data/runs/</text>
 <rect x="820" y="320" width="140" height="44" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="890.0" y="338.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/</text>
-<text x="890.0" y="353.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">replay, figures</text>
+<text x="890.0" y="338.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">dust/, shape/</text>
+<text x="890.0" y="353.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">analysis, figures</text>
 <path d="M600,190 L640,190" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-system)"/>
 <text x="620" y="180" font-size="12" fill="#5d6874" text-anchor="middle">cable</text>
 <path d="M810.0,120 L810.0,150" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-system)"/>
@@ -506,14 +506,14 @@ motors, and the ACK carries the result, which the PC logs as "command N refused"
 <p>One server runs the robot link and the website; the analysis works from what it records.</p>
 <table>
   <tr><th>Command</th><th>For</th><th>Needs</th></tr>
-  <tr><td><code>python web/server.py</code></td><td>The website at <a href="http://127.0.0.1:8000">127.0.0.1:8000</a>, served to this PC only. <b>Test</b> tab: which robots are connected, ToF zone grids, IMU axes and dial, encoders and PWM, a 3-D point cloud, the camera on robots with one, arrow-key driving, and ToF recordings to <code>data/tof/</code>. <b>Explore</b> tab: Start, and the robots spin, split the frontiers, map the space together and go home; dry run plans without driving; only calibrated robots drive; click to send one robot somewhere. Driving from the Test tab takes that robot out of the mission. <code>--record</code> writes the run to <code>data/runs/</code>.</td><td>numpy, scipy</td></tr>
-  <tr><td><code>python analysis/replay.py data/runs/&lt;run&gt;.jsonl.gz</code></td><td>Rebuilds a run's map through the same code the mission ran, and reports on it: what went in, drift, pose trouble, and what each robot did and why. Draws <code>analysis/figures/&lt;run&gt;_map.png</code> and, in <code>raw_runs/</code>, what the run collected: <code>_points</code> (obstacle points and paths) and <code>_motion</code> (wheel speeds and heading). <code>--npz</code> saves the map with what made it.</td><td>numpy, scipy, matplotlib</td></tr>
-  <tr><td><code>python analysis/calibrate.py data/runs/*.jsonl.gz</code></td><td>Checks a robot's ToF mounts (where each puts the floor) and odometry (turns against the IMU, distance against the range ahead) from runs. Only reports.</td><td>numpy, scipy</td></tr>
-  <tr><td><code>python analysis/tof.py data/tof/&lt;run&gt;.csv</code></td><td>Draws a ToF recording: each sensor's zone grid of distance, signal and ambient, as <code>raw_runs/&lt;run&gt;_zones.png</code>.</td><td>numpy, matplotlib</td></tr>
+  <tr><td><code>python web/server.py</code></td><td>The website at <a href="http://127.0.0.1:8000">127.0.0.1:8000</a>, served to this PC only. <b>Test</b> tab: which robots are connected, ToF zone grids, IMU axes and dial, encoders and PWM, a 3-D point cloud, the camera on robots with one, arrow-key driving, and ToF recordings to <code>shape/data/tof/</code>, which the ToF LED viewer (<code>/tof_led.html</code>) loads. <b>Explore</b> tab: Start, and the robots spin, split the frontiers, map the space together and go home; dry run plans without driving; only calibrated robots drive; click to send one robot somewhere. Driving from the Test tab takes that robot out of the mission. <code>--record dust</code> or <code>--record shape</code> writes the run to that project's <code>data/runs/</code> (plain <code>--record</code>: dust).</td><td>numpy, scipy</td></tr>
+  <tr><td><code>python dust/analysis/replay.py dust/data/runs/&lt;run&gt;.jsonl.gz</code></td><td>Rebuilds a run's map through the same code the mission ran, and reports on it: what went in, drift, pose trouble, and what each robot did and why. Draws <code>dust/figures/&lt;run&gt;_map.png</code> and, in <code>raw_runs/</code>, what the run collected: <code>_points</code> (obstacle points and paths) and <code>_motion</code> (wheel speeds and heading). <code>--npz</code> saves the map with what made it.</td><td>numpy, scipy, matplotlib</td></tr>
+  <tr><td><code>python host/calibrate.py dust/data/runs/*.jsonl.gz</code></td><td>Checks a robot's ToF mounts (where each puts the floor) and odometry (turns against the IMU, distance against the range ahead) from runs. Only reports.</td><td>numpy, scipy</td></tr>
+  <tr><td><code>python shape/analysis/tof.py shape/data/tof/&lt;run&gt;.csv</code></td><td>Draws a ToF recording: each sensor's zone grid of distance, signal and ambient, as <code>shape/figures/raw_runs/&lt;run&gt;_zones.png</code>.</td><td>numpy, matplotlib</td></tr>
 </table>
 <p style="margin-top:14px">Runs and recordings are named by the local date and time they started, month_day_HHMM (<code>11_16_2140</code>), and
 every figure by its run and what it shows. A run records the code version and each robot's profile when it connects, so a replay
-can tell which calibration a run used. <code>data/notes.md</code> says what each run was.</p>
+can tell which calibration a run used. Each project's <code>data/notes.md</code> says what each of its runs was.</p>
 <div class="card">
 <!-- diagram:tools -->
 <svg viewBox="0 0 1000 450" role="img" aria-label="The website, the runs it records, and the analysis" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
@@ -541,10 +541,10 @@ can tell which calibration a run used. <code>data/notes.md</code> says what each
 <path d="M611,100 L611,176" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
 <path d="M40,297 a105.0,7 0 0 1 210,0 v38 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M40,297 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
 <text x="145.0" y="312.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">ToF recordings</text>
-<text x="145.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">data/tof/&lt;run&gt;.csv</text>
+<text x="145.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">shape/data/tof/&lt;run&gt;.csv</text>
 <path d="M400,297 a105.0,7 0 0 1 210,0 v38 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M400,297 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
 <text x="505.0" y="312.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Runs</text>
-<text x="505.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">data/runs/&lt;run&gt;.jsonl, --record</text>
+<text x="505.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">&lt;project&gt;/data/runs/, --record</text>
 <path d="M760,297 a105.0,7 0 0 1 210,0 v38 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M760,297 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
 <text x="865.0" y="312.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Kept runs</text>
 <text x="865.0" y="327.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">&lt;run&gt;.jsonl.gz, committed</text>
@@ -557,16 +557,16 @@ can tell which calibration a run used. <code>data/notes.md</code> says what each
 <path d="M610,316.0 L760,316.0" fill="none" stroke="#6b7682" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ar-tools)"/>
 <text x="685.0" y="314.0" font-size="12" fill="#5d6874" text-anchor="middle">gzip</text>
 <rect x="40" y="380" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="145.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/tof.py</text>
+<text x="145.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">shape/analysis/tof.py</text>
 <text x="145.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">zone grids</text>
 <rect x="280" y="380" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="385.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/calibrate.py</text>
+<text x="385.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">host/calibrate.py</text>
 <text x="385.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">checks ToF mounts and odometry</text>
 <rect x="520" y="380" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="625.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/replay.py</text>
+<text x="625.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">dust/analysis/replay.py</text>
 <text x="625.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">the same Mapper, plus a report</text>
 <path d="M760,387 a105.0,7 0 0 1 210,0 v34 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M760,387 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
-<text x="865.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">analysis/figures/</text>
+<text x="865.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">&lt;project&gt;/figures/</text>
 <text x="865.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">maps; raw_runs/</text>
 <path d="M145.0,342 L145.0,380" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
 <path d="M452.5,342 L452.5,380" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
@@ -896,7 +896,9 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
 
 <details open><summary>host/ <span>PC side: the robot link, what the robots are, what they see, the map</span></summary>
 <table>
-  <tr><td><code>fleet.py</code> <span class="tag pc">PC</span></td><td>The robot link: accepts robots, decodes packets, keeps the latest readings, sends commands and keepalives, writes runs, names new files. Standard library only.</td></tr>
+  <tr><td><code>fleet.py</code> <span class="tag pc">PC</span></td><td>The robot link: accepts robots, decodes packets, keeps the latest readings, sends commands and keepalives, writes runs. Standard library only.</td></tr>
+  <tr><td><code>capture.py</code> <span class="tag pc">PC</span></td><td>Run captures: names new files, writes them, reads them back; which project's <code>data/runs/</code> they go to. Standard library only.</td></tr>
+  <tr><td><code>calibrate.py</code> <span class="tag pc">PC</span></td><td>Checks a robot's ToF mounts, track width and distance against runs; reports only. Serves both projects.</td></tr>
   <tr><td><code>profiles.py</code> <span class="tag pc">PC</span></td><td>What each robot is: Type A or B, wheel signs per chip, track, footprint circle, outline every 22.5°, height, ToF mounts, which way the IMU board faces, <code>calibrated</code>. Unlisted robots are Type A.</td></tr>
   <tr><td><code>pointcloud.py</code> <span class="tag pc">PC</span></td><td>One ToF frame to 3-D points in the robot's frame, from the sensor mounts in <code>profiles.py</code>; used by <code>cloud.py</code> and the Test tab.</td></tr>
   <tr><td><code>cloud.py</code> <span class="tag pc">PC</span></td><td>What each return is evidence of, by its height: a hit, the floor, over the robot, a drop, or nothing; marks doubtful and slanted returns. The only way points reach a map.</td></tr>
@@ -923,21 +925,26 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>index.html</code>, <code>style.css</code></td><td>The page: the tab bar, STOP ALL, and both tabs.</td></tr>
   <tr><td><code>test.js</code></td><td>The Test tab: robot list, sensor views, point cloud, driving, ToF recording.</td></tr>
   <tr><td><code>explore.js</code></td><td>The Explore tab: Start and stop, start poses, robot cards, the shared and per-robot maps with targets, paths and frontiers, click to go.</td></tr>
+  <tr><td><code>tof_led.html</code></td><td>The ToF LED viewer: loads a recording from <code>shape/data/tof/</code> or a dropped CSV, fits the LED schedule, and estimates each IR LED's footprint and position from the ambient IR, all in the page (d3 from cdnjs).</td></tr>
 </table></details>
 
-<details open><summary>analysis/ <span>post-processing of recorded runs</span></summary>
+<details open><summary>dust/ <span>Project 1: exploring an unstructured space (dust, ground, walls), one or more robots</span></summary>
 <table>
-  <tr><td><code>replay.py</code> <span class="tag pc">PC</span></td><td>Rebuilds a run's map through <code>host/mapper.py</code>, prints the report and draws the run's figures.</td></tr>
-  <tr><td><code>calibrate.py</code> <span class="tag pc">PC</span></td><td>Checks ToF mounts, track width and distance against runs; reports only.</td></tr>
-  <tr><td><code>tof.py</code> <span class="tag pc">PC</span></td><td>Draws a ToF recording's zone grids.</td></tr>
-  <tr><td><code>figures/</code></td><td><code>&lt;run&gt;_map.png</code>: the map each run built. <code>raw_runs/</code>: what each run collected (<code>_points</code>, <code>_motion</code>, <code>_zones</code>).</td></tr>
+  <tr><td><code>README.md</code></td><td>The question and how its trials are run.</td></tr>
+  <tr><td><code>analysis/replay.py</code> <span class="tag pc">PC</span></td><td>Rebuilds a run's map through <code>host/mapper.py</code>, prints the report and draws the run's figures.</td></tr>
+  <tr><td><code>data/runs/</code></td><td>Runs from <code>web/server.py --record dust</code>, gzipped: every packet, every command, the mission's decisions.</td></tr>
+  <tr><td><code>data/notes.md</code></td><td>What each run was, and what it showed.</td></tr>
+  <tr><td><code>figures/</code></td><td><code>&lt;run&gt;_map.png</code>: the map each run built. <code>raw_runs/</code>: what each run collected (<code>_points</code>, <code>_motion</code>).</td></tr>
 </table></details>
 
-<details open><summary>data/ <span>what the robots recorded</span></summary>
+<details open><summary>shape/ <span>Project 2: finding IR emitters from the ToF sensors' ambient IR</span></summary>
 <table>
-  <tr><td><code>runs/</code></td><td>Runs from <code>web/server.py --record</code>, gzipped: every packet, every command, the mission's decisions.</td></tr>
-  <tr><td><code>tof/</code></td><td>ToF recordings from the Test tab, one row per zone and target.</td></tr>
-  <tr><td><code>notes.md</code></td><td>What each run and recording was, and what it showed.</td></tr>
+  <tr><td><code>README.md</code></td><td>The question and how its trials are run.</td></tr>
+  <tr><td><code>analysis/tof.py</code> <span class="tag pc">PC</span></td><td>Draws a ToF recording's zone grids.</td></tr>
+  <tr><td><code>data/tof/</code></td><td>ToF recordings from the Test tab, one row per zone and target, ambient included.</td></tr>
+  <tr><td><code>data/runs/</code></td><td>Runs from <code>web/server.py --record shape</code>: every ToF frame, ambient included, with the pose data.</td></tr>
+  <tr><td><code>data/notes.md</code></td><td>What each recording and run was, and what it showed.</td></tr>
+  <tr><td><code>figures/</code></td><td><code>raw_runs/&lt;run&gt;_zones.png</code>: each recording's zone grids.</td></tr>
 </table></details>
 
 <details><summary>arduino/ <span>one-file bench tests, no link to the PC; Serial Monitor at 115200</span></summary>

@@ -1,6 +1,6 @@
 """Check a robot's ToF mounts and odometry against captures, with no tape measure.
 
-    python analysis/calibrate.py data/runs/*.jsonl.gz
+    python host/calibrate.py dust/data/runs/*.jsonl.gz
 
 It only reports; put what you accept into host/profiles.py and robots.md. Per robot:
 
@@ -37,11 +37,11 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from host.capture import load  # noqa: E402
 from host.cloud import DROP, clouds_from_packet  # noqa: E402
 from host.odometry import count_delta, wrap, yaw_from_quat  # noqa: E402
 from host.pointcloud import MIN_MM, WEIGHTS, capture_ms, zone_rays  # noqa: E402
 from host.profiles import profile_for  # noqa: E402
-from analysis.replay import load  # noqa: E402
 from host.mapper import IMU, IMU_FRESH_MS, STATE, TOF  # noqa: E402
 
 FLOOR_DOWN_DEG = 12.0       # zones looking down more than this are floor zones

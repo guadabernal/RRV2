@@ -1,13 +1,11 @@
-# Data notes
+# Dust: data notes
 
-- `runs/`: captures from `python web/server.py --record`, gzipped. Each holds every packet every robot sent,
-  every command sent to them, and the mission's decisions. Rebuild and draw one with
-  `python analysis/replay.py data/runs/<run>.jsonl.gz`.
-- `tof/`: ToF recordings from the Test tab, one row per zone and target of every frame. Draw one with
-  `python analysis/tof.py data/tof/<run>.csv`.
+`runs/` holds captures from `python web/server.py --record dust`, gzipped. Each holds every packet every robot
+sent, every command sent to them, and the mission's decisions. Rebuild and draw one with
+`python dust/analysis/replay.py dust/data/runs/<run>.jsonl.gz`.
 
 Names give the local date and time a recording started, as month_day_HHMM. A second recording in the same
-minute gets `_2`. Figures for every run are in `analysis/figures/`.
+minute gets `_2`. Figures for every run are in `dust/figures/`.
 
 ## Runs
 
@@ -77,8 +75,3 @@ had been flattened before this run. It went home after 82 s, with 113 frontier c
 cells across the north room. That line was the floor: the near-level row of zones drew a low rise 20 to 35 cm
 away as a thing 2 cm up. Since then a return counts as a thing only when its whole zone is above 2 cm. Home was
 within 1 mm and 1° by its own pose.
-
-## ToF recordings
-
-`11_16_1739` to `11_16_1842_2`: 68b6, a marker test from the Test tab's ToF recording, ambient included.
-`11_16_1739`, `11_16_1739_2` and `11_16_1842` are a few frames each.

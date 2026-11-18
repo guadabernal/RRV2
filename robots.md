@@ -48,7 +48,7 @@ tab's Point cloud view with the robot on a clear floor, and the floor should lie
 z = 0. If one sensor's floor shows on a side instead, set that sensor's `roll_deg` (the profile
 explains the values). Type B uses the previous robots' layout as a placeholder.
 
-`python analysis/calibrate.py data/runs/<run>.jsonl.gz` checks a robot against its captures without
+`python host/calibrate.py dust/data/runs/<run>.jsonl.gz` checks a robot against its captures without
 a tape measure: where each sensor puts the floor (it must be z = 0) and the pitch and roll that
 would put it there, whether the encoders and the IMU agree in turns, and whether the range ahead
 shrinks by the distance driven. It only reports.
@@ -67,7 +67,7 @@ shrinks by the distance driven. It only reports.
 - Asked to drive straight, it curves left 14 to 22° per metre on the hallway floor and 0.4° per metre
   on the maze floor. The IMU sees the curve; the encoders do not (they even read a slight right
   turn). The curve depends on the floor, so no calibration removes it: heading comes from the IMU
-  only (`data/notes.md`, runs `11_10_1955` and `11_10_2002`).
+  only (`dust/data/notes.md`, runs `11_10_1955` and `11_10_2002`).
 
 `68b6`:
 - ToF: the floor at +4, +1 and +2 mm (A, B, C; 7 mm at worst) with the CAD mounts.

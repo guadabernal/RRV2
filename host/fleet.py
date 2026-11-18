@@ -8,8 +8,6 @@ lease runs out, so a dead PC or a lost link cannot leave a robot driving.
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import datetime
-import json
 import math
 from pathlib import Path
 import socket
@@ -17,9 +15,8 @@ import struct
 import threading
 import time
 
+from host.capture import Capture
 from host.profiles import Profile, profile_for
-
-ROOT = Path(__file__).resolve().parents[1]      # the repository
 
 PORT = 7447
 VERSION = 1
@@ -104,36 +101,6 @@ def read_packet(sock: socket.socket):
     if magic != b"RR" or version != VERSION or not HELLO <= kind <= IMU or size > MAX_PAYLOAD:
         raise WireError("invalid header")
     return kind, robot_id, session, seq, uptime, read_exact(sock, size)
-
-
-def new_path(folder: Path, suffix: str) -> Path:
-    """A new file in `folder` named by the local date and time, month_day_HHMM: 11_16_2140.jsonl.
-    A second one in the same minute is 11_16_2140_2.jsonl, and so on."""
-    now = datetime.now()
-    stem = f"{now.month}_{now.day}_{now:%H%M}"
-    folder.mkdir(parents=True, exist_ok=True)
-    path, n = folder / f"{stem}{suffix}", 1
-    while path.exists() or path.with_name(path.name + ".gz").exists():
-        n += 1
-        path = folder / f"{stem}_{n}{suffix}"
-    return path
-
-
-class Capture:
-    """JSONL file in data/runs/; analysis/replay.py builds maps from these."""
-
-    def __init__(self, path: Path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.path, self.file, self.lock = path, path.open("a", encoding="utf-8"), threading.Lock()
-
-    def write(self, **record):
-        line = json.dumps(dict(host_time=time.time(), **record), separators=(",", ":"))
-        with self.lock:
-            self.file.write(line + "\n")
-
-    def close(self):
-        with self.lock:
-            self.file.close()
 
 
 class Robot:

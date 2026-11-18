@@ -1,8 +1,8 @@
-"""Draw what a ToF recording from the website's Test tab collected (data/tof/<run>.csv).
+"""Draw what a ToF recording from the website's Test tab collected (shape/data/tof/<run>.csv).
 
-    python analysis/tof.py data/tof/11_16_1744.csv [more recordings...]
+    python shape/analysis/tof.py shape/data/tof/11_16_1744.csv [more recordings...]
 
-Writes analysis/figures/raw_runs/<run>_zones.png: for each sensor (a row), the median over the
+Writes shape/figures/raw_runs/<run>_zones.png: for each sensor (a row), the median over the
 recording of every zone's distance, signal and ambient, laid out as the sensor's zone grid
 (zone = row * side + column, as the sensor numbers them). Distance counts only valid ranges
 (status 5, 6 or 9, as host/pointcloud.py). Needs numpy and matplotlib.
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-FIGURES = Path(__file__).resolve().parent / "figures"
+FIGURES = Path(__file__).resolve().parents[1] / "figures"
 VALID = {5, 6, 9}
 MISSING = "#c8c8c8"      # zones with no valid range
 CHANNELS = (("distance_mm", "distance (mm)"), ("signal_kcps_per_spad", "signal (kcps/SPAD)"),
@@ -82,7 +82,7 @@ def draw(path: Path, out: Path) -> Path | None:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("recordings", type=Path, nargs="+")
-    ap.add_argument("--out", type=Path, default=FIGURES / "raw_runs", help="figure folder (default: analysis/figures/raw_runs)")
+    ap.add_argument("--out", type=Path, default=FIGURES / "raw_runs", help="figure folder (default: shape/figures/raw_runs)")
     a = ap.parse_args()
     for path in a.recordings:
         png = draw(path, a.out)
