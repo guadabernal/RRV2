@@ -11,7 +11,7 @@ namespace sensors {
 namespace {
 constexpr uint32_t I2C_HZ = 1000000, I2C_HZ_FALLBACK = 400000, IMU_BUS_HZ = 100000;
 constexpr uint16_t IMU_ACTIVE_MS = 10, IMU_IDLE_MS = 250;
-constexpr uint8_t TOF_ZONES = 64, TOF_HZ = 15, TOF_SHARPENER = 5, TOF_STRONGEST = 1;
+constexpr uint8_t TOF_ZONES = 64, TOF_HZ = 10, TOF_SHARPENER = 5, TOF_STRONGEST = 1;
 constexpr uint32_t TOF_RETRY_MS = 3000, IDLE_DELAY_MS = 1000;
 
 struct TofPacket { uint16_t size; uint8_t bytes[TOF_PACKET_MAX]; };

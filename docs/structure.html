@@ -66,7 +66,7 @@ it, records it, and sends drive commands. A robot never drives without a fresh c
 <text x="652" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">PC: 192.168.8.2</text>
 <rect x="40" y="60" width="220" height="60" rx="6" fill="#e8f1fb" stroke="#9cbfe3"/>
 <text x="150.0" y="79.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Sensors</text>
-<text x="150.0" y="94.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">3 × ToF at 15 Hz, IMU at 100 Hz</text>
+<text x="150.0" y="94.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">3 × ToF at 10 Hz, IMU at 100 Hz</text>
 <text x="150.0" y="109.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">sensors.cpp, imu_wt901.cpp</text>
 <rect x="40" y="160" width="220" height="60" rx="6" fill="#e8f1fb" stroke="#9cbfe3"/>
 <text x="150.0" y="179.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Link</text>
@@ -238,7 +238,7 @@ whatever the loop is doing.</p>
 <defs><marker id="ar-firmware" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7682"/></marker></defs>
 <rect x="20" y="60" width="120" height="52" rx="6" fill="#fbf3e4" stroke="#e0c48a"/>
 <text x="80.0" y="82.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">3 × VL53L5CX</text>
-<text x="80.0" y="97.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">8×8 zones, 15 Hz</text>
+<text x="80.0" y="97.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">8×8 zones, 10 Hz</text>
 <rect x="20" y="150" width="120" height="52" rx="6" fill="#fbf3e4" stroke="#e0c48a"/>
 <text x="80.0" y="172.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">WT901 IMU</text>
 <text x="80.0" y="187.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">100 Hz</text>
@@ -318,7 +318,7 @@ whatever the loop is doing.</p>
   <tr><td><code>net</code>, called from the loop</td><td><code>net.cpp</code></td>
       <td>Joins Wi-Fi (retry every 15 s), dials the PC (retry every 1 s), sends HELLO and then STATE every 50 ms. Drops the link after 5 s without hearing from the PC. Accepts OTA updates.</td></tr>
   <tr><td>Task <code>sensors</code>, core 1</td><td><code>sensors.cpp</code>, <code>tof_multi.cpp</code></td>
-      <td>Brings up the three ToF sensors through the LPn decoder, retries every 3 s if none answer, and reads 8×8 frames at 15 Hz in continuous mode. Sleeps the sensors 1 s after the PC stops asking for them.</td></tr>
+      <td>Brings up the three ToF sensors through the LPn decoder, retries every 3 s if none answer, and reads 8×8 frames at 10 Hz in continuous mode. Sleeps the sensors 1 s after the PC stops asking for them.</td></tr>
   <tr><td>Task <code>imu</code>, core 1 (<code>plus</code> only)</td><td><code>imu_wt901.cpp</code></td>
       <td>Polls the WT901 every 10 ms while streaming and every 250 ms when idle; about 50 Hz arrives at the PC. A separate task, so a failing IMU line cannot hold up the ToF sensors.</td></tr>
   <tr><td>Timer <code>motor_lease</code>, every 10 ms</td><td><code>motors.cpp</code></td>
@@ -371,7 +371,7 @@ a key is held or a runner asks, and the robot's own timer coasts the wheels when
 <path d="M190,325 L560,325" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-link)"/>
 <text x="375.0" y="319" font-size="12" fill="#1d232b" text-anchor="middle">STATE every 50 ms: encoders, pwm, RSSI, flags, heap</text>
 <path d="M190,355 L560,355" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-link)"/>
-<text x="375.0" y="349" font-size="12" fill="#1d232b" text-anchor="middle">TOF at 15 Hz per sensor, IMU at about 50 Hz, LOG lines</text>
+<text x="375.0" y="349" font-size="12" fill="#1d232b" text-anchor="middle">TOF at 10 Hz per sensor, IMU at about 50 Hz, LOG lines</text>
 <path d="M560,385 L190,385" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-link)"/>
 <text x="375.0" y="379" font-size="12" fill="#1d232b" text-anchor="middle">SENSORS = 1 every 1 s: keepalive, keeps ranging</text>
 <rect x="-25.700000000000017" y="414" width="431.40000000000003" height="22" rx="4" fill="#fbf3e4" stroke="#e0c48a"/>
