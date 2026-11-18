@@ -1,6 +1,9 @@
 """The team: phases, and the coordinator that turns the shared map into targets and paths.
 
-idle -> spin (every robot turns once in place) -> explore -> home -> done, or stopped at any time.
+Two modes. Exploring on its own: idle -> spin (every robot turns once in place) -> explore -> home
+-> done, or stopped at any time; the rest of this is about that. On a route (route.py): idle ->
+route -> done, each robot driving its set course from its start in the route; the robots still map
+as they go, and the mission ends when every robot has finished or stopped, saying which and why.
 Twice a second (sooner when a robot reports something) the coordinator takes the shared
 map, works out where every robot may go and what that costs (grid.py), finds the frontiers it
 can reach, and publishes a new Plan. Targets are reassigned with Burgard's Algorithm 1 (or 2)
@@ -63,6 +66,7 @@ from rrv2.sensing.mapping import FREE, OCC, SUSPECT
 from rrv2.sensing.pointcloud import ZONE_SPREAD
 from rrv2.explore.frontiers import Tried, clusters, frontier_mask, unknown_side, viewpoint
 from rrv2.explore.grid import SPARE_M, TRACK_M, costmap, descend, in_the_way, need, passable, plan_grid, reach_out, shortcut, start_cell, value_iteration
+from rrv2.explore.route import assign, load
 from rrv2.explore.runner import Runner
 
 TICK_S = 0.5
@@ -138,6 +142,7 @@ class Mission:
         self.reach_at = {}          # robot id -> cells reachable when it was sent to look
         self.new_tries()
         self.dry_run, self.algorithm = False, 1
+        self.route = None           # on a route: its name, and robot id -> its entry
         self.started = self.allocated = 0.0
         self.empty_since = None     # when the last reachable frontier disappeared
         self.allocated_at = {}      # robot id -> position at the last reallocation
@@ -145,10 +150,12 @@ class Mission:
         threading.Thread(target=self.loop, daemon=True).start()
 
     # ---- commands from the page ----
-    def start(self, robot_ids, start_poses: dict, dry_run=False, algorithm=1):
+    def start(self, robot_ids, start_poses: dict, dry_run=False, algorithm=1, route: str | None = None):
+        """Explore, or with `route` (project/name) drive that route; its starts replace `start_poses`."""
         robots = [self.fleet.robots.get(rid) for rid in robot_ids]
         if not robot_ids or None in robots:
             raise ValueError("pick connected robots to start")
+        entries = assign(load(route), robot_ids) if route else None
         if not dry_run:
             lazy = [r.profile.name for r in robots if not r.profile.calibrated]
             if lazy:
@@ -156,9 +163,12 @@ class Mission:
         self.stop(reason="restarted")
         defaults = self.default_start_poses(robot_ids)
         poses = {rid: tuple(float(v) for v in start_poses.get(rid, defaults[rid])) for rid in robot_ids}
+        if entries:
+            poses = {rid: e["start"] for rid, e in entries.items()}
         self.world.begin(poses)
         with self.lock:
-            self.phase, self.reason = "spin", ""
+            self.phase, self.reason = "route" if entries else "spin", ""
+            self.route = (route, entries) if entries else None
             self.dry_run, self.algorithm = bool(dry_run), 2 if int(algorithm) == 2 else 1
             self.plan = Plan()
             self.new_tries()
@@ -166,8 +176,12 @@ class Mission:
             self.homing, self.outcome = {}, None
             self.started, self.allocated, self.allocated_at = time.monotonic(), 0.0, {}
             self.empty_since = None
-            self.runners = {r.id: Runner(self, r, self.dry_run) for r in robots}
-        self.record(phase="spin", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run, algorithm=self.algorithm)
+            self.runners = {r.id: Runner(self, r, self.dry_run, entries[r.id]["waypoints"] if entries else None) for r in robots}
+        if entries:
+            self.record(phase="route", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run, route=route,
+                        waypoints={rid: e["waypoints"] for rid, e in entries.items()})
+        else:
+            self.record(phase="spin", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run, algorithm=self.algorithm)
         self.wake.set()
 
     def new_tries(self):
@@ -183,7 +197,7 @@ class Mission:
         for robot in self.fleet.active():
             if robot_id in (None, robot.id):
                 self.fleet.stop(robot.id)
-        if robot_id is None and self.phase in ("spin", "explore", "home"):
+        if robot_id is None and self.phase in ("spin", "explore", "home", "route"):
             self.finish("stopped", reason)
         self.wake.set()
 
@@ -191,11 +205,13 @@ class Mission:
         self.stop(reason="reset")
         self.world.reset()
         with self.lock:
-            self.phase, self.reason, self.plan, self.runners = "idle", "", Plan(), {}
+            self.phase, self.reason, self.plan, self.runners, self.route = "idle", "", Plan(), {}, None
 
     def goto(self, robot_id: str, xy):
         if robot_id not in self.runners or not self.runners[robot_id].running:
             raise ValueError("that robot is not in a running mission")
+        if self.phase == "route":
+            raise ValueError("a robot on a route drives only the route")
         with self.lock:
             self.gotos[robot_id] = tuple(xy)
         self.notify(robot_id, "goto")
@@ -230,7 +246,10 @@ class Mission:
     def tick(self):
         with self.lock:
             events, self.events = self.events, []
-        if self.phase not in ("spin", "explore", "home"):
+        if self.phase not in ("spin", "explore", "home", "route"):
+            return
+        if self.phase == "route":
+            self.on_route()
             return
         now = time.monotonic()
         just_looked = []
@@ -505,6 +524,23 @@ class Mission:
                         targets={rid: dict(xy=t.xy, utility=None, cost=t.cost, look_at=None, face=t.face) for rid, t in targets.items()},
                         paths={rid: [(round(x, 3), round(y, 3)) for x, y in path] for rid, path in paths.items()})
 
+    def on_route(self):
+        """Each robot drives its route by itself (runner.py); this shows where each is headed, and
+        ends the mission when no robot is driving."""
+        if not any(r.running for r in self.runners.values()):
+            ends = {rid: dict(finished=r.state == "done", reason=r.reason, reached=r.leg, of=len(r.route)) for rid, r in self.runners.items()}
+            said = ", ".join(f"{rid[:4]} finished" if e["finished"] else f"{rid[:4]} stopped: {e['reason']}" for rid, e in ends.items())
+            self.finish("done" if all(e["finished"] for e in ends.values()) else "stopped", said, route=self.route[0], ends=ends)
+            return
+        poses = self.world.poses()
+        targets, paths = {}, {}
+        for rid, r in self.runners.items():
+            ahead = r.route[r.leg:] if r.running else []
+            if ahead and rid in poses:
+                targets[rid] = Target(ahead[0], None, None)
+                paths[rid] = [tuple(poses[rid][:2])] + ahead
+        self.plan = Plan(self.plan.version + 1, "route", [], targets, paths, [], {})
+
     def allocate(self, grid, costs, groups, candidates, runners) -> dict:
         free = {rid: costs[rid] for rid in runners if rid not in self.gotos}
         range_cells = self.world.cfg.max_range_m / grid.cell_m
@@ -541,7 +577,9 @@ class Mission:
                 target=target and dict(xy=target.xy, utility=target.utility, cost=target.cost, look_at=target.look_at,
                                        face=target.face),
                 path=path or [], log=robot.logs[-1] if robot and robot.logs else ""))
-        return dict(phase=self.phase, reason=self.reason, dry_run=self.dry_run, algorithm=self.algorithm,
+        route = self.route and dict(name=self.route[0], robots={rid: dict(start=e["start"], waypoints=e["waypoints"])
+                                                                 for rid, e in self.route[1].items()})
+        return dict(phase=self.phase, reason=self.reason, dry_run=self.dry_run, algorithm=self.algorithm, route=route,
                     elapsed_s=round(time.monotonic() - self.started, 1) if self.started else 0,
                     known_m2=round(snap.known_m2, 2) if snap else 0, extent=snap.extent if snap else None,
                     max_range_m=self.world.cfg.max_range_m, frontiers=plan.frontiers, blocked=plan.blocked,

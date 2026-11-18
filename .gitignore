@@ -15,3 +15,6 @@ __pycache__/
 # Wi-Fi credentials, fleet token, OTA password
 robot_local.h
 fleet.local.json
+
+# The project zip (made on request; rebuild it rather than commit it)
+/RRV2.zip

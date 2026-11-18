@@ -4,7 +4,8 @@
 
 Test tab: which robots are connected, what every sensor reads, a point cloud view, arrow-key
 driving, and ToF recordings to shape/data/tof/, which /tof_led.html (the IR-LED test viewer) loads.
-Explore tab: Start, and the connected robots map the space together. --record writes everything the
+Explore tab: Start, and the connected robots map the space together, or drive a route from a
+project's routes/ folder. --record writes everything the
 robots send, with the mission's decisions, to that project's data/runs/ (plain --record: dust).
 Needs numpy and scipy.
 
@@ -32,6 +33,7 @@ from rrv2.link.capture import PROJECTS, ROOT, new_path, runs_dir  # noqa: E402
 from rrv2.link.fleet import PORT, TOF, Fleet  # noqa: E402
 from rrv2.sensing.pointcloud import frame_cloud, rotation  # noqa: E402
 from rrv2.explore.mission import Mission  # noqa: E402
+from rrv2.explore.route import routes  # noqa: E402
 from rrv2.explore.world import World  # noqa: E402
 
 PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/test.js": ("test.js", "text/javascript"),
@@ -197,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(b"{}", status=404)
         elif path == "/api/mission":
             self.reply_json(self.mission.status())
+        elif path == "/api/routes":         # every project's routes, read afresh
+            self.reply_json(routes())
         elif path.startswith("/api/map/") and path.endswith(".png"):
             name = path[len("/api/map/"):-len(".png")]
             try:
@@ -240,7 +244,8 @@ class Handler(BaseHTTPRequestHandler):
             action, _, robot_id = path[len("/api/"):].partition("/") if path.startswith("/api/") else ("", "", "")
             if action == "start":
                 robots = data.get("robots") or [r.id for r in mission.fleet.active()]
-                mission.start(robots, data.get("start_poses") or {}, data.get("dry_run", False), data.get("algorithm", 1))
+                mission.start(robots, data.get("start_poses") or {}, data.get("dry_run", False), data.get("algorithm", 1),
+                              data.get("route") or None)
             elif action == "stop":
                 mission.stop(robot_id or None)
                 if not robot_id:            # STOP ALL also stops robots driven by hand

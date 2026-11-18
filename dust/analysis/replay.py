@@ -52,7 +52,7 @@ def missions(records) -> list[list[dict]]:
     """Split a capture at each mission start. Without one, the whole capture is one piece."""
     pieces, head = [], []
     for r in records:
-        if r.get("event") == "mission" and r.get("phase") == "spin":
+        if r.get("event") == "mission" and r.get("phase") in ("spin", "route"):
             pieces.append([r])
         elif pieces:
             pieces[-1].append(r)
@@ -168,6 +168,8 @@ def story(records, t0: float) -> list[str]:
             lines.append(f"{t:7.1f} s  {r['runner'][:4]} {r['state']}" + (f": {r['reason']}" if r.get("reason") else ""))
         elif "guard" in r:
             lines.append(f"{t:7.1f} s  {r['guard'][:4]} guard: {r['verdict']}")
+        elif "waypoint" in r:
+            lines.append(f"{t:7.1f} s  {r['waypoint'][:4]} waypoint {r['reached']} of {r['of']}, {r['off_mm']:+d} mm off the leg")
         elif "phase" in r:
             lines.append(f"{t:7.1f} s  mission {r['phase']}" + (f": {r['reason']}" if r.get("reason") else ""))
     return lines

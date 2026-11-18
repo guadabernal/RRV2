@@ -15,10 +15,11 @@ rrv2/              runs on the PC, shared by both projects
   link/            talking to the robots (fleet.py) and recording runs (capture.py)
   robots/          what each robot is (profiles.py) and checking its calibration (calibrate.py)
   sensing/         readings -> point clouds, pose, the evidence map (pointcloud, cloud, odometry, mapping, mapper)
-  explore/         deciding where to go: planning, frontiers, who goes where, path following, safety, the mission
+  explore/         deciding where to go: exploring on their own (planning, frontiers, who goes where), or a
+                   set route (route.py); path following, safety, the mission
 web/               the website: Test tab, Explore tab, ToF LED viewer (tof_led.html)
-dust/              Project 1: analysis/replay.py, data/runs/, data/notes.md, figures/
-shape/             Project 2: analysis/tof.py, data/tof/, data/runs/, data/notes.md, figures/
+dust/              Project 1: analysis/replay.py, routes/, data/runs/, data/notes.md, figures/
+shape/             Project 2: analysis/tof.py, routes/, data/tof/, data/runs/, data/notes.md, figures/
 docs/              robots.md (robots and calibration), router_notes.md (network), structure.html (how it fits together)
 .private/          this machine only, ignored by git: flash backups (they hold the Wi-Fi credentials), CAD
 ```
@@ -35,8 +36,14 @@ the encoders, a 3-D point cloud and, on robots with one, the camera. Hold the ar
 through the firmware's speed loop; let go and the robot stops. **Start ToF recording** writes every
 ToF frame of the robot shown to `shape/data/tof/`, which the **ToF LED viewer** loads.
 
-**Explore** maps the space with the connected robots: Start, and each spins in place, then goes to
-frontiers chosen so they spread out until nothing reachable is left, then drives home. Robots must
+**Explore** runs the connected robots one of two ways, picked under **run**:
+- **explore on their own**: Start, and each spins in place, then goes to frontiers chosen so they
+  spread out until nothing reachable is left, then drives home.
+- **a route** from a project's `routes/` folder: each robot drives its set course in straight legs,
+  the same every run, and stops where anything gets in its way, saying why. The map shows the route,
+  and where to place and face each robot, before Start. The format is in `rrv2/explore/route.py`.
+
+Either way the robots map as they go, and `--record` keeps the run. Robots must
 be marked `calibrated` in `rrv2/robots/profiles.py` to drive; others can only dry run (plan without
 driving, push them by hand). Driving a robot from the Test tab takes it out of the mission.
 **STOP ALL** at the top always works, and the firmware's 300 ms lease stops a robot if the PC or the

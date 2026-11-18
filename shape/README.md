@@ -8,4 +8,7 @@ needs nothing from the firmware or link that exploring does not.
   ToF LED viewer (the website's `/tof_led.html`) or draw it with `python shape/analysis/tof.py`.
 - Moving trials: `python web/server.py --record shape` keeps every ToF frame with the encoders and IMU in
   `data/runs/`.
+- Routes: `routes/<name>.json` are set courses for the Explore tab's **run** menu (format in
+  `rrv2/explore/route.py`). Each robot drives straight legs through its waypoints, the same every run;
+  the capture records each waypoint reached and how far off the leg the robot was there.
 - `data/notes.md` says what each recording and run was. Figures go in `figures/`.

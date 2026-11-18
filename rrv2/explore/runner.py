@@ -4,6 +4,14 @@ learn -> spin -> wait -> follow -> look -> wait ... with hold (another robot in 
 recover (something in the way, an edge ahead, or the robot tilted against something). The
 Mission decides targets and paths; this drives.
 
+On a route (route.py) it is learn -> route -> done instead: each leg a straight line from the
+waypoint before, driven through without stopping. Pure pursuit is given one leg at a time, so it
+cannot cut a corner; at a waypoint more than 15 degrees off the new leg it turns in place until within 5. A robot
+counts a waypoint reached when it is within ROUTE_ARRIVE_M of it or has passed it, and records how
+far off the leg it was there. It goes round nothing: something in the way, an edge, a tilt or
+stuck wheels stop it where it is, with the reason, so every run either drives the same course or
+says where it could not. It waits up to ROUTE_HOLD_S for a robot with priority to get out of the way.
+
 Reaching the spot is not arriving. In look the robot turns to face what the target is for (the
 unknown side of a frontier, or the doubtful thing of a look target), stands still, and waits
 until the map has taken fresh frames from that view: the map normally drops frames from a
@@ -56,6 +64,7 @@ import threading
 import time
 
 from rrv2.explore.follow import FollowConfig, pure_pursuit
+from rrv2.explore.route import foot, progress
 from rrv2.sensing.odometry import wrap
 from rrv2.explore.safety import Guard
 
@@ -84,6 +93,8 @@ HOME_ALIGN_DEG = 3.0        # ...and at home, the way the robot faced at the sta
 LOOK_TURN_S = 8.0           # ...giving up after this
 LOOK_SETTLE_S = 0.5         # then stand still this long (the wheels ease to a stop first) before the frames count...
 LOOK_FRAMES_S = 2.0         # ...and wait at most this long for the map to take them
+ROUTE_ARRIVE_M = 0.01       # a waypoint this near, or passed, is reached
+ROUTE_HOLD_S = 10.0         # on a route, give way to another robot this long, then stop
 
 
 def eased(now: float, to: float) -> float:
@@ -94,8 +105,11 @@ def eased(now: float, to: float) -> float:
 
 
 class Runner:
-    def __init__(self, mission, robot, dry_run: bool):
+    def __init__(self, mission, robot, dry_run: bool, route=None):
         self.mission, self.robot, self.id = mission, robot, robot.id
+        self.route = route              # [(x, y), ...] to drive through, or None to explore
+        self.leg, self.leg_from, self.hold_since = 0, None, None    # on a route: the waypoint driven to, where its leg starts
+        self.follow_route = FollowConfig(arrive_m=ROUTE_ARRIVE_M, turn_in_place_deg=15.0, aligned_deg=5.0)   # on the line, not round it
         self.fleet = mission.fleet
         self.dry_run = dry_run
         self.guard = Guard(robot.profile)
@@ -136,7 +150,8 @@ class Runner:
             self.mission.notify(self.id, "stopped")     # the others are reassigned without it
 
     def status(self) -> dict:
-        return dict(state=self.state, reason=self.reason, driven_m=round(self.driven_m, 2), running=self.running)
+        return dict(state=self.state, reason=self.reason, driven_m=round(self.driven_m, 2), running=self.running,
+                    **(dict(leg=self.leg, legs=len(self.route)) if self.route is not None else {}))
 
     def enter(self, state: str):
         self.state, self.since, self.turning = state, time.monotonic(), False
@@ -227,8 +242,12 @@ class Runner:
             if self.silent:         # heard again: the wait is not counted against what the robot was doing
                 self.since, self.look_time, self.silent = self.since + now - self.silent, self.look_time + now - self.silent, None
         self.in_way = False
-        stuck = bool(check) and self.state in ("follow", "look") and world.stuck(self.id)
+        stuck = bool(check) and self.state in ("follow", "look", "route") and world.stuck(self.id)
         leaning = bool(check) and world.leaning(self.id)    # tilted for a while: a bump under a wheel passes, and is driven on over
+        if self.state == "route" and (leaning or stuck):      # a route goes round nothing: stop where it is
+            if stuck:
+                world.stuck(self.id, clear=True)
+            return self.route_stop("tilted: against something" if leaning else "the wheels turn and the robot does not")
         if leaning and self.state not in ("learn", "recover"):
             self.reason = "tilted: against something"
             move = self.back_out(pose)
@@ -252,7 +271,10 @@ class Runner:
 
     # ---- states: each returns (forward m/s, turn rad/s) ----
     def _learn(self, pose, check, now):
-        if self.dry_run:
+        if self.route is not None:
+            if self.dry_run or not check["learning"] or now - self.since > LEARN_TIMEOUT_S:
+                self.enter("route")
+        elif self.dry_run:
             self.mission.notify(self.id, "spun")
             self.enter("wait")
         elif not check["learning"] or now - self.since > LEARN_TIMEOUT_S:
@@ -386,6 +408,44 @@ class Runner:
         else:
             self.mission.notify(self.id, "arrived", target.xy if aim else None)
         self.enter("wait")
+        return 0.0, 0.0
+
+    def _route(self, pose, check, now):
+        """Drive the route's legs in turn. A waypoint reached, it goes into the capture with how far
+        left of the leg the robot was there (negative: right)."""
+        if self.leg_from is None:
+            self.leg_from = self.mission.world.start_poses[self.id][:2]
+        a, b = self.leg_from, self.route[self.leg]
+        past, left = progress(pose, a, b)
+        if math.dist(pose[:2], b) < ROUTE_ARRIVE_M or past >= 0:
+            self.mission.record(waypoint=self.id, reached=self.leg + 1, of=len(self.route),
+                                at=(round(pose[0], 3), round(pose[1], 3)), off_mm=round(1000 * left))
+            self.leg, self.leg_from, self.turning = self.leg + 1, b, False
+            if self.leg == len(self.route):
+                self.brake = True
+                self.stop("route finished", "done")
+                return 0.0, 0.0
+            a, b = b, self.route[self.leg]
+        if self.blocking_robot(pose):
+            self.hold_since = self.hold_since or now
+            if now - self.hold_since > ROUTE_HOLD_S:
+                return self.route_stop(f"another robot in the way for {ROUTE_HOLD_S:.0f} s")
+            self.reason = "giving way to another robot"
+            return 0.0, 0.0
+        self.hold_since, self.reason = None, ""
+        clear = None if self.dry_run else lambda aim: self.guard.clear_to(pose, self.hazards, aim)
+        forward, turn, _ = pure_pursuit(pose, [foot(pose, a, b), b], self.follow_route, False, clear, self.turning)
+        self.turning = bool(turn) and not forward
+        if check and forward > 0 and check["cliff"]:
+            return self.route_stop("edge ahead")
+        if self.blocked(pose, forward, turn):
+            return self.route_stop("something in the way" if forward else "no room to turn")
+        return forward, turn
+
+    def route_stop(self, why: str):
+        """Off the route: stop here, saying why and where."""
+        self.brake = True
+        self.stop(f"{why}, on the way to waypoint {self.leg + 1} of {len(self.route)}")
         return 0.0, 0.0
 
     def back_out(self, pose):
