@@ -154,7 +154,7 @@ class Diagram:
 def system() -> Diagram:
     d = Diagram("system", 1000, 400, "Robots, router and PC")
     d.lane(20, 20, 260, 360, "Robot: XIAO ESP32-S3, firmware/")
-    d.box("sens", 40, 60, 220, 60, "Sensors", "3 × ToF at 10 Hz, IMU at 100 Hz", "sensors.cpp, imu_wt901.cpp", kind="robot")
+    d.box("sens", 40, 60, 220, 60, "Sensors", "3 × ToF at 15 Hz, IMU at 100 Hz", "sensors.cpp, imu_wt901.cpp", kind="robot")
     d.box("link", 40, 160, 220, 60, "Link", "packets out, commands in", "main.cpp loop, net.cpp", kind="robot")
     d.box("mot", 40, 260, 220, 60, "Motors", "lease, speed loop, encoders", "motors.cpp", kind="robot")
     d.edge("sens.b", "link.t", "frames", loff=(28, 0))
@@ -183,7 +183,7 @@ def system() -> Diagram:
 
 def firmware() -> Diagram:
     d = Diagram("firmware", 1000, 410, "Firmware tasks, queues and timer")
-    d.box("tof", 20, 60, 120, 52, "3 × VL53L5CX", "8×8 zones, 10 Hz", kind="hw")
+    d.box("tof", 20, 60, 120, 52, "3 × VL53L5CX", "8×8 zones, 15 Hz", kind="hw")
     d.box("imu", 20, 150, 120, 52, "WT901 IMU", "100 Hz", kind="hw")
     d.box("st", 180, 60, 170, 52, "task sensors", "sensors.cpp, core 1", kind="robot")
     d.box("it", 180, 150, 170, 52, "task imu", "plus boards only", kind="robot")
@@ -247,7 +247,7 @@ def link() -> Diagram:
     note(270, R, "no WELCOME within 5 s: drop and redial")
     frame(290, 400, 100, 650, "while connected")
     msg(325, R, F, "STATE every 50 ms: encoders, pwm, RSSI, flags, heap")
-    msg(355, R, F, "TOF at 10 Hz per sensor, IMU at about 50 Hz, LOG lines")
+    msg(355, R, F, "TOF at 15 Hz per sensor, IMU at about 50 Hz, LOG lines")
     msg(385, F, R, "SENSORS = 1 every 1 s: keepalive, keeps ranging")
     note(425, R, "5 s without a PC packet, or a send stalled 1.5 s: drop and redial")
     note(425, F + 60, "3 s without a packet: robot dropped")

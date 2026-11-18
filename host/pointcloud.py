@@ -36,7 +36,7 @@ MIN_MM = 20
 READ_MS = 15                           # reading the ~1.4 kB result at 1 MHz, before the firmware stamps it
 POSE_LAG_MS = 40                       # measured on the maze run of 2026-11-10
 ZONE_SPREAD = 2 * math.tan(math.radians(FOV_DEG / 8 / 2))    # a zone's width and height per metre of range (8 x 8)
-DEFAULT_HZ = 10                        # firmware/src/sensors.cpp TOF_HZ, for captures without `ranging_hz`
+DEFAULT_HZ = 10                        # the firmware's rate (TOF_HZ) before frames carried `ranging_hz`
 
 
 def rotation(mount) -> tuple:
