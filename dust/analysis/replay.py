@@ -2,9 +2,9 @@
 
     python dust/analysis/replay.py dust/data/runs/11_16_2140.jsonl.gz [more runs...]
 
-The website's mission and this replay feed the same Mapper (host/mapper.py) the same packets in the
+The website's mission and this replay feed the same Mapper (rrv2/sensing/mapper.py) the same packets in the
 same order, so the map here is the map the mission planned on, as long as the code and
-host/profiles.py have not changed since (the capture records the code version and each robot's
+rrv2/robots/profiles.py have not changed since (the capture records the code version and each robot's
 calibration; a different calibration is reported). A capture holds one mission per Start: the last
 one is replayed, up to where it ended, unless --mission picks another or --all carries on to the end
 of the capture. Every robot starts at the start pose the mission recorded. A capture without a
@@ -41,12 +41,12 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from host.capture import load  # noqa: E402
-from host.cloud import HIT  # noqa: E402
-from host.mapper import IMU, STATE, TILT_DEG, Mapper, feed, shared_states  # noqa: E402
-from host.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
-from host.odometry import count_delta, yaw_from_quat  # noqa: E402
-from host.profiles import profile_for  # noqa: E402
+from rrv2.link.capture import load  # noqa: E402
+from rrv2.sensing.cloud import HIT  # noqa: E402
+from rrv2.sensing.mapper import IMU, STATE, TILT_DEG, Mapper, feed, shared_states  # noqa: E402
+from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
+from rrv2.sensing.odometry import count_delta, yaw_from_quat  # noqa: E402
+from rrv2.robots.profiles import profile_for  # noqa: E402
 
 def missions(records) -> list[list[dict]]:
     """Split a capture at each mission start. Without one, the whole capture is one piece."""
@@ -72,7 +72,7 @@ def replay(records, cfg: MapConfig | None = None, to_end: bool = True) -> dict[s
         if r.get("event") == "rx":
             feed(mappers, r["robot_id"], r["kind"], r["data"], r["uptime_ms"])
         elif r.get("event") == "mission" and r.get("look") in mappers:
-            mappers[r["look"]].live.look()      # the robot stopped to look here (explore/runner.py)
+            mappers[r["look"]].live.look()      # the robot stopped to look here (rrv2/explore/runner.py)
         elif r.get("event") == "mission" and r.get("phase") in ("done", "stopped") and not to_end:
             break
     return mappers
@@ -153,7 +153,7 @@ def report(mapper: Mapper) -> list[str]:
             scores[dt] = sharpness(np.vstack(placed)) if placed else 0.0
         best = min(scores, key=scores.get)
         lines.append("frame timing: " + ("as sharp as it gets" if scores[best] > 0.99 * scores[0] else
-                                         f"{best:+d} ms would be sharper ({scores[best]:.1f} against {scores[0]:.1f}): POSE_LAG_MS in host/pointcloud.py"))
+                                         f"{best:+d} ms would be sharper ({scores[best]:.1f} against {scores[0]:.1f}): POSE_LAG_MS in rrv2/sensing/pointcloud.py"))
     return lines
 
 
@@ -284,7 +284,7 @@ def replay_one(capture: Path, a) -> list[Path]:
     records = list(load(capture))
     pieces = missions(records)
     piece = pieces[(a.mission or len(pieces)) - 1]
-    # The live maps are explore/world.py's: 8 m, everything else the defaults.
+    # The live maps are rrv2/explore/world.py's: 8 m, everything else the defaults.
     mappers = replay(piece, MapConfig(size_m=8.0, keep_hits=True), to_end=a.all)
     if not any(m.live.rays for m in mappers.values()):
         print(f"{capture}: no usable ToF zones with a pose")

@@ -10,7 +10,7 @@ __pycache__/
 .DS_Store
 
 # Kept on this machine only: flash backups (they hold the Wi-Fi credentials), CAD
-local/
+.private/
 
 # Wi-Fi credentials, fleet token, OTA password
 robot_local.h

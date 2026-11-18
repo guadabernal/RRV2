@@ -28,11 +28,11 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from host.capture import PROJECTS, ROOT, new_path, runs_dir  # noqa: E402
-from host.fleet import PORT, TOF, Fleet  # noqa: E402
-from host.pointcloud import frame_cloud, rotation  # noqa: E402
-from explore.mission import Mission  # noqa: E402
-from explore.world import World  # noqa: E402
+from rrv2.link.capture import PROJECTS, ROOT, new_path, runs_dir  # noqa: E402
+from rrv2.link.fleet import PORT, TOF, Fleet  # noqa: E402
+from rrv2.sensing.pointcloud import frame_cloud, rotation  # noqa: E402
+from rrv2.explore.mission import Mission  # noqa: E402
+from rrv2.explore.world import World  # noqa: E402
 
 PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/test.js": ("test.js", "text/javascript"),
          "/explore.js": ("explore.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
@@ -63,7 +63,7 @@ def move(fleet: Fleet, robot_id: str, direction: str) -> bool:
 
 
 def cloud(robot, now: float) -> dict:
-    """The latest frame of every ToF sensor as body-frame points (host/pointcloud.py), in mm."""
+    """The latest frame of every ToF sensor as body-frame points (rrv2/sensing/pointcloud.py), in mm."""
     p = robot.profile
     mm = lambda v: [round(1000 * c) for c in v]  # noqa: E731
     sensors = []

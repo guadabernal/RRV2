@@ -1,8 +1,8 @@
 """Point clouds: one ToF frame -> 3-D points in the robot's body frame.
 
-Body frame, as in host/odometry.py and explore/: x forward, y left, z up, metres, origin on
+Body frame, as in rrv2/sensing/odometry.py and rrv2/explore/: x forward, y left, z up, metres, origin on
 the floor midway between the wheel contact points, so z = 0 is the floor under a level robot.
-Where each sensor sits is its profile's `tof_mounts` (host/profiles.py).
+Where each sensor sits is its profile's `tof_mounts` (rrv2/robots/profiles.py).
 
 How a VL53L5CX frame becomes points:
 - 8 x 8 zones over 45 x 45 degrees, so zone centres are 45/8 degrees apart. Zone row*8+col: at
@@ -72,7 +72,7 @@ def capture_ms(frame) -> float:
 
 
 def frame_cloud(profile, frame) -> dict | None:
-    """One decoded ToF frame (host/fleet.py unpack_tof) as body-frame points; see structure.html.
+    """One decoded ToF frame (rrv2/link/fleet.py unpack_tof) as body-frame points; see docs/structure.html.
 
     Returns None when the sensor has no mount or the frame holds nothing usable, else a dict:
     origin (x, y, z), points [(x, y, z)], weights [w], zones [zone of each point],

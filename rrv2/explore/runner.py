@@ -19,7 +19,7 @@ page, it turned.
 
 A tilt is a contact only when it lasts: a wheel going over something small tilts the robot for
 a moment, and the robot drives on. Its pose stands still while it is tilted and is found again
-from what it sees once it is level (host/mapper.py `_fix`).
+from what it sees once it is level (rrv2/sensing/mapper.py `_fix`).
 
 A robot whose wheels turn while it does not move is stuck, whatever the reason (dust/analysis/replay.py).
 Its pose stands still meanwhile, and it backs out and tries again as from a contact; three times
@@ -55,9 +55,9 @@ import math
 import threading
 import time
 
-from explore.follow import FollowConfig, pure_pursuit
-from host.odometry import wrap
-from explore.safety import Guard
+from rrv2.explore.follow import FollowConfig, pure_pursuit
+from rrv2.sensing.odometry import wrap
+from rrv2.explore.safety import Guard
 
 STEP_S = 0.05
 ACCEL_MPS2 = 0.10           # a wheel speeds up no faster than this: 0.6 s to cruising speed...

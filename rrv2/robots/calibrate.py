@@ -1,16 +1,16 @@
 """Check a robot's ToF mounts and odometry against captures, with no tape measure.
 
-    python host/calibrate.py dust/data/runs/*.jsonl.gz
+    python rrv2/robots/calibrate.py dust/data/runs/*.jsonl.gz
 
-It only reports; put what you accept into host/profiles.py and robots.md. Per robot:
+It only reports; put what you accept into rrv2/robots/profiles.py and docs/robots.md. Per robot:
 
 - ToF mounts. On a level floor the zones that look down see the floor, so their points must
   lie at z = 0. A reading counts as floor when the zones above it, looking the same way, see
   nothing as near (a wall's foot reads the same depth all the way up). For each sensor it
   prints where the floor lies with the profile's mount, and the pitch and roll that would put
   it at z = 0 (the height is taken as given: one floor cannot tell a higher sensor from one
-  tilted up). It also prints how many frames explore/ would read as "the floor drops away"
-  (host/cloud.py), which on a floor without edges is wrong. Yaw is not checked: the floor
+  tilted up). It also prints how many frames rrv2/explore/ would read as "the floor drops away"
+  (rrv2/sensing/cloud.py), which on a floor without edges is wrong. Yaw is not checked: the floor
   says nothing about it.
 - Turning. Heading comes from the IMU. The encoders see the same turn scaled by the track
   width, plus a curve the wheels make on their own as they creep on the floor: IMU turn =
@@ -36,13 +36,13 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from host.capture import load  # noqa: E402
-from host.cloud import DROP, clouds_from_packet  # noqa: E402
-from host.odometry import count_delta, wrap, yaw_from_quat  # noqa: E402
-from host.pointcloud import MIN_MM, WEIGHTS, capture_ms, zone_rays  # noqa: E402
-from host.profiles import profile_for  # noqa: E402
-from host.mapper import IMU, IMU_FRESH_MS, STATE, TOF  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from rrv2.link.capture import load  # noqa: E402
+from rrv2.sensing.cloud import DROP, clouds_from_packet  # noqa: E402
+from rrv2.sensing.odometry import count_delta, wrap, yaw_from_quat  # noqa: E402
+from rrv2.sensing.pointcloud import MIN_MM, WEIGHTS, capture_ms, zone_rays  # noqa: E402
+from rrv2.robots.profiles import profile_for  # noqa: E402
+from rrv2.sensing.mapper import IMU, IMU_FRESH_MS, STATE, TOF  # noqa: E402
 
 FLOOR_DOWN_DEG = 12.0       # zones looking down more than this are floor zones
 BEHIND = 1.3                # a floor reading: the zones above it see nothing nearer than this many times as far

@@ -1,4 +1,4 @@
-"""What each robot is. robots.md is the readable version of this table.
+"""What each robot is. docs/robots.md is the readable version of this table.
 
 There are two types, Type A (wide) and Type B (compressed), and neither has been
 measured yet. Every default below is a placeholder from the previous robots: change
@@ -16,7 +16,7 @@ import math
 @dataclass(frozen=True)
 class TofMount:
     """Where one ToF sensor sits, in the body frame: x forward, y left, z up, metres, origin on
-    the floor midway between the wheel contact points (under the motor axis). host/pointcloud.py
+    the floor midway between the wheel contact points (under the motor axis). rrv2/sensing/pointcloud.py
     turns its frames into points with this."""
     x_m: float
     y_m: float
@@ -82,7 +82,7 @@ class Profile:
 
 
 # Wide; one motor runs inverted, and which one varies, so signs are per robot. Track, footprint, outline,
-# height and ToF positions from the CAD (structure.html; the outline is its top view, mirrored: 41.5 mm
+# height and ToF positions from the CAD (docs/structure.html; the outline is its top view, mirrored: 41.5 mm
 # to the front, 42.4 to each side at the wheels, 70.6 to the back). The sensors' roll is assumed, not checked. The IMU
 # board stands on edge with its z axis along the robot's x (CAD). The captures of 2026-11-10 agree on the
 # sign: the board's z reads +0.12 m/s2 as the robot sets off and -0.13 as it stops.
@@ -96,7 +96,7 @@ TYPE_A = Profile("Type A", track_width_m=0.0484, footprint_radius_m=0.071, heigh
                  })
 TYPE_B = Profile("Type B")    # compressed
 
-# Chip ID -> TYPE_A or TYPE_B. arduino/connection_test prints a robot's chip ID, and the
+# Chip ID -> TYPE_A or TYPE_B. firmware/bench_tests/connection_test prints a robot's chip ID, and the
 # Test tab shows it. A robot not listed here is Type A: Type B production is paused.
 ROBOTS: dict[str, Profile] = {
     "68b639d9b4dc": replace(TYPE_A, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
@@ -107,7 +107,7 @@ ROBOTS: dict[str, Profile] = {
     "ccac39d9b4dc": replace(TYPE_A, swap_sides=True, motor_sign_left=-1, motor_sign_right=1, encoder_sign_left=1,
                             encoder_sign_right=-1, counts_per_rev_left=3120, counts_per_rev_right=3120, min_pwm=10,
                             track_width_m=0.050, calibrated=True,    # effective in turns on the lab floor; the CAD says 48.4 mm
-                            # Sensor B looks 5 degrees up: host/calibrate.py on the three captures of 2026-11-10
+                            # Sensor B looks 5 degrees up: rrv2/robots/calibrate.py on the three captures of 2026-11-10
                             # (between -4.2 and -5.8). With the CAD's 0 the floor 0.3 m ahead read as a drop in 9 frames of 10.
                             tof_mounts={**TYPE_A.tof_mounts, 1: replace(TYPE_A.tof_mounts[1], pitch_deg=-5.0)}),
     "f0b239d9b4dc": TYPE_A,

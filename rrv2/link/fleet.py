@@ -15,8 +15,8 @@ import struct
 import threading
 import time
 
-from host.capture import Capture
-from host.profiles import Profile, profile_for
+from rrv2.link.capture import Capture
+from rrv2.robots.profiles import Profile, profile_for
 
 PORT = 7447
 VERSION = 1

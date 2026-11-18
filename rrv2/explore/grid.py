@@ -8,7 +8,7 @@ whatever is in the way, whatever its shape, and from how well that thing's posit
 what is not known about where that thing is: K_SIGMA times the range noise at the nearest range it
 was seen from (3 mm + 2.5% of range, measured on the maze run 11_10_1848). A
 robot's centre may be in a free cell when `room` covers half its width, how far it strays from a
-path, half a cell, and whatever the pose has lost to a push (host/odometry.py `lost_m`). Half
+path, half a cell, and whatever the pose has lost to a push (rrv2/sensing/odometry.py `lost_m`). Half
 the width, not the circle round the whole chassis: that is what driving on takes, and the plan
 does not know which way the robot will face. Whether it can turn where it stands, where its tail
 sweeps a wider circle, is the guard's to say when the time comes (safety.py); the mission sends
@@ -34,7 +34,7 @@ import math
 
 import numpy as np
 
-from host.mapping import FREE, OCC, SUSPECT, UNKNOWN
+from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN
 
 MARGIN_M = 0.3          # known area plus this is all the planner looks at; the rest is unknown anyway
 TRACK_M = 0.015         # how far a robot strays from its path: a guess until measured from recorded paths

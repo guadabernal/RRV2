@@ -24,7 +24,7 @@ opened up no more ground for the robots, then or since: once it has, it is never
 whatever the map comes to doubt later. Each look goes into the capture with what it showed.
 
 A spot within LOOK_NEAR_M of the gate is taken if there is one. On 2026-11-16 a look from 25 cm
-drew a line of doubt across the opening it was sent to look into (host/cloud.py), the second
+drew a line of doubt across the opening it was sent to look into (rrv2/sensing/cloud.py), the second
 look was taken from the same spot, and the first, which had opened up ground, was counted as
 failed when the new doubt took that ground away again: the robot went home with half the maze unseen.
 
@@ -58,12 +58,12 @@ import traceback
 
 import numpy as np
 
-from explore.allocate import burgard_alg1, burgard_alg2
-from host.mapping import FREE, OCC, SUSPECT
-from host.pointcloud import ZONE_SPREAD
-from explore.frontiers import Tried, clusters, frontier_mask, unknown_side, viewpoint
-from explore.grid import SPARE_M, TRACK_M, costmap, descend, in_the_way, need, passable, plan_grid, reach_out, shortcut, start_cell, value_iteration
-from explore.runner import Runner
+from rrv2.explore.allocate import burgard_alg1, burgard_alg2
+from rrv2.sensing.mapping import FREE, OCC, SUSPECT
+from rrv2.sensing.pointcloud import ZONE_SPREAD
+from rrv2.explore.frontiers import Tried, clusters, frontier_mask, unknown_side, viewpoint
+from rrv2.explore.grid import SPARE_M, TRACK_M, costmap, descend, in_the_way, need, passable, plan_grid, reach_out, shortcut, start_cell, value_iteration
+from rrv2.explore.runner import Runner
 
 TICK_S = 0.5
 REALLOCATE_S = 3.0
@@ -152,7 +152,7 @@ class Mission:
         if not dry_run:
             lazy = [r.profile.name for r in robots if not r.profile.calibrated]
             if lazy:
-                raise ValueError(f"not calibrated, so they may only dry run: {', '.join(lazy)} (host/profiles.py)")
+                raise ValueError(f"not calibrated, so they may only dry run: {', '.join(lazy)} (rrv2/robots/profiles.py)")
         self.stop(reason="restarted")
         defaults = self.default_start_poses(robot_ids)
         poses = {rid: tuple(float(v) for v in start_poses.get(rid, defaults[rid])) for rid in robot_ids}

@@ -9,7 +9,7 @@ from pathlib import Path
 import threading
 import time
 
-ROOT = Path(__file__).resolve().parents[1]      # the repository
+ROOT = Path(__file__).resolve().parents[2]      # the repository
 PROJECTS = ("dust", "shape")
 
 

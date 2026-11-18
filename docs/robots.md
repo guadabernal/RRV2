@@ -2,14 +2,14 @@
 
 There are two types of robot. A robot is identified by its chip ID, not its IP address.
 Type B production is paused, so a robot with no recorded type defaults to Type A.
-The code reads these facts from `host/profiles.py`, so keep the two in step.
+The code reads these facts from `rrv2/robots/profiles.py`, so keep the two in step.
 
 | | Type A | Type B |
 | --- | --- | --- |
 | Shape | wide | compressed |
 | Chip IDs | `68b639d9b4dc`, `ccac39d9b4dc`, `f0b239d9b4dc`, `b0f21aad4f7c` | not recorded |
 | Board and build | not recorded | not recorded |
-| ToF sensors and mounting | three VL53L5CX, positions from the CAD (`structure.html`); roll not checked | not recorded |
+| ToF sensors and mounting | three VL53L5CX, positions from the CAD (`docs/structure.html`); roll not checked | not recorded |
 | IMU | not recorded | not recorded |
 | Motors + encoders | mirrored: one motor runs inverted, and which one varies by robot | not recorded |
 | Camera | not recorded | not recorded |
@@ -28,7 +28,7 @@ The code reads these facts from `host/profiles.py`, so keep the two in step.
 
 Left and right are the chassis sides, after any swap.
 
-Until a value is set, `host/profiles.py` uses a placeholder from the previous robots, so a
+Until a value is set, `rrv2/robots/profiles.py` uses a placeholder from the previous robots, so a
 wheel may run backwards and maps will be wrong. Try each robot with its wheels off the ground
 first; the speed loop stops a wrong-signed wheel after 300 ms. No robot may drive itself from
 the Explore tab (except as a dry run) until its type is marked `calibrated`.
@@ -37,18 +37,18 @@ Exploring also needs each type's `footprint_radius_m` (circle around the axle ce
 chassis: the room it takes to turn on the spot), `outline_m` (how far the chassis reaches from the
 axle centre every 22.5 degrees, counter-clockwise from straight ahead: what the guard checks and,
 to the sides, the room it takes to drive on) and `height_m` (top of the chassis). Type A, from
-the top view in `structure.html`: 71 mm (the back of the case); 41.5 mm to the front, 42.4 mm to
+the top view in `docs/structure.html`: 71 mm (the back of the case); 41.5 mm to the front, 42.4 mm to
 each side at the wheels, 70.6 mm to the back; 62 mm (the wheel tops). Type B: placeholders, and no
 outline, so the circle is used for everything.
 
-`tof_mounts` in `host/profiles.py` says where each ToF sensor sits (position, the way it looks,
-tilt, and roll about its own axis); `host/pointcloud.py` builds point clouds from it. Type A's
+`tof_mounts` in `rrv2/robots/profiles.py` says where each ToF sensor sits (position, the way it looks,
+tilt, and roll about its own axis); `rrv2/sensing/pointcloud.py` builds point clouds from it. Type A's
 positions are from the CAD. Its roll is assumed to be the previous robots' (0): open the Test
 tab's Point cloud view with the robot on a clear floor, and the floor should lie flat and grey at
 z = 0. If one sensor's floor shows on a side instead, set that sensor's `roll_deg` (the profile
 explains the values). Type B uses the previous robots' layout as a placeholder.
 
-`python host/calibrate.py dust/data/runs/<run>.jsonl.gz` checks a robot against its captures without
+`python rrv2/robots/calibrate.py dust/data/runs/<run>.jsonl.gz` checks a robot against its captures without
 a tape measure: where each sensor puts the floor (it must be z = 0) and the pitch and roll that
 would put it there, whether the encoders and the IMU agree in turns, and whether the range ahead
 shrinks by the distance driven. It only reports.
@@ -81,8 +81,8 @@ shrinks by the distance driven. It only reports.
 
 ## Adding a robot
 
-1. Flash `arduino/connection_test`; it prints the chip ID as `efuse_mac`.
-2. Add the chip ID to `ROBOTS` in `host/profiles.py`, as `TYPE_A` or `TYPE_B`.
+1. Flash `firmware/bench_tests/connection_test`; it prints the chip ID as `efuse_mac`.
+2. Add the chip ID to `ROBOTS` in `rrv2/robots/profiles.py`, as `TYPE_A` or `TYPE_B`.
 3. Add it to the table above.
 
 The firmware builds are `plus` (XIAO ESP32S3 Plus, three ToF, WT901) and `cam` (XIAO ESP32S3

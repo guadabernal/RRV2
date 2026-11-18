@@ -27,7 +27,7 @@ void loop() {
   for (int i = 0; i < 4; ++i) if (const size_t n = sensors::nextImu(packet)) net::send(wire::IMU, packet, n);
   if (sensors::nextLog(line)) net::log("%s", line);
   for (bool left : {true, false}) if (motors::takeSpeedFault(left))
-    net::log("motor: %s wheel ran against its command and was stopped; check its signs in host/profiles.py", left ? "left" : "right");
+    net::log("motor: %s wheel ran against its command and was stopped; check its signs in rrv2/robots/profiles.py", left ? "left" : "right");
 #if CAMERA_OV
   camera::service();
 #endif

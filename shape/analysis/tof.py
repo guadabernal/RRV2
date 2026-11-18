@@ -5,7 +5,7 @@
 Writes shape/figures/raw_runs/<run>_zones.png: for each sensor (a row), the median over the
 recording of every zone's distance, signal and ambient, laid out as the sensor's zone grid
 (zone = row * side + column, as the sensor numbers them). Distance counts only valid ranges
-(status 5, 6 or 9, as host/pointcloud.py). Needs numpy and matplotlib.
+(status 5, 6 or 9, as rrv2/sensing/pointcloud.py). Needs numpy and matplotlib.
 """
 from __future__ import annotations
 

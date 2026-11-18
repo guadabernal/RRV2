@@ -1,8 +1,8 @@
 """The point-cloud boundary: robot packets -> what the map needs, in the robot's body frame.
 
-Nothing else knows how points are made: host/pointcloud.py turns each ToF frame into
+Nothing else knows how points are made: rrv2/sensing/pointcloud.py turns each ToF frame into
 body-frame points from the robot's sensor mounts, and this says what each return is evidence of.
-The live mission (explore/) and replays of captures (dust/analysis/replay.py) both come through here,
+The live mission (rrv2/explore/) and replays of captures (dust/analysis/replay.py) both come through here,
 so a replay sees exactly what the mission saw.
 
 Nothing here knows about the place the robot is in. Every number is the robot's (its height), the
@@ -41,7 +41,7 @@ import math
 
 import numpy as np
 
-from host.pointcloud import ZONE_SPREAD, frame_cloud
+from rrv2.sensing.pointcloud import ZONE_SPREAD, frame_cloud
 
 TOF = 3
 MAX_RANGE_M = 1.2       # farther returns are not mapped

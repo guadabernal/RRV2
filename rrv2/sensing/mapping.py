@@ -1,10 +1,10 @@
 """The map: what each small volume of space has been seen to hold, and how well.
 
-A LiveMap is fed Clouds (host/cloud.py) and the robot's odometry. The pose of a frame is the
+A LiveMap is fed Clouds (rrv2/sensing/cloud.py) and the robot's odometry. The pose of a frame is the
 odometry (encoder distance along IMU heading) at its capture time, from the start pose on. There is
 no scan matching: on the runs recorded so far odometry closes a loop within a centimetre, and the
 matcher this file used to hold pushed the pose 5 to 10 cm (run 11_10_1848). The pose is checked
-against what the robot sees in host/mapper.py.
+against what the robot sees in rrv2/sensing/mapper.py.
 
 Evidence is kept per cell (2 cm square) and per height bin (2 cm) from the floor to the top of the
 robot, so a low thing under a clear view above it stays in the map:
@@ -51,8 +51,8 @@ import zlib
 
 import numpy as np
 
-from host.cloud import DROP, FLOOR, HIT, OVER
-from host.pointcloud import ZONE_SPREAD
+from rrv2.sensing.cloud import DROP, FLOOR, HIT, OVER
+from rrv2.sensing.pointcloud import ZONE_SPREAD
 
 FREE, UNKNOWN, OCC, SUSPECT = range(4)
 BIN_M = 0.02            # height of one bin; bin 0 is the floor's own 2 cm and holds no obstacles

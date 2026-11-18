@@ -12,8 +12,8 @@ import threading
 
 import numpy as np
 
-from host.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig, png_bytes, state_rgb
-from host.mapper import Mapper, feed, shared_states
+from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig, png_bytes, state_rgb
+from rrv2.sensing.mapper import Mapper, feed, shared_states
 
 MAP_SIZE_M = 8.0
 EXTENT_MARGIN_M = 0.4
@@ -25,7 +25,7 @@ FRESH_MS = 1000         # ...all of them from the last second, older ones only w
 @dataclass(frozen=True)
 class Snapshot:
     """A copy of the shared map and the robots' poses, safe to use without the lock."""
-    state: np.ndarray               # FREE / UNKNOWN / OCC / SUSPECT (host/mapping.py)
+    state: np.ndarray               # FREE / UNKNOWN / OCC / SUSPECT (rrv2/sensing/mapping.py)
     near: np.ndarray                # nearest range each cell's returns came from, metres
     origin: float
     cell_m: float
@@ -113,7 +113,7 @@ class World:
             return mapper.odometry.wheels_m if mapper else 0.0
 
     def stuck(self, robot_id: str, clear: bool = False) -> bool:
-        """The robot's wheels are turning and it is not moving (host/mapper.py `_stuck`).
+        """The robot's wheels are turning and it is not moving (rrv2/sensing/mapper.py `_stuck`).
         `clear`: it is about to try something else, so judge it afresh from now."""
         with self.lock:
             mapper = self.maps.get(robot_id)

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 
-from host.profiles import Profile
+from rrv2.robots.profiles import Profile
 
 
 def wrap(angle: float) -> float:
@@ -35,7 +35,7 @@ class Odometry:
     """Distance from the encoders, heading from the IMU.
 
     The encoders cannot give heading: the wheels creep by an amount that depends on the floor, up to
-    18 degrees per metre (robots.md). So a robot with an IMU never falls back on them. When no fresh
+    18 degrees per metre (docs/robots.md). So a robot with an IMU never falls back on them. When no fresh
     yaw is supplied, or `hold` is set (the robot is tilted against something), the pose stands still
     and the distance the wheels turned meanwhile is added to `lost_m`: how far the pose may be off.
     The heading catches up with the IMU when it returns. A robot without an IMU uses the encoders.
@@ -50,7 +50,7 @@ class Odometry:
 
     `turned` is the last step's turn by the wheels and by the IMU, and `claimed_m` the distance the
     wheels are believed to have covered whether or not the pose followed, for whoever watches
-    whether the robot is doing what its wheels are (host/mapper.py `stuck`). With `still` set
+    whether the robot is doing what its wheels are (rrv2/sensing/mapper.py `stuck`). With `still` set
     the caller knows the robot is not moving: the pose stands still and the travel counts as slip."""
 
     def __init__(self, profile: Profile):

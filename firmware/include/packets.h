@@ -1,5 +1,5 @@
 #pragma once
-// Robot <-> PC packets over TCP. The Python side is host/fleet.py; change both together.
+// Robot <-> PC packets over TCP. The Python side is rrv2/link/fleet.py; change both together.
 // Little endian, no padding. Header: <2sBBHQIII = "RR", version, kind, payload length,
 // robot id, session id, sequence, uptime ms. Commands echo the latest STATE uptime as
 // their uptime, so a delayed drive can be refused without synchronised clocks.

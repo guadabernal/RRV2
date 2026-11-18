@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 
-from host.odometry import wrap
+from rrv2.sensing.odometry import wrap
 
 
 @dataclass

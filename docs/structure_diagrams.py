@@ -1,9 +1,9 @@
-"""Draws the diagrams in structure.html.
+"""Draws the diagrams in docs/structure.html.
 
-    python structure_diagrams.py
+    python docs/structure_diagrams.py
 
 Each diagram is laid out by hand on a grid here, written as SVG, and put into
-structure.html between <!-- diagram:name --> and <!-- /diagram:name -->. Edit the
+docs/structure.html between <!-- diagram:name --> and <!-- /diagram:name -->. Edit the
 coordinates and labels below, run the script, reload the page. Standard library only.
 """
 from __future__ import annotations
@@ -166,10 +166,10 @@ def system() -> Diagram:
     d.edge("router.l@0.8", "link.r@0.8", "COMMAND, 300 ms leases", lpos=(360, 228))
 
     d.lane(640, 20, 340, 360, "PC: 192.168.8.2")
-    d.box("fleet", 660, 60, 300, 60, "Robot link", "host/fleet.py: TCP server on 7447", "keeps each robot's latest STATE, TOF, IMU", kind="pc")
+    d.box("fleet", 660, 60, 300, 60, "Robot link", "rrv2/link/fleet.py: TCP server on 7447", "keeps each robot's latest STATE, TOF, IMU", kind="pc")
     d.box("tool", 660, 150, 300, 60, "web/server.py", "one server, port 8000", "Test tab and Explore tab", kind="pc")
     d.box("page", 660, 240, 140, 50, "Browser page", "polls JSON and PNGs", kind="pc")
-    d.box("ex", 820, 240, 140, 50, "explore/", "mission, a runner each", kind="pc")
+    d.box("ex", 820, 240, 140, 50, "rrv2/explore/", "mission, a runner each", kind="pc")
     d.box("cap", 660, 320, 140, 44, "Runs", "<project>/data/runs/", kind="file", shape="cyl")
     d.box("replay", 820, 320, 140, 44, "dust/, shape/", "analysis, figures", kind="pc")
     d.edge("router.r", "fleet.l", "cable", pts=[(600, 190), (640, 190)], lpos=(620, 180), bg=False)
@@ -307,13 +307,13 @@ def guard() -> Diagram:
 
 def tools() -> Diagram:
     d = Diagram("tools", 1000, 450, "The website, the runs it records, and the analysis")
-    d.lane(20, 20, 960, 96, "host/: shared by everything")
+    d.lane(20, 20, 960, 96, "rrv2/link, robots, sensing: shared by everything")
     d.box("fleet", 40, 48, 290, 52, "fleet.py Fleet", "accept, a reader per robot, control thread", kind="plain")
     d.box("map", 350, 48, 290, 52, "pointcloud, cloud, mapping, mapper", "packets to points to the evidence map", kind="plain")
     d.box("prof", 660, 48, 300, 52, "profiles.py", "signs, outline, ToF mounts, calibrated", kind="plain")
     d.lane(20, 136, 960, 120, "web/server.py :8000, one link for both tabs", title_at="right")
     d.box("t1", 40, 176, 440, 56, "Test tab: test.js", "/api/state, /api/cloud, /api/drive, /api/tof_record", kind="pc")
-    d.box("t2", 520, 176, 440, 56, "Explore tab: explore.js", "/api/mission, /api/map, /api/start, /api/stop; explore/", kind="pc")
+    d.box("t2", 520, 176, 440, 56, "Explore tab: explore.js", "/api/mission, /api/map, /api/start, /api/stop; rrv2/explore/", kind="pc")
     d.edge("fleet.b", "t1.t", pts=[(185, 100), (185, 176)])
     d.edge("map.b@0.9", "t2.t@0.2", pts=[(611, 100), (611, 176)])
     d.box("tof", 40, 290, 210, 52, "ToF recordings", "shape/data/tof/<run>.csv", kind="file", shape="cyl")
@@ -325,7 +325,7 @@ def tools() -> Diagram:
     d.label(505, 256, "--record", bg=True)
     d.edge("cap.r", "git.l", "gzip", dotted=True, loff=(0, -6), bg=False)
     d.box("tofpy", 40, 380, 210, 48, "shape/analysis/tof.py", "zone grids", kind="pc")
-    d.box("cal", 280, 380, 210, 48, "host/calibrate.py", "checks ToF mounts and odometry", kind="pc")
+    d.box("cal", 280, 380, 210, 48, "rrv2/robots/calibrate.py", "checks ToF mounts and odometry", kind="pc")
     d.box("replay", 520, 380, 210, 48, "dust/analysis/replay.py", "the same Mapper, plus a report", kind="pc")
     d.box("out", 760, 380, 210, 48, "<project>/figures/", "maps; raw_runs/", kind="file", shape="cyl")
     d.edge("tof.b", "tofpy.t")
@@ -337,10 +337,10 @@ def tools() -> Diagram:
 
 
 def explore() -> Diagram:
-    d = Diagram("explore", 1000, 580, "Mapping, planning and driving in explore/")
-    d.lane(20, 20, 920, 130, "Mapping: in each robot's link thread, as packets arrive · explore/world.py, host/cloud.py, mapping.py, mapper.py")
+    d = Diagram("explore", 1000, 580, "Mapping, planning and driving in rrv2/explore/")
+    d.lane(20, 20, 920, 130, "Mapping: in each robot's link thread, as packets arrive · rrv2/explore/world.py, rrv2/sensing/cloud.py, mapping.py, mapper.py")
     d.box("pk", 40, 70, 120, 52, "packets", "fleet.py on_packet", kind="plain")
-    d.box("cl", 190, 46, 210, 44, "host/cloud.py", "TOF → hit, floor, drop; doubt", kind="pc")
+    d.box("cl", 190, 46, 210, 44, "rrv2/sensing/cloud.py", "TOF → hit, floor, drop; doubt", kind="pc")
     d.box("od", 190, 100, 210, 44, "odometry", "STATE, IMU → pose; tilt, slip", kind="pc")
     d.box("cm", 420, 70, 220, 52, "Mapper per robot", "evidence per 2 cm cell and height", kind="pc")
     d.box("snap", 660, 70, 260, 52, "World", "maps summed and judged as one; poses", kind="plain")

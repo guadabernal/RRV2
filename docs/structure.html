@@ -96,7 +96,7 @@ it, records it, and sends drive commands. A robot never drives without a fresh c
 <text x="360" y="228" font-size="12" fill="#5d6874" text-anchor="middle">COMMAND, 300 ms leases</text>
 <rect x="660" y="60" width="300" height="60" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
 <text x="810.0" y="79.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Robot link</text>
-<text x="810.0" y="94.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">host/fleet.py: TCP server on 7447</text>
+<text x="810.0" y="94.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">rrv2/link/fleet.py: TCP server on 7447</text>
 <text x="810.0" y="109.0" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">keeps each robot's latest STATE, TOF, IMU</text>
 <rect x="660" y="150" width="300" height="60" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
 <text x="810.0" y="169.0" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">web/server.py</text>
@@ -106,7 +106,7 @@ it, records it, and sends drive commands. A robot never drives without a fresh c
 <text x="730.0" y="261.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Browser page</text>
 <text x="730.0" y="276.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">polls JSON and PNGs</text>
 <rect x="820" y="240" width="140" height="50" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="890.0" y="261.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">explore/</text>
+<text x="890.0" y="261.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">rrv2/explore/</text>
 <text x="890.0" y="276.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">mission, a runner each</text>
 <path d="M660,327 a70.0,7 0 0 1 140,0 v30 a70.0,7 0 0 1 -140,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M660,327 a70.0,7 0 0 0 140,0" fill="none" stroke="#b9a3dc"/>
 <text x="730.0" y="338.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Runs</text>
@@ -187,7 +187,7 @@ z up, and angles are counter-clockwise positive.</p>
   <tr><td>B</td><td>41.5 mm</td><td>centred</td><td>41.5 mm</td><td>straight</td><td>33.5 mm</td></tr>
   <tr><td>C</td><td>37.8 mm</td><td>20.5 mm right</td><td>43.0 mm</td><td>25° right</td><td>33.5 mm</td></tr>
 </table>
-<p class="sub" style="margin-top:6px">Positions are the centres of the mounting faces. <code>TYPE_A</code>'s <code>tof_mounts</code> in <code>host/profiles.py</code> holds the same numbers.</p>
+<p class="sub" style="margin-top:6px">Positions are the centres of the mounting faces. <code>TYPE_A</code>'s <code>tof_mounts</code> in <code>rrv2/robots/profiles.py</code> holds the same numbers.</p>
 <div class="card" style="margin-top:12px"><h3>Side view (sensor B; A and C match along their own direction)</h3>
 <svg style="max-width:780px" viewBox="0 0 720 300" role="img" aria-label="Side view of the robot body, wheel and sensor B rays, from the CAD">
 <defs><marker id="tip2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d232b"/></marker></defs>
@@ -330,7 +330,7 @@ whatever the loop is doing.</p>
 
 <h2 id="link">Robot ↔ PC link</h2>
 <p>TCP to <code>192.168.8.2:7447</code>, little endian, no padding. <code>firmware/include/packets.h</code> and
-<code>host/fleet.py</code> describe the same packets: change them together. Every packet starts with a 26-byte header:
+<code>rrv2/link/fleet.py</code> describe the same packets: change them together. Every packet starts with a 26-byte header:
 <code>"RR"</code>, version (1), kind, payload length, robot ID, session, sequence, uptime.</p>
 <p>One session, from the robot dialling in to a drive. The PC never holds a robot moving: it repeats a short lease while
 a key is held or a runner asks, and the robot's own timer coasts the wheels when the lease ends.</p>
@@ -508,7 +508,7 @@ motors, and the ACK carries the result, which the PC logs as "command N refused"
   <tr><th>Command</th><th>For</th><th>Needs</th></tr>
   <tr><td><code>python web/server.py</code></td><td>The website at <a href="http://127.0.0.1:8000">127.0.0.1:8000</a>, served to this PC only. <b>Test</b> tab: which robots are connected, ToF zone grids, IMU axes and dial, encoders and PWM, a 3-D point cloud, the camera on robots with one, arrow-key driving, and ToF recordings to <code>shape/data/tof/</code>, which the ToF LED viewer (<code>/tof_led.html</code>) loads. <b>Explore</b> tab: Start, and the robots spin, split the frontiers, map the space together and go home; dry run plans without driving; only calibrated robots drive; click to send one robot somewhere. Driving from the Test tab takes that robot out of the mission. <code>--record dust</code> or <code>--record shape</code> writes the run to that project's <code>data/runs/</code> (plain <code>--record</code>: dust).</td><td>numpy, scipy</td></tr>
   <tr><td><code>python dust/analysis/replay.py dust/data/runs/&lt;run&gt;.jsonl.gz</code></td><td>Rebuilds a run's map through the same code the mission ran, and reports on it: what went in, drift, pose trouble, and what each robot did and why. Draws <code>dust/figures/&lt;run&gt;_map.png</code> and, in <code>raw_runs/</code>, what the run collected: <code>_points</code> (obstacle points and paths) and <code>_motion</code> (wheel speeds and heading). <code>--npz</code> saves the map with what made it.</td><td>numpy, scipy, matplotlib</td></tr>
-  <tr><td><code>python host/calibrate.py dust/data/runs/*.jsonl.gz</code></td><td>Checks a robot's ToF mounts (where each puts the floor) and odometry (turns against the IMU, distance against the range ahead) from runs. Only reports.</td><td>numpy, scipy</td></tr>
+  <tr><td><code>python rrv2/robots/calibrate.py dust/data/runs/*.jsonl.gz</code></td><td>Checks a robot's ToF mounts (where each puts the floor) and odometry (turns against the IMU, distance against the range ahead) from runs. Only reports.</td><td>numpy, scipy</td></tr>
   <tr><td><code>python shape/analysis/tof.py shape/data/tof/&lt;run&gt;.csv</code></td><td>Draws a ToF recording: each sensor's zone grid of distance, signal and ambient, as <code>shape/figures/raw_runs/&lt;run&gt;_zones.png</code>.</td><td>numpy, matplotlib</td></tr>
 </table>
 <p style="margin-top:14px">Runs and recordings are named by the local date and time they started, month_day_HHMM (<code>11_16_2140</code>), and
@@ -519,7 +519,7 @@ can tell which calibration a run used. Each project's <code>data/notes.md</code>
 <svg viewBox="0 0 1000 450" role="img" aria-label="The website, the runs it records, and the analysis" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <defs><marker id="ar-tools" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7682"/></marker></defs>
 <rect x="20" y="20" width="960" height="96" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
-<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">host/: shared by everything</text>
+<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">rrv2/link, robots, sensing: shared by everything</text>
 <rect x="20" y="136" width="960" height="120" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
 <text x="968" y="154" font-size="13" font-weight="600" fill="#5d6874" text-anchor="end">web/server.py :8000, one link for both tabs</text>
 <rect x="40" y="48" width="290" height="52" rx="6" fill="#fff" stroke="#9aa4ae"/>
@@ -536,7 +536,7 @@ can tell which calibration a run used. Each project's <code>data/notes.md</code>
 <text x="260.0" y="215.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">/api/state, /api/cloud, /api/drive, /api/tof_record</text>
 <rect x="520" y="176" width="440" height="56" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
 <text x="740.0" y="200.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">Explore tab: explore.js</text>
-<text x="740.0" y="215.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">/api/mission, /api/map, /api/start, /api/stop; explore/</text>
+<text x="740.0" y="215.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">/api/mission, /api/map, /api/start, /api/stop; rrv2/explore/</text>
 <path d="M185,100 L185,176" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
 <path d="M611,100 L611,176" fill="none" stroke="#6b7682" stroke-width="1.4" marker-end="url(#ar-tools)"/>
 <path d="M40,297 a105.0,7 0 0 1 210,0 v38 a105.0,7 0 0 1 -210,0 z" fill="#f3eefb" stroke="#b9a3dc"/><path d="M40,297 a105.0,7 0 0 0 210,0" fill="none" stroke="#b9a3dc"/>
@@ -560,7 +560,7 @@ can tell which calibration a run used. Each project's <code>data/notes.md</code>
 <text x="145.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">shape/analysis/tof.py</text>
 <text x="145.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">zone grids</text>
 <rect x="280" y="380" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="385.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">host/calibrate.py</text>
+<text x="385.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">rrv2/robots/calibrate.py</text>
 <text x="385.0" y="415.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">checks ToF mounts and odometry</text>
 <rect x="520" y="380" width="210" height="48" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
 <text x="625.0" y="400.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">dust/analysis/replay.py</text>
@@ -578,17 +578,17 @@ can tell which calibration a run used. Each project's <code>data/notes.md</code>
 </div>
 
 <h2 id="explore">Explore: how the team maps a space</h2>
-<p>What happens between a packet arriving and a wheel turning in <code>explore/</code>. Three loops run at different rates:
+<p>What happens between a packet arriving and a wheel turning in <code>rrv2/explore/</code>. Three loops run at different rates:
 the link threads put each packet into its robot's map as it arrives, the coordinator replans twice a second, and each
 robot's runner drives twenty times a second. Nothing in it knows what the place looks like: every number comes from the
 robot's outline and height, from the sensor as measured, or from what has been seen so far. <a href="#decides">How it decides</a>
 has the methods and the papers behind them.</p>
 <div class="card">
 <!-- diagram:explore -->
-<svg viewBox="0 0 1000 580" role="img" aria-label="Mapping, planning and driving in explore/" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
+<svg viewBox="0 0 1000 580" role="img" aria-label="Mapping, planning and driving in rrv2/explore/" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <defs><marker id="ar-explore" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7682"/></marker></defs>
 <rect x="20" y="20" width="920" height="130" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
-<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Mapping: in each robot's link thread, as packets arrive · explore/world.py, host/cloud.py, mapping.py, mapper.py</text>
+<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Mapping: in each robot's link thread, as packets arrive · rrv2/explore/world.py, rrv2/sensing/cloud.py, mapping.py, mapper.py</text>
 <rect x="20" y="170" width="920" height="180" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
 <text x="32" y="188" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Planning: twice a second, or sooner on an event · mission.py, grid.py, allocate.py</text>
 <rect x="20" y="370" width="920" height="190" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
@@ -597,7 +597,7 @@ has the methods and the papers behind them.</p>
 <text x="100.0" y="92.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">packets</text>
 <text x="100.0" y="107.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">fleet.py on_packet</text>
 <rect x="190" y="46" width="210" height="44" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
-<text x="295.0" y="64.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">host/cloud.py</text>
+<text x="295.0" y="64.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">rrv2/sensing/cloud.py</text>
 <text x="295.0" y="79.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">TOF → hit, floor, drop; doubt</text>
 <rect x="190" y="100" width="210" height="44" rx="6" fill="#eef7ee" stroke="#9fcca3"/>
 <text x="295.0" y="118.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">odometry</text>
@@ -809,23 +809,23 @@ has the methods and the papers behind them.</p>
 <h3 id="decides" style="margin:22px 0 8px">How it decides</h3>
 <table>
   <tr><th>Step</th><th>Method</th><th>Code</th></tr>
-  <tr><td>Pose</td><td>Encoder distance along the IMU heading, from the start pose on. The encoders are never used for heading: the wheels creep up to 22° per metre, depending on the floor. A robot tilted more than 4° is against something: its frames are set aside, its pose holds still, and how far the wheels turned meanwhile is added to the room it must keep. With the turn known from the IMU, each wheel alone says how far the centre moved; when the two differ by more than a quarter, one slipped, and the smaller account is used, since slipping only adds travel. Both wheels slipping alike cannot be seen that way, so twice a second, while the robot drives on, its clean returns of the last 2 s are slid over where older clean returns fell; where they fit clearly better up to 4 cm off (never farther than the wheels turned), the pose is moved 0.4 of the way. Heading stays the IMU's, and there is no check while turning.</td><td><code>host/odometry.py</code>, <code>host/mapper.py</code></td></tr>
-  <tr><td>Map</td><td>Per 2 cm cell and 2 cm of height up to the robot's top: returns that would stop the robot (spread across the zone's width, so a near return counts for more than a far one), doubtful returns, the sides they were seen from, and zones that saw through. A cell is <b>occupied</b> when clean returns outweigh a sixth of the passes, or when doubtful ones do and they came from two views more than 22.5° apart; <b>suspect</b> when it has some return not seen through since; <b>free</b> when seen through below 8 cm, where a robot's body would be; else <b>unknown</b>. Every state follows from the counts and can change back, and every frame that went in is kept with its pose, so the map can be rebuilt.</td><td><code>host/mapping.py</code></td></tr>
-  <tr><td>Doubtful returns</td><td>A return is doubtful when its zone is at an edge (a neighbouring zone reads 15% nearer or farther, or nothing, and the surface is not simply seen at a slant) or its range sigma is 5 mm or more. That caught 92% of the returns that landed where nothing was on run <code>11_10_1848</code>. They are kept, since a thin real thing looks the same: from one side they make a cell suspect; the same doubt from a second side makes it occupied. A doubtful return at a depth step clears space only to the nearer side of the step.</td><td><code>host/cloud.py</code>, <code>host/mapping.py</code></td></tr>
-  <tr><td>Slanted returns</td><td>A surface seen more than 50° from square on reads short: the sensor reports the near edge of its zone, about 8% short at 60° and 17% at 70°. Such returns are marked; they still count as things in the way, a nearer view corrects them, and they are kept out of the pose check.</td><td><code>host/cloud.py</code></td></tr>
-  <tr><td>The floor and low things</td><td>The floor is missing only where a zone looking down 13° or more reads below it. A return can come from anywhere in its zone, which is a tenth of its range tall, so it counts as a thing only when the whole zone at that range is above 2 cm; otherwise it is the floor or too low to tell. A thing lower than the sensors (3.4 cm) is therefore seen as a thing only from within about 14 cm.</td><td><code>host/cloud.py</code></td></tr>
-  <tr><td>Spin</td><td>A full turn plus 20° in place, in 60° steps; after each the robot stands still and the map takes three sharp frames per sensor. It ends early if the tail would sweep into something.</td><td><code>explore/runner.py</code></td></tr>
-  <tr><td>Where a robot may be</td><td>The room at a cell is the distance to the nearest occupied or suspect cell, less twice the range noise at the nearest range it was seen from (3 mm + 2.5% of range). The robot needs half its width, 15 mm of path error, half a cell and whatever a push has cost the pose: 67 mm for Type A. No part of that half-width may lie over unseen ground. A free cell is <b>clear</b> when the room covers all that, <b>blocked</b> when it would not even if nothing suspect were real, <b>doubtful</b> otherwise. Only clear cells are driven; whether it can turn where it stands, the guard says at the time.</td><td><code>explore/grid.py</code></td></tr>
-  <tr><td>Travel cost</td><td>Burgard et al. 2005 deterministic value iteration on the 2 cm grid; a step costs its length, up to three times as much where there is under 5 cm to spare, so paths keep to the middle of tight places.</td><td><code>explore/grid.py</code></td></tr>
-  <tr><td>Frontiers</td><td>Free or suspect cells next to unknown ones (Yamauchi 1997). Frontier within 6 cm of where a robot may be is in its reach, and it stands back from it, where it has room to turn if there is such a place. Groups smaller than the robot are left; a failed target is left alone for 30 s and tried again, three times at most.</td><td><code>explore/frontiers.py</code>, <code>explore/mission.py</code></td></tr>
-  <tr><td>Who goes where</td><td>Burgard, Moors, Stachniss, Schneider, <i>Coordinated Multi-Robot Exploration</i>, IEEE T-RO 2005: Algorithm 1 by default (best utility − cost pair, then nearby frontiers are discounted by P(d) = 1 − d/1.2 m unless a wall is between); Algorithm 2 on the page for comparison.</td><td><code>explore/allocate.py</code></td></tr>
-  <tr><td>When to reassign</td><td>On arrival, failure, blocking, a robot joining or leaving, a target becoming explored, a doubt moving on; otherwise every 3 s or 0.3 m driven.</td><td><code>explore/mission.py</code></td></tr>
-  <tr><td>Arriving</td><td>At the target's spot the robot turns to face the unknown side (within 10°), stands still, and the map takes three fresh frames per sensor from that view; only then has it arrived. A frontier still there after two such looks from the same spot is given up.</td><td><code>explore/runner.py</code>, <code>explore/mission.py</code></td></tr>
-  <tr><td>Doubts</td><td>Frontier a robot could reach only if something doubtful turned out in its favour has a <b>gate</b>: the first thing on the way that leaves too little room. A robot with nothing surer to do drives 10 to 15 cm from it if it can (up to 25 cm if not), faces it and looks; a look counts only if a view passed over the gate or ended on it, and a look once begun is finished. A gate still there is looked at again only from a side at least 25° from every earlier look or, with no other side, from at most 0.7 of the distance. Each look is recorded with what it showed. A gate two looks have not opened is reported as unresolved. Holes in far walls get one look from nearby the same way.</td><td><code>explore/mission.py</code>, <code>explore/frontiers.py</code></td></tr>
-  <tr><td>Finishing</td><td>When nothing is left to try for 2 s, the robots go home: each drives back to its start pose (within 2 cm) and heading (within 3°). Measured against a taped mark, that is how far the pose drifted. The mission then says <code>complete: no frontier left</code>, or which frontier cells stayed unresolved and why; the run's last mission record carries the same, with where each robot believes it ended.</td><td><code>explore/mission.py</code></td></tr>
-  <tr><td>Driving</td><td>Steepest descent of the cost gives the path, cut to corners by line of sight except where room is short; pure pursuit steers for the farthest point on it the robot can drive straight to, turning in place when more than 45° off and until within 25°, at 60 mm/s or 45 mm/s through tight places.</td><td><code>explore/grid.py</code>, <code>explore/follow.py</code></td></tr>
-  <tr><td>Wheel speeds</td><td>Twenty times a second. A wheel's speed changes by at most 0.10 m/s² speeding up and 0.25 m/s² slowing down, since jumps in the command are what made the wheels slip; only a stop the guard asks for is immediate. Turns on the spot are asked for at 0.5 rad/s and driven by what the IMU sees: turning slower than 0.7 of that, the wheels are driven faster, up to 2.5 times.</td><td><code>explore/runner.py</code></td></tr>
-  <tr><td>Safety</td><td>Every step: stalled wheels; stale data (encoders 0.4 s, a sensor or the IMU 0.5 s), for which the robot stands still and waits up to 5 s for the link; anything the outline would come within 10 mm of in the next 4 cm of travel or 20° of turning, whichever way it is about to move, from every zone of every sensor and what it saw in the last 30 s; tilt lasting 0.6 s or more, which means contact (a shorter one is a bump: the robot drives on and then finds its place again from what it sees); wheels that turn while the robot does not (stuck: the robot backs out and tries again); a floor edge ahead. Stopped that way, it backs straight out over ground known to be free, 15 cm at most, and asks for a new plan. A robot gives way to a lower chip ID within 0.35 m.</td><td><code>explore/safety.py</code>, <code>explore/runner.py</code></td></tr>
+  <tr><td>Pose</td><td>Encoder distance along the IMU heading, from the start pose on. The encoders are never used for heading: the wheels creep up to 22° per metre, depending on the floor. A robot tilted more than 4° is against something: its frames are set aside, its pose holds still, and how far the wheels turned meanwhile is added to the room it must keep. With the turn known from the IMU, each wheel alone says how far the centre moved; when the two differ by more than a quarter, one slipped, and the smaller account is used, since slipping only adds travel. Both wheels slipping alike cannot be seen that way, so twice a second, while the robot drives on, its clean returns of the last 2 s are slid over where older clean returns fell; where they fit clearly better up to 4 cm off (never farther than the wheels turned), the pose is moved 0.4 of the way. Heading stays the IMU's, and there is no check while turning.</td><td><code>rrv2/sensing/odometry.py</code>, <code>rrv2/sensing/mapper.py</code></td></tr>
+  <tr><td>Map</td><td>Per 2 cm cell and 2 cm of height up to the robot's top: returns that would stop the robot (spread across the zone's width, so a near return counts for more than a far one), doubtful returns, the sides they were seen from, and zones that saw through. A cell is <b>occupied</b> when clean returns outweigh a sixth of the passes, or when doubtful ones do and they came from two views more than 22.5° apart; <b>suspect</b> when it has some return not seen through since; <b>free</b> when seen through below 8 cm, where a robot's body would be; else <b>unknown</b>. Every state follows from the counts and can change back, and every frame that went in is kept with its pose, so the map can be rebuilt.</td><td><code>rrv2/sensing/mapping.py</code></td></tr>
+  <tr><td>Doubtful returns</td><td>A return is doubtful when its zone is at an edge (a neighbouring zone reads 15% nearer or farther, or nothing, and the surface is not simply seen at a slant) or its range sigma is 5 mm or more. That caught 92% of the returns that landed where nothing was on run <code>11_10_1848</code>. They are kept, since a thin real thing looks the same: from one side they make a cell suspect; the same doubt from a second side makes it occupied. A doubtful return at a depth step clears space only to the nearer side of the step.</td><td><code>rrv2/sensing/cloud.py</code>, <code>rrv2/sensing/mapping.py</code></td></tr>
+  <tr><td>Slanted returns</td><td>A surface seen more than 50° from square on reads short: the sensor reports the near edge of its zone, about 8% short at 60° and 17% at 70°. Such returns are marked; they still count as things in the way, a nearer view corrects them, and they are kept out of the pose check.</td><td><code>rrv2/sensing/cloud.py</code></td></tr>
+  <tr><td>The floor and low things</td><td>The floor is missing only where a zone looking down 13° or more reads below it. A return can come from anywhere in its zone, which is a tenth of its range tall, so it counts as a thing only when the whole zone at that range is above 2 cm; otherwise it is the floor or too low to tell. A thing lower than the sensors (3.4 cm) is therefore seen as a thing only from within about 14 cm.</td><td><code>rrv2/sensing/cloud.py</code></td></tr>
+  <tr><td>Spin</td><td>A full turn plus 20° in place, in 60° steps; after each the robot stands still and the map takes three sharp frames per sensor. It ends early if the tail would sweep into something.</td><td><code>rrv2/explore/runner.py</code></td></tr>
+  <tr><td>Where a robot may be</td><td>The room at a cell is the distance to the nearest occupied or suspect cell, less twice the range noise at the nearest range it was seen from (3 mm + 2.5% of range). The robot needs half its width, 15 mm of path error, half a cell and whatever a push has cost the pose: 67 mm for Type A. No part of that half-width may lie over unseen ground. A free cell is <b>clear</b> when the room covers all that, <b>blocked</b> when it would not even if nothing suspect were real, <b>doubtful</b> otherwise. Only clear cells are driven; whether it can turn where it stands, the guard says at the time.</td><td><code>rrv2/explore/grid.py</code></td></tr>
+  <tr><td>Travel cost</td><td>Burgard et al. 2005 deterministic value iteration on the 2 cm grid; a step costs its length, up to three times as much where there is under 5 cm to spare, so paths keep to the middle of tight places.</td><td><code>rrv2/explore/grid.py</code></td></tr>
+  <tr><td>Frontiers</td><td>Free or suspect cells next to unknown ones (Yamauchi 1997). Frontier within 6 cm of where a robot may be is in its reach, and it stands back from it, where it has room to turn if there is such a place. Groups smaller than the robot are left; a failed target is left alone for 30 s and tried again, three times at most.</td><td><code>rrv2/explore/frontiers.py</code>, <code>rrv2/explore/mission.py</code></td></tr>
+  <tr><td>Who goes where</td><td>Burgard, Moors, Stachniss, Schneider, <i>Coordinated Multi-Robot Exploration</i>, IEEE T-RO 2005: Algorithm 1 by default (best utility − cost pair, then nearby frontiers are discounted by P(d) = 1 − d/1.2 m unless a wall is between); Algorithm 2 on the page for comparison.</td><td><code>rrv2/explore/allocate.py</code></td></tr>
+  <tr><td>When to reassign</td><td>On arrival, failure, blocking, a robot joining or leaving, a target becoming explored, a doubt moving on; otherwise every 3 s or 0.3 m driven.</td><td><code>rrv2/explore/mission.py</code></td></tr>
+  <tr><td>Arriving</td><td>At the target's spot the robot turns to face the unknown side (within 10°), stands still, and the map takes three fresh frames per sensor from that view; only then has it arrived. A frontier still there after two such looks from the same spot is given up.</td><td><code>rrv2/explore/runner.py</code>, <code>rrv2/explore/mission.py</code></td></tr>
+  <tr><td>Doubts</td><td>Frontier a robot could reach only if something doubtful turned out in its favour has a <b>gate</b>: the first thing on the way that leaves too little room. A robot with nothing surer to do drives 10 to 15 cm from it if it can (up to 25 cm if not), faces it and looks; a look counts only if a view passed over the gate or ended on it, and a look once begun is finished. A gate still there is looked at again only from a side at least 25° from every earlier look or, with no other side, from at most 0.7 of the distance. Each look is recorded with what it showed. A gate two looks have not opened is reported as unresolved. Holes in far walls get one look from nearby the same way.</td><td><code>rrv2/explore/mission.py</code>, <code>rrv2/explore/frontiers.py</code></td></tr>
+  <tr><td>Finishing</td><td>When nothing is left to try for 2 s, the robots go home: each drives back to its start pose (within 2 cm) and heading (within 3°). Measured against a taped mark, that is how far the pose drifted. The mission then says <code>complete: no frontier left</code>, or which frontier cells stayed unresolved and why; the run's last mission record carries the same, with where each robot believes it ended.</td><td><code>rrv2/explore/mission.py</code></td></tr>
+  <tr><td>Driving</td><td>Steepest descent of the cost gives the path, cut to corners by line of sight except where room is short; pure pursuit steers for the farthest point on it the robot can drive straight to, turning in place when more than 45° off and until within 25°, at 60 mm/s or 45 mm/s through tight places.</td><td><code>rrv2/explore/grid.py</code>, <code>rrv2/explore/follow.py</code></td></tr>
+  <tr><td>Wheel speeds</td><td>Twenty times a second. A wheel's speed changes by at most 0.10 m/s² speeding up and 0.25 m/s² slowing down, since jumps in the command are what made the wheels slip; only a stop the guard asks for is immediate. Turns on the spot are asked for at 0.5 rad/s and driven by what the IMU sees: turning slower than 0.7 of that, the wheels are driven faster, up to 2.5 times.</td><td><code>rrv2/explore/runner.py</code></td></tr>
+  <tr><td>Safety</td><td>Every step: stalled wheels; stale data (encoders 0.4 s, a sensor or the IMU 0.5 s), for which the robot stands still and waits up to 5 s for the link; anything the outline would come within 10 mm of in the next 4 cm of travel or 20° of turning, whichever way it is about to move, from every zone of every sensor and what it saw in the last 30 s; tilt lasting 0.6 s or more, which means contact (a shorter one is a bump: the robot drives on and then finds its place again from what it sees); wheels that turn while the robot does not (stuck: the robot backs out and tries again); a floor edge ahead. Stopped that way, it backs straight out over ground known to be free, 15 cm at most, and asks for a new plan. A robot gives way to a lower chip ID within 0.35 m.</td><td><code>rrv2/explore/safety.py</code>, <code>rrv2/explore/runner.py</code></td></tr>
 </table>
 <p class="sub" style="margin-top:6px">On the maps black is occupied, orange suspect, white free and grey unknown.</p>
 <div class="card" style="margin-top:12px"><h3 style="margin:0 0 6px;font-size:15px">Known limits</h3>
@@ -840,10 +840,10 @@ has the methods and the papers behind them.</p>
   </ul></div>
 
 <h3 id="clouds" style="margin:22px 0 8px">Point clouds</h3>
-<p><code>host/pointcloud.py</code> <code>frame_cloud(profile, frame)</code> turns one decoded ToF frame (<code>host/fleet.py</code> <code>unpack_tof</code>)
+<p><code>rrv2/sensing/pointcloud.py</code> <code>frame_cloud(profile, frame)</code> turns one decoded ToF frame (<code>rrv2/link/fleet.py</code> <code>unpack_tof</code>)
 into points in the robot's body frame, from the sensor mounts in the profile: metres, x forward, y left, z up, origin midway between the
 wheel contact points on the floor, so <b>z = 0 is the floor</b> under a level robot. VL53L5CX <code>dist</code> is depth along the sensor axis,
-not ray length. <code>host/cloud.py</code> is the only file that calls it for a map; the Test tab's Point cloud view shows the same points.</p>
+not ray length. <code>rrv2/sensing/cloud.py</code> is the only file that calls it for a map; the Test tab's Point cloud view shows the same points.</p>
 <table>
   <tr><th>Key</th><th>Meaning</th></tr>
   <tr><td><code>origin</code></td><td>The sensor's position, where its rays start</td></tr>
@@ -853,7 +853,7 @@ not ray length. <code>host/cloud.py</code> is the only file that calls it for a 
   <tr><td><code>open_dirs</code></td><td>Zones with no target looking between level and one zone up; shown on the Test tab, the map takes them to mean nothing</td></tr>
   <tr><td><code>t_ms</code></td><td>Robot uptime of the pose the frame belongs to</td></tr>
 </table>
-<p style="margin-top:10px"><code>host/cloud.py</code> then says what each return is evidence of, by its height once the cloud is levelled with the IMU's roll and pitch:</p>
+<p style="margin-top:10px"><code>rrv2/sensing/cloud.py</code> then says what each return is evidence of, by its height once the cloud is levelled with the IMU's roll and pitch:</p>
 <table>
   <tr><th>Kind</th><th>Height</th><th>Evidence</th></tr>
   <tr><td><code>HIT</code></td><td>Below chassis height + 30 mm, within 1.2 m, and the whole zone at that range above 20 mm</td><td>Something the robot would touch; free space up to it. May be marked doubtful</td></tr>
@@ -868,10 +868,15 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
 <h2 id="files">Files</h2>
 <p><span class="tag robot">robot</span> runs on the ESP32 &nbsp; <span class="tag pc">PC</span> runs on the computer &nbsp; <span class="tag bench">bench</span> stand-alone test tool</p>
 
-<details open><summary>Top level <span>(docs and settings)</span></summary>
+<details open><summary>Top level</summary>
 <table>
   <tr><td><code>README.md</code></td><td>The folders at a glance, and how to run the website and the analysis.</td></tr>
-  <tr><td><code>robots.md</code></td><td>Robot types, chip IDs and calibration, and what the checks found: the readable version of <code>host/profiles.py</code>.</td></tr>
+  <tr><td><code>.private/</code></td><td>This machine only, ignored by git: flash backups (they hold the Wi-Fi credentials) and the robot's CAD.</td></tr>
+</table></details>
+
+<details open><summary>docs/ <span>how it all works, the robots, the network</span></summary>
+<table>
+  <tr><td><code>robots.md</code></td><td>Robot types, chip IDs and calibration, and what the checks found: the readable version of <code>rrv2/robots/profiles.py</code>.</td></tr>
   <tr><td><code>router_notes.md</code></td><td>Router and PC network settings, and what to check when robots do not appear.</td></tr>
   <tr><td><code>structure.html</code></td><td>This page.</td></tr>
   <tr><td><code>structure_diagrams.py</code></td><td>Draws the diagrams on this page as SVG; run it after editing them.</td></tr>
@@ -887,19 +892,37 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>src/imu_wt901.cpp</code> <span class="tag robot">robot</span></td><td>WT901 driver: one burst read per poll, 6-axis mode, quaternion from roll, pitch and yaw.</td></tr>
   <tr><td><code>src/motors.cpp</code> <span class="tag robot">robot</span></td><td>DRV8410 driver, quadrature encoders, speed loop, lease timer.</td></tr>
   <tr><td><code>src/camera_stream.cpp</code> <span class="tag robot">robot</span></td><td>Camera HTTP server, <code>cam_camera</code> build only.</td></tr>
-  <tr><td><code>include/packets.h</code></td><td>The wire protocol; mirrored in <code>host/fleet.py</code>.</td></tr>
+  <tr><td><code>include/packets.h</code></td><td>The wire protocol; mirrored in <code>rrv2/link/fleet.py</code>.</td></tr>
   <tr><td><code>include/config.h</code></td><td>Build settings, defaults for the private values.</td></tr>
   <tr><td><code>include/boards/plus.h</code>, <code>cam.h</code></td><td>Every GPIO the firmware touches, per board.</td></tr>
   <tr><td><code>include/robot_local.example.h</code></td><td>Template for <code>robot_local.h</code> (Wi-Fi, fleet token, OTA password), which git ignores.</td></tr>
   <tr><td><code>include/*.h</code> (others)</td><td>Interfaces for the files in <code>src/</code>.</td></tr>
 </table></details>
 
-<details open><summary>host/ <span>PC side: the robot link, what the robots are, what they see, the map</span></summary>
+<details><summary>firmware/bench_tests/ <span>one-file bench tests, no link to the PC; Serial Monitor at 115200</span></summary>
+<table>
+  <tr><td><code>connection_test/</code> <span class="tag bench">bench</span></td><td>The chip ID and the devices on both I2C lines, every 2 s.</td></tr>
+  <tr><td><code>wt901_serial/</code> <span class="tag bench">bench</span></td><td>IMU readings five times a second.</td></tr>
+  <tr><td><code>encoder_serial/</code> <span class="tag bench">bench</span></td><td>Both encoder counts ten times a second, motors in coast: turn a wheel by hand.</td></tr>
+  <tr><td><code>motor_test/</code> <span class="tag bench">bench</span></td><td>Each motor forward and back in turn, with the encoder counts. Wheels off the ground.</td></tr>
+  <tr><td><code>tof_serial/</code> <span class="tag bench">bench</span></td><td>One ToF sensor at a time (a, b or c), its 8×8 distance grid once a second.</td></tr>
+  <tr><td><code>camera_test/</code> <span class="tag bench">bench</span></td><td>XIAO Sense camera: a frame every 2 s, its size and dimensions.</td></tr>
+</table></details>
+
+<details open><summary>rrv2/link/ <span>PC: talking to the robots and recording runs</span></summary>
 <table>
   <tr><td><code>fleet.py</code> <span class="tag pc">PC</span></td><td>The robot link: accepts robots, decodes packets, keeps the latest readings, sends commands and keepalives, writes runs. Standard library only.</td></tr>
   <tr><td><code>capture.py</code> <span class="tag pc">PC</span></td><td>Run captures: names new files, writes them, reads them back; which project's <code>data/runs/</code> they go to. Standard library only.</td></tr>
-  <tr><td><code>calibrate.py</code> <span class="tag pc">PC</span></td><td>Checks a robot's ToF mounts, track width and distance against runs; reports only. Serves both projects.</td></tr>
+</table></details>
+
+<details open><summary>rrv2/robots/ <span>PC: what each robot is</span></summary>
+<table>
   <tr><td><code>profiles.py</code> <span class="tag pc">PC</span></td><td>What each robot is: Type A or B, wheel signs per chip, track, footprint circle, outline every 22.5°, height, ToF mounts, which way the IMU board faces, <code>calibrated</code>. Unlisted robots are Type A.</td></tr>
+  <tr><td><code>calibrate.py</code> <span class="tag pc">PC</span></td><td>Checks a robot's ToF mounts, track width and distance against runs; reports only. Serves both projects.</td></tr>
+</table></details>
+
+<details open><summary>rrv2/sensing/ <span>PC: readings to point clouds, pose and the evidence map</span></summary>
+<table>
   <tr><td><code>pointcloud.py</code> <span class="tag pc">PC</span></td><td>One ToF frame to 3-D points in the robot's frame, from the sensor mounts in <code>profiles.py</code>; used by <code>cloud.py</code> and the Test tab.</td></tr>
   <tr><td><code>cloud.py</code> <span class="tag pc">PC</span></td><td>What each return is evidence of, by its height: a hit, the floor, over the robot, a drop, or nothing; marks doubtful and slanted returns. The only way points reach a map.</td></tr>
   <tr><td><code>odometry.py</code> <span class="tag pc">PC</span></td><td>Pose from encoder distance along the IMU heading. Holds still while tilted and counts what the wheels turned meanwhile; believes the smaller wheel when one slips.</td></tr>
@@ -907,7 +930,7 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>mapper.py</code> <span class="tag pc">PC</span></td><td><code>Mapper</code>: one robot's odometry, tilt, stuck detection, pose check and map, fed packet by packet. The live mission and the replay of a run both use it.</td></tr>
 </table></details>
 
-<details open><summary>explore/ <span>how the robots explore, run by the website's Explore tab</span></summary>
+<details open><summary>rrv2/explore/ <span>PC: deciding where to go; run by the website's Explore tab</span></summary>
 <table>
   <tr><td><code>mission.py</code> <span class="tag pc">PC</span></td><td>Phases (spin, explore, home, done) and the coordinator: targets, paths, the gates of doubtful frontiers and who goes to look at them; says what stayed unresolved when it ends.</td></tr>
   <tr><td><code>runner.py</code> <span class="tag pc">PC</span></td><td>One robot's part, twenty times a second: learn, spin, wait, follow, look, hold, recover; eases the wheel speeds so they do not slip.</td></tr>
@@ -931,7 +954,7 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
 <details open><summary>dust/ <span>Project 1: exploring an unstructured space (dust, ground, walls), one or more robots</span></summary>
 <table>
   <tr><td><code>README.md</code></td><td>The question and how its trials are run.</td></tr>
-  <tr><td><code>analysis/replay.py</code> <span class="tag pc">PC</span></td><td>Rebuilds a run's map through <code>host/mapper.py</code>, prints the report and draws the run's figures.</td></tr>
+  <tr><td><code>analysis/replay.py</code> <span class="tag pc">PC</span></td><td>Rebuilds a run's map through <code>rrv2/sensing/mapper.py</code>, prints the report and draws the run's figures.</td></tr>
   <tr><td><code>data/runs/</code></td><td>Runs from <code>web/server.py --record dust</code>, gzipped: every packet, every command, the mission's decisions.</td></tr>
   <tr><td><code>data/notes.md</code></td><td>What each run was, and what it showed.</td></tr>
   <tr><td><code>figures/</code></td><td><code>&lt;run&gt;_map.png</code>: the map each run built. <code>raw_runs/</code>: what each run collected (<code>_points</code>, <code>_motion</code>).</td></tr>
@@ -947,15 +970,6 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>figures/</code></td><td><code>raw_runs/&lt;run&gt;_zones.png</code>: each recording's zone grids.</td></tr>
 </table></details>
 
-<details><summary>arduino/ <span>one-file bench tests, no link to the PC; Serial Monitor at 115200</span></summary>
-<table>
-  <tr><td><code>connection_test/</code> <span class="tag bench">bench</span></td><td>The chip ID and the devices on both I2C lines, every 2 s.</td></tr>
-  <tr><td><code>wt901_serial/</code> <span class="tag bench">bench</span></td><td>IMU readings five times a second.</td></tr>
-  <tr><td><code>encoder_serial/</code> <span class="tag bench">bench</span></td><td>Both encoder counts ten times a second, motors in coast: turn a wheel by hand.</td></tr>
-  <tr><td><code>motor_test/</code> <span class="tag bench">bench</span></td><td>Each motor forward and back in turn, with the encoder counts. Wheels off the ground.</td></tr>
-  <tr><td><code>tof_serial/</code> <span class="tag bench">bench</span></td><td>One ToF sensor at a time (a, b or c), its 8×8 distance grid once a second.</td></tr>
-  <tr><td><code>camera_test/</code> <span class="tag bench">bench</span></td><td>XIAO Sense camera: a frame every 2 s, its size and dimensions.</td></tr>
-</table></details>
 
 <h2 id="builds">Builds</h2>
 <p>From <code>firmware/</code>: <code>pio run -e plus -t upload</code>. Over Wi-Fi, set <code>RRV2_OTA_PASSWORD</code> and use the

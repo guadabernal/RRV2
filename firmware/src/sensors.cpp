@@ -47,7 +47,7 @@ void put8(uint8_t *p, size_t &o, uint8_t v) { p[o++] = v; }
 void put16(uint8_t *p, size_t &o, uint16_t v) { p[o++] = uint8_t(v); p[o++] = uint8_t(v >> 8); }
 void put32(uint8_t *p, size_t &o, uint32_t v) { for (int i = 0; i < 4; ++i) p[o++] = uint8_t(v >> (8 * i)); }
 
-// Decoded by unpack_tof in host/fleet.py. The led, temperature and integration
+// Decoded by unpack_tof in rrv2/link/fleet.py. The led, temperature and integration
 // fields are unused, and stay so the frame matches earlier firmware and captures.
 size_t encodeFrame(uint8_t sensor, uint8_t *p, const VL53L5CX_ResultsData &d, uint32_t seq) {
   size_t o = 0;

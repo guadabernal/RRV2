@@ -13,7 +13,7 @@
   World.leaning); a tilt that passes was a bump under a wheel.
 - An edge of the floor ahead (CliffDetector), on a level robot.
 
-The outline is the profile's (host/profiles.py `outline_m`: the chassis' reach in evenly spaced
+The outline is the profile's (rrv2/robots/profiles.py `outline_m`: the chassis' reach in evenly spaced
 directions, from the CAD), or the footprint circle for a robot without one.
 """
 from __future__ import annotations

@@ -1,9 +1,9 @@
 """One robot's pose and map, fed one packet at a time: the only way packets become a map.
 
-The website's mission (explore/world.py) and dust/analysis/replay.py feed the same Mapper the same
+The website's mission (rrv2/explore/world.py) and dust/analysis/replay.py feed the same Mapper the same
 packets in the same order, so a replay rebuilds exactly the map the mission planned on.
 
-Pose: encoder distance along the IMU heading (host/odometry.py), with:
+Pose: encoder distance along the IMU heading (rrv2/sensing/odometry.py), with:
 - tilt: tilted more than TILT_DEG from level is contact; the pose holds still and the frames are set
   aside. A tilt shorter than LEAN_MS is a bump under a wheel, and the robot drives on;
 - stuck: the wheels turn and the IMU or the range straight ahead says the robot does not;
@@ -19,10 +19,10 @@ import math
 import numpy as np
 from scipy import ndimage
 
-from host.cloud import HIT, clouds_from_packet
-from host.mapping import LiveMap, MapConfig, column_states
-from host.odometry import Odometry, yaw_from_quat
-from host.profiles import profile_for
+from rrv2.sensing.cloud import HIT, clouds_from_packet
+from rrv2.sensing.mapping import LiveMap, MapConfig, column_states
+from rrv2.sensing.odometry import Odometry, yaw_from_quat
+from rrv2.robots.profiles import profile_for
 
 STATE, TOF, IMU = 2, 3, 7
 IMU_FRESH_MS = 200
@@ -329,7 +329,7 @@ class Mapper:
 
 
 def feed(mappers: dict[str, Mapper], robot_id: str, kind: int, data: dict, uptime_ms: int):
-    """One packet into its robot's map, the robots sharing a frame. explore/world.py and replay() both call this."""
+    """One packet into its robot's map, the robots sharing a frame. rrv2/explore/world.py and replay() both call this."""
     mapper = mappers.get(robot_id)
     if mapper is not None:
         others = [(m.live.pose, m.profile.footprint_radius_m) for rid, m in mappers.items() if rid != robot_id]
