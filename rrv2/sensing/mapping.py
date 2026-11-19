@@ -1,10 +1,9 @@
 """The map: what each small volume of space has been seen to hold, and how well.
 
 A LiveMap is fed Clouds (rrv2/sensing/cloud.py) and the robot's odometry. The pose of a frame is the
-odometry (encoder distance along IMU heading) at its capture time, from the start pose on. There is
-no scan matching: on the runs recorded so far odometry closes a loop within a centimetre, and the
-matcher this file used to hold pushed the pose 5 to 10 cm (run 11_10_1848). The pose is checked
-against what the robot sees in rrv2/sensing/mapper.py.
+odometry (encoder distance along IMU heading) at its capture time, from the start pose on. Nothing
+here matches scans: the matcher this file used to hold pushed the pose 5 to 10 cm (run
+11_10_1848). The pose is checked against what the robot sees, gently, in rrv2/sensing/mapper.py.
 
 Evidence is kept per cell (2 cm square) and per height bin (2 cm) from the floor to the top of the
 robot, so a low thing under a clear view above it stays in the map:
@@ -40,6 +39,14 @@ that sensor's last one (a keyframe), so a parked robot does not pile the same vi
 lets a robot that stands still on purpose add a few more. Every frame that goes in is kept in `log`
 with the pose it was placed at, in order with the discs cleared under the robot: `rebuild()` makes
 the map again from the log, which is how observations will move when poses are corrected.
+
+Several robots: each keeps its own map, and every frame and disc that goes into one also goes
+into the map they share (`also`; rrv2/sensing/mapper.py `team`), in the order the frames were taken.
+Adding the robots' maps up afterwards does not do: `since` is passes since that robot's own last
+return, so one robot's old passes would clear another's new return. In the shared map a pass
+counts toward `since` only when it is known to have come after the cell's last return: by the
+same robot, or by another more than ORDER_S later by the clock they share. Two views that cannot
+be put in order leave the doubt standing.
 """
 from __future__ import annotations
 
@@ -56,6 +63,8 @@ from rrv2.sensing.pointcloud import ZONE_SPREAD
 
 FREE, UNKNOWN, OCC, SUSPECT = range(4)
 BIN_M = 0.02            # height of one bin; bin 0 is the floor's own 2 cm and holds no obstacles
+ORDER_S = 0.1           # two robots' views taken within this of each other cannot be put in order: a range is an
+                        # average over the 100 ms it was measured in, and the robots' clocks are matched to a few ms
 SHADE = {FREE: 235, UNKNOWN: 128, OCC: 0, SUSPECT: 80}      # grey level of each state in pictures
 
 
@@ -122,6 +131,7 @@ class LiveMap:
         self.log = []                                     # ("frame", pose, Cloud, rows) and ("disc", x, y, radius), in order
         self.last_disc = None
         self.frames = self.rays = self.skipped = 0
+        self.also, self.who = None, 0                     # the map shared with other robots, and this robot's number in it
         self.hits = [] if self.cfg.keep_hits else None    # (x, y, t_ms) of every obstacle point integrated
         self.track = [] if self.cfg.keep_hits else None   # every odometry pose, for placing frames again
         self._clear()
@@ -134,6 +144,8 @@ class LiveMap:
         self.floor_since = np.zeros(shape[1:], np.float32)
         self.views = np.zeros(shape, np.uint16)
         self.near = np.full(shape[1:], np.inf, np.float32)        # nearest range the returns now on the cell came from
+        self.seen_at = None     # a map several robots add to: when and by which of them each voxel last had a return, and
+                                # each cell last had the floor missing (`_stamps`)
         self.touched = [self.n, self.n, -1, -1]                   # min ix, min iy, max ix, max iy
 
     # ---- poses ----
@@ -169,8 +181,9 @@ class LiveMap:
         return float(np.interp(ms, t, x)), float(np.interp(ms, t, y)), float(np.interp(ms, t, h))
 
     # ---- frames ----
-    def add_cloud(self, cloud, keep=None):
-        """`keep` is a boolean mask over the cloud's points, for callers that drop some (points on another robot)."""
+    def add_cloud(self, cloud, keep=None, at: float = 0.0):
+        """`keep` is a boolean mask over the cloud's points, for callers that drop some (points on another robot).
+        `at`: when the frame was taken, seconds by a clock every robot shares; only the shared map uses it."""
         odom = self.odom_at(cloud.t_ms)
         if odom is None or self.last_seq.get(cloud.sensor) == cloud.seq:
             return
@@ -200,6 +213,8 @@ class LiveMap:
                 self.look_reached = bool((miss <= cfg.cell_m + ZONE_SPREAD * along * np.hypot(*ray.T) / 2).any())
         self.log.append(("frame", pose, cloud, keep))
         self._integrate(pose, cloud, keep)
+        if self.also is not None:
+            self.also._integrate(pose, cloud, keep, self.who, at)
 
     def look(self, at=None):
         """The robot has stopped to look: let each sensor add `look_frames` more frames from where it
@@ -228,8 +243,22 @@ class LiveMap:
             self.touched = [min(self.touched[0], int(ix.min())), min(self.touched[1], int(iy.min())),
                             max(self.touched[2], int(ix.max())), max(self.touched[3], int(iy.max()))]
 
-    def _integrate(self, pose, cloud, keep):
+    def _stamps(self):
+        if self.seen_at is None:
+            shape = self.hit.shape
+            self.seen_at = (np.full(shape, -np.inf), np.full(shape, -1, np.int8), np.full(shape[1:], -np.inf), np.full(shape[1:], -1, np.int8))
+        return self.seen_at
+
+    @staticmethod
+    def _after(when, by, who, at) -> np.ndarray:
+        """Which of these cells' last returns (`when`, `by`) a view by robot `who` at `at` is known to have come after."""
+        return (by == who) | (at > when + ORDER_S)
+
+    def _integrate(self, pose, cloud, keep, who=None, at: float = 0.0):
+        """One frame's evidence into the arrays. `who` (and `at`) only in a map several robots add to:
+        which of them took the frame, and when by the clock they share."""
         cfg, cell = self.cfg, self.cfg.cell_m
+        hit_at, hit_by, drop_at, drop_by = self._stamps() if who is not None else (None,) * 4
         points, kind = cloud.points[keep], cloud.kind[keep]
         if not len(points):
             return
@@ -269,21 +298,23 @@ class LiveMap:
             keys, first = np.unique(np.concatenate(keys), return_index=True)        # once per ray and cell
             voxel, weight = keys % self.hit.size, np.concatenate(weights)[first].astype(np.float32)
             np.add.at(self.passes.reshape(-1), voxel, weight)
+            if who is not None:
+                weight = weight * self._after(hit_at.reshape(-1)[voxel], hit_by.reshape(-1)[voxel], who, at)
             np.add.at(self.since.reshape(-1), voxel, weight)
 
         # Returns the robot would touch: spread across the zone's width at that range.
-        at = kind == HIT
-        if at.any():
-            width = np.clip(np.rint(ZONE_SPREAD * length[at] / cell), 1, 8).astype(int)
-            side = side[at]
-            iz = np.floor(points[at, 2] / BIN_M).astype(int)
-            share = (cloud.weight[keep][at] / width).astype(np.float32)
-            doubt, reach = cloud.doubt[keep][at], length[at].astype(np.float32)
-            view = np.uint16(1) << (np.floor(np.arctan2(-d[at, 1], -d[at, 0]) / (math.pi / 8)).astype(int) % 16).astype(np.uint16)
+        thing = kind == HIT
+        if thing.any():
+            width = np.clip(np.rint(ZONE_SPREAD * length[thing] / cell), 1, 8).astype(int)
+            side = side[thing]
+            iz = np.floor(points[thing, 2] / BIN_M).astype(int)
+            share = (cloud.weight[keep][thing] / width).astype(np.float32)
+            doubt, reach = cloud.doubt[keep][thing], length[thing].astype(np.float32)
+            view = np.uint16(1) << (np.floor(np.arctan2(-d[thing, 1], -d[thing, 0]) / (math.pi / 8)).astype(int) % 16).astype(np.uint16)
             for j in range(int(width.max())):
                 m = width > j
                 off = (j - (width[m] - 1) / 2) * cell
-                ix, iy, ok = self._cells(xy[at][m, 0] + side[m, 0] * off, xy[at][m, 1] + side[m, 1] * off)
+                ix, iy, ok = self._cells(xy[thing][m, 0] + side[m, 0] * off, xy[thing][m, 1] + side[m, 1] * off)
                 ok &= (iz[m] >= 1) & (iz[m] < self.nz)
                 where = (iz[m][ok], iy[ok], ix[ok])
                 # What was here before has been seen through since: its doubt and its views are gone,
@@ -297,22 +328,28 @@ class LiveMap:
                 np.add.at(self.hit, tuple(w[clean] for w in where), share[m][ok][clean])
                 np.add.at(self.doubt, tuple(w[~clean] for w in where), share[m][ok][~clean])
                 self.since[where] = 0
+                if who is not None:     # a late-arriving older return still resets `since`, and leaves the newer stamp
+                    newer = tuple(w[at >= hit_at[where]] for w in where)
+                    hit_at[newer], hit_by[newer] = at, who
                 np.minimum.at(self.near, (iy[ok], ix[ok]), reach[m][ok])
                 self._touch(ix[ok], iy[ok])
-            self.rays += int(at.sum())
+            self.rays += int(thing.sum())
             if self.hits is not None:
-                self.hits.extend((px, py, cloud.t_ms) for px, py in xy[at].tolist())
+                self.hits.extend((px, py, cloud.t_ms) for px, py in xy[thing].tolist())
 
         # The floor: seen where a floor return lands, missing where a steep zone should have met it.
-        at = kind == FLOOR
-        ix, iy, ok = self._cells(xy[at, 0], xy[at, 1])
+        floor = kind == FLOOR
+        ix, iy, ok = self._cells(xy[floor, 0], xy[floor, 1])
         np.add.at(self.floor, (iy[ok], ix[ok]), 1)
-        np.add.at(self.floor_since, (iy[ok], ix[ok]), 1)
-        at = (kind == DROP) & (unit[:, 2] < -1e-6)
-        reach = oz / -unit[at, 2]
-        ix, iy, ok = self._cells(ox + unit[at, 0] * reach, oy + unit[at, 1] * reach)
+        np.add.at(self.floor_since, (iy[ok], ix[ok]), 1 if who is None else self._after(drop_at[iy[ok], ix[ok]], drop_by[iy[ok], ix[ok]], who, at))
+        drop = (kind == DROP) & (unit[:, 2] < -1e-6)
+        reach = oz / -unit[drop, 2]
+        ix, iy, ok = self._cells(ox + unit[drop, 0] * reach, oy + unit[drop, 1] * reach)
         np.add.at(self.drop, (iy[ok], ix[ok]), 1)
         self.floor_since[iy[ok], ix[ok]] = 0
+        if who is not None:
+            newer = at >= drop_at[iy[ok], ix[ok]]
+            drop_at[iy[ok][newer], ix[ok][newer]], drop_by[iy[ok][newer], ix[ok][newer]] = at, who
         self._touch(ix[ok], iy[ok])
 
     def _held(self, iy, ix) -> np.ndarray:
@@ -329,6 +366,8 @@ class LiveMap:
         self.last_disc = (x, y)
         self.log.append(("disc", x, y, radius))
         self._disc(x, y, radius)
+        if self.also is not None:
+            self.also._disc(x, y, radius)
 
     def _disc(self, x, y, radius):
         cell = self.cfg.cell_m

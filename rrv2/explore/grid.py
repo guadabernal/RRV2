@@ -118,19 +118,32 @@ def need(grid: PlanGrid, radius_m: float, lost_m: float = 0.0) -> float:
     return radius_m + TRACK_M + grid.cell_m / 2 + lost_m
 
 
-def passable(grid: PlanGrid, radius_m: float, lost_m: float = 0.0, others=()):
+def passable(grid: PlanGrid, radius_m: float, lost_m: float = 0.0):
     """(clear, maybe) boolean arrays for a robot `radius_m` to each side whose pose has lost `lost_m`: where
     its centre may be, and where it might be if every doubt were settled in its favour and the unseen
-    ground were free (clear cells included). `others` are (x, y, radius) of the other robots, kept
-    clear like things in the way."""
+    ground were free (clear cells included). By the map alone: the other robots are not in it (`taken`)."""
+    room = need(grid, radius_m, lost_m)
+    clear = (grid.state == FREE) & (grid.room >= room) & (grid.unseen >= radius_m + grid.cell_m / 2)
+    return clear, np.isin(grid.state, (FREE, SUSPECT)) & (grid.solid >= room)
+
+
+def taken(grid: PlanGrid, radius_m: float, others, spare_m: float = 0.0, here=None) -> np.ndarray:
+    """Where a robot `radius_m` to each side may not be just now because another robot is there: `others`
+    are (x, y, radius) of the other robots, however they are turned, and `spare_m` is the room to
+    keep between the two. Traffic, not the map: what lies past a robot in the way is still there to
+    explore, and is reached once it has moved (mission.py). A robot at cell `here` that already
+    stands inside that spare room must still be able to leave: round where it stands only the
+    other robot itself is kept off, and the guard has the last word."""
     rows, cols = np.indices(grid.state.shape)
-    taken = np.zeros(grid.state.shape, bool)
+    out, body = np.zeros(grid.state.shape, bool), np.zeros(grid.state.shape, bool)
     for x, y, r in others:
         row, col = grid.cell(x, y)
-        taken |= (rows - row) ** 2 + (cols - col) ** 2 <= ((radius_m + r) / grid.cell_m) ** 2
-    room = need(grid, radius_m, lost_m)
-    clear = (grid.state == FREE) & (grid.room >= room) & (grid.unseen >= radius_m + grid.cell_m / 2) & ~taken
-    return clear, np.isin(grid.state, (FREE, SUSPECT)) & (grid.solid >= room) & ~taken
+        d2 = (rows - row) ** 2 + (cols - col) ** 2
+        out |= d2 <= ((radius_m + r + spare_m) / grid.cell_m) ** 2
+        body |= d2 <= ((radius_m + r) / grid.cell_m) ** 2
+    if here is not None and grid.inside(here) and out[here]:
+        out &= body | ((rows - here[0]) ** 2 + (cols - here[1]) ** 2 > (spare_m / grid.cell_m + 2) ** 2)
+    return out
 
 
 def costmap(grid: PlanGrid, clear: np.ndarray, radius_m: float, lost_m: float = 0.0) -> np.ndarray:

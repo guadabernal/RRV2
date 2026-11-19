@@ -10,6 +10,10 @@ Pose: encoder distance along the IMU heading (rrv2/sensing/odometry.py), with:
 - a check twice a second while driving: the clean returns of the last 2 s are slid over where older
   clean returns fell, and the pose is moved part of the way when they fit clearly better. Heading
   stays the IMU's. After a tilt the pose is looked for a little farther ahead.
+
+Several robots (`team`): each has its Mapper, and the frames their maps take also go, in the order
+they were taken, into one map they share (rrv2/sensing/mapping.py). Each robot's clock is matched
+to the PC's by the packet that took least time to arrive.
 """
 from __future__ import annotations
 
@@ -20,7 +24,7 @@ import numpy as np
 from scipy import ndimage
 
 from rrv2.sensing.cloud import HIT, clouds_from_packet
-from rrv2.sensing.mapping import LiveMap, MapConfig, column_states
+from rrv2.sensing.mapping import LiveMap, MapConfig
 from rrv2.sensing.odometry import Odometry, yaw_from_quat
 from rrv2.robots.profiles import profile_for
 
@@ -64,6 +68,7 @@ FIX_TURN_DEG = 8.0      # no check while the robot has turned more than this sin
 ASTRAY_MOST_M = 0.15    # after a tilt the pose is looked for up to this far ahead of where it stood...
 ASTRAY_FIT = 0.45       # ...and taken where the returns fit this well...
 ASTRAY_TRIES = 10       # ...within this many checks
+REBOOT_S = 10.0         # a robot's clock this far behind where it was has started again
 
 
 def up_in_board(quat) -> np.ndarray:
@@ -100,10 +105,16 @@ class Mapper:
         self.fix_ms, self.fix_wheels, self.fix_heading = 0, 0.0, 0.0   # when the pose was last checked, what the wheels had turned and the heading then
         self.fixes, self.fixed_m = 0, 0.0       # times the pose was moved by what the robot saw, and how far in all
         self.astray, self.astray_tries, self.lost_before = 0.0, 0, 0.0     # how far the pose may be behind after a tilt
+        self.clock = None                       # PC time less the robot's uptime, seconds: the least any packet has shown
 
-    def feed(self, kind: int, data: dict, uptime_ms: int, others=()):
-        """`others` are ((x, y, heading), radius) of the other robots in this map's frame."""
+    def feed(self, kind: int, data: dict, uptime_ms: int, others=(), host_s: float | None = None):
+        """`others` are ((x, y, heading), radius) of the other robots in this map's frame. `host_s`:
+        when the PC got the packet, by which the robots' frames are put in order in the map they share."""
         live = self.live
+        if host_s is not None:      # delays only ever add, so the least difference seen is the clocks' own
+            offset = host_s - uptime_ms / 1000
+            if self.clock is None or offset < self.clock or offset > self.clock + REBOOT_S:
+                self.clock = offset
         if kind == IMU:
             self.yaw, self.yaw_ms = yaw_from_quat(*data["quat"]), uptime_ms
             self._tilt(up_in_board(data["quat"]), uptime_ms)
@@ -130,7 +141,7 @@ class Mapper:
                 world = live.to_world(cloud.points)
                 for (x, y, _), radius in others:
                     keep &= np.hypot(world[:, 0] - x, world[:, 1] - y) > radius + OTHER_MARGIN_M
-                live.add_cloud(cloud, keep)
+                live.add_cloud(cloud, keep, (self.clock or 0.0) + cloud.t_ms / 1000)
                 good = keep & (cloud.kind == HIT) & ~cloud.doubt & ~cloud.slant
                 good &= np.hypot(*(cloud.points[:, :2] - cloud.origin[:2]).T) <= FIX_NEAR_M
                 then = live.odom_at(cloud.t_ms)         # where the robot was when the frame was taken, as the map places it
@@ -328,19 +339,29 @@ class Mapper:
         return points[np.hypot(points[:, 0] - self.live.pose[0], points[:, 1] - self.live.pose[1]) <= radius_m]
 
 
-def feed(mappers: dict[str, Mapper], robot_id: str, kind: int, data: dict, uptime_ms: int):
+def team(start_poses: dict[str, tuple], cfg: MapConfig | None = None) -> dict[str, Mapper]:
+    """A Mapper per robot, each starting at its pose (x, y, heading) in the frame they share. More than
+    one robot: every frame and disc that goes into a robot's map also goes into one more map, the
+    shared one, in the order the frames were taken. A robot alone needs none: its map is the shared map."""
+    shared = LiveMap(cfg) if len(start_poses) > 1 else None
+    mappers = {rid: Mapper(rid, cfg, pose) for rid, pose in start_poses.items()}
+    for number, mapper in enumerate(mappers.values()):
+        mapper.live.also, mapper.live.who = shared, number
+    return mappers
+
+
+def feed(mappers: dict[str, Mapper], robot_id: str, kind: int, data: dict, uptime_ms: int, host_s: float | None = None):
     """One packet into its robot's map, the robots sharing a frame. rrv2/explore/world.py and replay() both call this."""
     mapper = mappers.get(robot_id)
     if mapper is not None:
         others = [(m.live.pose, m.profile.footprint_radius_m) for rid, m in mappers.items() if rid != robot_id]
-        mapper.feed(kind, data, uptime_ms, others if kind == TOF else ())
+        mapper.feed(kind, data, uptime_ms, others if kind == TOF else (), host_s)
 
 
 def shared_states(mappers: dict[str, Mapper]):
-    """The shared map: the robots' evidence added up, then judged as one map. Returns (states,
-    nearest range each cell's returns came from)."""
+    """The shared map of a `team`. Returns (states, nearest range each cell's returns came from)."""
     lives = [m.live for m in mappers.values()]
-    total = lambda name: sum(getattr(live, name) for live in lives)  # noqa: E731
-    states = column_states(lives[0].cfg, *(total(name) for name in ("hit", "doubt", "passes", "since", "drop", "floor", "floor_since")),
-                           np.bitwise_or.reduce([live.views for live in lives]))
-    return states, np.minimum.reduce([live.near for live in lives])
+    shared = lives[0] if len(lives) == 1 else lives[0].also
+    if shared is None:
+        raise ValueError("several robots' maps with no shared map: make them with team()")
+    return shared.states(), shared.near

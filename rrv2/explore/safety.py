@@ -8,6 +8,10 @@
   sweeps round), from every zone of every sensor and from what it saw in the last 30 s
   (World.hazards), so a thing that has slipped out of the sensors' view beside the robot still
   stops it. The robot hit a wall end exactly that way on 2026-11-10.
+- Another robot in the way, in every state alike: its outline where its pose has it, grown by
+  what is not known about where the two robots are (PEER_M and what either pose has lost), and
+  swept on as far as it would still travel if told to stop now. The map leaves other robots out
+  (rrv2/sensing/mapper.py), so the points above never show one; and a robot behind is in no sensor's view.
 - Tilt: a robot tilted more than a few degrees has floor readings that mean nothing, so the edge
   detector is not asked. Tilted for more than a moment, it is against something (the runner asks
   World.leaning); a tilt that passes was a bump under a wheel.
@@ -280,11 +284,55 @@ class CliffDetector:
 
 IMU_STALE_S = 0.5       # no IMU sample for this long stops a robot that has one
 STOP_MARGIN_M = 0.01    # something that would come this close to the outline...
-AHEAD_M = 0.04          # ...within this much more travel...
+AHEAD_M = 0.04          # ...within this much more travel (a lease that runs out lets a robot go 18 mm at 0.06 m/s, and stopped
+                        # from 40 to 60 mm/s the robots went 2 to 4 mm more: 9 stops in the runs up to 2026-11-16)...
 TURN_AHEAD = math.radians(20)   # ...or this much more turning, whichever comes first, stops the robot
 SWEEP_M, SWEEP_RAD = 0.01, math.radians(4)  # the motion is checked in steps no longer than these
 MIN_POINTS = 2          # ...if at least this many points say so
 INSIDE_M = 0.02         # a remembered point this far inside the outline is where the robot now stands: forgotten
+PEER_M = 0.03           # another robot may be this far from where the shared frame has it: starts are taped to 3 cm
+PEER_STILL = (0.005, 0.05)      # a robot moving and turning slower than this (m/s, rad/s) is standing
+
+
+def stop_time(forward: float, turn: float, reach_m: float = AHEAD_M) -> float:
+    """How long a robot moving like this goes on for, seconds, if stopped now: `reach_m` of travel or
+    TURN_AHEAD of turning, whichever comes first."""
+    return min(reach_m / abs(forward) if forward else math.inf, TURN_AHEAD / abs(turn) if turn else math.inf)
+
+
+def along(pose, forward: float, turn: float, t: float) -> tuple:
+    """Where a robot at `pose` is after moving at `forward` m/s and `turn` rad/s for `t` seconds."""
+    x, y, heading = pose
+    a = turn * t
+    if abs(a) < 1e-6:
+        return x + forward * t * math.cos(heading), y + forward * t * math.sin(heading), heading
+    r = forward / turn
+    return x + r * (math.sin(heading + a) - math.sin(heading)), y - r * (math.cos(heading + a) - math.cos(heading)), heading + a
+
+
+def outline_points(profile, pose, grow: float = 0.0, between: int = 3) -> np.ndarray:
+    """(K, 2) points round a robot's outline at `pose` in the shared frame, `grow` metres out from it,
+    `between` of them from each of the profile's directions to the next: under a centimetre apart."""
+    reach = np.array(profile.outline_m or (profile.footprint_radius_m,) * 16) + grow
+    k = np.arange(len(reach) * between) / between
+    r = np.interp(k, np.arange(len(reach) + 1), np.append(reach, reach[0]))
+    angle = pose[2] + 2 * math.pi * k / len(reach)
+    return np.stack([pose[0] + r * np.cos(angle), pose[1] + r * np.sin(angle)], axis=1)
+
+
+def peer_points(others, lost_m: float = 0.0) -> np.ndarray:
+    """(K, 2) points a robot must keep its outline off: the other robots. `others` are (pose,
+    (forward, turn) as last measured, profile, metres its pose has lost) (World.others); `lost_m`
+    is what this robot's own pose has lost."""
+    out = [np.zeros((0, 2))]
+    for pose, (forward, turn), profile, lost in others:
+        grow = PEER_M + lost + lost_m
+        if abs(forward) < PEER_STILL[0] and abs(turn) < PEER_STILL[1]:
+            out.append(outline_points(profile, pose, grow))
+        else:       # moving: everywhere it reaches before it could stop
+            t = stop_time(forward, turn)
+            out.extend(outline_points(profile, along(pose, forward, turn, t * k / 2), grow) for k in range(3))
+    return np.vstack(out)
 
 
 class Guard:
@@ -302,10 +350,12 @@ class Guard:
         """How far outside the outline each point is (robot's frame: x ahead, y left); negative inside."""
         return (points @ self.normals.T - self.reach).max(axis=1)
 
-    def in_way(self, pose, hazards: np.ndarray, forward: float = 1.0, turn: float = 0.0, reach_m: float = AHEAD_M) -> int:
+    def in_way(self, pose, hazards: np.ndarray, forward: float = 1.0, turn: float = 0.0, reach_m: float = AHEAD_M,
+               inside_m: float = INSIDE_M) -> int:
         """How many obstacle points (shared frame) the outline would close on and come within the margin
         of, moving at `forward` m/s and `turn` rad/s (only their ratio and signs matter) for `reach_m`
-        of travel or TURN_AHEAD of turning, whichever comes first."""
+        of travel or TURN_AHEAD of turning, whichever comes first. Points more than `inside_m` inside
+        the outline are not counted."""
         if not len(hazards) or not (forward or turn):
             return 0
         x, y, heading = pose
@@ -318,7 +368,7 @@ class Guard:
         body = body[near]
         if not len(body):
             return 0
-        time = min(reach_m / abs(forward) if forward else math.inf, TURN_AHEAD / abs(turn) if turn else math.inf)
+        time = stop_time(forward, turn, reach_m)
         steps = max(1, math.ceil(max(abs(forward) * time / SWEEP_M, abs(turn) * time / SWEEP_RAD)))
         now = self.outside(body)
         least = now.copy()
@@ -329,11 +379,17 @@ class Guard:
             px, py = body[:, 0] - mx, body[:, 1] - my
             ca, sa = math.cos(a), math.sin(a)
             np.minimum(least, self.outside(np.stack([ca * px + sa * py, -sa * px + ca * py], axis=1)), out=least)
-        return int(((least < STOP_MARGIN_M) & (now - least > 0.002) & (now > -INSIDE_M)).sum())
+        return int(((least < STOP_MARGIN_M) & (now - least > 0.002) & (now > -inside_m)).sum())
 
     def blocked(self, pose, hazards: np.ndarray, forward: float, turn: float) -> bool:
         """Something is in the way of moving like that."""
         return self.in_way(pose, hazards, forward, turn) >= MIN_POINTS
+
+    def robot_in_way(self, pose, peers: np.ndarray, forward: float, turn: float) -> bool:
+        """Another robot is in the way of moving like that (`peers` from peer_points). One point is
+        enough, however deep in the outline: these are not noisy returns, and a robot is never where
+        this one stands."""
+        return self.in_way(pose, peers, forward, turn, inside_m=math.inf) >= 1
 
     def clear_to(self, pose, hazards: np.ndarray, aim) -> bool:
         """Nothing in the way of driving straight to `aim`, once the robot faces it."""

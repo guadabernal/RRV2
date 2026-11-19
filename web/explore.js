@@ -127,7 +127,8 @@ function cards() {
       !t ? '' : t.look_at ?
       `looking closer at something doubtful near (${t.look_at[0].toFixed(2)}, ${t.look_at[1].toFixed(2)})` :
       `target (${t.xy[0].toFixed(2)}, ${t.xy[1].toFixed(2)})` +
-      (t.utility === null ? ' sent by hand' : `, utility ${t.utility}, cost ${t.cost}`);
+      (t.aside ? ', out of another robot\'s way' : t.home ? ', home' :
+       t.utility === null ? ' sent by hand' : `, utility ${t.utility}, cost ${t.cost}`);
     card.querySelector('.log').textContent = r.log;
     card.querySelectorAll('input').forEach(i => { i.disabled = running || (i.classList.contains('pose') && !!$('ex-run').value); });
     card.querySelector('.go').classList.toggle('on', pick === r.id);

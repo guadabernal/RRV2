@@ -34,6 +34,20 @@ failed when the new doubt took that ground away again: the robot went home with 
 A robot keeps its body off ground the map has not seen (grid.py), so it cannot stand on a
 frontier: it stands a little back from it, where it has room to turn, and faces it.
 
+Another robot in the way is traffic, not the map. What a robot can reach is worked out twice:
+with the others where they stand, for its path now, and without them, for what there is to
+explore. Frontier past a robot that stands in a passage stays frontier, is nobody's doubt to look
+at, and keeps the mission going until someone can get to it; a robot whose path is taken waits
+(runner.py `hold`) with nothing counted against its target. Two robots each given a target get
+different ones, far enough apart for both to stand (allocate.py).
+
+A robot that stands in another's way and is going nowhere itself is sent aside (`make_way`): to
+the nearest spot it can reach and turn in, clear of the way the other would take. A robot with
+nothing to do always moves for one that has; of two held up by each other, the one with the
+higher chip ID moves, or the other if that one has nowhere to go. With nowhere for either, both
+wait, and after JAM_S the mission says what was left past them and goes home: nothing here plans
+who uses a passage first, or backs a robot out of one it should not have entered.
+
 A look once begun is finished: the gate is whatever the map makes it at each tick, and it hops
 between the suspect cells of one passage as the map fills in. A robot sent after each hop
 crosses the arena for nothing (35 s of run 11_11_1643). So it carries on
@@ -60,20 +74,24 @@ import time
 import traceback
 
 import numpy as np
+from scipy import ndimage
 
 from rrv2.explore.allocate import burgard_alg1, burgard_alg2
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT
 from rrv2.sensing.pointcloud import ZONE_SPREAD
 from rrv2.explore.frontiers import Tried, clusters, frontier_mask, unknown_side, viewpoint
-from rrv2.explore.grid import SPARE_M, TRACK_M, costmap, descend, in_the_way, need, passable, plan_grid, reach_out, shortcut, start_cell, value_iteration
+from rrv2.explore.grid import SPARE_M, TRACK_M, costmap, descend, in_the_way, need, passable, plan_grid, reach_out, shortcut, start_cell, taken, value_iteration
 from rrv2.explore.route import assign, load
 from rrv2.explore.runner import Runner
+from rrv2.explore.safety import PEER_M, STOP_MARGIN_M
 
 TICK_S = 0.5
 REALLOCATE_S = 3.0
 REALLOCATE_M = 0.3
 SPIN_WAIT_S = 70.0          # start exploring even if a robot never reports its spin finished
 DONE_AFTER_S = 2.0          # nothing left to try for this long (the plan has settled): the mission ends
+JAM_S = 30.0                # frontier left only past a robot that stands in the way and cannot move, for this long: reported, and home
+ASIDE_M = 0.06              # a spot out of another's way is this much farther from it than it need be: a robot stops within 4 cm of a spot
 START_SPACING_M = 0.30      # default start poses: a row along -y, all facing +x
 LOOKED_M = 0.10             # a gate this close to one looked at before is that gate again...
 GROWTH_M2 = 0.01            # ...unless the ground a robot can reach has grown this much since: then the look did some good
@@ -89,6 +107,10 @@ TIGHT_AHEAD_M = 0.25        # a robot goes slowly when its path within this dist
 FAILED_M = 0.2              # frontier this close to a target that failed waits with it
 ARRIVED_M = 0.1             # a target this close to one already arrived at is the same place again
 FACE_M = 0.3                # on arrival, face the unknown cells within this distance of the target
+# Room a path keeps between the circles two robots turn in: what the guard asks for between them (safety.py), and straying.
+# The circles, not the widths: a robot told to turn on the spot beside another must have the room, or the guard holds
+# both for good.
+PASS_M = PEER_M + STOP_MARGIN_M + TRACK_M
 COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42d4f4"]
 
 
@@ -106,6 +128,7 @@ class Target:
     look_at: tuple | None = None    # set: go to xy, then face this gate (where a doubt begins) and look
     face: tuple | None = None       # a frontier target: the unknown side, to face on arrival
     home: bool = False              # the robot's start pose: stand on it exactly and face the way it faced
+    aside: bool = False             # out of another robot's way (`make_way`)
 
 
 @dataclass(frozen=True)
@@ -145,7 +168,9 @@ class Mission:
         self.route = None           # on a route: its name, and robot id -> its entry
         self.started = self.allocated = 0.0
         self.empty_since = None     # when the last reachable frontier disappeared
+        self.jam_since = None       # since when the only frontier left has been past a robot nobody can move
         self.allocated_at = {}      # robot id -> position at the last reallocation
+        self.spare = set()          # robots the last reallocation had no target for
         self.wake = threading.Event()
         threading.Thread(target=self.loop, daemon=True).start()
 
@@ -174,8 +199,8 @@ class Mission:
             self.new_tries()
             self.events, self.gotos, self.spun, self.looked, self.reach_at = [], {}, set(), [], {}
             self.homing, self.outcome = {}, None
-            self.started, self.allocated, self.allocated_at = time.monotonic(), 0.0, {}
-            self.empty_since = None
+            self.started, self.allocated, self.allocated_at, self.spare = time.monotonic(), 0.0, {}, set()
+            self.empty_since = self.jam_since = None
             self.runners = {r.id: Runner(self, r, self.dry_run, entries[r.id]["waypoints"] if entries else None) for r in robots}
         if entries:
             self.record(phase="route", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run, route=route,
@@ -283,20 +308,26 @@ class Mission:
         grid = plan_grid(snap) if snap else None
         if grid is None:
             return
-        # Where each robot may go, what it costs, and where it might go if every doubt went its way.
-        costs, clears, stand, might = {}, {}, {}, np.zeros(grid.state.shape, bool)
+        # Where each robot may go, what it costs, and where it might go if every doubt went its way. Twice:
+        # now, with the other robots where they stand (`costs`: its paths), and by the map alone (`open_costs`:
+        # what there is to explore). A robot in a passage is not a wall across it.
+        costs, open_costs, clears, stand, might = {}, {}, {}, {}, np.zeros(grid.state.shape, bool)
         for rid in runners:
             others = [(x, y, snap.radii[o]) for o, (x, y, _) in snap.poses.items() if o != rid]
-            clear, maybe = passable(grid, snap.widths[rid], snap.lost[rid], others)
+            by_map, maybe = passable(grid, snap.widths[rid], snap.lost[rid])
             here = grid.cell(*snap.poses[rid][:2])
+            clear = by_map & ~taken(grid, snap.radii[rid], others, PASS_M, here)
             costs[rid] = value_iteration(costmap(grid, clear, snap.widths[rid], snap.lost[rid]), start_cell(clear, here))
+            open_costs[rid] = costs[rid] if not others else value_iteration(
+                costmap(grid, by_map, snap.widths[rid], snap.lost[rid]), start_cell(by_map, here))
             clears[rid] = clear
             # ...and where it may stand and turn to face something: where the circle round its whole body fits.
             stand[rid] = np.where(grid.room >= need(grid, snap.radii[rid], snap.lost[rid]), costs[rid], np.inf)
             might |= maybe
-        reachable = np.logical_or.reduce([np.isfinite(V) for V in costs.values()])
-        near_costs = {rid: reach_out(V, round(STAND_BACK_M / grid.cell_m)) for rid, V in costs.items()}
-        in_reach = np.logical_or.reduce([np.isfinite(V) for V in near_costs.values()])
+        reachable = np.logical_or.reduce([np.isfinite(V) for V in open_costs.values()])
+        back = round(STAND_BACK_M / grid.cell_m)
+        near_costs = {rid: reach_out(V, back) for rid, V in costs.items()}
+        in_reach = np.logical_or.reduce([np.isfinite(reach_out(V, back)) for V in open_costs.values()])
         beyond = value_iteration(np.where(might, 1.0, np.inf), reachable)   # steps past what a robot can reach, over what it might
         wide = np.isfinite(beyond)
         # Frontier: free or suspect cells that touch the unknown, anywhere a robot might get to. A group
@@ -311,6 +342,8 @@ class Mission:
             mask[tuple(np.array(g).T)] = True
         tried = {c: self.visited.state(grid.xy(*c), now) or self.failed.state(grid.xy(*c), now) for g in groups for c in g}
         candidates = [c for c, state in tried.items() if state is None]
+        shut_in = [c for c in candidates if not any(np.isfinite(V[c]) for V in near_costs.values())]   # ...that no robot can get to just now
+        jammed = len(shut_in)
         # ...and the gate of each such group: the first place on the way to it where a robot may not be.
         hidden = [g for g in whole if all(tried.get(c, "closed") == "closed" for c in g)]
         gates = {}                  # gate cell -> frontier cells behind it
@@ -381,8 +414,8 @@ class Mission:
             elif any(math.dist(snap.poses[rid][:2], self.allocated_at.get(rid, snap.poses[rid][:2])) >= REALLOCATE_M
                      for rid in runners):
                 reason = "travelled"
-            elif (candidates or looks) and any(rid not in targets for rid in runners if rid not in self.gotos):
-                reason = "robot without target"
+            elif (candidates or looks) and any(rid not in targets for rid in runners if rid not in self.gotos and rid not in self.spare):
+                reason = "robot without target"     # one the last reallocation had nothing for waits for the next
             elif candidates and any(t.look_at for t in targets.values()):
                 reason = "frontier now reachable"
             elif any(t.look_at and not still_there(t.look_at) and all(math.dist(t.look_at, grid.xy(*k)) >= LOOKED_M for k in hides)
@@ -395,6 +428,7 @@ class Mission:
             targets = self.allocate(grid, near_costs, groups, candidates, runners)
             self.allocated = now
             self.allocated_at = {rid: snap.poses[rid][:2] for rid in runners}
+            self.spare = {rid for rid in runners if rid not in targets}
         for rid, xy in self.gotos.items():
             if rid in costs:
                 cell = grid.cell(*xy)
@@ -424,7 +458,12 @@ class Mission:
                 targets[rid] = Target(grid.xy(*cell), None, round(float(costs[rid][cell]), 3), grid.xy(*gate))
                 self.reach_at[rid] = reach_cells
 
-        paths, tight = {}, {}
+        # Frontier nobody can get to just now, for a robot standing in the way: it goes to a robot with nothing
+        # to do that could get there by the map, and the one in the way is sent aside for it (`make_way`).
+        idle = {rid: runners[rid] for rid in runners if rid not in targets and rid not in self.gotos}
+        if idle and shut_in:
+            targets.update(self.allocate(grid, {rid: reach_out(open_costs[rid], back) for rid in idle}, groups, shut_in, idle))
+        paths, tight, held = {}, {}, {}
         for rid, target in list(targets.items()):
             # To the target itself, or as near it as the robot may stand and turn (failing that, as near as it may be).
             there = grid.cell(*target.xy)
@@ -432,13 +471,23 @@ class Mission:
             cells = descend(costs[rid], end) or descend(costs[rid], start_cell(clears[rid], there, 4))
             if cells is None:
                 del targets[rid]          # unreachable now; the next tick reassigns
+                way = descend(open_costs[rid], start_cell(np.isfinite(open_costs[rid]), there, 5))
+                if way:                   # ...but for a robot in the way
+                    held[rid] = way
                 continue
             paths[rid], tight[rid] = self.path(grid, snap, rid, clears[rid], cells, target.xy if cells[-1] == there else grid.xy(*cells[-1]))
+        self.make_way(grid, snap, runners, held, targets, paths, tight, costs, stand, clears)
 
-        busy = candidates or targets        # something to try, or a robot on its way
-        self.reason = "" if busy or not waiting else f"waiting to try {waiting} frontier cells again: the last try failed"
+        kept = [rid for rid in held if rid not in self.gotos]      # robots kept from their work by a robot in the way
+        busy = candidates or targets or kept        # something to try, or a robot on its way or kept from it
+        self.reason = (f"waiting for a robot to move: it stands in the way to {jammed} frontier cells" if jammed and not paths
+                       else "waiting for a robot to move out of another's way" if kept and not paths
+                       else "" if busy or not waiting else f"waiting to try {waiting} frontier cells again: the last try failed")
         self.empty_since = None if busy or waiting else self.empty_since or now
-        if self.phase == "explore" and self.empty_since and now - self.empty_since >= DONE_AFTER_S:
+        # Work is left only past a robot in the way, and no robot is moving, to it or out of the way: said, not waited out for ever.
+        self.jam_since = (self.jam_since or now) if (kept or jammed) and not paths and not waiting else None
+        if self.phase == "explore" and ((self.empty_since and now - self.empty_since >= DONE_AFTER_S)
+                                        or (self.jam_since and now - self.jam_since >= JAM_S)):
             real = [k for k in settled if grid.occupied[k]]         # the thing is there; what is unsure is the room beside it
             left = {f"behind something doubtful, looked at {MAX_LOOKS} times and still doubtful": sum(gates[k] for k in settled if k not in real),
                     f"past something looked at {MAX_LOOKS} times and found to be there, with too little room beside it to be sure of":
@@ -446,6 +495,7 @@ class Mission:
                     "behind something doubtful, looked at from the only place there is to stand": sum(gates[k] for k in one_sided),
                     "behind something doubtful it could not get a look at": sum(gates[k] for k, _ in unlooked if k in gates and k not in one_sided),
                     "given up after repeated tries": sum(state == "closed" for state in tried.values()),
+                    "past a robot standing in the way, with nowhere for it or the others to move": jammed if self.jam_since else 0,
                     "with no way to them that a robot could fit through": sum(len(g) for g in shut),
                     "in groups smaller than the robot": int(front.sum()) - sum(len(g) for g in whole)}
             parts = [f"{n} {what}" for what, n in left.items() if n]
@@ -460,7 +510,7 @@ class Mission:
                          [[grid.xy(*c) for c in g] for g in hidden], tight)
         if reason:
             self.record(plan=self.plan.version, reason=reason,
-                        targets={rid: dict(xy=t.xy, utility=t.utility, cost=t.cost, look_at=t.look_at, face=t.face)
+                        targets={rid: dict(xy=t.xy, utility=t.utility, cost=t.cost, look_at=t.look_at, face=t.face, aside=t.aside)
                                  for rid, t in targets.items()},
                         paths={rid: [(round(x, 3), round(y, 3)) for x, y in path] for rid, path in paths.items()})
 
@@ -474,39 +524,93 @@ class Mission:
         return ([snap.poses[rid][:2]] + [grid.xy(*c) for c in corners[1:-1]] + [end],
                 bool(snug[tuple(np.array(cells[:max(1, round(TIGHT_AHEAD_M / grid.cell_m))]).T)].any()))
 
+    def make_way(self, grid, snap, runners, held, targets, paths, tight, costs, stand, clears, fixed=()):
+        """Send aside the robots that stand in another's way and are going nowhere themselves.
+        `held`: robot id -> the cells of the way it would take with no robot standing in it. A robot in
+        that way with a path of its own will be out of it; one without gets a target clear of the
+        way, where it can turn. Lower chip IDs first: of two held up by each other the higher moves,
+        unless it has nowhere to go. `fixed` are robots not to be moved (home already)."""
+        nowhere = set()
+        for rid in sorted(held):
+            on_way = np.zeros(grid.state.shape, bool)
+            on_way[tuple(np.array(held[rid]).T)] = True
+            far = ndimage.distance_transform_edt(~on_way) * grid.cell_m    # metres from the way
+            for other in sorted(runners, reverse=True):
+                keep = snap.radii[rid] + snap.radii[other] + PASS_M
+                at = grid.cell(*snap.poses[other][:2])
+                if other == rid or other in paths or other in fixed or not grid.inside(at) or far[at] > keep:
+                    continue        # not in the way, or on its way out of it
+                if other in held and other < rid and rid not in nowhere:
+                    continue        # it has the right of way: this robot moves for it, unless it has nowhere to go
+                # A spot once chosen is kept while it will do: one that shifts with the map is never arrived at.
+                old = self.plan.targets.get(other)
+                spots = np.where(far > keep + ASIDE_M, stand[other], np.inf)
+                if not np.isfinite(spots).any():        # nowhere clear with room to turn: anywhere clear
+                    spots = np.where(far > keep + ASIDE_M, costs[other], np.inf)
+                spot = grid.cell(*old.xy) if old and old.aside and grid.inside(grid.cell(*old.xy)) and np.isfinite(spots[grid.cell(*old.xy)]) \
+                    else np.unravel_index(int(np.argmin(spots)), spots.shape)
+                cells = descend(costs[other], spot) if np.isfinite(spots[spot]) else None
+                if cells is None:
+                    nowhere.add(other)
+                    continue
+                spot = (int(spot[0]), int(spot[1]))
+                targets[other] = Target(grid.xy(*spot), None, round(float(costs[other][spot]), 3), aside=True)
+                paths[other], tight[other] = self.path(grid, snap, other, clears[other], cells, grid.xy(*spot))
+        return nowhere
+
     def go_home(self, runners, events, now):
         """Nothing is left to explore: each robot drives back to where it started and faces the way it
         faced, over ground that is clear or that it has driven before. The mission is done when every
         robot is home or cannot get there; the last record says where each believes it stands, for
-        comparing with where it really does."""
-        for rid, event, _ in events:
-            if rid in self.homing and event in ("arrived", "failed"):
-                self.homing[rid] = event == "arrived"
+        comparing with where it really does. A robot in another's way home moves aside for it (`make_way`)."""
         snap = self.world.snapshot()
         grid = plan_grid(snap) if snap else None
-        targets, paths, tight = {}, {}, {}
+        for rid, event, _ in events:
+            was = self.plan.targets.get(rid)
+            if rid not in self.homing or (was and was.aside):
+                continue
+            if event == "arrived":      # at home: arriving at a spot out of another's way is not that, whatever the plan says by now
+                if snap is not None and math.dist(snap.poses[rid][:2], self.world.start_poses[rid][:2]) < ARRIVED_M:
+                    self.homing[rid] = True
+            elif event == "failed":
+                self.homing[rid] = False
+        targets, paths, tight, held, costs, stand, clears = {}, {}, {}, {}, {}, {}, {}
         for rid in runners:
             if grid is None or self.homing.get(rid) is not None:
                 continue
             x, y, heading = self.world.start_poses[rid]
             others = [(ox, oy, snap.radii[o]) for o, (ox, oy, _) in snap.poses.items() if o != rid]
-            clear, _ = passable(grid, snap.widths[rid], snap.lost[rid], others)
+            by_map, _ = passable(grid, snap.widths[rid], snap.lost[rid])
             # Where the robot has driven it can drive again, whatever the map has come to doubt there since:
             # a pose that has slipped draws a passage narrower on the way back. The guard still has the last word.
             trail = np.zeros(grid.state.shape, bool)
             for cell in {grid.cell(px, py) for px, py in snap.trails.get(rid, [])}:
                 if grid.inside(cell):
                     trail[max(0, cell[0] - 1):cell[0] + 2, max(0, cell[1] - 1):cell[1] + 2] = True
-            clear = clear | (trail & ~grid.occupied)
-            V = value_iteration(costmap(grid, clear, snap.widths[rid], snap.lost[rid]), start_cell(clear, grid.cell(*snap.poses[rid][:2])))
-            there = start_cell(clear, grid.cell(x, y), 3)
-            cells = descend(V, there)
+            by_map = by_map | (trail & ~grid.occupied)
+            here = grid.cell(*snap.poses[rid][:2])
+
+            def way(clear):     # (V, the cell to end on, the cells there) over `clear`; no cells: no way
+                V = value_iteration(costmap(grid, clear, snap.widths[rid], snap.lost[rid]), start_cell(clear, here))
+                there = start_cell(clear, grid.cell(x, y), 3)
+                return V, there, descend(V, there)
+
+            clear = by_map & ~taken(grid, snap.radii[rid], others, PASS_M, here)
+            V, there, cells = way(clear)
+            costs[rid], clears[rid] = V, clear
+            stand[rid] = np.where(grid.room >= need(grid, snap.radii[rid], snap.lost[rid]), V, np.inf)
             if cells is None:
-                self.homing[rid] = False
+                by_map_way = way(by_map)[2] if others else None
+                if by_map_way is None:
+                    self.homing[rid] = False        # no way home by the map
+                else:
+                    held[rid] = by_map_way          # only a robot in the way: it moves aside, or this one waits for it
                 continue
             targets[rid] = Target((x, y), None, round(float(V[there]), 3),
                                   face=(x + 100.0 * math.cos(heading), y + 100.0 * math.sin(heading)), home=True)    # far off: a heading, not a point
             paths[rid], tight[rid] = self.path(grid, snap, rid, clear, cells, (x, y))
+        if grid is not None:
+            self.make_way(grid, snap, costs, held, targets, paths, tight, costs, stand, clears)
         if all(self.homing.get(rid) is not None for rid in runners) or now - self.home_since > HOME_S:
             ends = {}
             for rid, (x, y, heading) in (snap.poses if snap else {}).items():
@@ -517,11 +621,11 @@ class Mission:
             said = ", ".join(f"{rid[:4]} home" if e["home"] else f"{rid[:4]} not home" for rid, e in ends.items())
             self.finish("done", f"{self.outcome[0]}; {said}", **self.outcome[1], home=ends)
             return
-        new = set(targets) != set(self.plan.targets)
+        new = {rid: t.aside for rid, t in targets.items()} != {rid: t.aside for rid, t in self.plan.targets.items()}
         self.plan = Plan(self.plan.version + 1, "going home", [], targets, paths, [], tight)
         if new:
             self.record(plan=self.plan.version, reason="going home",
-                        targets={rid: dict(xy=t.xy, utility=None, cost=t.cost, look_at=None, face=t.face) for rid, t in targets.items()},
+                        targets={rid: dict(xy=t.xy, utility=None, cost=t.cost, look_at=None, face=t.face, aside=t.aside) for rid, t in targets.items()},
                         paths={rid: [(round(x, 3), round(y, 3)) for x, y in path] for rid, path in paths.items()})
 
     def on_route(self):
@@ -544,12 +648,14 @@ class Mission:
     def allocate(self, grid, costs, groups, candidates, runners) -> dict:
         free = {rid: costs[rid] for rid in runners if rid not in self.gotos}
         range_cells = self.world.cfg.max_range_m / grid.cell_m
+        # Two robots' targets are far enough apart for both to stand and turn there, with room to spare.
+        apart = (2 * max(r.robot.profile.footprint_radius_m for r in runners.values()) + SPARE_M) / grid.cell_m
         if self.algorithm == 2:
             allowed = set(candidates)
             centres = [c for c in map(middle_cell, groups) if c in allowed]
-            choices = burgard_alg2(centres, free, grid.occupied, range_cells)
+            choices = burgard_alg2(centres, free, grid.occupied, range_cells, apart)
         else:
-            choices = burgard_alg1(candidates, free, grid.occupied, range_cells)
+            choices = burgard_alg1(candidates, free, grid.occupied, range_cells, apart)
         out = {}
         for rid, c in choices.items():
             side = unknown_side(grid.state, c.cell, FACE_M / grid.cell_m)
@@ -575,7 +681,7 @@ class Mission:
                 start_pose=self.world.start_poses.get(rid, defaults[rid]),
                 pose=snap.poses.get(rid) if snap else None, trail=snap.trails.get(rid, []) if snap else [],
                 target=target and dict(xy=target.xy, utility=target.utility, cost=target.cost, look_at=target.look_at,
-                                       face=target.face),
+                                       face=target.face, home=target.home, aside=target.aside),
                 path=path or [], log=robot.logs[-1] if robot and robot.logs else ""))
         route = self.route and dict(name=self.route[0], robots={rid: dict(start=e["start"], waypoints=e["waypoints"])
                                                                  for rid, e in self.route[1].items()})

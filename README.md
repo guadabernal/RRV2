@@ -18,7 +18,7 @@ rrv2/              runs on the PC, shared by both projects
   explore/         deciding where to go: exploring on their own (planning, frontiers, who goes where), or a
                    set route (route.py); path following, safety, the mission
 web/               the website: Test tab, Explore tab, ToF LED viewer (tof_led.html)
-dust/              Project 1: analysis/replay.py, routes/, data/runs/, data/notes.md, figures/
+dust/              Project 1: analysis/replay.py, routes/, data/runs/, data/notes.md, figures/, archive/ (earlier runs)
 shape/             Project 2: analysis/tof.py, routes/, data/tof/, data/runs/, data/notes.md, figures/
 docs/              robots.md (robots and calibration), router_notes.md (network), structure.html (how it fits together)
 .private/          this machine only, ignored by git: flash backups (they hold the Wi-Fi credentials), CAD
@@ -52,8 +52,9 @@ link dies.
 ## Analysis
 
 ```
-python dust/analysis/replay.py dust/data/runs/11_16_2140.jsonl.gz   # rebuild a run's map, report on it, draw it
+python dust/analysis/replay.py dust/data/runs/<run>.jsonl.gz        # rebuild a run's map, report on it, draw it
 python shape/analysis/tof.py shape/data/tof/11_16_1744.csv          # draw a ToF recording
+python shape/analysis/led.py shape/data/tof/11_16_1749.csv          # the ToF LED viewer's analysis as paper figures
 python rrv2/robots/calibrate.py dust/data/runs/*.jsonl.gz           # check ToF mounts and odometry against runs
 ```
 

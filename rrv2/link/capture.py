@@ -38,7 +38,8 @@ class Capture:
         self.path, self.file, self.lock = path, path.open("a", encoding="utf-8"), threading.Lock()
 
     def write(self, **record):
-        line = json.dumps(dict(host_time=time.time(), **record), separators=(",", ":"))
+        """`host_time` is now, unless the record brings its own."""
+        line = json.dumps({"host_time": time.time(), **record}, separators=(",", ":"))
         with self.lock:
             self.file.write(line + "\n")
 

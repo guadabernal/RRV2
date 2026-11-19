@@ -279,8 +279,8 @@ def main():
     a = ap.parse_args()
     world, tof_log = World(), TofLog()
 
-    def on_packet(robot, kind, data, uptime):
-        world.feed(robot, kind, data, uptime)
+    def on_packet(robot, kind, data, uptime, arrived):
+        world.feed(robot, kind, data, uptime, arrived)
         tof_log.on_packet(robot, kind, data, uptime)
 
     capture = new_path(runs_dir(a.record), ".jsonl") if a.record else None

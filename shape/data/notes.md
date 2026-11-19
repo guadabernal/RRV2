@@ -13,3 +13,7 @@ minute gets `_2`. Figures are in `shape/figures/`.
 
 `11_16_1739_3`, `11_16_1744`, `11_16_1749` and `11_16_1842_2`: 68b6, a marker test from the Test tab's ToF
 recording, ambient included. Three recordings of a few frames each were deleted.
+
+`11_16_1749` and `11_16_1842_2` hold one full pass of the LED tests; `shape/analysis/led.py` draws their
+`_ambient`, `_frame`, `_leds` and `_tests` figures. The LED schedule does not fit `11_16_1744` (the tests were
+already running when it started) or `11_16_1739_3` (2.7 s, no LED), so those have none.

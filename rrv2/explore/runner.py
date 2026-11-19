@@ -10,7 +10,7 @@ cannot cut a corner; at a waypoint more than 15 degrees off the new leg it turns
 counts a waypoint reached when it is within ROUTE_ARRIVE_M of it or has passed it, and records how
 far off the leg it was there. It goes round nothing: something in the way, an edge, a tilt or
 stuck wheels stop it where it is, with the reason, so every run either drives the same course or
-says where it could not. It waits up to ROUTE_HOLD_S for a robot with priority to get out of the way.
+says where it could not. It waits up to ROUTE_HOLD_S for a robot in its way to get out of it.
 
 Reaching the spot is not arriving. In look the robot turns to face what the target is for (the
 unknown side of a frontier, or the doubtful thing of a look target), stands still, and waits
@@ -47,6 +47,18 @@ the guard asks for is not eased. Before any move, the guard is asked whether the
 has room for it (safety.py): driving on, backing out, and turning on the spot, where the tail
 sweeps a wider circle than the wheels.
 
+What is sent is what the guard has passed. Where the wheels can get there gently they are sent the
+motion asked for, only slower or faster (`shaped`): the same turn for the same travel, so the
+robot starts along its arc and stops along it. Where they cannot (told to turn on the spot while
+driving on, the eased wheels drive on for a moment) each wheel is eased by itself, and that
+in-between motion is put to the guard as well: with no room for it, the robot stops instead.
+
+Other robots are in the guard's way in every state (safety.py `peer_points`): following, turning
+to look, the spin, backing out, a route. Something in the way is backed away from and counts
+against the target; a robot in the way is waited for (hold), with nothing counted against the
+target. Two robots in each other's way do not both go round at once: the one with the higher chip
+ID asks for a plan round the other after HOLD_S, the other only after three times that.
+
 When nothing is heard from the robot (encoders, a sensor or the IMU gone stale) it stands still and
 waits up to LINK_WAIT_S for the link to come back, and then carries on where it was: on 2026-11-16
 every packet stopped for a second, twice, and the mission ended there. The firmware stops the
@@ -66,7 +78,7 @@ import time
 from rrv2.explore.follow import FollowConfig, pure_pursuit
 from rrv2.explore.route import foot, progress
 from rrv2.sensing.odometry import wrap
-from rrv2.explore.safety import Guard
+from rrv2.explore.safety import Guard, peer_points
 
 STEP_S = 0.05
 ACCEL_MPS2 = 0.10           # a wheel speeds up no faster than this: 0.6 s to cruising speed...
@@ -81,8 +93,8 @@ TURN_SEEN_S = 0.5           # the rate the robot turns at is taken over this lon
 SPIN_STEP_DEG = 60.0        # turn this far, then stand still and take sharp frames: every stop and start is a chance to slip
 SPIN_TOTAL_DEG = 380.0      # a full turn and a little overlap
 SPIN_TIMEOUT_S = 60.0
-HOLD_M = 0.35               # closer than this to a robot with a lower chip ID: wait for it
-HOLD_S = 5.0                # then ask for a new plan that goes round it
+HOLD_S = 5.0                # a robot with a lower chip ID in the way for this long: ask for a plan that goes round it
+HOLD_LAST = 3               # ...and this many times as long for one with a higher chip ID, which goes round first
 BACKUP_MPS = 0.04
 ESCAPE_M = 0.15             # back out at most this far
 ESCAPE_SPARE_S = 1.5        # ...and for no longer than that takes at BACKUP_MPS, plus this for easing in and out
@@ -104,6 +116,29 @@ def eased(now: float, to: float) -> float:
     return math.copysign(min(abs(to), abs(now) + ACCEL_MPS2 * STEP_S), to)
 
 
+def shaped(now: tuple, to: tuple) -> tuple:
+    """One step of the two wheels' speeds from `now` toward `to`, m/s. The motion asked for, slower or
+    faster as the wheels' easing allows (both wheels in the proportion of `to`), where there is such
+    a step; to a stop, both wheels together in the proportion they have. Otherwise each wheel is
+    eased by itself, and what the robot does meanwhile is neither motion: drive() asks the guard."""
+    up, down = ACCEL_MPS2 * STEP_S, DECEL_MPS2 * STEP_S
+    if not any(to):
+        top = max(abs(now[0]), abs(now[1]))
+        k = max(0.0, 1 - down / top) if top else 0.0
+        return now[0] * k, now[1] * k
+    least, most = 0.0, math.inf      # the multiples of `to` both wheels can be at next step
+    for n, t in zip(now, to):
+        a, b = (max(0.0, n - down), n + up) if n > 0 else (n - up, min(0.0, n + down)) if n < 0 else (-up, up)
+        if t:
+            least, most = max(least, min(a / t, b / t)), min(most, max(a / t, b / t))
+        elif not a <= 0 <= b:
+            least, most = 1.0, 0.0
+    if least <= most:
+        k = min(max(1.0, least), most)
+        return to[0] * k, to[1] * k
+    return eased(now[0], to[0]), eased(now[1], to[1])
+
+
 class Runner:
     def __init__(self, mission, robot, dry_run: bool, route=None):
         self.mission, self.robot, self.id = mission, robot, robot.id
@@ -114,13 +149,18 @@ class Runner:
         self.dry_run = dry_run
         self.guard = Guard(robot.profile)
         self.follow = FollowConfig()
-        self.follow_look = FollowConfig(arrive_m=0.04)      # a spot to look from is chosen for its distance: stand on it
+        self.follow_look = FollowConfig(arrive_m=0.04)      # a spot to look from, or out of another's way, is chosen for where it is: stand on it
         self.follow_home = FollowConfig(arrive_m=0.02)      # home is the start mark itself
         self.state, self.since, self.reason = "learn", time.monotonic(), ""
         self.running = True
         self.commanded = (0.0, 0.0)     # the wheel speeds sent last
         self.brake = False              # the guard wants the robot stopped: this step's stop is not eased
-        self.in_way = False             # the guard said no to the last move asked of it
+        self.in_way = False             # the guard said no to the last move asked of it: something in the way...
+        self.by_robot = None            # ...or another robot: its ID
+        self.refused = False            # the eased wheel speeds had no room, and a stop was sent instead
+        self.pose = None                # where the robot is, this step
+        self.peers = {}                 # robot ID -> points round where it could be, this step
+        self.held = None                # since when another robot has kept it from turning to look
         self.turning = False            # the follower is in the middle of a turn in place
         self.boost = 1.0                # how much faster than asked turns on the spot are being driven
         self.headings = []              # (time, heading by the IMU) over the turn on the spot now under way
@@ -195,14 +235,20 @@ class Runner:
         return turn * self.boost
 
     def drive(self, forward: float, turn: float):
-        """Wheel speeds for this motion (m/s, rad/s), eased from the ones sent last."""
+        """Wheel speeds for this motion (m/s, rad/s), eased from the ones sent last, and put to the guard
+        as they will be sent: with no room for that motion, a stop is sent instead."""
         if turn and not forward and not self.dry_run:
             turn = self.sure_turn(turn)
         else:
             self.headings = []
         half = self.robot.profile.track_width_m / 2
         want = (forward - turn * half, forward + turn * half)
-        self.commanded = (0.0, 0.0) if self.brake else tuple(eased(now, to) for now, to in zip(self.commanded, want))
+        sent = (0.0, 0.0) if self.brake else shaped(self.commanded, want)
+        if any(sent) and not self.dry_run and self.pose is not None:
+            move = (sent[0] + sent[1]) / 2, (sent[1] - sent[0]) / (2 * half)
+            if self.guard.blocked(self.pose, self.hazards, *move) or any(self.guard.robot_in_way(self.pose, p, *move) for p in self.peers.values()):
+                sent, self.refused = (0.0, 0.0), True
+        self.commanded = sent
         self.brake = False
         if self.dry_run or not self.running:
             return
@@ -213,9 +259,18 @@ class Runner:
             self.moving = False
 
     def blocked(self, pose, forward: float, turn: float) -> bool:
-        """The robot's outline has no room to move like this."""
+        """The robot's outline has no room to move like this: something is in the way, or (`by_robot`)
+        only another robot is."""
         self.in_way = not self.dry_run and self.guard.blocked(pose, self.hazards, forward, turn)
-        return self.in_way
+        self.by_robot = None if self.dry_run or self.in_way else next(
+            (rid for rid in sorted(self.peers) if self.guard.robot_in_way(pose, self.peers[rid], forward, turn)), None)
+        return self.in_way or bool(self.by_robot)
+
+    def see_robots(self):
+        """Where the other robots are, for the guard."""
+        world = self.mission.world
+        lost = world.lost(self.id)
+        self.peers = {rid: peer_points([other], lost) for rid, other in world.others(self.id).items()}
 
     def step(self, now: float) -> tuple[float, float]:
         world = self.mission.world
@@ -224,10 +279,11 @@ class Runner:
             return 0.0, 0.0
         if self.last_xy is not None:
             self.driven_m += math.hypot(pose[0] - self.last_xy[0], pose[1] - self.last_xy[1])
-        self.last_xy = pose[:2]
+        self.last_xy, self.pose = pose[:2], pose
         check = None
         if not self.dry_run:
             self.hazards = world.hazards(self.id)
+            self.see_robots()
             check = self.guard.check(self.robot, pose, self.hazards, world.tilted(self.id), self.commanded, now)
             if check["stop"]:
                 self.stop(check["stop"])
@@ -241,7 +297,7 @@ class Runner:
                 return 0.0, 0.0
             if self.silent:         # heard again: the wait is not counted against what the robot was doing
                 self.since, self.look_time, self.silent = self.since + now - self.silent, self.look_time + now - self.silent, None
-        self.in_way = False
+        self.in_way, self.by_robot = False, None
         stuck = bool(check) and self.state in ("follow", "look", "route") and world.stuck(self.id)
         leaning = bool(check) and world.leaning(self.id)    # tilted for a while: a bump under a wheel passes, and is driven on over
         if self.state == "route" and (leaning or stuck):      # a route goes round nothing: stop where it is
@@ -260,7 +316,9 @@ class Runner:
             move = state(pose, check, now) if state else (0.0, 0.0)
         if check:
             self.say(", ".join(k for k, v in (("contact", leaning), ("bump", check["contact"] and not leaning), ("cliff", check["cliff"]),
-                                              ("blocked", self.in_way), ("stuck", stuck)) if v) or "clear")
+                                              ("blocked", self.in_way), ("robot in the way", bool(self.by_robot)),
+                                              ("eased motion refused", self.refused), ("stuck", stuck)) if v) or "clear")
+            self.refused = False
         return move
 
     def say(self, said: str):
@@ -302,7 +360,7 @@ class Runner:
             self.pausing = True
             return 0.0, 0.0
         if self.blocked(pose, 0.0, SPIN_RADS):      # the tail would sweep into something: explore with what it has seen
-            self.reason, self.brake = "no room to turn all the way round", True
+            self.reason, self.brake = "another robot too near to turn all the way round" if self.by_robot else "no room to turn all the way round", True
             self.mission.notify(self.id, "spun")
             self.enter("wait")
             return 0.0, 0.0
@@ -343,12 +401,7 @@ class Runner:
         target = plan.targets[self.id]
         if self.escape_xy is None or math.dist(self.escape_xy, target.xy) > 0.01:
             self.escapes, self.escape_xy = 0, target.xy
-        if self.blocking_robot(pose):
-            self.enter("hold")
-            return 0.0, 0.0
-        clear = None if self.dry_run else lambda aim: self.guard.clear_to(pose, self.hazards, aim)
-        forward, turn, arrived = pure_pursuit(pose, path, self.follow_home if target.home else self.follow_look if target.look_at else self.follow,
-                                              plan.tight.get(self.id, False), clear, self.turning)
+        forward, turn, arrived = self.pursue(pose, plan, target, path)
         self.turning = bool(turn) and not forward
         if arrived:                 # at the spot: now face what the target is for and look
             self.plan_seen, self.target, self.looking = plan.version, target, None
@@ -358,15 +411,35 @@ class Runner:
             self.reason = "edge ahead"
             return self.back_out(pose)
         if self.blocked(pose, forward, turn):
+            if self.by_robot:       # not a thing to back away from, and nothing against the target: wait for it
+                self.brake = True
+                self.enter("hold")
+                return 0.0, 0.0
             self.reason = "something in the way" if forward else "no room to turn"
             return self.back_out(pose)
         return forward, turn
 
+    def pursue(self, pose, plan, target, path):
+        """(forward, turn, arrived): how the follower would move along the plan's path now."""
+        clear = None if self.dry_run else lambda aim: self.guard.clear_to(pose, self.hazards, aim)
+        return pure_pursuit(pose, path, self.follow_home if target.home else self.follow_look if target.look_at or target.aside else self.follow,
+                            plan.tight.get(self.id, False), clear, self.turning)
+
     def _hold(self, pose, check, now):
-        if not self.blocking_robot(pose):
+        """Another robot is where this one would move next. Stand until it is not, then drive on; after
+        HOLD_S ask for a plan that goes round it, or after HOLD_LAST times that if this robot has the
+        lower chip ID: of two in each other's way, one goes round first."""
+        plan = self.mission.plan
+        path = plan.paths.get(self.id)
+        if self.id not in plan.targets or not path:
+            self.enter("wait")
+            return 0.0, 0.0
+        forward, turn, _ = self.pursue(pose, plan, plan.targets[self.id], path)
+        if not (self.blocked(pose, forward, turn) and self.by_robot):
+            self.in_way = False     # something else in the way is for follow to deal with
             self.enter("follow")
-        elif now - self.since > HOLD_S:
-            self.plan_seen = self.mission.plan.version
+        elif now - self.since > HOLD_S * (1 if self.by_robot < self.id else HOLD_LAST):
+            self.plan_seen = plan.version
             self.mission.notify(self.id, "blocked")
             self.enter("wait")
         return 0.0, 0.0
@@ -389,8 +462,18 @@ class Runner:
                     return 0.0, 0.0
                 turn = math.copysign(SPIN_RADS, error)
                 if self.blocked(pose, 0.0, turn):
-                    self.reason, self.brake = "no room to turn to face the target", True
-                    return self.failed()
+                    self.brake = True
+                    if not self.by_robot:
+                        self.reason = "no room to turn to face the target"
+                        return self.failed()
+                    # Another robot where the tail would sweep: wait for it, the turn's time not running; then a new plan.
+                    self.held, self.since = self.held or now, self.since + STEP_S
+                    if now - self.held > HOLD_S:
+                        self.held, self.plan_seen = None, self.mission.plan.version
+                        self.mission.notify(self.id, "blocked")
+                        self.enter("wait")
+                    return 0.0, 0.0
+                self.held = None
                 if now - self.since < LOOK_TURN_S:
                     return 0.0, turn
                 self.reason = "could not turn to face the target"
@@ -426,19 +509,19 @@ class Runner:
                 self.stop("route finished", "done")
                 return 0.0, 0.0
             a, b = b, self.route[self.leg]
-        if self.blocking_robot(pose):
-            self.hold_since = self.hold_since or now
+        clear = None if self.dry_run else lambda aim: self.guard.clear_to(pose, self.hazards, aim)
+        forward, turn, _ = pure_pursuit(pose, [foot(pose, a, b), b], self.follow_route, False, clear, self.turning)
+        if self.blocked(pose, forward, turn) and self.by_robot:
+            self.hold_since, self.brake = self.hold_since or now, True
             if now - self.hold_since > ROUTE_HOLD_S:
                 return self.route_stop(f"another robot in the way for {ROUTE_HOLD_S:.0f} s")
             self.reason = "giving way to another robot"
             return 0.0, 0.0
         self.hold_since, self.reason = None, ""
-        clear = None if self.dry_run else lambda aim: self.guard.clear_to(pose, self.hazards, aim)
-        forward, turn, _ = pure_pursuit(pose, [foot(pose, a, b), b], self.follow_route, False, clear, self.turning)
         self.turning = bool(turn) and not forward
         if check and forward > 0 and check["cliff"]:
             return self.route_stop("edge ahead")
-        if self.blocked(pose, forward, turn):
+        if self.in_way:
             return self.route_stop("something in the way" if forward else "no room to turn")
         return forward, turn
 
@@ -486,9 +569,3 @@ class Runner:
             self.enter("wait")
         return 0.0, 0.0
 
-    def blocking_robot(self, pose) -> bool:
-        """Another robot is close and has priority (lower chip ID)."""
-        for other, xy in self.mission.world.poses().items():
-            if other < self.id and math.hypot(xy[0] - pose[0], xy[1] - pose[1]) < HOLD_M:
-                return True
-        return False

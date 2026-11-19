@@ -9,3 +9,5 @@ How one robot or a team explores an unstructured space (dust, ground, walls) on 
   `rrv2/explore/route.py`). Each robot drives straight legs through its waypoints, the same every run;
   the capture records each waypoint reached and how far off the leg the robot was there.
 - `data/notes.md` says what each run was and what it showed.
+- `archive/` holds earlier sets of runs with their figures and notes: `2026-11-09_to_11-16/` is the first 13,
+  one robot each.

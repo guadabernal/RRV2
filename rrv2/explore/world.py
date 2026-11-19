@@ -1,8 +1,9 @@
 """Every robot's map, all in one shared frame, fed by the robot link.
 
-Each robot keeps its own Mapper (odometry and evidence map) from dust/analysis/replay.py, the same one
-a replay of the capture uses. It is started at the robot's start pose, which puts every robot in
-the shared frame, and the shared map is the robots' evidence added up and judged as one.
+Each robot keeps its own Mapper (odometry and evidence map), the same one a replay of the capture
+uses (dust/analysis/replay.py). It is started at the robot's start pose, which puts every robot in
+the shared frame, and the shared map takes every robot's frames in the order they were taken
+(rrv2/sensing/mapper.py `team`).
 """
 from __future__ import annotations
 
@@ -13,12 +14,13 @@ import threading
 import numpy as np
 
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig, png_bytes, state_rgb
-from rrv2.sensing.mapper import Mapper, feed, shared_states
+from rrv2.sensing.mapper import Mapper, feed, shared_states, team
 
 MAP_SIZE_M = 8.0
 EXTENT_MARGIN_M = 0.4
 TRAIL_EVERY = 5         # trail points sent to the page: one pose in this many
 HAZARD_M = 0.6          # the guard is told about obstacle points this near the robot...
+TWIST_MS = 300          # a robot's motion is measured over its poses of this long
 FRESH_MS = 1000         # ...all of them from the last second, older ones only where the map has not seen through since
 
 
@@ -61,7 +63,7 @@ class World:
         """Fresh maps for these robots, each starting at its pose (x, y, heading) in the shared frame."""
         with self.lock:
             self.start_poses = dict(start_poses)
-            self.maps = {rid: Mapper(rid, self.cfg, pose) for rid, pose in start_poses.items()}
+            self.maps = team(start_poses, self.cfg)
             self.radii = {rid: m.profile.footprint_radius_m for rid, m in self.maps.items()}
             self.widths = {rid: m.profile.half_width_m for rid, m in self.maps.items()}
 
@@ -69,10 +71,10 @@ class World:
         with self.lock:
             self.maps, self.start_poses = {}, {}
 
-    def feed(self, robot, kind: int, data: dict, uptime_ms: int):
-        """Fleet's on_packet: runs in that robot's link thread."""
+    def feed(self, robot, kind: int, data: dict, uptime_ms: int, host_s: float | None = None):
+        """Fleet's on_packet: runs in that robot's link thread. `host_s`: when the packet arrived, as the capture has it."""
         with self.lock:
-            feed(self.maps, robot.id, kind, data, uptime_ms)
+            feed(self.maps, robot.id, kind, data, uptime_ms, host_s)
 
     def look(self, robot_id: str, at=None):
         """The robot has stopped to look, at the thing at `at` if given: its next few frames go into the
@@ -154,6 +156,31 @@ class World:
                 fresh.append(old[ok][state[iy[ok], ix[ok]] != FREE])
             points = np.vstack(fresh)
             return points[np.hypot(points[:, 0] - live.pose[0], points[:, 1] - live.pose[1]) <= HAZARD_M]
+
+    def others(self, robot_id: str) -> dict:
+        """The other robots of the mission, for the guard (safety.py peer_points): robot ID -> (pose,
+        (forward m/s, turn rad/s) over its last TWIST_MS of poses, profile, metres its pose has lost).
+        A robot that has stopped, or gone silent, stays where it was last known to be, moving as it last was."""
+        with self.lock:
+            out = {}
+            for rid, mapper in self.maps.items():
+                if rid == robot_id:
+                    continue
+                poses, twist = mapper.live.poses, (0.0, 0.0)     # not heard from yet: standing on its start
+                if poses:
+                    t1, x1, y1, h1 = poses[-1]
+                    t0, x0, y0, h0 = next((p for p in reversed(poses) if t1 - p[0] >= TWIST_MS), poses[0])
+                    dt = (t1 - t0) / 1000
+                    if dt >= 0.1:
+                        twist = (((x1 - x0) * math.cos(h0) + (y1 - y0) * math.sin(h0)) / dt, math.atan2(math.sin(h1 - h0), math.cos(h1 - h0)) / dt)
+                out[rid] = (tuple(mapper.live.pose), twist, mapper.profile, mapper.odometry.lost_m)
+            return out
+
+    def lost(self, robot_id: str) -> float:
+        """Metres the robot's wheels turned that its pose did not follow."""
+        with self.lock:
+            mapper = self.maps.get(robot_id)
+            return mapper.odometry.lost_m if mapper else 0.0
 
     def room_behind(self, robot_id: str, most_m: float) -> float:
         """How far straight back the robot may go, up to `most_m`: over ground the map knows to be free

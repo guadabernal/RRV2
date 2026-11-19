@@ -7,7 +7,7 @@ so a replay sees exactly what the mission saw.
 
 Nothing here knows about the place the robot is in. Every number is the robot's (its height), the
 sensor's (how big a zone is, what a doubtful return looks like, fitted on the recorded runs in
-dust/data/runs/) or a height above the floor.
+dust/archive/) or a height above the floor.
 
 What a return is, by the height of its point once the cloud is levelled:
 - HIT: below the top of the robot plus CLEARANCE_Z, within range, and the whole of its zone at that

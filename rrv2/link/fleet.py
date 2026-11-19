@@ -212,7 +212,7 @@ class Fleet:
         self.robots: dict[str, Robot] = {}
         self.lock = threading.Lock()
         self.capture = Capture(capture) if capture else None
-        self.on_packet = on_packet     # called as (robot, kind, data, uptime_ms) for every decoded packet
+        self.on_packet = on_packet     # called as (robot, kind, data, uptime_ms, host time) for every decoded packet
         self.running = True
         self.server = socket.create_server((bind, port))
         self.port = self.server.getsockname()[1]
@@ -287,12 +287,12 @@ class Fleet:
             robot = self._admit(sock, address, robot_id, session, payload, uptime)
             while self.running:
                 kind, _, _, seq, uptime, payload = read_packet(sock)
-                data = robot.receive(kind, uptime, payload)
-                if self.capture and data is not None:
-                    self.capture.write(robot_id=robot.id, session_id=session, event="rx", kind=kind, seq=seq,
+                data, arrived = robot.receive(kind, uptime, payload), time.time()
+                if self.capture and data is not None:       # the same arrival time to the capture and the map: a replay orders frames as the mission did
+                    self.capture.write(host_time=arrived, robot_id=robot.id, session_id=session, event="rx", kind=kind, seq=seq,
                                        uptime_ms=uptime, data=data)
                 if self.on_packet and data is not None:
-                    self.on_packet(robot, kind, data, uptime)
+                    self.on_packet(robot, kind, data, uptime, arrived)
         except (OSError, ValueError, struct.error) as error:
             print(f"{robot.profile.name if robot else address[0]}: link closed ({error})", flush=True)
         finally:

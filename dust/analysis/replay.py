@@ -1,6 +1,6 @@
 """Rebuild the map of a run in dust/data/runs/, exactly as it was built live, report on the run, and draw it.
 
-    python dust/analysis/replay.py dust/data/runs/11_16_2140.jsonl.gz [more runs...]
+    python dust/analysis/replay.py dust/data/runs/<run>.jsonl.gz [more runs...]
 
 The website's mission and this replay feed the same Mapper (rrv2/sensing/mapper.py) the same packets in the
 same order, so the map here is the map the mission planned on, as long as the code and
@@ -43,7 +43,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from rrv2.link.capture import load  # noqa: E402
 from rrv2.sensing.cloud import HIT  # noqa: E402
-from rrv2.sensing.mapper import IMU, STATE, TILT_DEG, Mapper, feed, shared_states  # noqa: E402
+from rrv2.sensing.mapper import IMU, STATE, TILT_DEG, Mapper, feed, shared_states, team  # noqa: E402
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
 from rrv2.sensing.odometry import count_delta, yaw_from_quat  # noqa: E402
 from rrv2.robots.profiles import profile_for  # noqa: E402
@@ -67,10 +67,10 @@ def replay(records, cfg: MapConfig | None = None, to_end: bool = True) -> dict[s
     records = list(records)
     start = records[0] if records and records[0].get("event") == "mission" else {}
     poses = start.get("start_poses") or {r["robot_id"]: (0.0, 0.0, 0.0) for r in records if r.get("event") == "rx"}
-    mappers = {rid: Mapper(rid, cfg, pose) for rid, pose in poses.items()}
+    mappers = team(poses, cfg)
     for r in records:
         if r.get("event") == "rx":
-            feed(mappers, r["robot_id"], r["kind"], r["data"], r["uptime_ms"])
+            feed(mappers, r["robot_id"], r["kind"], r["data"], r["uptime_ms"], r.get("host_time"))
         elif r.get("event") == "mission" and r.get("look") in mappers:
             mappers[r["look"]].live.look()      # the robot stopped to look here (rrv2/explore/runner.py)
         elif r.get("event") == "mission" and r.get("phase") in ("done", "stopped") and not to_end:

@@ -67,7 +67,7 @@ shrinks by the distance driven. It only reports.
 - Asked to drive straight, it curves left 14 to 22° per metre on the hallway floor and 0.4° per metre
   on the maze floor. The IMU sees the curve; the encoders do not (they even read a slight right
   turn). The curve depends on the floor, so no calibration removes it: heading comes from the IMU
-  only (`dust/data/notes.md`, runs `11_10_1955` and `11_10_2002`).
+  only (`dust/archive/2026-11-09_to_11-16/notes.md`, runs `11_10_1955` and `11_10_2002`).
 
 `68b6`:
 - ToF: the floor at +4, +1 and +2 mm (A, B, C; 7 mm at worst) with the CAD mounts.
