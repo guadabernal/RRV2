@@ -4,6 +4,11 @@ Two modes. Exploring on its own: idle -> spin (every robot turns once in place) 
 -> done, or stopped at any time; the rest of this is about that. On a route (route.py): idle ->
 route -> done, each robot driving its set course from its start in the route; the robots still map
 as they go, and the mission ends when every robot has finished or stopped, saying which and why.
+Where a robot is put down is known only roughly (the start poses are what the page was told).
+While the robots spin and explore, their maps are fitted to each other and laid where their
+returns say they lie, once that is sure (World.align, rrv2/sensing/align.py); every move goes into
+the capture. Start poses, targets and home are in the shared frame as it is laid by then.
+
 Twice a second (sooner when a robot reports something) the coordinator takes the shared
 map, works out where every robot may go and what that costs (grid.py), finds the frontiers it
 can reach, and publishes a new Plan. Targets are reassigned with Burgard's Algorithm 1 (or 2)
@@ -57,6 +62,13 @@ A wall seen only from far is drawn with holes. The free cells beside a hole are 
 robot can stand near, so nothing would ever send one there. Each such place gets one look from
 nearby, like a gate; what is still open after that is reported.
 
+Doubt that hides nothing is looked at last. A wall seen from far leaves suspect cells beside it that
+close no frontier, so they are nobody's gate: in run 11_19_1924 a robot on its way to look at some
+was left standing 30 cm short of them. A robot with no frontier, gate or hole to go to looks at each
+stretch of them from near, at most MAX_LOOKS times; what stays doubtful, or cannot be got a view of,
+is reported beside the frontier left, and does not make a run incomplete. Stretches of fewer than
+DOUBT_CELLS cells are left: single far returns, not worth a trip each.
+
 When nothing is left to try the robots drive home: back to where each started, facing the way
 it faced. A run that ends on its start mark shows how far the pose has drifted, with a ruler.
 
@@ -102,6 +114,8 @@ LOOK_FROM_M = 0.10          # stand at least this far short of a gate to look at
 LOOK_NEAR_M = 0.15          # ...and no farther than this, where there is such a spot: a zone is 1.5 cm across there
 STAND_BACK_M = 0.06         # frontier this near to where a robot may be is in its reach: it stands back and looks
 HOLE_M = 0.25               # one look at a wall's holes serves the holes this near it: about what a look from 15 cm takes in
+DOUBT_CELLS = 5             # suspect cells that hide nothing are looked at in stretches of at least this many: 10 cm of wall. In
+                            # run 11_19_1924 that is 6 of the 12 stretches of three or more, and 116 of their 136 cells
 HOME_S = 120.0              # going home takes no longer than this
 TIGHT_AHEAD_M = 0.25        # a robot goes slowly when its path within this distance has little room to spare
 FAILED_M = 0.2              # frontier this close to a target that failed waits with it
@@ -276,6 +290,10 @@ class Mission:
         if self.phase == "route":
             self.on_route()
             return
+        if self.phase in ("spin", "explore"):
+            laid = self.world.align()
+            if laid:
+                self.record(aligned={rid: [round(v, 5) for v in anchor] for rid, anchor in laid.items()})
         now = time.monotonic()
         just_looked = []
         for rid, event, xy in events:
@@ -405,6 +423,26 @@ class Mission:
         one_sided = [k for k, state in unlooked if state is None and sides[k] and not any(spot(rid, k) for rid in runners)]
         looks = [k for k, state in unlooked if state is None and k not in one_sided]
         waiting = sum(state == "waiting" for state in tried.values()) + sum(hides[k] for k, state in unlooked if state == "waiting")
+        # Doubt left over: suspect cells that hide nothing, mostly beside a wall seen only from far. A stretch of them
+        # a robot can get a view of is looked at like a gate, after every gate and hole, and not while frontier waits
+        # past a robot in the way. A cell is done with once MAX_LOOKS looks have been had within HOLE_M / 2 of it.
+        open_doubt = grid.state == SUSPECT
+        rows, cols = np.nonzero(open_doubt)
+        xs, ys = grid.xy(rows, cols)
+        open_doubt[rows, cols] = sum(np.hypot(xs - look.xy[0], ys - look.xy[1]) < HOLE_M / 2 for look in self.looked) < MAX_LOOKS
+        leftover, unviewed = {}, 0          # middle cell of a stretch to look at -> its cells; cells of the stretches nobody can look at
+        for g in clusters(open_doubt, DOUBT_CELLS):
+            k = middle_cell(g)
+            if any(math.dist(k, q) * grid.cell_m < LOOKED_M for q in hides):    # a gate's or a hole's own doubt: looked at as that
+                continue
+            sides[k] = [(look.side, look.far_m / grid.cell_m) for look in self.looked if math.dist(grid.xy(*k), look.xy) < HOLE_M / 2]
+            if self.look_tries.state(grid.xy(*k), now) is None and any(spot(rid, k) for rid in runners):
+                leftover[k] = len(g)
+            else:
+                unviewed += len(g)
+        if not shut_in:
+            hides.update(leftover)
+            looks += leftover
 
         targets = {rid: t for rid, t in self.plan.targets.items()
                    if rid in runners and (t.utility is not None or t.look_at is not None)}
@@ -452,8 +490,8 @@ class Mission:
                     targets[rid] = old
                     continue
             spots = [(cell, k) for k in looks for cell in [spot(rid, k)] if cell]
-            if spots:       # the gate that hides the most for the least travel
-                cell, gate = min(spots, key=lambda s: (1.0 + costs[rid][s[0]]) / hides[s[1]])
+            if spots:       # the gate that hides the most for the least travel; doubt left over only when there is no gate
+                cell, gate = min(spots, key=lambda s: (s[1] in leftover, (1.0 + costs[rid][s[0]]) / hides[s[1]]))
                 looks.remove(gate)
                 targets[rid] = Target(grid.xy(*cell), None, round(float(costs[rid][cell]), 3), grid.xy(*gate))
                 self.reach_at[rid] = reach_cells
@@ -498,9 +536,14 @@ class Mission:
                     "past a robot standing in the way, with nowhere for it or the others to move": jammed if self.jam_since else 0,
                     "with no way to them that a robot could fit through": sum(len(g) for g in shut),
                     "in groups smaller than the robot": int(front.sum()) - sum(len(g) for g in whole)}
+            doubt = {f"looked at {MAX_LOOKS} times and still doubtful": int((grid.state == SUSPECT).sum() - open_doubt.sum()),
+                     "which no robot could get a view of": unviewed}
             parts = [f"{n} {what}" for what, n in left.items() if n]
-            self.outcome = ("explored, with frontier cells unresolved: " + "; ".join(parts) if parts else "complete: no frontier left",
-                            dict(complete=not parts, unresolved={what: n for what, n in left.items() if n}))
+            unsure = [f"{n} {what}" for what, n in doubt.items() if n]
+            self.outcome = (("explored, with frontier cells unresolved: " + "; ".join(parts) if parts else "complete: no frontier left")
+                            + ("; suspect cells that hide nothing: " + "; ".join(unsure) if unsure else ""),
+                            dict(complete=not parts, unresolved={what: n for what, n in left.items() if n},
+                                 doubt={what: n for what, n in doubt.items() if n}))
             self.phase, self.reason, self.homing, self.home_since = "home", self.outcome[0], dict.fromkeys(runners), now
             self.record(phase="home", reason=self.reason)
             self.plan = Plan(self.plan.version + 1, "going home")

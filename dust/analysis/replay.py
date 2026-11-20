@@ -7,8 +7,11 @@ same order, so the map here is the map the mission planned on, as long as the co
 rrv2/robots/profiles.py have not changed since (the capture records the code version and each robot's
 calibration; a different calibration is reported). A capture holds one mission per Start: the last
 one is replayed, up to where it ended, unless --mission picks another or --all carries on to the end
-of the capture. Every robot starts at the start pose the mission recorded. A capture without a
-mission (robots driven by hand) is replayed whole, every robot at the origin.
+of the capture. Every robot starts at the start pose the mission recorded, and its map is laid in
+the shared frame where and when the mission laid it (the capture records each move). --align
+instead works the moves out afresh, as the mission would have, for a capture from before it did
+or to try other settings. A capture without a mission (robots driven by hand) is replayed whole,
+every robot at the origin.
 
 The report, per robot:
 - what went into the map and what it holds;
@@ -16,7 +19,9 @@ The report, per robot:
   wheels turned meanwhile;
 - how well the map agrees with itself: obstacle points seen at least 10 s apart that lie within
   0.1 m of each other should be the same thing, so their distance is the drift. No shape is assumed.
-- whether placing frames a little earlier or later would sharpen the map (POSE_LAG_MS).
+- whether placing frames a little earlier or later would sharpen the map (POSE_LAG_MS);
+- where its map was laid in the shared frame, how sure that was, and how its returns then sit
+  against the other robots': the share that lie on theirs, and deep in what they hold free.
 From a mission it also lists what each robot did and why: its states with their reasons and the
 guard's verdicts, as recorded.
 
@@ -43,7 +48,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from rrv2.link.capture import load  # noqa: E402
 from rrv2.sensing.cloud import HIT  # noqa: E402
-from rrv2.sensing.mapper import IMU, STATE, TILT_DEG, Mapper, feed, shared_states, team  # noqa: E402
+from rrv2.sensing import align as fitting  # noqa: E402
+from rrv2.sensing.mapper import ALIGN_S, IMU, STATE, TILT_DEG, Mapper, adopt, align, due, evidence, feed, place, shared_states, team  # noqa: E402
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
 from rrv2.sensing.odometry import count_delta, yaw_from_quat  # noqa: E402
 from rrv2.robots.profiles import profile_for  # noqa: E402
@@ -61,16 +67,24 @@ def missions(records) -> list[list[dict]]:
     return pieces or [head]
 
 
-def replay(records, cfg: MapConfig | None = None, to_end: bool = True) -> dict[str, Mapper]:
+def replay(records, cfg: MapConfig | None = None, to_end: bool = True, afresh: bool = False) -> dict[str, Mapper]:
     """Rebuild every robot's map from the records of one mission (or of a capture without one),
-    stopping where the mission ended unless `to_end`."""
+    stopping where the mission ended unless `to_end`. Each map is laid in the shared frame as the
+    capture says the mission laid it, or with `afresh` as worked out here, every ALIGN_S of the capture."""
     records = list(records)
     start = records[0] if records and records[0].get("event") == "mission" else {}
     poses = start.get("start_poses") or {r["robot_id"]: (0.0, 0.0, 0.0) for r in records if r.get("event") == "rx"}
     mappers = team(poses, cfg)
+    again = None
     for r in records:
         if r.get("event") == "rx":
             feed(mappers, r["robot_id"], r["kind"], r["data"], r["uptime_ms"], r.get("host_time"))
+            again = again or r.get("host_time", 0.0) + ALIGN_S
+            if afresh and r.get("host_time", 0.0) >= again:
+                again = r["host_time"] + ALIGN_S
+                adopt(mappers, align(due(mappers)))
+        elif r.get("event") == "mission" and "aligned" in r and not afresh:
+            place(mappers, {rid: anchor for rid, anchor in r["aligned"].items() if rid in mappers})
         elif r.get("event") == "mission" and r.get("look") in mappers:
             mappers[r["look"]].live.look()      # the robot stopped to look here (rrv2/explore/runner.py)
         elif r.get("event") == "mission" and r.get("phase") in ("done", "stopped") and not to_end:
@@ -110,6 +124,31 @@ def agreement(points: np.ndarray, apart_ms: float = 10000.0, within_m: float = 0
             found.append(d[d < within_m])
     d = np.concatenate(found) if found else np.zeros(0)
     return (float(np.median(d)), float(np.percentile(d, 90)), len(d) / tried) if len(d) else None
+
+
+def laid(mapper: Mapper, mappers: dict[str, Mapper]) -> list[str]:
+    """Where a robot's map lies in the shared frame, and how its returns sit against the other robots'."""
+    live, lines = mapper.live, []
+    if len(mappers) < 2:
+        return lines
+    x, y, turn = live.shared(live.start)
+    where = f"start at ({x:+.3f}, {y:+.3f}) facing {math.degrees(turn):+.1f} deg, placed at ({live.start[0]:+.3f}, {live.start[1]:+.3f}) facing {math.degrees(live.start[2]):+.1f}"
+    if mapper.laid or mapper.fit:
+        fit, at = mapper.laid or mapper.fit
+        lines.append(("laid in the shared frame by its fit" if mapper.laid else "left as placed, the fit was never sure; the last") + f" {at:.0f} s into its run: {where}; "
+                     f"the fit +-{1000 * fit.sigma[0]:.0f} mm, +-{1000 * fit.sigma[1]:.0f} mm, +-{math.degrees(fit.sigma[2]):.1f} deg, "
+                     f"{fit.agree:.0f} cells agreeing, the next best place {100 * fit.rival:.0f}% as good")
+    elif live.anchor:
+        lines.append(f"laid in the shared frame as the mission laid it: {where}")
+    marks, _ = evidence(mapper)
+    rest = [evidence(m) for rid, m in mappers.items() if m is not mapper]
+    theirs = (np.vstack([e[0] for e in rest]), np.vstack([e[1] for e in rest]))
+    if len(marks) and len(theirs[0]):
+        field = fitting.Field(theirs[0], theirs[1], 0.1)
+        agree, against = field.score(marks[:, :2], fitting.sides(marks[:, 2]), fitting.SIGMA_M)
+        lines.append(f"against the others: {100 * (agree > 0.5).mean():.0f}% of its {len(marks)} marks lie on theirs seen from the same side, "
+                     f"{100 * against.mean():.1f}% deep in what they hold free")
+    return lines
 
 
 def report(mapper: Mapper) -> list[str]:
@@ -192,6 +231,7 @@ def plot_paths(ax, mappers: dict[str, Mapper]):
     handles = []
     for mapper, color in zip(mappers.values(), ROBOT_COLORS):
         path = np.array(mapper.live.path) if mapper.live.path else np.zeros((1, 2))
+        path = fitting.moved(mapper.live.anchor, path) if mapper.live.anchor else path     # as its map is laid in the shared frame
         ax.plot(path[:, 0], path[:, 1], color=color, linewidth=1.5)
         ax.plot(path[0, 0], path[0, 1], "o", color=color, markersize=8, markeredgecolor="white")
         ax.plot(path[-1, 0], path[-1, 1], "s", color=color, markersize=8, markeredgecolor="white")
@@ -287,7 +327,7 @@ def replay_one(capture: Path, a) -> list[Path]:
     pieces = missions(records)
     piece = pieces[(a.mission or len(pieces)) - 1]
     # The live maps are rrv2/explore/world.py's: 8 m, everything else the defaults.
-    mappers = replay(piece, MapConfig(size_m=8.0, keep_hits=True), to_end=a.all)
+    mappers = replay(piece, MapConfig(size_m=8.0, keep_hits=True), to_end=a.all, afresh=a.align)
     if not any(m.live.rays for m in mappers.values()):
         print(f"{capture}: no usable ToF zones with a pose")
         return []
@@ -303,7 +343,7 @@ def replay_one(capture: Path, a) -> list[Path]:
         was = recorded.get(rid)
         print(f"{m.profile.name}, calibration {m.profile.version}"
               + ("" if was in (None, m.profile.version) else f" (it ran with {was}: the map differs from the live one)"))
-        for line in report(m):
+        for line in report(m) + laid(m, mappers):
             print("  " + line)
     for line in story(piece, piece[0].get("host_time", 0.0)):
         print(line)
@@ -337,6 +377,7 @@ def main():
     ap.add_argument("--mission", type=int, help="which Start in the capture, from 1; default: the last")
     ap.add_argument("--all", action="store_true", help="carry on after the mission ended, to the end of the capture")
     ap.add_argument("--out", type=Path, help="figure folder (default: dust/figures)")
+    ap.add_argument("--align", action="store_true", help="work out afresh where each robot's map lies in the shared frame")
     ap.add_argument("--npz", action="store_true", help="also save the map and what made it as <run>_map.npz")
     a = ap.parse_args()
     for capture in a.captures:

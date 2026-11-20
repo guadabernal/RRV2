@@ -14,7 +14,8 @@ firmware/          runs ON the robot (PlatformIO): sensors, motors with a speed 
 rrv2/              runs on the PC, shared by both projects
   link/            talking to the robots (fleet.py) and recording runs (capture.py)
   robots/          what each robot is (profiles.py) and checking its calibration (calibrate.py)
-  sensing/         readings -> point clouds, pose, the evidence map (pointcloud, cloud, odometry, mapping, mapper)
+  sensing/         readings -> point clouds, pose, the evidence map (pointcloud, cloud, odometry, mapping, mapper),
+                   and where each robot's map lies in the team's (align)
   explore/         deciding where to go: exploring on their own (planning, frontiers, who goes where), or a
                    set route (route.py); path following, safety, the mission
 web/               the website: Test tab, Explore tab, ToF LED viewer (tof_led.html)
@@ -43,6 +44,10 @@ ToF frame of the robot shown to `shape/data/tof/`, which the **ToF LED viewer** 
   the same every run, and stops where anything gets in its way, saying why. The map shows the route,
   and where to place and face each robot, before Start. The format is in `rrv2/explore/route.py`.
 
+Where each robot starts need only be roughly right (within about 30 cm and 30 degrees of what the page
+shows): as the robots spin and explore, each map is laid where its returns say it lies among the others',
+once that is sure, and the shared map is made again (`rrv2/sensing/align.py`).
+
 Either way the robots map as they go, and `--record` keeps the run. Robots must
 be marked `calibrated` in `rrv2/robots/profiles.py` to drive; others can only dry run (plan without
 driving, push them by hand). Driving a robot from the Test tab takes it out of the mission.
@@ -53,6 +58,7 @@ link dies.
 
 ```
 python dust/analysis/replay.py dust/data/runs/<run>.jsonl.gz        # rebuild a run's map, report on it, draw it
+python dust/analysis/replay.py --align dust/data/runs/<run>.jsonl.gz  # ...working out afresh where each robot's map lies
 python shape/analysis/tof.py shape/data/tof/11_16_1744.csv          # draw a ToF recording
 python shape/analysis/led.py shape/data/tof/11_16_1749.csv          # the ToF LED viewer's analysis as paper figures
 python rrv2/robots/calibrate.py dust/data/runs/*.jsonl.gz           # check ToF mounts and odometry against runs

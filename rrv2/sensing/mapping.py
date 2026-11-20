@@ -47,6 +47,11 @@ return, so one robot's old passes would clear another's new return. In the share
 counts toward `since` only when it is known to have come after the cell's last return: by the
 same robot, or by another more than ORDER_S later by the clock they share. Two views that cannot
 be put in order leave the doubt standing.
+
+A robot's own map lies in the shared frame as the robot was placed by hand; `anchor` is the move that
+puts it where the team's maps say it lies (rrv2/sensing/align.py), and what goes into the shared map
+goes in moved by it. The log keeps when each entry was taken, so the shared map can be made again
+when an anchor changes (rrv2/sensing/mapper.py `place`).
 """
 from __future__ import annotations
 
@@ -128,10 +133,11 @@ class LiveMap:
         self.look_at, self.look_reached = None, False     # what the last look was for, and whether a view reached it
         self.keyframes = {}                               # sensor -> pose of its last integrated frame
         self.observations = []                            # (sensor, seq, t_ms, x, y, heading) of every frame integrated
-        self.log = []                                     # ("frame", pose, Cloud, rows) and ("disc", x, y, radius), in order
+        self.log = []                                     # ("frame", pose, Cloud, rows, when) and ("disc", x, y, radius), in order
         self.last_disc = None
         self.frames = self.rays = self.skipped = 0
         self.also, self.who = None, 0                     # the map shared with other robots, and this robot's number in it
+        self.anchor = None                                # the move (x, y, turn) that lays this map in the shared frame; None: as placed
         self.hits = [] if self.cfg.keep_hits else None    # (x, y, t_ms) of every obstacle point integrated
         self.track = [] if self.cfg.keep_hits else None   # every odometry pose, for placing frames again
         self._clear()
@@ -160,6 +166,22 @@ class LiveMap:
             self.track.append((float(ms), x, y, heading))
         self.pose = self.in_map(x, y, heading)
         self.path.append(self.pose[:2])
+
+    def shared(self, pose):
+        """A pose (x, y, heading) of this map, in the frame the team shares."""
+        if self.anchor is None:
+            return tuple(pose)
+        ax, ay, ath = self.anchor
+        c, s = math.cos(ath), math.sin(ath)
+        return c * pose[0] - s * pose[1] + ax, s * pose[0] + c * pose[1] + ay, pose[2] + ath
+
+    def own(self, pose):
+        """A pose in the shared frame, in this map."""
+        if self.anchor is None:
+            return tuple(pose)
+        ax, ay, ath = self.anchor
+        c, s = math.cos(ath), math.sin(ath)
+        return c * (pose[0] - ax) + s * (pose[1] - ay), -s * (pose[0] - ax) + c * (pose[1] - ay), pose[2] - ath
 
     def nudge(self, dx: float, dy: float):
         """The robot is (dx, dy) from where its odometry had it, and was so for the poses still remembered."""
@@ -211,10 +233,10 @@ class LiveMap:
                 along = np.clip(ray @ to / np.maximum((ray ** 2).sum(axis=1), 1e-9), 0.0, 1.0)
                 miss = np.hypot(*(along[:, None] * ray - to).T)
                 self.look_reached = bool((miss <= cfg.cell_m + ZONE_SPREAD * along * np.hypot(*ray.T) / 2).any())
-        self.log.append(("frame", pose, cloud, keep))
+        self.log.append(("frame", pose, cloud, keep, at))
         self._integrate(pose, cloud, keep)
         if self.also is not None:
-            self.also._integrate(pose, cloud, keep, self.who, at)
+            self.also._integrate(self.shared(pose), cloud, keep, self.who, at)
 
     def look(self, at=None):
         """The robot has stopped to look: let each sensor add `look_frames` more frames from where it
@@ -367,7 +389,7 @@ class LiveMap:
         self.log.append(("disc", x, y, radius))
         self._disc(x, y, radius)
         if self.also is not None:
-            self.also._disc(x, y, radius)
+            self.also._disc(*self.shared((x, y, 0.0))[:2], radius)
 
     def _disc(self, x, y, radius):
         cell = self.cfg.cell_m
@@ -392,7 +414,7 @@ class LiveMap:
         self._clear()
         for entry in self.log:
             if entry[0] == "frame":
-                self._integrate(*entry[1:])
+                self._integrate(*entry[1:4])
             else:
                 self._disc(*entry[1:])
 

@@ -14,6 +14,15 @@ Pose: encoder distance along the IMU heading (rrv2/sensing/odometry.py), with:
 Several robots (`team`): each has its Mapper, and the frames their maps take also go, in the order
 they were taken, into one map they share (rrv2/sensing/mapping.py). Each robot's clock is matched
 to the PC's by the packet that took least time to arrive.
+
+Where each robot was put down is known only roughly. The robot with the lowest ID is taken at its
+word; every other robot's map is laid in the shared frame where its clean returns say it lies
+(`align`, rrv2/sensing/align.py), once that is sure, and the shared map is made again from every
+robot's log with the map moved so (`place`). The fit is tried again as the robots see more, and a
+better one taken, for as long as it could be better: a robot's heading drifts as it drives, so what
+it sees later says less and less about where it started (`due`, `adopt`). A replay makes the same
+moves at the same packets (the capture records them), or finds them itself
+(`dust/analysis/replay.py --align`).
 """
 from __future__ import annotations
 
@@ -23,8 +32,9 @@ import math
 import numpy as np
 from scipy import ndimage
 
+from rrv2.sensing import align as fitting
 from rrv2.sensing.cloud import HIT, clouds_from_packet
-from rrv2.sensing.mapping import LiveMap, MapConfig
+from rrv2.sensing.mapping import FREE, LiveMap, MapConfig
 from rrv2.sensing.odometry import Odometry, yaw_from_quat
 from rrv2.robots.profiles import profile_for
 
@@ -69,6 +79,10 @@ ASTRAY_MOST_M = 0.15    # after a tilt the pose is looked for up to this far ahe
 ASTRAY_FIT = 0.45       # ...and taken where the returns fit this well...
 ASTRAY_TRIES = 10       # ...within this many checks
 REBOOT_S = 10.0         # a robot's clock this far behind where it was has started again
+PLACED = (0.10, math.radians(10.0))     # how well a robot is put down by hand: one standard deviation, metres and radians
+ALIGN_S = 3.0           # how often the fit of a robot's map into the shared frame is tried again
+ALIGN_DRIFT_DPS = 0.05  # a heading may have drifted this fast since the robot started (ccac: 5 degrees in the 100 s of run 11_19_1924)
+ALIGN_BETTER = 0.95     # a new fit is taken when it is this much surer than the one the map is laid by
 
 
 def up_in_board(quat) -> np.ndarray:
@@ -106,6 +120,11 @@ class Mapper:
         self.fixes, self.fixed_m = 0, 0.0       # times the pose was moved by what the robot saw, and how far in all
         self.astray, self.astray_tries, self.lost_before = 0.0, 0, 0.0     # how far the pose may be behind after a tilt
         self.clock = None                       # PC time less the robot's uptime, seconds: the least any packet has shown
+        self.returns = []                       # (K, 3) x, y and the direction looked along, of each frame's clean returns, in its map
+        self.seen_ms = None                     # uptime of the first and the latest of them
+        self.gauge = False                      # the robot whose placing is taken at its word: the others are laid against it
+        self.fit = self.laid = None             # (align.Fit, seconds into its run) as last worked out, and as its map is laid by
+        self.unsure = None                      # how unsure the heading it is laid by: the fit's own doubt and the drift by then, radians
 
     def feed(self, kind: int, data: dict, uptime_ms: int, others=(), host_s: float | None = None):
         """`others` are ((x, y, heading), radius) of the other robots in this map's frame. `host_s`:
@@ -146,7 +165,11 @@ class Mapper:
                 good &= np.hypot(*(cloud.points[:, :2] - cloud.origin[:2]).T) <= FIX_NEAR_M
                 then = live.odom_at(cloud.t_ms)         # where the robot was when the frame was taken, as the map places it
                 if then is not None and good.any():
-                    self._seen(uptime_ms, live.to_world(cloud.points[good], live.in_map(*then)))
+                    at = live.in_map(*then)
+                    points, eye = live.to_world(cloud.points[good], at), live.to_world(cloud.origin[None], at)[0]
+                    self._seen(uptime_ms, points)
+                    self.returns.append(np.column_stack([points, np.arctan2(points[:, 1] - eye[1], points[:, 0] - eye[0])]))
+                    self.seen_ms = (self.seen_ms[0] if self.seen_ms else uptime_ms, uptime_ms)
                 self.recent.append((uptime_ms, world[keep & (cloud.kind == HIT)]))
                 while self.recent and (uptime_ms - self.recent[0][0]) & 0xFFFFFFFF > HAZARD_S * 1000:
                     self.recent.popleft()
@@ -347,6 +370,8 @@ def team(start_poses: dict[str, tuple], cfg: MapConfig | None = None) -> dict[st
     mappers = {rid: Mapper(rid, cfg, pose) for rid, pose in start_poses.items()}
     for number, mapper in enumerate(mappers.values()):
         mapper.live.also, mapper.live.who = shared, number
+    if mappers:
+        mappers[min(mappers)].gauge = True
     return mappers
 
 
@@ -354,7 +379,7 @@ def feed(mappers: dict[str, Mapper], robot_id: str, kind: int, data: dict, uptim
     """One packet into its robot's map, the robots sharing a frame. rrv2/explore/world.py and replay() both call this."""
     mapper = mappers.get(robot_id)
     if mapper is not None:
-        others = [(m.live.pose, m.profile.footprint_radius_m) for rid, m in mappers.items() if rid != robot_id]
+        others = [(mapper.live.own(m.live.shared(m.live.pose)), m.profile.footprint_radius_m) for rid, m in mappers.items() if rid != robot_id]
         mapper.feed(kind, data, uptime_ms, others if kind == TOF else (), host_s)
 
 
@@ -365,3 +390,81 @@ def shared_states(mappers: dict[str, Mapper]):
     if shared is None:
         raise ValueError("several robots' maps with no shared map: make them with team()")
     return shared.states(), shared.near
+
+
+def evidence(mapper: Mapper):
+    """What a robot's map is compared by (rrv2/sensing/align.py): (its clean returns (N, 3), the centres (K, 2)
+    of the cells it holds free), in the frame the team shares, laid as the map is now."""
+    live = mapper.live
+    marks = fitting.thin(np.vstack(mapper.returns)) if mapper.returns else np.zeros((0, 3))
+    iy, ix = np.nonzero(live.states() == FREE)
+    free = np.stack([live.origin + (ix + 0.5) * live.cfg.cell_m, live.origin + (iy + 0.5) * live.cfg.cell_m], axis=1)
+    if live.anchor is not None:
+        marks, free = fitting.moved(live.anchor, marks), fitting.moved(live.anchor, free)
+    return marks, free
+
+
+def drifted(mapper: Mapper) -> float:
+    """How far a robot's heading may have drifted since its first clean return, radians."""
+    return math.radians(ALIGN_DRIFT_DPS) * ((mapper.seen_ms[1] - mapper.seen_ms[0]) & 0xFFFFFFFF) / 1000 if mapper.seen_ms else 0.0
+
+
+def due(mappers: dict[str, Mapper]) -> dict:
+    """What `align` needs: robot ID -> (evidence, whether the others may be laid against it). Empty when no
+    fit could still be better than the one a map is laid by: the drift alone is by now more than its doubt."""
+    if not any(not m.gauge and (m.unsure is None or drifted(m) < m.unsure) for m in mappers.values()):
+        return {}
+    return {rid: (evidence(m), m.gauge or m.laid is not None, m.gauge) for rid, m in mappers.items()}
+
+
+def align(given: dict) -> dict:
+    """Where each robot's map lies in the shared frame, fitted against everything the robots laid in it
+    already have seen (`given`: from `due`). Returns robot ID -> align.Fit for those there was enough to
+    fit; a Fit's `move` is on top of how the map lies now. Slow (a second): call it without the lock."""
+    fits = {}
+    for rid, (ours, _, gauge) in sorted(given.items()):
+        rest = [e for other, (e, laid, _) in given.items() if other != rid and laid]
+        if not gauge and rest:
+            fits[rid] = fitting.estimate((np.vstack([e[0] for e in rest]), np.vstack([e[1] for e in rest])), ours, PLACED)
+    return {rid: fit for rid, fit in fits.items() if fit is not None}
+
+
+def adopt(mappers: dict[str, Mapper], fits: dict) -> dict:
+    """Lay each map by its fit if the fit is sure, and surer than the one the map is laid by, counting what
+    the heading may have drifted by since the robot started. Returns robot ID -> its map's anchor, for the
+    maps moved: what the capture records and `place` takes."""
+    anchors = {}
+    for rid, fit in fits.items():
+        m = mappers[rid]
+        age = ((m.seen_ms[1] - m.seen_ms[0]) & 0xFFFFFFFF) / 1000 if m.seen_ms else 0.0
+        m.fit, unsure = (fit, age), math.hypot(fit.sigma[2], drifted(m))
+        if fit.sure and (m.unsure is None or unsure < ALIGN_BETTER * m.unsure):
+            anchors[rid], m.laid, m.unsure = fitting.then(fit.move, m.live.anchor or (0.0, 0.0, 0.0)), (fit, age), unsure
+    if anchors:
+        place(mappers, anchors)
+    return anchors
+
+
+def place(mappers: dict[str, Mapper], anchors: dict):
+    """Lay each robot's map in the shared frame by its anchor (robot ID -> (x, y, turn), on top of where it was
+    placed by hand), and make the shared map again from every robot's log, in the order the frames were taken."""
+    for rid, anchor in anchors.items():
+        mappers[rid].live.anchor = tuple(float(v) for v in anchor)
+    lives = [m.live for m in mappers.values()]
+    old = lives[0].also
+    if old is None:
+        return
+    shared = LiveMap(old.cfg)
+    entries = []
+    for live in lives:
+        when = -math.inf
+        for k, entry in enumerate(live.log):        # a disc goes in with the frame before it
+            when = entry[4] if entry[0] == "frame" else when
+            entries.append((when, live.who, k, live, entry))
+    for _, _, _, live, entry in sorted(entries, key=lambda e: e[:3]):
+        if entry[0] == "frame":
+            shared._integrate(live.shared(entry[1]), entry[2], entry[3], live.who, entry[4])
+        else:
+            shared._disc(*live.shared((entry[1], entry[2], 0.0))[:2], entry[3])
+    for live in lives:
+        live.also = shared

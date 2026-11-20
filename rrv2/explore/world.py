@@ -4,17 +4,25 @@ Each robot keeps its own Mapper (odometry and evidence map), the same one a repl
 uses (dust/analysis/replay.py). It is started at the robot's start pose, which puts every robot in
 the shared frame, and the shared map takes every robot's frames in the order they were taken
 (rrv2/sensing/mapper.py `team`).
+
+The start pose is where the robot was put down by hand, so it is only roughly right. `align`
+(called by the mission as it goes) lays each robot's map where its returns say it lies among the
+others', once that is sure, and makes the shared map again. Everything this hands out (poses,
+trails, hazards, start poses) is in the shared frame as it is laid then; a robot's own map and
+its picture stay as the robot drew them.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 import math
 import threading
+import time
 
 import numpy as np
 
+from rrv2.sensing.align import moved
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig, png_bytes, state_rgb
-from rrv2.sensing.mapper import Mapper, feed, shared_states, team
+from rrv2.sensing.mapper import ALIGN_S, Mapper, adopt, align, due, feed, shared_states, team
 
 MAP_SIZE_M = 8.0
 EXTENT_MARGIN_M = 0.4
@@ -49,12 +57,13 @@ class World:
         self.maps: dict[str, Mapper] = {}
         self.radii: dict[str, float] = {}
         self.widths: dict[str, float] = {}
-        self.start_poses: dict[str, tuple] = {}
+        self.placed: dict[str, tuple] = {}      # where each robot was put down, as the page said
         self.judged = (None, None)      # the shared states, and the logs' lengths they were worked out at
+        self.aligned = 0.0              # when the maps were last fitted to each other
 
     def shared(self):
         """(states, nearest range) of the shared map; worked out again only when a map has changed."""
-        key = tuple((rid, len(m.live.log)) for rid, m in self.maps.items())
+        key = tuple((rid, len(m.live.log), m.live.anchor) for rid, m in self.maps.items())
         if self.judged[0] != key:
             self.judged = (key, shared_states(self.maps))
         return self.judged[1]
@@ -62,14 +71,34 @@ class World:
     def begin(self, start_poses: dict[str, tuple]):
         """Fresh maps for these robots, each starting at its pose (x, y, heading) in the shared frame."""
         with self.lock:
-            self.start_poses = dict(start_poses)
+            self.placed = dict(start_poses)
             self.maps = team(start_poses, self.cfg)
             self.radii = {rid: m.profile.footprint_radius_m for rid, m in self.maps.items()}
             self.widths = {rid: m.profile.half_width_m for rid, m in self.maps.items()}
 
     def reset(self):
         with self.lock:
-            self.maps, self.start_poses = {}, {}
+            self.maps, self.placed = {}, {}
+
+    @property
+    def start_poses(self) -> dict:
+        """Where each robot started, in the shared frame as its map is laid now."""
+        with self.lock:
+            return {rid: self.maps[rid].live.shared(pose) if rid in self.maps else pose for rid, pose in self.placed.items()}
+
+    def align(self) -> dict:
+        """Fit the robots' maps to each other, if it is time to and a fit could still be better than the one a
+        map is laid by (rrv2/sensing/mapper.py `due`), and lay the maps whose fit is sure. Returns robot ID ->
+        its map's new anchor for the maps moved. The fitting takes up to a second and is done without the lock."""
+        now = time.monotonic()
+        if now - self.aligned < ALIGN_S:
+            return {}
+        self.aligned = now
+        with self.lock:
+            maps, given = self.maps, due(self.maps)
+        fits = align(given) if given else {}
+        with self.lock:
+            return adopt(maps, fits) if fits and maps is self.maps else {}
 
     def feed(self, robot, kind: int, data: dict, uptime_ms: int, host_s: float | None = None):
         """Fleet's on_packet: runs in that robot's link thread. `host_s`: when the packet arrived, as the capture has it."""
@@ -81,7 +110,8 @@ class World:
         map although it is not moving."""
         with self.lock:
             if robot_id in self.maps:
-                self.maps[robot_id].live.look(at)
+                live = self.maps[robot_id].live
+                live.look(at and live.own((*at, 0.0))[:2])
 
     def look_reached(self, robot_id: str) -> bool:
         """A view of the frames of the robot's last look passed over what it was for, or ended on it."""
@@ -97,11 +127,11 @@ class World:
     def pose(self, robot_id: str):
         with self.lock:
             mapper = self.maps.get(robot_id)
-            return mapper.live.pose if mapper else None
+            return mapper.live.shared(mapper.live.pose) if mapper else None
 
     def poses(self) -> dict:
         with self.lock:
-            return {rid: tuple(m.live.pose) for rid, m in self.maps.items()}
+            return {rid: m.live.shared(m.live.pose) for rid, m in self.maps.items()}
 
     def odometry_heading(self, robot_id: str):
         with self.lock:
@@ -149,13 +179,15 @@ class World:
             fresh = [p for t, p in mapper.recent if (newest - t) & 0xFFFFFFFF <= FRESH_MS]
             old = [p for t, p in mapper.recent if (newest - t) & 0xFFFFFFFF > FRESH_MS]
             live = mapper.live
+            lay = (lambda points: moved(live.anchor, points)) if live.anchor else (lambda points: points)
             if old:
-                old = np.vstack(old)
+                old = lay(np.vstack(old))
                 ix, iy, ok = live._cells(old[:, 0], old[:, 1])
                 state = self.shared()[0]
-                fresh.append(old[ok][state[iy[ok], ix[ok]] != FREE])
-            points = np.vstack(fresh)
-            return points[np.hypot(points[:, 0] - live.pose[0], points[:, 1] - live.pose[1]) <= HAZARD_M]
+                old = old[ok][state[iy[ok], ix[ok]] != FREE]
+            points = np.vstack([lay(np.vstack(fresh)), old]) if len(old) else lay(np.vstack(fresh))
+            x, y, _ = live.shared(live.pose)
+            return points[np.hypot(points[:, 0] - x, points[:, 1] - y) <= HAZARD_M]
 
     def others(self, robot_id: str) -> dict:
         """The other robots of the mission, for the guard (safety.py peer_points): robot ID -> (pose,
@@ -173,7 +205,7 @@ class World:
                     dt = (t1 - t0) / 1000
                     if dt >= 0.1:
                         twist = (((x1 - x0) * math.cos(h0) + (y1 - y0) * math.sin(h0)) / dt, math.atan2(math.sin(h1 - h0), math.cos(h1 - h0)) / dt)
-                out[rid] = (tuple(mapper.live.pose), twist, mapper.profile, mapper.odometry.lost_m)
+                out[rid] = (mapper.live.shared(mapper.live.pose), twist, mapper.profile, mapper.odometry.lost_m)
             return out
 
     def lost(self, robot_id: str) -> float:
@@ -191,7 +223,7 @@ class World:
             if mapper is None:
                 return 0.0
             live, state, p = mapper.live, self.shared()[0], mapper.profile
-            x, y, h = live.pose
+            x, y, h = live.shared(live.pose)
             c, w = live.cfg.cell_m, p.half_width_m
             rear = p.outline_m[len(p.outline_m) // 2] if p.outline_m else p.footprint_radius_m
             across = np.linspace(-w, w, 2 * math.ceil(2 * w / c) + 1)
@@ -215,9 +247,10 @@ class World:
                 return None
             lives = {rid: m.live for rid, m in self.maps.items()}
             state, near = self.shared()
-            touched = [t for t in (live.touched for live in lives.values()) if t[2] >= 0]
-            poses = {rid: tuple(live.pose) for rid, live in lives.items()}
-            trails = {rid: list(live.path)[::TRAIL_EVERY] for rid, live in lives.items()}
+            first = next(iter(lives.values()))
+            touched = [t for t in (live.touched for live in ([first.also] if first.also else lives.values())) if t[2] >= 0]
+            poses = {rid: live.shared(live.pose) for rid, live in lives.items()}
+            trails = {rid: [live.shared((x, y, 0.0))[:2] for x, y in list(live.path)[::TRAIL_EVERY]] for rid, live in lives.items()}
             radii, widths = dict(self.radii), dict(self.widths)
             lost = {rid: m.odometry.lost_m for rid, m in self.maps.items()}
         c, o = self.cfg.cell_m, -self.cfg.size_m / 2
