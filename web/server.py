@@ -5,9 +5,10 @@
 Test tab: which robots are connected, what every sensor reads, a point cloud view, arrow-key
 driving, and ToF recordings to shape/data/tof/, which /tof_led.html (the IR-LED test viewer) loads.
 Explore tab: Start, and the connected robots map the space together, or drive a route from a
-project's routes/ folder. --record writes everything the
-robots send, with the mission's decisions, to that project's data/runs/ (plain --record: dust).
-Needs numpy and scipy.
+project's routes/ folder. Shape tab: stand trials of the IR emitters, each marked in the shape
+capture with where the emitter was, and what the pulse decoder sees while one is open. --record
+writes everything the robots send, with the mission's decisions, to that project's data/runs/
+(plain --record: dust). Needs numpy and scipy.
 
 The page is served to this PC only, since it can drive robots.
 """
@@ -17,6 +18,7 @@ import argparse
 import csv
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 import socket
 import subprocess
@@ -31,13 +33,15 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from rrv2.link.capture import PROJECTS, ROOT, new_path, runs_dir  # noqa: E402
 from rrv2.link.fleet import PORT, TOF, Fleet  # noqa: E402
+from rrv2.sensing.ir import AmbientDecoder, trial_config  # noqa: E402
 from rrv2.sensing.pointcloud import frame_cloud, rotation  # noqa: E402
 from rrv2.explore.mission import Mission  # noqa: E402
 from rrv2.explore.route import routes  # noqa: E402
 from rrv2.explore.world import World  # noqa: E402
 
 PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/test.js": ("test.js", "text/javascript"),
-         "/explore.js": ("explore.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
+         "/explore.js": ("explore.js", "text/javascript"), "/shape.js": ("shape.js", "text/javascript"),
+         "/style.css": ("style.css", "text/css"),
          "/tof_led.html": ("tof_led.html", "text/html; charset=utf-8")}
 TOF_DIR = ROOT / "shape" / "data" / "tof"
 FORWARD_MPS = 0.05      # driving by hand: both wheels, straight lines
@@ -72,7 +76,7 @@ def cloud(robot, now: float) -> dict:
     for i, (frame, at) in sorted(dict(robot.tof).items()):
         mount = p.tof_mounts.get(i)
         c = frame_cloud(p, frame) or dict(points=[], weights=[], open_dirs=[])
-        sensors.append(dict(sensor=i, label="ABC"[i] if i < 3 else str(i), seq=frame["seq"], age_s=round(now - at, 2),
+        sensors.append(dict(sensor=i, label=label(i), seq=frame["seq"], age_s=round(now - at, 2),
                             origin=mm((mount.x_m, mount.y_m, mount.z_m)) if mount else None,
                             axis=[round(r[0], 3) for r in rotation(mount)] if mount else None,
                             points=[mm(q) for q in c["points"]], weights=c["weights"],
@@ -102,14 +106,14 @@ class TofLog:
         if kind != TOF:
             return
         now = f"{time.time():.6f}"
-        label = "ABC"[frame["sensor"]] if frame["sensor"] < 3 else str(frame["sensor"])
+        name = label(frame["sensor"])
         with self.lock:
             rec = self.active.get(robot.id)
             if rec is None:
                 return
             for z in range(frame["resolution"]):
                 for t in range(frame["targets_per_zone"]):
-                    rec.writer.writerow([now, robot.id, label, frame["seq"], frame["esp_millis"], uptime,
+                    rec.writer.writerow([now, robot.id, name, frame["seq"], frame["esp_millis"], uptime,
                                          frame["resolution"], z, frame["amb"][z], frame["spads"][z],
                                          frame["ntgt"][z], t, frame["dist"][z][t], frame["status"][z][t],
                                          frame["sig"][z][t], frame["sigma"][z][t], frame["refl"][z][t]])
@@ -147,10 +151,111 @@ class TofLog:
             self.stop(robot_id)
 
 
+def label(sensor: int) -> str:
+    return "ABC"[sensor] if sensor < 3 else str(sensor)
+
+
+def number(data: dict, key: str, default=None):
+    """A finite number from the Shape tab's form, or `default` when the field is left empty."""
+    value = data.get(key)
+    if value is None or value == "":
+        return default
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError(f"{key} must be a number")
+    return value
+
+
+class Trials:
+    """The Shape tab's stand trials. A trial marks a stretch of the shape capture (--record shape) with what
+    was where: the robot and sensor, the emitter's period, and where the stand held it. While one is open, each
+    ToF sensor of its robot runs the pulse decoder (rrv2/sensing/ir.py) so the page can say what it sees;
+    shape/analysis/stand.py decodes the capture again afterwards. Frames arrive on each robot's link thread."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.capture = None             # the fleet's capture, when the server records to shape/
+        self.open: dict | None = None
+        self.started = 0.0              # time.monotonic() when the open trial started
+        self.decoders: dict = {}        # sensor -> its decoder, for the open trial
+        self.seen: dict = {}            # sensor -> what its decoder last said
+        self.done: list = []            # trials ended since the server started, oldest first
+        self.count = 0
+
+    def on_packet(self, robot, kind, frame, uptime):
+        if kind != TOF or frame.get("resolution") != 64:
+            return
+        with self.lock:
+            trial = self.open
+            if trial is None or robot.id != trial["robot_id"]:
+                return
+            sensor = frame["sensor"]
+            if sensor not in self.decoders:
+                self.decoders[sensor] = AmbientDecoder(trial_config(trial["slot_ms"], trial["periods"], trial["min_rise"]))
+            out = self.decoders[sensor].feed(frame)
+            seen = self.seen.setdefault(sensor, dict(frames=0, confirmed=set()))
+            seen["frames"] += 1
+            seen["lit"] = out["quality"].get("illuminated_zones", 0)
+            seen["tracks"] = [dict(state=t["state"], period=t["period_slots"], edges=t["edge_count"], zones=len(t["zones"]),
+                                   broad="broad_spatial_footprint" in t["quality"]) for t in out["tracks"]]
+            seen["confirmed"].update(t["period_slots"] for t in out["tracks"] if t["state"] == "confirmed")
+
+    def start(self, data: dict, robot):
+        """Opens a trial from the Shape tab's form; a ValueError says what is wrong with it."""
+        if self.capture is None:
+            raise ValueError("trials are kept in the shape capture: start the server with --record shape")
+        if data.get("sensor") not in ("A", "B", "C"):
+            raise ValueError("sensor must be A, B or C")
+        period = number(data, "period_slots")
+        periods = sorted({int(p) for p in data.get("periods") or range(2, 22)})
+        slot_ms, min_rise = number(data, "slot_ms", 300.0), number(data, "min_rise", 50.0)
+        if period is None or period != int(period) or int(period) not in periods:
+            raise ValueError("the emitter's period must be a whole number of slots among the decoder's periods")
+        trial_config(slot_ms, periods, min_rise)        # settings the decoder cannot run raise ValueError here
+        role = data.get("role", "training")
+        if role not in ("training", "validation"):
+            raise ValueError("role must be training or validation")
+        trial = dict(robot_id=robot.id, session_id=robot.session, sensor="ABC".index(data["sensor"]),
+                     period_slots=int(period), slot_ms=slot_ms, periods=periods, min_rise=min_rise,
+                     distance_m=number(data, "distance_m"), azimuth_deg=number(data, "azimuth_deg"),
+                     elevation_deg=number(data, "elevation_deg"), angle_sigma_deg=number(data, "angle_sigma_deg"),
+                     role=role, single_emitter=bool(data.get("single_emitter")), note=str(data.get("note", ""))[:200])
+        with self.lock:
+            if self.open:
+                raise ValueError("end the open trial first")
+            self.count += 1
+            self.open = dict(trial=self.count, **trial)
+            self.started, self.decoders, self.seen = time.monotonic(), {}, {}
+            self.capture.write(event="trial", action="start", **self.open)
+            self.capture.flush()
+
+    def end(self, why: str = ""):
+        with self.lock:
+            trial = self.open
+            if trial is None:
+                return
+            confirmed = {label(s): sorted(v["confirmed"]) for s, v in sorted(self.seen.items())}
+            self.capture.write(event="trial", action="end", trial=trial["trial"], robot_id=trial["robot_id"],
+                               confirmed=confirmed, **({"why": why} if why else {}))
+            self.capture.flush()
+            self.done.append(dict(trial, seconds=round(time.monotonic() - self.started, 1), confirmed=confirmed))
+            self.open, self.decoders, self.seen = None, {}, {}
+
+    def status(self) -> dict:
+        with self.lock:
+            seen = {label(s): dict(frames=v["frames"], lit=v.get("lit", 0), confirmed=sorted(v["confirmed"]),
+                                   tracks=sorted(v.get("tracks", []), key=lambda t: -t["zones"])[:6])
+                    for s, v in sorted(self.seen.items())}
+            return dict(recording=self.capture.path.relative_to(ROOT).as_posix() if self.capture else None,
+                        open=dict(self.open, seconds=round(time.monotonic() - self.started, 1)) if self.open else None,
+                        seen=seen, done=self.done[-40:])
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     mission: Mission = None
     tof_log: TofLog = None
+    trials: Trials = None
 
     def log_message(self, *args):
         pass
@@ -199,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(b"{}", status=404)
         elif path == "/api/mission":
             self.reply_json(self.mission.status())
+        elif path == "/api/trial":
+            self.reply_json(self.trials.status())
         elif path == "/api/routes":         # every project's routes, read afresh
             self.reply_json(routes())
         elif path.startswith("/api/map/") and path.endswith(".png"):
@@ -241,6 +348,19 @@ class Handler(BaseHTTPRequestHandler):
                     (self.tof_log.start if on else self.tof_log.stop)(robot_id)
                 self.reply_json(dict(ok=ok, **self.tof_log.status(robot_id)))
                 return
+            if path == "/api/trial":        # Start trial opens one from the form; End trial closes it
+                if data.get("action") == "end":
+                    self.trials.end()
+                else:
+                    robot = next((r for r in mission.fleet.active() if r.id == data.get("robot")), None)
+                    if robot is None:
+                        raise ValueError("pick a connected robot")
+                    runner = mission.runners.get(robot.id)
+                    if runner and runner.running:
+                        raise ValueError("stop the mission first: a stand trial needs the robot still")
+                    self.trials.start(data, robot)
+                self.reply_json(dict(ok=True, **self.trials.status()))
+                return
             action, _, robot_id = path[len("/api/"):].partition("/") if path.startswith("/api/") else ("", "", "")
             if action == "start":
                 robots = data.get("robots") or [r.id for r in mission.fleet.active()]
@@ -278,11 +398,12 @@ def main():
     ap.add_argument("--record", nargs="?", const="dust", choices=PROJECTS, metavar="PROJECT",
                     help="write a capture to <PROJECT>/data/runs/: dust (the default) or shape")
     a = ap.parse_args()
-    world, tof_log = World(), TofLog()
+    world, tof_log, trials = World(), TofLog(), Trials()
 
     def on_packet(robot, kind, data, uptime, arrived):
         world.feed(robot, kind, data, uptime, arrived)
         tof_log.on_packet(robot, kind, data, uptime)
+        trials.on_packet(robot, kind, data, uptime)
 
     capture = new_path(runs_dir(a.record), ".jsonl") if a.record else None
     try:
@@ -292,7 +413,8 @@ def main():
     if fleet.capture:       # which code made the decisions in this capture
         fleet.capture.write(event="host", code=code_version() or "unknown")
         print(f"recording to {capture.relative_to(ROOT)}")
-    Handler.mission, Handler.tof_log = Mission(fleet, world), tof_log
+    trials.capture = fleet.capture if a.record == "shape" else None
+    Handler.mission, Handler.tof_log, Handler.trials = Mission(fleet, world), tof_log, trials
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     server.daemon_threads = True
     addresses = sorted({info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)})
@@ -304,6 +426,7 @@ def main():
         pass
     finally:
         Handler.mission.stop(reason="server closed")
+        trials.end("server closed")
         fleet.close()
         tof_log.close()
 

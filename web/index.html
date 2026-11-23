@@ -9,7 +9,7 @@
 <body>
 <header id="top">
   <b>RRV2</b>
-  <nav id="tabs"><a href="#test">Test</a><a href="#explore">Explore</a><a href="/tof_led.html">ToF LED viewer</a></nav>
+  <nav id="tabs"><a href="#test">Test</a><a href="#explore">Explore</a><a href="#shape">Shape</a><a href="/tof_led.html">ToF LED viewer</a></nav>
   <span id="topNote"></span>
   <button id="stopAll">STOP ALL</button>
 </header>
@@ -51,13 +51,44 @@
   </div>
 </section>
 
+<section id="tab-shape" class="tab" hidden>
+  <p id="sh-rec" class="note"></p>
+  <div class="bar">
+    <label>robot <select id="sh-robot"></select></label>
+    <label>sensor <select id="sh-sensor"><option>A</option><option selected>B</option><option>C</option></select></label>
+    <label>emitter period <input id="sh-period" type="number" min="2" value="2"> slots</label>
+    <label>slot <input id="sh-slot" type="number" min="50" value="300"> ms</label>
+    <label><input type="checkbox" id="sh-single" checked> one emitter only</label>
+  </div>
+  <div class="bar">
+    <label>distance <input id="sh-dist" type="number" step="0.01"> m</label>
+    <label>azimuth <input id="sh-az" type="number" step="0.5"> &deg;</label>
+    <label>elevation <input id="sh-el" type="number" step="0.5" value="0"> &deg;</label>
+    <label>&plusmn; <input id="sh-sigma" type="number" step="0.1" value="1"> &deg;</label>
+    <label>role <select id="sh-role"><option>training</option><option>validation</option></select></label>
+    <span class="note">sensor frame: azimuth + to the robot's left, elevation + up; distance from the sensor to the LED</span>
+  </div>
+  <div class="bar">
+    <label>decoder periods <input id="sh-periods" value="2-21" size="8"></label>
+    <label>min rise <input id="sh-minrise" type="number" min="1" value="50"> kcps/SPAD</label>
+    <label>note <input id="sh-note" size="28"></label>
+    <button id="sh-start" class="primary">Start trial</button>
+    <button id="sh-end">End trial</button>
+    <span id="sh-msg"></span>
+  </div>
+  <div id="sh-live"></div>
+  <h3>Trials</h3>
+  <table id="sh-trials"></table>
+</section>
+
 <script src="test.js"></script>
 <script src="explore.js"></script>
+<script src="shape.js"></script>
 <script>
 // The tabs (kept in location.hash) and STOP ALL. Each tab's script listens for 'rrv2:tab' and polls
 // only while its tab is shown.
 (() => {
-  const TABS = ['test', 'explore'], $ = id => document.getElementById(id);
+  const TABS = ['test', 'explore', 'shape'], $ = id => document.getElementById(id);
   function show() {
     const asked = location.hash.slice(1), tab = TABS.includes(asked) ? asked : 'test';
     for (const t of TABS) {

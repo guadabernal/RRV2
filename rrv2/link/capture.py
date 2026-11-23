@@ -43,6 +43,11 @@ class Capture:
         with self.lock:
             self.file.write(line + "\n")
 
+    def flush(self):
+        """Out to the file now, for records a stopped server must not lose (the Shape tab's trials)."""
+        with self.lock:
+            self.file.flush()
+
     def close(self):
         with self.lock:
             self.file.close()

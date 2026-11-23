@@ -15,12 +15,13 @@ rrv2/              runs on the PC, shared by both projects
   link/            talking to the robots (fleet.py) and recording runs (capture.py)
   robots/          what each robot is (profiles.py) and checking its calibration (calibrate.py)
   sensing/         readings -> point clouds, pose, the evidence map (pointcloud, cloud, odometry, mapping, mapper),
-                   and where each robot's map lies in the team's, over the run (slam; align scores the matches)
+                   and where each robot's map lies in the team's, over the run (slam; align scores the matches);
+                   which pulsing IR emitters each zone sees (ir)
   explore/         deciding where to go: exploring on their own (planning, frontiers, who goes where), or a
                    set route (route.py); path following, safety, the mission
-web/               the website: Test tab, Explore tab, ToF LED viewer (tof_led.html)
+web/               the website: Test, Explore and Shape tabs, ToF LED viewer (tof_led.html)
 dust/              Project 1: analysis/replay.py and experiments.py, routes/, data/runs/, data/notes.md, figures/, archive/ (earlier runs)
-shape/             Project 2: analysis/tof.py, routes/, data/tof/, data/runs/, data/notes.md, figures/
+shape/             Project 2: analysis/ (tof, led, stand, bearings), routes/, data/tof/, data/runs/, data/notes.md, figures/
 docs/              robots.md (robots and calibration), router_notes.md (network), structure.html (how it fits together),
                    slam.md (the pose graph)
 .private/          this machine only, ignored by git: flash backups (they hold the Wi-Fi credentials), CAD
@@ -72,6 +73,10 @@ driving, push them by hand). Driving a robot from the Test tab takes it out of t
 **STOP ALL** at the top always works, and the firmware's 300 ms lease stops a robot if the PC or the
 link dies.
 
+**Shape** runs stand trials of the IR emitters (server started with `--record shape`): say where the stand
+holds the emitter, Start trial, let it pulse, End trial. Each trial is marked in the capture, and while one is
+open the page shows the emitter IDs each sensor decodes. How to run them is in `shape/README.md`.
+
 ## Analysis
 
 ```
@@ -82,6 +87,7 @@ python dust/analysis/replay.py --align dust/data/runs/<run>.jsonl.gz # ...with t
 python dust/analysis/experiments.py dust/data/runs/<run>.jsonl.gz   # replay it every way above and compare: maps, metrics.csv
 python shape/analysis/tof.py shape/data/tof/11_16_1744.csv          # draw a ToF recording
 python shape/analysis/led.py shape/data/tof/11_16_1749.csv          # the ToF LED viewer's analysis as paper figures
+python shape/analysis/stand.py shape/data/runs/<run>.jsonl          # stand trials: emitter IDs, bearings, edge timing
 python rrv2/robots/calibrate.py dust/data/runs/*.jsonl.gz           # check ToF mounts and odometry against runs
 ```
 
