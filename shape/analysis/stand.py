@@ -1,7 +1,7 @@
 """Stand trials of the IR emitters, from a shape capture: python web/server.py --record shape, then the Shape tab.
 
     python shape/analysis/stand.py shape/data/runs/<run>.jsonl[.gz] [--slot-ms MS] [--min-rise K]
-                                   [--transmitter edges.csv]
+                                   [--transmitter <run>_transmitter.csv]
 
 A trial marks a stretch of the capture: the robot and sensor, the emitter's period, and where the stand held
 the emitter, in the sensor's frame (x along the sensor, y left, z up; azimuth = atan2(y, x), elevation =
@@ -16,8 +16,8 @@ Then for each robot and sensor with three or more training placements (one emitt
 stand calibration (bearings.py) and gives its bearing to every placement the fit left out: each training
 placement in turn, and the validation ones.
 
-Test 1, --transmitter: a CSV the transmitter's logger wrote, a row per switch, host_time_s and level (1 on,
-0 off) on this PC's clock. Every rising edge the decoder found, in each zone the emitter lit, goes on the PC's
+Test 1, --transmitter: the CSV shape/transmitter/log.py wrote beside the capture (used without asking when it is
+there), a row per switch of the emitter, host_time_s and level (1 on, 0 off) on this PC's clock. Every rising edge the decoder found, in each zone the emitter lit, goes on the PC's
 clock (device ms plus the offset of the trial's least-delayed frame, so frame latency is left in) and is matched
 to the nearest rising edge the transmitter logged.
 
@@ -276,7 +276,8 @@ def main():
     ap.add_argument("capture", type=Path)
     ap.add_argument("--slot-ms", type=float, help="decode with this slot instead of each trial's")
     ap.add_argument("--min-rise", type=float, help="decode with this min rise (kcps/SPAD) instead of each trial's")
-    ap.add_argument("--transmitter", type=Path, help="the transmitter's log of its edges, for Test 1")
+    ap.add_argument("--transmitter", type=Path, help="the transmitter's log of its edges, for Test 1 "
+                    "(default: <run>_transmitter.csv beside the capture, if there)")
     ap.add_argument("--out", type=Path, default=FIGURES, help="folder for the run's folder (default: shape/figures/stand)")
     a = ap.parse_args()
     run = a.capture.name.split(".")[0]
@@ -341,8 +342,9 @@ def main():
         print("no calibration: it needs three or more training placements of one robot's sensor "
               "(one emitter, robot still, footprint peak at least 50 kcps/SPAD)")
 
-    if a.transmitter:
-        rows = timing(trials, fps, decoded, a.transmitter)
+    transmitter = a.transmitter or a.capture.with_name(run + "_transmitter.csv")
+    if a.transmitter or transmitter.exists():
+        rows = timing(trials, fps, decoded, transmitter)
         if rows:
             write_csv(out / "timing.csv", rows)
             err = [r["median_ms"] for r in rows if r["median_ms"] is not None]

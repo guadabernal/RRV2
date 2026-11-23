@@ -21,7 +21,8 @@ rrv2/              runs on the PC, shared by both projects
                    set route (route.py); path following, safety, the mission
 web/               the website: Test, Explore and Shape tabs, ToF LED viewer (tof_led.html)
 dust/              Project 1: analysis/replay.py and experiments.py, routes/, data/runs/, data/notes.md, figures/, archive/ (earlier runs)
-shape/             Project 2: analysis/ (tof, led, stand, bearings), routes/, data/tof/, data/runs/, data/notes.md, figures/
+shape/             Project 2: analysis/ (tof, led, stand, bearings), transmitter/ (the emitter's Uno), routes/, data/tof/,
+                   data/runs/, data/notes.md, figures/
 docs/              robots.md (robots and calibration), router_notes.md (network), structure.html (how it fits together),
                    slam.md (the pose graph)
 .private/          this machine only, ignored by git: flash backups (they hold the Wi-Fi credentials), CAD
@@ -31,7 +32,8 @@ docs/              robots.md (robots and calibration), router_notes.md (network)
 
 1. Connect the PC to the router by cable, set up as in `docs/router_notes.md`.
 2. `python web/server.py` (add `--record dust` or `--record shape` to save the run to that project's `data/runs/`).
-   Needs numpy and scipy (`pip install -r requirements.txt`, which adds matplotlib for the analysis).
+   Needs numpy and scipy (`pip install -r requirements.txt`, which adds matplotlib for the analysis and
+   pyserial for the shape project's emitter).
 3. Open http://127.0.0.1:8000 and power on the robots.
 
 **Test** shows which robots are connected and what each sensor reads: the ToF zone grids, the IMU,
