@@ -7,7 +7,6 @@
 namespace net {
 void begin();
 void poll();
-bool ready();           // welcomed by the PC
 bool sensorsWanted();
 bool send(wire::Kind kind, const uint8_t *data, size_t size);
 void log(const char *fmt, ...);

@@ -2,7 +2,6 @@
 // Seeed XIAO ESP32S3 Plus (16 MB flash) on the custom carrier + sense board.
 // Every GPIO the firmware touches on this robot is listed here. Values are guarded
 // so robot_local.h can still override a pin for one unit.
-#define RRV2_BOARD_NAME "plus"
 
 // I2C line 1 (sense-board "I2C Line 1"): the three ToF sensors.
 #ifndef I2C1_SDA_PIN

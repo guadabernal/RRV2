@@ -2,7 +2,7 @@
 
 Each robot keeps its own Mapper (odometry and evidence map), the same one a replay of the capture
 uses (dust/analysis/replay.py), and the shared map takes every robot's frames in the order they
-were taken (rrv2/sensing/mapper.py `team`).
+were taken (rrv2/sensing/team.py).
 
 Where a robot was put down is known roughly (the start poses the page was given) or not at all
 (each robot then starts at the origin of a map of its own). `align`, called by the mission as it
@@ -18,7 +18,7 @@ corrections holds the map lock, so the robots are stopped first (`on_pause`, und
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import math
 import threading
 import time
@@ -27,8 +27,10 @@ import numpy as np
 
 from rrv2.sensing.align import moved
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig, png_bytes, state_rgb
-from rrv2.sensing.mapper import (ALIGN_S, Mapper, feed, shared_states, team,
-                                 slam_snapshot, slam_solve, slam_adopt, robot_states)
+from rrv2.sensing.mapper import Mapper
+from rrv2.sensing.odometry import wrap
+from rrv2.sensing.team import (ALIGN_S, feed, shared_states, team, slam_snapshot, slam_solve, slam_adopt,
+                               robot_states)
 
 MAP_SIZE_M = 8.0
 EXTENT_MARGIN_M = 0.4
@@ -55,9 +57,6 @@ class Snapshot:
     trails: dict                    # robot id -> [(x, y), ...]
     extent: tuple                   # (x0, x1, y0, y1) metres the page draws
     known_m2: float
-    pose_covariances: dict = field(default_factory=dict)
-    components: dict = field(default_factory=dict)
-    revision: int = 0
 
 
 class World:
@@ -278,7 +277,7 @@ class World:
             return was
 
     def tilted(self, robot_id: str) -> bool:
-        """The robot is tilted (dust/analysis/replay.py TILT_DEG): its floor readings mean nothing."""
+        """The robot is tilted (rrv2/sensing/mapper.py TILT_DEG): its floor readings mean nothing."""
         with self.lock:
             mapper = self.maps.get(robot_id)
             return bool(mapper and mapper.tilted)
@@ -334,7 +333,7 @@ class World:
                     t0, x0, y0, h0 = next((p for p in reversed(poses) if t1 - p[0] >= TWIST_MS), poses[0])
                     dt = (t1 - t0) / 1000
                     if dt >= 0.1:
-                        twist = (((x1 - x0) * math.cos(h0) + (y1 - y0) * math.sin(h0)) / dt, math.atan2(math.sin(h1 - h0), math.cos(h1 - h0)) / dt)
+                        twist = (((x1 - x0) * math.cos(h0) + (y1 - y0) * math.sin(h0)) / dt, wrap(h1 - h0) / dt)
                 out[rid] = (mapper.live.shared(mapper.live.pose), twist, mapper.profile,
                             mapper.odometry.lost_m + self._relative_radius(own, mapper))
             return out
@@ -392,10 +391,7 @@ class World:
             # the pose and the wall share transform error. Keep the existing local tracking,
             # ranging and observed-lost-travel margins. Peer uncertainty is handled separately.
             lost = {rid: m.odometry.lost_m for rid, m in self.maps.items()}
-            covariances = {rid: self._covariance(m).copy() for rid, m in self.maps.items()}
-            components = {rid: m.component for rid, m in self.maps.items()}
             near = near.copy()
-            revision = self.revision
         c, o = self.cfg.cell_m, -self.cfg.size_m / 2
         box = (min(t[0] for t in touched), min(t[1] for t in touched),
                max(t[2] for t in touched), max(t[3] for t in touched)) if touched else None
@@ -404,8 +400,7 @@ class World:
         m = EXTENT_MARGIN_M
         extent = (max(o, min(xs) - m), min(-o, max(xs) + m), max(o, min(ys) - m), min(-o, max(ys) + m))
         known = float((state != UNKNOWN).sum()) * c * c
-        return Snapshot(state, near, o, c, self.cfg.max_range_m, box, poses, radii, widths, lost, trails, extent, known,
-                        covariances, components, revision)
+        return Snapshot(state, near, o, c, self.cfg.max_range_m, box, poses, radii, widths, lost, trails, extent, known)
 
     def png(self, robot_id: str | None, extent) -> bytes | None:
         """One robot's map (or the shared one for None) cropped to `extent`: white free, black

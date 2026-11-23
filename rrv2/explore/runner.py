@@ -29,14 +29,14 @@ A tilt is a contact only when it lasts: a wheel going over something small tilts
 a moment, and the robot drives on. Its pose stands still while it is tilted and is found again
 from what it sees once it is level (rrv2/sensing/mapper.py `_fix`).
 
-A robot whose wheels turn while it does not move is stuck, whatever the reason (dust/analysis/replay.py).
+A robot whose wheels turn while it does not move is stuck, whatever the reason (rrv2/sensing/mapper.py `_stuck`).
 Its pose stands still meanwhile, and it backs out and tries again as from a contact; three times
 running and it stops and says so. On 2026-11-12 nothing noticed for 130 s.
 
 In recover the robot backs straight out, over ground the map knows to be free and no farther
 than ESCAPE_M (it has no rear sensors), and asks for a new plan. How far it has backed is the
 larger of what the pose says and what the wheels turned: a tilted robot's pose stands still
-(dust/analysis/replay.py), and the wheels cannot have carried it farther than they turned. Blocked
+(rrv2/sensing/mapper.py), and the wheels cannot have carried it farther than they turned. Blocked
 twice on the way to the same target, the target has failed.
 
 The states say how the robot should move; drive() gets the wheels there gently. A wheel's speed
@@ -193,9 +193,12 @@ class Runner:
             self.mission.record(runner=self.id, state=state, reason=reason)
             self.mission.notify(self.id, "stopped")     # the others are reassigned without it
 
+    def waiting(self, otherwise: str = "waiting: another robot in the way") -> str:
+        return "waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty" else otherwise
+
     def status(self) -> dict:
-        reason = ("waiting: peer localization uncertainty" if self.running and self.peer_block_kind == "localization uncertainty"
-                  else "waiting: another robot in the way" if self.running and self.by_robot else self.reason)
+        reason = self.waiting() if self.running and (self.peer_block_kind == "localization uncertainty" or self.by_robot) \
+            else self.reason
         return dict(state=self.state, reason=reason, driven_m=round(self.driven_m, 2), running=self.running,
                     peer_hold=self.peer_block_kind, peer_blocker=self.by_robot,
                     **(dict(leg=self.leg, legs=len(self.route)) if self.route is not None else {}))
@@ -478,8 +481,7 @@ class Runner:
             return self.back_out(pose)
         if self.blocked(pose, forward, turn):
             if self.by_robot:       # not a thing to back away from, and nothing against the target: wait for it
-                self.reason = ("waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty"
-                               else "waiting: another robot in the way")
+                self.reason = self.waiting()
                 self.brake = True
                 self.enter("hold")
                 return 0.0, 0.0
@@ -508,8 +510,7 @@ class Runner:
             self.reason = ""
             self.enter("follow")
         else:
-            self.reason = ("waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty"
-                           else "waiting: another robot in the way")
+            self.reason = self.waiting()
             if now - self.since > HOLD_S * (1 if self.by_robot < self.id else HOLD_LAST):
                 self.plan_seen = plan.version
                 self.mission.notify(self.id, "blocked")
@@ -539,8 +540,7 @@ class Runner:
                         self.reason = "no room to turn to face the target"
                         return self.failed()
                     # Another robot where the tail would sweep: wait for it, the turn's time not running; then a new plan.
-                    self.reason = ("waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty"
-                                   else "waiting: another robot prevents this turn")
+                    self.reason = self.waiting("waiting: another robot prevents this turn")
                     self.held, self.since = self.held or now, self.since + STEP_S
                     if now - self.held > HOLD_S:
                         self.held, self.plan_seen = None, self.mission.plan.version
@@ -591,8 +591,7 @@ class Runner:
             if now - self.hold_since > ROUTE_HOLD_S:
                 why = "peer localization uncertainty" if self.peer_block_kind == "localization uncertainty" else "another robot in the way"
                 return self.route_stop(f"{why} for {ROUTE_HOLD_S:.0f} s")
-            self.reason = ("waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty"
-                           else "giving way to another robot")
+            self.reason = self.waiting("giving way to another robot")
             return 0.0, 0.0
         self.hold_since, self.reason = None, ""
         self.turning = bool(turn) and not forward

@@ -20,9 +20,8 @@ configured independent-miss model. Erasure alternatives stay in the output.
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 import math
-from typing import Any
 
 import numpy as np
 
@@ -76,9 +75,6 @@ class DecoderConfig:
     def from_dict(cls, value: dict | None):
         return cls(**(value or {}))
 
-    def to_dict(self):
-        return asdict(self)
-
 
 @dataclass
 class _Zone:
@@ -89,7 +85,6 @@ class _Zone:
     amplitudes: deque = field(default_factory=deque)
     locked_period: int | None = None
     quality: set = field(default_factory=set)
-    last_summary: dict = field(default_factory=dict)
 
 
 class AmbientDecoder:
@@ -120,7 +115,6 @@ class AmbientDecoder:
         self.last_mask = [False] * 64
         self.last_tracks: list[dict] = []
         self.last_states: dict[str, tuple] = {}
-        self.last_event_edges: dict[str, float] = {}
         self.nominal_ms = 100.0
 
     def _reject(self, reason: str) -> dict:
@@ -351,7 +345,6 @@ class AmbientDecoder:
                        pulse_width_brackets_ms=[[float(a), float(b)] for _, a, b in track.widths],
                        confidence=score, quality=sorted(quality), missed_pulse_alternatives=aliases,
                        hypotheses=hypotheses, locked_period=track.locked_period)
-        track.last_summary = summary
         return summary
 
     def _compatible(self, a: int, b: int, summaries: dict) -> bool:

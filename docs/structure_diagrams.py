@@ -309,9 +309,9 @@ def tools() -> Diagram:
     d = Diagram("tools", 1000, 450, "The website, the runs it records, and the analysis")
     d.lane(20, 20, 960, 96, "rrv2/link, robots, sensing: shared by everything")
     d.box("fleet", 40, 48, 290, 52, "fleet.py Fleet", "accept, a reader per robot, control thread", kind="plain")
-    d.box("map", 350, 48, 290, 52, "pointcloud, cloud, mapping, mapper", "packets to points to the evidence map", kind="plain")
+    d.box("map", 350, 48, 290, 52, "pointcloud, cloud, mapping, mapper, team", "packets to points to the evidence map", kind="plain")
     d.box("prof", 660, 48, 300, 52, "profiles.py", "signs, outline, ToF mounts, calibrated", kind="plain")
-    d.lane(20, 136, 960, 120, "web/server.py :8000, one link for both tabs", title_at="right")
+    d.lane(20, 136, 960, 120, "web/server.py :8000, one link for every tab", title_at="right")
     d.box("t1", 40, 176, 440, 56, "Test tab: test.js", "/api/state, /api/cloud, /api/drive, /api/tof_record", kind="pc")
     d.box("t2", 520, 176, 440, 56, "Explore tab: explore.js", "/api/mission, /api/map, /api/start, /api/stop; rrv2/explore/", kind="pc")
     d.edge("fleet.b", "t1.t", pts=[(185, 100), (185, 176)])
@@ -338,7 +338,7 @@ def tools() -> Diagram:
 
 def explore() -> Diagram:
     d = Diagram("explore", 1000, 580, "Mapping, planning and driving in rrv2/explore/")
-    d.lane(20, 20, 920, 130, "Mapping: in each robot's link thread, as packets arrive · rrv2/explore/world.py, rrv2/sensing/cloud.py, mapping.py, mapper.py")
+    d.lane(20, 20, 920, 130, "Mapping: in each robot's link thread, as packets arrive · rrv2/explore/world.py, rrv2/sensing/cloud.py, mapping.py, mapper.py, team.py")
     d.box("pk", 40, 70, 120, 52, "packets", "fleet.py on_packet", kind="plain")
     d.box("cl", 190, 46, 210, 44, "rrv2/sensing/cloud.py", "TOF → hit, floor, drop; doubt", kind="pc")
     d.box("od", 190, 100, 210, 44, "odometry", "STATE, IMU → pose; tilt, slip", kind="pc")

@@ -76,14 +76,14 @@ def frame_cloud(profile, frame) -> dict | None:
 
     Returns None when the sensor has no mount or the frame holds nothing usable, else a dict:
     origin (x, y, z), points [(x, y, z)], weights [w], zones [zone of each point],
-    open_dirs [(x, y, z) unit], open_zones [zone of each open direction], t_ms."""
+    open_dirs [(x, y, z) unit], t_ms."""
     mount = profile.tof_mounts.get(frame["sensor"])
     dist, status, counts = frame["dist"], frame["status"], frame.get("ntgt")
     n = int(round(math.sqrt(len(dist))))
     if mount is None or n == 0 or n * n != len(dist):
         return None
     origin = (mount.x_m, mount.y_m, mount.z_m)
-    points, weights, zones, open_dirs, open_zones = [], [], [], [], []
+    points, weights, zones, open_dirs = [], [], [], []
     for zone, (v, open_dir) in enumerate(zone_rays(mount, n)):
         depths, codes = dist[zone], status[zone]
         if not isinstance(depths, (list, tuple)):     # captures from older hosts: one target per zone
@@ -97,8 +97,6 @@ def frame_cloud(profile, frame) -> dict | None:
             zones.append(zone)
         elif open_dir and counts is not None and counts[zone] == 0:
             open_dirs.append(open_dir)
-            open_zones.append(zone)
     if not points and not open_dirs:
         return None
-    return dict(origin=origin, points=points, weights=weights, zones=zones, open_dirs=open_dirs,
-                open_zones=open_zones, t_ms=capture_ms(frame))
+    return dict(origin=origin, points=points, weights=weights, zones=zones, open_dirs=open_dirs, t_ms=capture_ms(frame))

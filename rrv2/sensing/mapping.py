@@ -37,11 +37,11 @@ Nothing is decided for good: every state follows from the counts, and the counts
 Which frames go in: a sensor adds a frame only after the robot has moved or turned a little since
 that sensor's last one (a keyframe), so a parked robot does not pile the same view up. `look()`
 lets a robot that stands still on purpose add a few more. Every frame that goes in is kept in `log`
-with the pose it was placed at, in order with the discs cleared under the robot: `rebuild()` makes
-the map again from the log, which is how observations will move when poses are corrected.
+with the pose it was placed at, in order with the discs cleared under the robot, so the map can be
+made again from the log when the poses are corrected (rrv2/sensing/team.py `slam_place`).
 
 Several robots: each keeps its own map, and every frame and disc that goes into one also goes
-into the map they share (`also`; rrv2/sensing/mapper.py `team`), in the order the frames were taken.
+into the map they share (`also`; rrv2/sensing/team.py `team`), in the order the frames were taken.
 Adding the robots' maps up afterwards does not do: `since` is passes since that robot's own last
 return, so one robot's old passes would clear another's new return. In the shared map a pass
 counts toward `since` only when it is known to have come after the cell's last return: by the
@@ -54,8 +54,9 @@ rrv2/sensing/slam.py); `shared(pose, ms)` lays a pose by the correction for that
 frame from the start of a run is not moved by how the heading has drifted since. What goes into
 the shared map goes in so laid, and only once the robot's map is joined to the team's (`fuse`).
 The log keeps when each frame and disc was taken, so the maps can be made again when the
-corrections change (rrv2/sensing/mapper.py `slam_place`). `anchor` is the one shift and turn of
-the earlier rigid fit (rrv2/sensing/align.py), kept for comparison. The states are what the
+corrections change (rrv2/sensing/team.py `slam_place`). `anchor` is where the map starts in the
+shared frame: the first correction, or the one shift and turn of the earlier rigid fit
+(rrv2/sensing/align.py), kept for comparison. The states are what the
 evidence says given the poses; they are not probabilities, and do not allow for a pose being wrong.
 """
 from __future__ import annotations
@@ -69,6 +70,7 @@ import zlib
 import numpy as np
 
 from rrv2.sensing.cloud import DROP, FLOOR, HIT, OVER
+from rrv2.sensing.odometry import wrap
 from rrv2.sensing.pointcloud import ZONE_SPREAD
 
 FREE, UNKNOWN, OCC, SUSPECT = range(4)
@@ -270,7 +272,7 @@ class LiveMap:
         pose, previous = self.in_map(*odom), self.keyframes.get(sensor)
         if previous is not None and not self.look_left.get(sensor):
             moved = math.hypot(pose[0] - previous[0], pose[1] - previous[1])
-            turned = abs(math.atan2(math.sin(pose[2] - previous[2]), math.cos(pose[2] - previous[2])))
+            turned = abs(wrap(pose[2] - previous[2]))
             if moved < cfg.keyframe_m and turned < math.radians(cfg.keyframe_deg):
                 self.skipped += 1
                 return
@@ -288,7 +290,7 @@ class LiveMap:
                 # A projected ray above/below the chassis, or beyond the near
                 # side of a depth step, is not a verification of this cell.
                 z = cloud.origin[2] + along * (cloud.points[keep, 2] - cloud.origin[2])
-                clear = cloud.clear[keep] if cloud.clear is not None else np.ones(len(ray))
+                clear = cloud.clear[keep]
                 body_ray = (z >= BIN_M) & (z < cfg.free_below_m) & (along <= clear)
                 endpoint = (cloud.kind[keep] == HIT) & (np.hypot(*(tip - np.array(self.look_at)).T) <= cfg.cell_m)
                 self.look_reached = bool(((miss <= cfg.cell_m + ZONE_SPREAD * along * np.hypot(*ray.T) / 2)
@@ -469,15 +471,6 @@ class LiveMap:
             block = a[1:, y0:y1, x0:x1]
             block[:, disc] = np.maximum(block[:, disc], least)
         self._touch(np.array([x0, x1 - 1]), np.array([y0, y1 - 1]))
-
-    def rebuild(self):
-        """Make the map again from the log."""
-        self._clear()
-        for entry in self.log:
-            if entry[0] == "frame":
-                self._integrate(*entry[1:4])
-            else:
-                self._disc(*entry[1:4])
 
     # ---- output ----
     def states(self) -> np.ndarray:

@@ -1,4 +1,4 @@
-"""The RRV2 website: one page, two tabs. Plug the PC into the router, power the robots, then:
+"""The RRV2 website: one page, three tabs. Plug the PC into the router, power the robots, then:
 
     python web/server.py [--record dust|shape]    and open http://127.0.0.1:8000
 
@@ -21,7 +21,6 @@ import json
 import math
 from pathlib import Path
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -31,7 +30,7 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from rrv2.link.capture import PROJECTS, ROOT, new_path, runs_dir  # noqa: E402
+from rrv2.link.capture import PROJECTS, ROOT, code_version, new_path, runs_dir  # noqa: E402
 from rrv2.link.fleet import PORT, TOF, Fleet  # noqa: E402
 from rrv2.sensing.ir import AmbientDecoder, trial_config  # noqa: E402
 from rrv2.sensing.pointcloud import frame_cloud, rotation  # noqa: E402
@@ -384,13 +383,6 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(dict(error=str(error)), 409)
 
 
-def code_version() -> str:
-    try:
-        return subprocess.run(["git", "describe", "--always", "--dirty"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    except OSError:
-        return ""
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8000, help="web page port")
@@ -411,7 +403,7 @@ def main():
     except OSError as error:
         raise SystemExit(f"cannot listen for robots on port {a.robot_port} ({error}): is another server running?")
     if fleet.capture:       # which code made the decisions in this capture
-        fleet.capture.write(event="host", code=code_version() or "unknown")
+        fleet.capture.write(event="host", code=code_version())
         print(f"recording to {capture.relative_to(ROOT)}")
     trials.capture = fleet.capture if a.record == "shape" else None
     Handler.mission, Handler.tof_log, Handler.trials = Mission(fleet, world), tof_log, trials

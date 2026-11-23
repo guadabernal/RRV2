@@ -22,6 +22,7 @@ import math
 import numpy as np
 
 from rrv2.sensing.mapping import SUSPECT
+from rrv2.sensing.odometry import wrap
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ class InspectionMemory:
             return False
         existing = self.near(xy, 1.6 * grid.cell_m)
         for view in existing:
-            delta = abs(math.atan2(math.sin(side - view.side), math.cos(side - view.side)))
+            delta = abs(wrap(side - view.side))
             if delta < apart_rad and far_m > nearer * view.far_m:
                 return False
         # look_reached certifies the requested point to one map cell plus a beam footprint.

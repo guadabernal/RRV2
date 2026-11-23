@@ -37,7 +37,6 @@ bool writeReg(TwoWire &bus, uint8_t reg, uint16_t v) {
 int16_t s16(const uint8_t *p) { return int16_t(p[0] | (p[1] << 8)); }
 }  // namespace
 
-bool online() { const uint32_t at = lastOkMs; return at && millis() - at < 500; }
 void setInterval(uint16_t ms) { if (ms) interval = ms; }
 
 bool poll(TwoWire &bus, Sample &out, void (*log)(const char *fmt, ...)) {

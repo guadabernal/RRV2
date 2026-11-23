@@ -22,6 +22,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from style import BAND, COLUMN_IN, GRID, IEEE, INK, INVALID, MUTED, PAGE_IN
+
 FIGURES = Path(__file__).resolve().parents[1] / "figures"
 
 PINS = (9, 11, 6)
@@ -33,12 +35,6 @@ CENTRE_MM, WING_MM, WING_DEG, HEIGHT_MM, HOLE_MM, FOV_DEG = 25.0, 18.0, 25.0, 33
 VALID = (5, 9)
 MIN_FIT = 0.5
 
-COLUMN_IN, PAGE_IN = 3.5, 7.16
-IEEE = {"font.family": "serif", "font.serif": ["Times New Roman", "Times", "DejaVu Serif"], "mathtext.fontset": "stix",
-        "font.size": 8, "axes.labelsize": 8, "axes.titlesize": 8, "xtick.labelsize": 7, "ytick.labelsize": 7,
-        "legend.fontsize": 7, "axes.linewidth": 0.5, "lines.linewidth": 0.8, "xtick.major.width": 0.5,
-        "ytick.major.width": 0.5, "xtick.major.size": 2.5, "ytick.major.size": 2.5, "savefig.dpi": 600}
-INK, MUTED, BAND, GRID, INVALID = "#0b0b0b", "#52514e", "#eeedea", "#dddcd6", "#e9e8e2"
 COLORS = dict(zip(SENSORS, ("#2a78d6", "#eb6834", "#1baf7a")))
 AMBIENT_RAMP = ("#f1f6fd", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b")
 RANGE_RAMP = ("#5c1f06", "#9a3a12", "#d95926", "#eb6834", "#f39a72", "#f8c3a8", "#fde8dc")

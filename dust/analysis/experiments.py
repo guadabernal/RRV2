@@ -53,7 +53,6 @@ import json
 import math
 import os
 from pathlib import Path
-import subprocess
 import sys
 import time
 
@@ -64,10 +63,10 @@ from scipy.spatial import cKDTree  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import replay  # noqa: E402
-from rrv2.link.capture import load  # noqa: E402
+from rrv2.link.capture import code_version, load  # noqa: E402
 from rrv2.sensing import align as fitting  # noqa: E402
-from rrv2.sensing.cloud import HIT  # noqa: E402
-from rrv2.sensing.mapper import FIX_NEAR_M, shared_states  # noqa: E402
+from rrv2.sensing.mapper import FIX_NEAR_M  # noqa: E402
+from rrv2.sensing.team import shared_states  # noqa: E402
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
 
 WRONG_START = (0.25, 0.25, 25.0)    # how far the last robot's start is entered off in the *_wrong_start experiments: m, m, degrees
@@ -101,7 +100,7 @@ def run(capture: Path, name: str, out: Path) -> str:
     row = {"experiment": name, "method": next((METHODS[k] for k in settings if k in METHODS), "recorded"),
            "starts": (f"{max(poses)[:4]} entered {100 * WRONG_START[0]:+.0f} cm, {100 * WRONG_START[1]:+.0f} cm, "
                       f"{WRONG_START[2]:+.0f} deg off" if starts == "wrong" else starts),
-           "code": code()}
+           "code": code_version()}
     row.update(measure(mappers, piece, solves, took))
     np.savez_compressed(out / f"{name}.npz", states=shared_states(mappers)[0], cell_m=first.live.cfg.cell_m,
                         origin=first.live.origin, metrics=json.dumps(row),
@@ -109,14 +108,6 @@ def run(capture: Path, name: str, out: Path) -> str:
                         **{f"path_{rid}": np.array(m.live.shared_path()) if m.live.path else np.zeros((1, 2))
                            for rid, m in mappers.items()})
     return f"{name}: replayed in {took:.0f} s"
-
-
-def code() -> str:
-    try:
-        return subprocess.run(["git", "describe", "--always", "--dirty"], cwd=Path(__file__).parent,
-                              capture_output=True, text=True).stdout.strip() or "unknown"
-    except OSError:
-        return "unknown"
 
 
 # ---- what each experiment measures ----
@@ -184,11 +175,7 @@ def near_marks(live, t0: float, t1: float) -> np.ndarray:
         if entry[0] != "frame" or not t0 <= entry[4] <= t1:
             continue
         _, pose, cloud, keep, _ = entry
-        clean = (cloud.kind[keep] == HIT) & ~cloud.doubt[keep]
-        if cloud.slant is not None:
-            clean &= ~cloud.slant[keep]
-        points = cloud.points[keep][clean]
-        points = points[np.linalg.norm(points[:, :2] - cloud.origin[:2], axis=1) <= FIX_NEAR_M]
+        points = cloud.points[cloud.clean(keep, FIX_NEAR_M)]
         if len(points):
             pose = live.shared(pose, cloud.t_ms)
             xy, eye = live.to_world(points, pose), live.to_world(cloud.origin[None], pose)[0]

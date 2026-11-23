@@ -41,9 +41,9 @@ import math
 
 import numpy as np
 
+from rrv2.link.fleet import TOF
 from rrv2.sensing.pointcloud import ZONE_SPREAD, frame_cloud
 
-TOF = 3
 MAX_RANGE_M = 1.2       # farther returns are not mapped
 OBSTACLE_MIN_Z = 0.02   # metres above the floor: lower points are floor
 DROP_Z = -0.03          # below the floor
@@ -77,15 +77,16 @@ class Cloud:
     frame: dict | None
     # (N,) the share of each ray known to be clear: 1, or for a doubtful return at a depth step, up to
     # the nearer side of the step. The zone saw two things; nothing is known beyond the nearer one.
-    clear: np.ndarray | None = None
+    clear: np.ndarray
     # (N,) bool: a HIT on a surface seen far from square on, whose range reads short (`slanted`). It is
     # still a thing in the way, a little nearer than it is drawn; it is not to be matched against.
-    slant: np.ndarray | None = None
+    slant: np.ndarray
 
-    @property
-    def hits_xy(self) -> np.ndarray:
-        """Every point the robot would touch, doubtful or not."""
-        return self.points[self.kind == HIT, :2]
+    def clean(self, keep: np.ndarray, near_m: float) -> np.ndarray:
+        """(N,) bool: the returns to match against. Kept, a HIT, not doubtful, not slanted, and within
+        `near_m` of the sensor, where the range is good to a centimetre."""
+        good = keep & (self.kind == HIT) & ~self.doubt & ~self.slant
+        return good & (np.hypot(*(self.points[:, :2] - self.origin[:2]).T) <= near_m)
 
 
 def level(points: np.ndarray, up) -> np.ndarray:

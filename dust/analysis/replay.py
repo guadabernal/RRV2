@@ -8,11 +8,11 @@ rrv2/robots/profiles.py have not changed since (the capture records the code ver
 calibration; a different calibration is reported). A capture holds one mission per Start: the last
 one is replayed, up to where it ended, unless --mission picks another or --all carries on to the end
 of the capture. Every robot starts at the start pose the mission recorded, and its map is laid in
-the shared frame where and when the mission laid it (the capture records each correction: `slam`
-from the pose graph, `aligned` from the earlier rigid fit). --slam instead solves the pose graph
-afresh, as the mission would have, every ALIGN_S and once more at the end: for a capture from
-before the mission did, or to try other settings; with --unknown-starts every robot starts at its
-own origin, as the page's "unknown" starting poses have it. --align works out the earlier rigid
+the shared frame where and when the mission laid it (the capture records each correction of the
+pose graph, `slam`; a capture without one lays each map where its robot was put down). --slam
+instead solves the pose graph afresh, as the mission would have, every ALIGN_S and once more at the
+end: for a capture from before the mission did, or to try other settings; with --unknown-starts
+every robot starts at its own origin, as the page's "unknown" starting poses have it. --align works out the earlier rigid
 fit afresh, to compare. A capture without a mission (robots driven by hand) is replayed whole,
 every robot at the origin. dust/analysis/experiments.py replays a run all these ways at once and
 tables how they compare.
@@ -46,18 +46,19 @@ from dataclasses import asdict
 import json
 import math
 from pathlib import Path
-import subprocess
 import sys
 import time
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from rrv2.link.capture import load  # noqa: E402
+from rrv2.link.capture import code_version, load  # noqa: E402
 from rrv2.sensing.cloud import HIT  # noqa: E402
 from rrv2.sensing import align as fitting  # noqa: E402
-from rrv2.sensing.mapper import (ALIGN_S, IMU, STATE, TILT_DEG, Mapper, adopt, align, due, evidence, feed,
-                                 place, shared_states, team, slam_snapshot, slam_solve, slam_adopt, slam_place, robot_states)  # noqa: E402
+from rrv2.link.fleet import IMU, STATE  # noqa: E402
+from rrv2.sensing.mapper import TILT_DEG, Mapper  # noqa: E402
+from rrv2.sensing.team import (ALIGN_S, adopt, align, due, evidence, feed, shared_states, team, slam_snapshot,  # noqa: E402
+                               slam_solve, slam_adopt, slam_place, robot_states)
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
 from rrv2.sensing.odometry import count_delta, yaw_from_quat  # noqa: E402
 from rrv2.robots.profiles import profile_for  # noqa: E402
@@ -107,8 +108,6 @@ def replay(records, cfg: MapConfig | None = None, to_end: bool = True, afresh: b
                     solves.append(time.perf_counter() - began)
         elif r.get("event") == "mission" and "slam" in r and not (afresh or slam):
             slam_place(mappers, r["slam"])
-        elif r.get("event") == "mission" and "aligned" in r and not (afresh or slam):
-            place(mappers, {rid: anchor for rid, anchor in r["aligned"].items() if rid in mappers})
         elif r.get("event") == "mission" and r.get("look") in mappers:
             live = mappers[r["look"]].live
             target = r.get("look_at")
@@ -430,11 +429,8 @@ def replay_one(capture: Path, a) -> list[Path]:
         return []
     recorded = {r["robot_id"]: r.get("calibration") for r in records if r.get("event") == "hello"}
     code = next((r["code"] for r in records if r.get("event") == "host"), None)
-    try:        # which code is drawing this map now: not always the code that drove the robot
-        here = subprocess.run(["git", "describe", "--always", "--dirty"], cwd=Path(__file__).parent, capture_output=True, text=True).stdout.strip()
-    except OSError:
-        here = ""
-    print(f"== {capture.name}: recorded by code {code or 'unknown'}, replayed by code {here or 'unknown'}")
+    here = code_version()       # which code is drawing this map now: not always the code that drove the robot
+    print(f"== {capture.name}: recorded by code {code or 'unknown'}, replayed by code {here}")
     print(f"mission {pieces.index(piece) + 1} of {len(pieces)}" if piece[0].get("event") == "mission" else "no mission in this capture")
     for rid, m in mappers.items():
         was = recorded.get(rid)

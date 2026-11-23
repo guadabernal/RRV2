@@ -506,12 +506,14 @@ motors, and the ACK carries the result, which the PC logs as "command N refused"
 <p>One server runs the robot link and the website; the analysis works from what it records.</p>
 <table>
   <tr><th>Command</th><th>For</th><th>Needs</th></tr>
-  <tr><td><code>python web/server.py</code></td><td>The website at <a href="http://127.0.0.1:8000">127.0.0.1:8000</a>, served to this PC only. <b>Test</b> tab: which robots are connected, ToF zone grids, IMU axes and dial, encoders and PWM, a 3-D point cloud, the camera on robots with one, arrow-key driving, and ToF recordings to <code>shape/data/tof/</code>, which the ToF LED viewer (<code>/tof_led.html</code>) loads. <b>Explore</b> tab: Start, and the robots spin, their maps are joined where they overlap, and they split the frontiers, map the space together and go home; dry run plans without driving; only calibrated robots drive; click to send one robot somewhere. Driving from the Test tab takes that robot out of the mission. <code>--record dust</code> or <code>--record shape</code> writes the run to that project's <code>data/runs/</code> (plain <code>--record</code>: dust).</td><td>numpy, scipy</td></tr>
+  <tr><td><code>python web/server.py</code></td><td>The website at <a href="http://127.0.0.1:8000">127.0.0.1:8000</a>, served to this PC only. <b>Test</b> tab: which robots are connected, ToF zone grids, IMU axes and dial, encoders and PWM, a 3-D point cloud, the camera on robots with one, arrow-key driving, and ToF recordings to <code>shape/data/tof/</code>, which the ToF LED viewer (<code>/tof_led.html</code>) loads. <b>Explore</b> tab: Start, and the robots spin, their maps are joined where they overlap, and they split the frontiers, map the space together and go home; dry run plans without driving; only calibrated robots drive; click to send one robot somewhere. Driving from the Test tab takes that robot out of the mission. <b>Shape</b> tab: stand trials of the IR emitters, each marked in the shape capture with where the emitter was, and the emitter IDs each sensor decodes while one is open. <code>--record dust</code> or <code>--record shape</code> writes the run to that project's <code>data/runs/</code> (plain <code>--record</code>: dust).</td><td>numpy, scipy</td></tr>
   <tr><td><code>python dust/analysis/replay.py dust/data/runs/&lt;run&gt;.jsonl.gz</code></td><td>Rebuilds a run's map through the same code the mission ran, and reports on it: what went in, drift, pose trouble, and what each robot did and why. Draws <code>dust/figures/&lt;run&gt;_map.png</code> and, in <code>raw_runs/</code>, what the run collected: <code>_points</code> (obstacle points and paths) and <code>_motion</code> (wheel speeds and heading). Each robot's map is laid as the mission laid it; <code>--slam</code> solves the pose graph afresh instead (about 2 minutes for a 100 s run), <code>--slam --unknown-starts</code> without the start poses, <code>--align</code> with the earlier rigid fit, to compare. <code>--npz</code> saves the map with what made it, the corrections included.</td><td>numpy, scipy, matplotlib</td></tr>
   <tr><td><code>python dust/analysis/experiments.py dust/data/runs/&lt;run&gt;.jsonl.gz</code></td><td>Replays a run every way there is to lay the maps: as recorded, by the earlier rigid fit, and by the pose graph, from the start poses entered, with one entered 25 cm, 25 cm and 25 degrees off, or (the pose graph) with none. All at once, a process each: about 2.5 minutes for 11_19_1924. Writes into <code>dust/figures/experiments/&lt;run&gt;/</code> each experiment's map, <code>all.png</code> with all of them on the same axes, and <code>metrics.csv</code>: per experiment and robot, where its start was found, how far its map drifted over the run, how it agrees with itself and lies against the other's, how sure the graph is, and how long the fits took. <code>--only</code> reruns some and keeps the rest.</td><td>numpy, scipy, matplotlib</td></tr>
   <tr><td><code>python rrv2/robots/calibrate.py dust/data/runs/*.jsonl.gz</code></td><td>Checks a robot's ToF mounts (where each puts the floor) and odometry (turns against the IMU, distance against the range ahead) from runs. Only reports.</td><td>numpy, scipy</td></tr>
   <tr><td><code>python shape/analysis/tof.py shape/data/tof/&lt;run&gt;.csv</code></td><td>Draws a ToF recording: each sensor's zone grid of distance, signal and ambient, as <code>shape/figures/raw_runs/&lt;run&gt;_zones.png</code>.</td><td>numpy, matplotlib</td></tr>
   <tr><td><code>python shape/analysis/led.py shape/data/tof/&lt;run&gt;.csv</code></td><td>The ToF LED viewer's analysis as paper figures at IEEE column widths: <code>shape/figures/&lt;run&gt;_ambient.png</code> (each sensor's brightest zone over time, with the tests), <code>_frame</code> (what each sensor sees), <code>_leds</code> (where the LEDs are) and <code>_tests</code> (each test's waveform). Prints the fit and each LED's position.</td><td>numpy, matplotlib</td></tr>
+  <tr><td><code>python shape/transmitter/log.py</code></td><td>Drives the emitter (an Uno on this PC's USB) through the Shape tab's trials: dark while a trial starts, then the trial's period and slot; logs every switch to <code>shape/data/runs/&lt;run&gt;_transmitter.csv</code>.</td><td>pyserial</td></tr>
+  <tr><td><code>python shape/analysis/stand.py shape/data/runs/&lt;run&gt;.jsonl</code></td><td>Stand trials: the emitter IDs decoded afresh, how soon, the footprint and its bearing; fits the stand calibration per robot and sensor and checks each placement against a fit that left it out. Writes <code>shape/figures/stand/&lt;run&gt;/</code>.</td><td>numpy, matplotlib</td></tr>
 </table>
 <p style="margin-top:14px">Runs and recordings are named by the local date and time they started, month_day_HHMM (<code>11_16_2140</code>), and
 every figure by its run and what it shows. A run records the code version and each robot's profile when it connects, so a replay
@@ -523,12 +525,12 @@ can tell which calibration a run used. Each project's <code>data/notes.md</code>
 <rect x="20" y="20" width="960" height="96" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
 <text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">rrv2/link, robots, sensing: shared by everything</text>
 <rect x="20" y="136" width="960" height="120" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
-<text x="968" y="154" font-size="13" font-weight="600" fill="#5d6874" text-anchor="end">web/server.py :8000, one link for both tabs</text>
+<text x="968" y="154" font-size="13" font-weight="600" fill="#5d6874" text-anchor="end">web/server.py :8000, one link for every tab</text>
 <rect x="40" y="48" width="290" height="52" rx="6" fill="#fff" stroke="#9aa4ae"/>
 <text x="185.0" y="70.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">fleet.py Fleet</text>
 <text x="185.0" y="85.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">accept, a reader per robot, control thread</text>
 <rect x="350" y="48" width="290" height="52" rx="6" fill="#fff" stroke="#9aa4ae"/>
-<text x="495.0" y="70.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">pointcloud, cloud, mapping, mapper</text>
+<text x="495.0" y="70.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">pointcloud, cloud, mapping, mapper, team</text>
 <text x="495.0" y="85.5" font-size="12" font-weight="400" fill="#5d6874" text-anchor="middle">packets to points to the evidence map</text>
 <rect x="660" y="48" width="300" height="52" rx="6" fill="#fff" stroke="#9aa4ae"/>
 <text x="810.0" y="70.5" font-size="13" font-weight="600" fill="#1d232b" text-anchor="middle">profiles.py</text>
@@ -590,7 +592,7 @@ has the methods and the papers behind them.</p>
 <svg viewBox="0 0 1000 580" role="img" aria-label="Mapping, planning and driving in rrv2/explore/" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <defs><marker id="ar-explore" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7682"/></marker></defs>
 <rect x="20" y="20" width="920" height="130" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
-<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Mapping: in each robot's link thread, as packets arrive · rrv2/explore/world.py, rrv2/sensing/cloud.py, mapping.py, mapper.py</text>
+<text x="32" y="38" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Mapping: in each robot's link thread, as packets arrive · rrv2/explore/world.py, rrv2/sensing/cloud.py, mapping.py, mapper.py, team.py</text>
 <rect x="20" y="170" width="920" height="180" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
 <text x="32" y="188" font-size="13" font-weight="600" fill="#5d6874" text-anchor="start">Planning: twice a second, or sooner on an event · mission.py, grid.py, allocate.py, inspections.py</text>
 <rect x="20" y="370" width="920" height="190" rx="8" fill="#f6f7f9" stroke="#d6dbe1"/>
@@ -862,7 +864,7 @@ not ray length. <code>rrv2/sensing/cloud.py</code> is the only file that calls i
   <tr><td><code>origin</code></td><td>The sensor's position, where its rays start</td></tr>
   <tr><td><code>points</code></td><td>The nearest usable return in each zone (status 5, 6 or 9), floor included</td></tr>
   <tr><td><code>weights</code></td><td>1.0 for a good range (status 5), 0.5 for weaker ones (6, 9)</td></tr>
-  <tr><td><code>zones</code>, <code>open_zones</code></td><td>The zone each point, or each open direction, came from</td></tr>
+  <tr><td><code>zones</code></td><td>The zone each point came from</td></tr>
   <tr><td><code>open_dirs</code></td><td>Zones with no target looking between level and one zone up; shown on the Test tab, the map takes them to mean nothing</td></tr>
   <tr><td><code>t_ms</code></td><td>Robot uptime of the pose the frame belongs to</td></tr>
 </table>
@@ -941,9 +943,11 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>cloud.py</code> <span class="tag pc">PC</span></td><td>What each return is evidence of, by its height: a hit, the floor, over the robot, a drop, or nothing; marks doubtful and slanted returns. The only way points reach a map.</td></tr>
   <tr><td><code>odometry.py</code> <span class="tag pc">PC</span></td><td>Pose from encoder distance along the IMU heading. Holds still while tilted and counts what the wheels turned meanwhile; believes the smaller wheel when one slips.</td></tr>
   <tr><td><code>mapping.py</code> <span class="tag pc">PC</span></td><td>The evidence map: per 2 cm cell and 2 cm of height, hits, doubtful returns and passes; judged as occupied, suspect, free or unknown. Keeps every frame with its pose and time, and lays it in the team's frame by the correction for that moment.</td></tr>
-  <tr><td><code>mapper.py</code> <span class="tag pc">PC</span></td><td><code>Mapper</code>: one robot's odometry, tilt, stuck detection, pose check and map, fed packet by packet. The live mission and the replay of a run both use it. <code>team</code> makes one per robot and the map they share; <code>slam_*</code> solve the pose graph and make the maps again with its corrections.</td></tr>
+  <tr><td><code>mapper.py</code> <span class="tag pc">PC</span></td><td><code>Mapper</code>: one robot's odometry, tilt, stuck detection, pose check and map, fed packet by packet. The live mission and the replay of a run both use it.</td></tr>
+  <tr><td><code>team.py</code> <span class="tag pc">PC</span></td><td>Several robots: <code>team</code> makes a Mapper per robot and the map they share; <code>slam_*</code> solve the pose graph and make the maps again with its corrections; the earlier rigid fit, kept to compare.</td></tr>
   <tr><td><code>slam.py</code> <span class="tag pc">PC</span></td><td>The pose graph: where each robot's map lies among the others' and how each pose drifted, as a correction for every moment of the run; joins maps only on a sure match. See <a href="slam.md">slam.md</a>.</td></tr>
   <tr><td><code>align.py</code> <span class="tag pc">PC</span></td><td>Scores how well one robot's clean returns lie on another's, seen from the same side (Olson 2009), for <code>slam.py</code>'s matches; also the earlier one-shift-and-turn fit of a whole map, kept to compare (<code>replay.py --align</code>).</td></tr>
+  <tr><td><code>ir.py</code> <span class="tag pc">PC</span></td><td>The pulse decoder: which emitter ID (its period) each zone sees, from the ambient IR of every frame. Run live by the Shape tab and again by <code>shape/analysis/stand.py</code>.</td></tr>
 </table></details>
 
 <details open><summary>rrv2/explore/ <span>PC: deciding where to go; run by the website's Explore tab</span></summary>
@@ -963,16 +967,17 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
 <details open><summary>web/ <span>the website</span></summary>
 <table>
   <tr><td><code>server.py</code> <span class="tag pc">PC</span></td><td>Runs the robot link, the shared map and the mission, records runs and ToF recordings, and serves the page and its API on this PC only.</td></tr>
-  <tr><td><code>index.html</code>, <code>style.css</code></td><td>The page: the tab bar, STOP ALL, and both tabs.</td></tr>
+  <tr><td><code>index.html</code>, <code>style.css</code></td><td>The page: the tab bar, STOP ALL, and the three tabs.</td></tr>
   <tr><td><code>test.js</code></td><td>The Test tab: robot list, sensor views, point cloud, driving, ToF recording.</td></tr>
   <tr><td><code>explore.js</code></td><td>The Explore tab: Start and stop, start poses (unknown, or rough estimates), robot cards with how sure each pose is, the shared and per-robot maps with targets, paths, frontiers and each robot's uncertainty ellipse, click to go.</td></tr>
+  <tr><td><code>shape.js</code></td><td>The Shape tab: start and end stand trials, with where the stand holds the emitter, and the IDs each sensor decodes.</td></tr>
   <tr><td><code>tof_led.html</code></td><td>The ToF LED viewer: loads a recording from <code>shape/data/tof/</code> or a dropped CSV, fits the LED schedule, and estimates each IR LED's footprint and position from the ambient IR, all in the page (d3 from cdnjs).</td></tr>
 </table></details>
 
 <details open><summary>dust/ <span>Project 1: exploring an unstructured space (dust, ground, walls), one or more robots</span></summary>
 <table>
   <tr><td><code>README.md</code></td><td>The question and how its trials are run.</td></tr>
-  <tr><td><code>analysis/replay.py</code> <span class="tag pc">PC</span></td><td>Rebuilds a run's map through <code>rrv2/sensing/mapper.py</code>, laid as the mission laid it or, with <code>--slam</code>, by the pose graph solved afresh; prints the report and draws the run's figures.</td></tr>
+  <tr><td><code>analysis/replay.py</code> <span class="tag pc">PC</span></td><td>Rebuilds a run's map through <code>rrv2/sensing/team.py</code>, laid as the mission laid it or, with <code>--slam</code>, by the pose graph solved afresh; prints the report and draws the run's figures.</td></tr>
   <tr><td><code>analysis/experiments.py</code> <span class="tag pc">PC</span></td><td>Replays a run every way there is to lay the maps (as recorded, the rigid fit, the pose graph; start poses as entered, one wrong, or none), side by side, and draws and tables them to compare.</td></tr>
   <tr><td><code>routes/</code></td><td>Set courses for the Explore tab's <b>run</b> menu: <code>&lt;name&gt;.json</code>, read by <code>rrv2/explore/route.py</code>.</td></tr>
   <tr><td><code>data/runs/</code></td><td>Runs from <code>web/server.py --record dust</code>, gzipped: every packet, every command, the mission's decisions.</td></tr>
@@ -985,11 +990,15 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>README.md</code></td><td>The question and how its trials are run.</td></tr>
   <tr><td><code>analysis/tof.py</code> <span class="tag pc">PC</span></td><td>Draws a ToF recording's zone grids.</td></tr>
   <tr><td><code>analysis/led.py</code> <span class="tag pc">PC</span></td><td>Fits the LED test schedule to a ToF recording, places each LED, and draws the viewer's views as paper figures.</td></tr>
+  <tr><td><code>analysis/stand.py</code> <span class="tag pc">PC</span></td><td>Stand trials: decodes them again, fits the stand calibration (<code>bearings.py</code>) and draws the bearings.</td></tr>
+  <tr><td><code>analysis/bearings.py</code></td><td>Bearing to an emitter from its footprint on one sensor: the stand calibration, and the zone geometry alone outside it.</td></tr>
+  <tr><td><code>analysis/style.py</code></td><td>The paper figures' style: IEEE column widths, 8 pt Times.</td></tr>
+  <tr><td><code>transmitter/</code></td><td>The emitter: <code>transmitter.ino</code> for the Uno, and <code>log.py</code>, which drives it through the Shape tab's trials.</td></tr>
   <tr><td><code>routes/</code></td><td>Set courses for the Explore tab's <b>run</b> menu: <code>&lt;name&gt;.json</code>, read by <code>rrv2/explore/route.py</code>.</td></tr>
   <tr><td><code>data/tof/</code></td><td>ToF recordings from the Test tab, one row per zone and target, ambient included.</td></tr>
   <tr><td><code>data/runs/</code></td><td>Runs from <code>web/server.py --record shape</code>: every ToF frame, ambient included, with the pose data.</td></tr>
   <tr><td><code>data/notes.md</code></td><td>What each recording and run was, and what it showed.</td></tr>
-  <tr><td><code>figures/</code></td><td><code>raw_runs/&lt;run&gt;_zones.png</code>: each recording's zone grids.</td></tr>
+  <tr><td><code>figures/</code></td><td><code>raw_runs/&lt;run&gt;_zones.png</code>: each recording's zone grids. <code>&lt;run&gt;_*.png</code>: <code>led.py</code>'s figures. <code>stand/&lt;run&gt;/</code>: the stand trials.</td></tr>
 </table></details>
 
 

@@ -11,9 +11,4 @@ namespace camera {
 bool begin();                 // initialise the sensor; false if absent or failed
 void startServer();           // start the HTTP server (call once Wi-Fi is up or at setup end)
 void service();               // call from the main loop: powers the sensor down when idle
-bool online();                // sensor currently powered
-bool detected();              // sensor was found at boot
-uint32_t framesServed();
-const char *sensorName();
-const char *health();   // "on", "off", or why the sensor will not start
 }

@@ -1,8 +1,9 @@
 """Bearings to an IR emitter from its ambient footprint on one ToF sensor, calibrated on the stand.
 
-shape/analysis/stand.py fits a table per robot and sensor from the stand trials (fit_calibration), checks it
-on the validation trials (evaluate_calibration) and writes it next to the run's figures. estimate_bearing
-falls back to the zone geometry alone outside what the stand covered.
+shape/analysis/stand.py fits a table per robot and sensor from the stand trials (fit_calibration), checks
+each placement against a fit that left it out, and writes the tables next to the run's figures
+(load_calibration reads them back). estimate_bearing falls back to the zone geometry alone outside what
+the stand covered.
 
 Stand-calibrated angular measurements from a source's ambient footprint.
 
@@ -20,7 +21,6 @@ angular locations out; it is cross-validation, not independent physical truth.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import json
 import math
@@ -254,31 +254,6 @@ def fit_calibration(samples, robot_id, sensor, *, min_peak=50.) -> dict:
     return model
 
 
-@dataclass(frozen=True)
-class BearingCalibration:
-    model: dict
-
-    def __post_init__(self):
-        _validate_model(self.model)
-
-    @classmethod
-    def from_dict(cls, model):
-        return cls(model)
-
-    @classmethod
-    def load(cls, path, robot_id=None, sensor=None):
-        return cls(load_calibration(path, robot_id, sensor))
-
-    def to_dict(self):
-        return json.loads(json.dumps(self.model, allow_nan=False))
-
-    def save(self, path):
-        save_calibration(self.model, path)
-
-    def estimate(self, footprint):
-        return estimate_bearing(footprint, self.model)
-
-
 def _validate_model(model):
     if not isinstance(model, dict) or model.get("schema") != SCHEMA:
         raise ValueError(f"calibration schema must be {SCHEMA}")
@@ -316,7 +291,7 @@ def estimate_bearing(footprint, calibration=None) -> dict:
     nominal = _nominal(raw)
     if calibration is None:
         return nominal
-    model = calibration.model if isinstance(calibration, BearingCalibration) else calibration
+    model = calibration
     _validate_model(model)
     samples = model["samples"]
     footprints = np.array([s["footprint"] for s in samples])
@@ -356,46 +331,6 @@ def estimate_bearing(footprint, calibration=None) -> dict:
     return nominal
 
 
-def evaluate_calibration(samples, calibration, *, min_peak=50.) -> dict:
-    """Evaluate explicit held-out stand records without adding them to the fit.
-
-    The caller must keep these trials out of ``fit_calibration``. Their stand
-    labels remain uncertain references, not independent camera ground truth.
-    Results include fallback observations, with calibrated_count kept separate.
-    """
-    model = calibration.model if isinstance(calibration, BearingCalibration) else calibration
-    _validate_model(model)
-    source = list(samples)
-    if not source:
-        raise ValueError("held-out evaluation needs at least one sample")
-    minimum = _number(min_peak, "min_peak", minimum=0.)
-    rows = []
-    for sample in source:
-        clean = _normalize_sample(sample, model["robot_id"], model["sensor"], minimum)
-        estimate = estimate_bearing(clean["footprint"], model)
-        true_a, true_e = math.radians(clean["azimuth_deg"]), math.radians(clean["elevation_deg"])
-        da, de = estimate["azimuth_rad"] - true_a, estimate["elevation_rad"] - true_e
-        # Great-circle separation is valid beyond the small-angle approximation.
-        truth_ray = np.array([1., math.tan(true_a), math.tan(true_e)])
-        estimate_ray = np.array([1., math.tan(estimate["azimuth_rad"]), math.tan(estimate["elevation_rad"])])
-        cosine = float(truth_ray @ estimate_ray / (np.linalg.norm(truth_ray)*np.linalg.norm(estimate_ray)))
-        rows.append(dict(trial_id=clean["trial_id"], predicted_azimuth_rad=estimate["azimuth_rad"],
-                         predicted_elevation_rad=estimate["elevation_rad"], true_azimuth_rad=true_a,
-                         true_elevation_rad=true_e, azimuth_error_rad=da, elevation_error_rad=de,
-                         angular_error_rad=math.acos(max(-1., min(1., cosine))),
-                         calibrated=estimate["calibrated"], calibrated_axes=estimate["calibrated_axes"],
-                         sigma_az_rad=estimate["sigma_az_rad"], sigma_el_rad=estimate["sigma_el_rad"],
-                         quality=estimate["quality"]))
-    angular = np.array([r["angular_error_rad"] for r in rows])
-    az = np.array([r["azimuth_error_rad"] for r in rows])
-    el = np.array([r["elevation_error_rad"] for r in rows])
-    return dict(method="held_out_stand_labels", sample_count=len(rows),
-                calibrated_count=sum(r["calibrated"] for r in rows),
-                azimuth_rms_rad=float(np.sqrt(np.mean(az**2))), elevation_rms_rad=float(np.sqrt(np.mean(el**2))),
-                median_angular_error_rad=float(np.median(angular)), p90_angular_error_rad=float(np.percentile(angular,90)),
-                calibration_id=model.get("calibration_id"), independent_ground_truth=False, errors=rows)
-
-
 def load_calibration(path, robot_id=None, sensor=None) -> dict:
     value = json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(value, dict) and value.get("schema") == BUNDLE_SCHEMA:
@@ -411,13 +346,3 @@ def load_calibration(path, robot_id=None, sensor=None) -> dict:
     if sensor is not None and value["sensor"] != int(sensor):
         raise ValueError("calibration belongs to a different sensor")
     return value
-
-
-def save_calibration(calibration, path):
-    model = calibration.model if isinstance(calibration, BearingCalibration) else calibration
-    _validate_model(model)
-    destination = Path(path)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temp = destination.with_name(destination.name + ".tmp")
-    temp.write_text(json.dumps(model, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    temp.replace(destination)

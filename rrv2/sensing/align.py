@@ -4,7 +4,7 @@ A robot is put down by hand, so where it started is known only roughly. Its map 
 right in itself, placed in the frame the team shares by that rough start. This finds how the
 map must be moved (shift and turn) to lie where the others' maps say it does, and how sure that is.
 
-What is compared, per robot (rrv2/sensing/mapper.py `evidence`):
+What is compared, per robot (rrv2/sensing/team.py `evidence`):
 - marks: its clean returns (x, y, the direction it looked along), one per centimetre cell and
   eighth of a turn;
 - free: the cells its map holds free.

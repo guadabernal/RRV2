@@ -2,7 +2,6 @@
 // Seeed XIAO ESP32S3 Sense (8 MB flash, 8 MB OPI PSRAM, camera
 // expansion with an OV3660). Every GPIO the firmware touches on this robot is listed
 // here. The SD slot shares GPIO7/8/9 with I2C line 1 and the ToF LPn, so keep it empty.
-#define RRV2_BOARD_NAME "cam"
 
 // I2C line 1: both ToF sensors.
 #ifndef I2C1_SDA_PIN

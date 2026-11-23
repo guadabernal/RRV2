@@ -6,11 +6,21 @@ from datetime import datetime
 import gzip
 import json
 from pathlib import Path
+import subprocess
 import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]      # the repository
 PROJECTS = ("dust", "shape")
+
+
+def code_version() -> str:
+    """The code as `git describe` names it, "unknown" outside a checkout. Captures and replays record it."""
+    try:
+        return subprocess.run(["git", "describe", "--always", "--dirty"], cwd=ROOT, capture_output=True,
+                              text=True).stdout.strip() or "unknown"
+    except OSError:
+        return "unknown"
 
 
 def runs_dir(project: str) -> Path:

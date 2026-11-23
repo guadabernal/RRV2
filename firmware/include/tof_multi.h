@@ -47,8 +47,6 @@ struct Fleet {
 };
 
 const char *resultName(Result r);
-// millis() at which the current firmware upload started, 0 when none is running.
-extern volatile uint32_t uploadStartedMs;
 // Raw register access, no library object needed (16-bit register addresses).
 bool rawWrite(TwoWire &bus, uint8_t addr, uint16_t reg, uint8_t val);
 bool rawRead(TwoWire &bus, uint8_t addr, uint16_t reg, uint8_t &val);

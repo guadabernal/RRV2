@@ -15,7 +15,7 @@ rrv2/              runs on the PC, shared by both projects
   link/            talking to the robots (fleet.py) and recording runs (capture.py)
   robots/          what each robot is (profiles.py) and checking its calibration (calibrate.py)
   sensing/         readings -> point clouds, pose, the evidence map (pointcloud, cloud, odometry, mapping, mapper),
-                   and where each robot's map lies in the team's, over the run (slam; align scores the matches);
+                   the team's maps and where each lies in the team's frame, over the run (team, slam; align scores the matches);
                    which pulsing IR emitters each zone sees (ir)
   explore/         deciding where to go: exploring on their own (planning, frontiers, who goes where), or a
                    set route (route.py); path following, safety, the mission

@@ -30,6 +30,7 @@ import math
 import numpy as np
 
 from rrv2.explore.grid import line_clear
+from rrv2.sensing.odometry import wrap
 
 BETA = 1.0              # the paper's choice
 MAX_CENTRES = 10        # Algorithm 2 searches every combination, so it only looks at the cheapest few
@@ -51,7 +52,7 @@ def coverage(occupied: np.ndarray, a, b, range_cells: float, heading=None,
         return 0.0
     if heading is not None and d > 0:
         bearing = math.atan2(b[0] - a[0], b[1] - a[1])
-        error = abs(math.atan2(math.sin(bearing - heading), math.cos(bearing - heading)))
+        error = abs(wrap(bearing - heading))
         if error > fov_rad / 2:
             return 0.0
     return 1.0 - d / range_cells

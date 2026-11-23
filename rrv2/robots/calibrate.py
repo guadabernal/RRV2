@@ -42,7 +42,8 @@ from rrv2.sensing.cloud import DROP, clouds_from_packet  # noqa: E402
 from rrv2.sensing.odometry import count_delta, wrap, yaw_from_quat  # noqa: E402
 from rrv2.sensing.pointcloud import MIN_MM, WEIGHTS, capture_ms, zone_rays  # noqa: E402
 from rrv2.robots.profiles import profile_for  # noqa: E402
-from rrv2.sensing.mapper import IMU, IMU_FRESH_MS, STATE, TOF  # noqa: E402
+from rrv2.link.fleet import IMU, STATE, TOF  # noqa: E402
+from rrv2.sensing.mapper import IMU_FRESH_MS  # noqa: E402
 
 FLOOR_DOWN_DEG = 12.0       # zones looking down more than this are floor zones
 BEHIND = 1.3                # a floor reading: the zones above it see nothing nearer than this many times as far

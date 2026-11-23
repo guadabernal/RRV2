@@ -8,8 +8,7 @@
 namespace camera {
 namespace {
 bool isOnline = false;
-uint32_t served = 0, lastRequestMs = 0;
-const char *name = "none";
+uint32_t lastRequestMs = 0;
 httpd_handle_t server = nullptr, streamServer = nullptr;   // the stream handler never returns, so it gets its own server on port 81
 SemaphoreHandle_t camLock = nullptr;
 constexpr uint32_t IDLE_OFF_MS = 30000;     // power the sensor down after this long without a request
@@ -42,10 +41,7 @@ bool initSensor() {
   }
   initFails = 0;
   sensor_t *s = esp_camera_sensor_get();
-  if (s) {
-    name = s->id.PID == 0x3660 ? "OV3660" : s->id.PID == 0x2642 ? "OV2640" : "unknown";
-    s->set_vflip(s, 1);   // the Sense mounts the module upside down
-  }
+  if (s) s->set_vflip(s, 1);   // the Sense mounts the module upside down
   isOnline = true;
   return true;
 }
@@ -130,7 +126,6 @@ esp_err_t handleCapture(httpd_req_t *req) {
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   esp_err_t r = httpd_resp_send(req, (const char *)fb->buf, fb->len);
   esp_camera_fb_return(fb);
-  ++served;
   return r;
 }
 
@@ -150,7 +145,6 @@ esp_err_t handleStream(httpd_req_t *req) {
     if (r == ESP_OK) r = httpd_resp_send_chunk(req, (const char *)fb->buf, fb->len);
     esp_camera_fb_return(fb);
     if (r != ESP_OK) return r;   // client went away
-    ++served;
     uint32_t spent = millis() - t0;
     if (spent < STREAM_FRAME_MS) vTaskDelay(pdMS_TO_TICKS(STREAM_FRAME_MS - spent));
   }
@@ -201,19 +195,6 @@ void startServer() {
     httpd_register_uri_handler(streamServer, &stream);
   } else streamServer = nullptr;
 }
-
-bool online() { return isOnline; }
-bool detected() { return strcmp(name, "none") != 0; }
-uint32_t framesServed() { return served; }
-const char *sensorName() { return name; }
-const char *health() {
-  static char b[64];
-  if (isOnline) snprintf(b, sizeof(b), "on");
-  else if (initFails >= INIT_MAX_FAILS) snprintf(b, sizeof(b), "FAILED %d starts, off until reboot", initFails);
-  else if (initFails) snprintf(b, sizeof(b), "off, %d failed start(s)", initFails);
-  else snprintf(b, sizeof(b), "off");
-  return b;
-}
 }  // namespace camera
 
 #else
@@ -221,10 +202,5 @@ namespace camera {
 bool begin() { return false; }
 void startServer() {}
 void service() {}
-bool online() { return false; }
-bool detected() { return false; }
-uint32_t framesServed() { return 0; }
-const char *sensorName() { return "none"; }
-const char *health() { return "none"; }
 }
 #endif

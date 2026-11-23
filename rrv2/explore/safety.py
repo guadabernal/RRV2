@@ -188,13 +188,10 @@ class CliffDetector:
         self.usable = {r: False for r in self.ROLES}
         self.streak = {}                                # (role, sector) -> consecutive flagged frames
         self.flags = {r: [False, False, False] for r in self.ROLES}
-        self.floor_seen = {r: True for r in self.ROLES}
         self.last_seq = {}
         self.learn_started = None
         self.learned = False
         self.active = False
-        self.events = 0
-        self.log = []
 
     def _learn(self, role, zones, now):
         if self.learn_started is None:
@@ -213,8 +210,6 @@ class CliffDetector:
                 self.usable[r] = len(self.baseline[r]) >= self.cfg.cliff_min_zones
             self.learned = True
             self.active = any(self.usable.values())
-            desc = ", ".join(f"{r} {len(self.baseline[r])} zones" for r in self.ROLES if self.usable[r])
-            self.log.append(f"cliff detection {'active: ' + desc if self.active else 'INACTIVE: no sensor saw the floor while learning'}")
 
     def update(self, frames: dict, now: float) -> dict:
         """frames: {role: decoded ToF frame or None}. Returns the current verdict."""
@@ -232,14 +227,12 @@ class CliffDetector:
             if not self.usable[role]:
                 continue
             walls = sector_ranges_mm(frame, self.cfg)
-            seen = 0
             for sector, cells in zones.items():
                 if walls[sector] is not None and walls[sector] < self.cfg.clear_mm:
                     # Something stands within the clear distance in this sector: the floor row is
                     # looking at its base or saturating on it, not at the floor. No verdict here.
                     self.streak[(role, sector)] = 0
                     self.flags[role][sector] = False
-                    seen += self.cfg.cliff_min_zones
                     continue
                 missing = 0
                 for z, d in cells:
@@ -248,22 +241,15 @@ class CliffDetector:
                         continue
                     if d is None or d > base + self.cfg.cliff_margin_mm:
                         missing += 1
-                    else:
-                        seen += 1
-                        if d > base:   # a little farther than known, still floor: the floor range creeps up, within limits
-                            cap = min(self.cfg.cliff_floor_max_mm, self.learned_max[role][z] + self.cfg.cliff_margin_mm * 0.4)
-                            self.baseline[role][z] = min(cap, base + 0.3 * (d - base))
+                    elif d > base:   # a little farther than known, still floor: the floor range creeps up, within limits
+                        cap = min(self.cfg.cliff_floor_max_mm, self.learned_max[role][z] + self.cfg.cliff_margin_mm * 0.4)
+                        self.baseline[role][z] = min(cap, base + 0.3 * (d - base))
                 key = (role, sector)
                 if missing >= self.cfg.cliff_min_zones:
                     self.streak[key] = self.streak.get(key, 0) + 1
                 else:
                     self.streak[key] = 0
-                flagged = self.streak[key] >= self.cfg.cliff_frames
-                if flagged and not self.flags[role][sector]:
-                    self.events += 1
-                    self.log.append(f"cliff: {role} sensor, {('left', 'middle', 'right')[sector]} of its view lost the floor")
-                self.flags[role][sector] = flagged
-            self.floor_seen[role] = seen >= self.cfg.cliff_min_zones
+                self.flags[role][sector] = self.streak[key] >= self.cfg.cliff_frames
         return self.verdict()
 
     def verdict(self) -> dict:
@@ -271,15 +257,8 @@ class CliffDetector:
         left = any(f["left"]) or f["center"][0]
         right = any(f["right"]) or f["center"][2]
         front = f["center"][1] or f["left"][2] or f["right"][0]
-        floor_ok = all(self.floor_seen[r] for r in self.ROLES if self.usable[r])
         return dict(active=self.active, learning=not self.learned, left=left, front=front, right=right,
-                    any=left or front or right, floor_ok=floor_ok)
-
-    def snapshot(self) -> dict:
-        v = self.verdict()
-        v.update(events=self.events, usable={r: self.usable[r] for r in self.ROLES},
-                 flags={r: list(self.flags[r]) for r in self.ROLES})
-        return v
+                    any=left or front or right)
 
 
 IMU_STALE_S = 0.5       # no IMU sample for this long stops a robot that has one
@@ -308,16 +287,6 @@ def along(pose, forward: float, turn: float, t: float) -> tuple:
         return x + forward * t * math.cos(heading), y + forward * t * math.sin(heading), heading
     r = forward / turn
     return x + r * (math.sin(heading + a) - math.sin(heading)), y - r * (math.cos(heading + a) - math.cos(heading)), heading + a
-
-
-def outline_points(profile, pose, grow: float = 0.0, between: int = 3) -> np.ndarray:
-    """(K, 2) points round a robot's outline at `pose` in the shared frame, `grow` metres out from it,
-    `between` of them from each of the profile's directions to the next: under a centimetre apart."""
-    reach = np.array(profile.outline_m or (profile.footprint_radius_m,) * 16) + grow
-    k = np.arange(len(reach) * between) / between
-    r = np.interp(k, np.arange(len(reach) + 1), np.append(reach, reach[0]))
-    angle = pose[2] + 2 * math.pi * k / len(reach)
-    return np.stack([pose[0] + r * np.cos(angle), pose[1] + r * np.sin(angle)], axis=1)
 
 
 def peer_points(others, lost_m: float = 0.0, *, ego_pose=None, ego_radius_m=None) -> np.ndarray:

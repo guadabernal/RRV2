@@ -38,12 +38,12 @@ from types import SimpleNamespace
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parents[1]), str(HERE)]      # rrv2, and bearings.py and led.py beside this
+sys.path[:0] = [str(HERE.parents[1]), str(HERE)]      # rrv2, and bearings.py and style.py beside this
 from rrv2.link.capture import load  # noqa: E402
 from rrv2.link.fleet import IMU, STATE, TOF  # noqa: E402
 from rrv2.sensing.ir import AmbientDecoder, trial_config  # noqa: E402
 import bearings  # noqa: E402
-from led import COLUMN_IN, IEEE, INK, MUTED  # noqa: E402
+from style import COLUMN_IN, IEEE, INK, MUTED  # noqa: E402
 
 FIGURES = HERE.parent / "figures" / "stand"
 STEP_DEG = 45.0 / 8         # one zone

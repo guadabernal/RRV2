@@ -48,7 +48,7 @@ Another robot in the way is traffic, not the map. What a robot can reach is work
 with the others where they stand, for its path now, and without them, for what there is to
 explore. Frontier past a robot that stands in a passage stays frontier, is nobody's doubt to look
 at, and keeps the mission going until someone can get to it; a robot whose path is taken waits
-(runner.py `hold`) with nothing counted against its target. Two robots each given a target get
+(runner.py `_hold`) with nothing counted against its target. Two robots each given a target get
 different ones, far enough apart for both to stand (allocate.py).
 
 A robot that stands in another's way and is going nowhere itself is sent aside (`make_way`): to
@@ -99,6 +99,7 @@ from scipy import ndimage
 
 from rrv2.explore.allocate import burgard_alg1, burgard_alg2
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT
+from rrv2.sensing.odometry import wrap
 from rrv2.sensing.pointcloud import ZONE_SPREAD
 from rrv2.explore.frontiers import Tried, clusters, frontier_mask, unknown_side, viewpoint
 from rrv2.explore.inspections import InspectionMemory, committed_inspections, local_reach
@@ -665,12 +666,12 @@ class Mission:
         return ([snap.poses[rid][:2]] + [grid.xy(*c) for c in corners[1:-1]] + [end],
                 bool(snug[tuple(np.array(cells[:max(1, round(TIGHT_AHEAD_M / grid.cell_m))]).T)].any()))
 
-    def make_way(self, grid, snap, runners, held, targets, paths, tight, costs, stand, clears, fixed=()):
+    def make_way(self, grid, snap, runners, held, targets, paths, tight, costs, stand, clears):
         """Send aside the robots that stand in another's way and are going nowhere themselves.
         `held`: robot id -> the cells of the way it would take with no robot standing in it. A robot in
         that way with a path of its own will be out of it; one without gets a target clear of the
         way, where it can turn. Lower chip IDs first: of two held up by each other the higher moves,
-        unless it has nowhere to go. `fixed` are robots not to be moved (home already)."""
+        unless it has nowhere to go."""
         nowhere = set()
         for rid in sorted(held):
             on_way = np.zeros(grid.state.shape, bool)
@@ -679,7 +680,7 @@ class Mission:
             for other in sorted(runners, reverse=True):
                 keep = snap.radii[rid] + snap.radii[other] + PASS_M
                 at = grid.cell(*snap.poses[other][:2])
-                if other == rid or other in paths or other in fixed or not grid.inside(at) or far[at] > keep:
+                if other == rid or other in paths or not grid.inside(at) or far[at] > keep:
                     continue        # not in the way, or on its way out of it
                 if other in held and other < rid and rid not in nowhere:
                     continue        # it has the right of way: this robot moves for it, unless it has nowhere to go
@@ -697,7 +698,6 @@ class Mission:
                 spot = (int(spot[0]), int(spot[1]))
                 targets[other] = Target(grid.xy(*spot), None, round(float(costs[other][spot]), 3), aside=True)
                 paths[other], tight[other] = self.path(grid, snap, other, clears[other], cells, grid.xy(*spot))
-        return nowhere
 
     def go_home(self, runners, events, now):
         """Nothing is left to explore: each robot drives back to where it started and faces the way it
@@ -788,7 +788,7 @@ class Mission:
             ends = {}
             for rid, (x, y, heading) in (snap.poses if snap else {}).items():
                 sx, sy, sh = self.world.start_poses[rid]
-                turned = math.degrees(math.atan2(math.sin(heading - sh), math.cos(heading - sh)))
+                turned = math.degrees(wrap(heading - sh))
                 ends[rid] = dict(home=bool(self.homing.get(rid)), pose=(round(x, 3), round(y, 3), round(math.degrees(heading), 1)),
                                  off_mm=round(1000 * math.hypot(x - sx, y - sy)), off_deg=round(turned, 1))
             said = ", ".join(f"{rid[:4]} home" if e["home"] else f"{rid[:4]} not home" for rid, e in ends.items())

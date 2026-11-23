@@ -35,7 +35,6 @@ import numpy as np
 from scipy import ndimage, optimize, signal, spatial
 
 from rrv2.sensing import align
-from rrv2.sensing.cloud import HIT
 
 SUBMAP_S = 6.0              # a robot's log is cut into stretches this long, one pose each
 MIN_MARKS = 45              # a stretch with fewer clean returns than this is not matched...
@@ -264,7 +263,6 @@ class Factor:
     measurement: np.ndarray
     covariance: np.ndarray
     kind: str
-    score: float = 1.0
     weight: float = 1.0
     support: tuple = ()
 
@@ -279,14 +277,10 @@ def make_submap(rid, number, entries):
         # Entire 400 ms blocks (all sensors together), every third block, are
         # held out of the matcher and optimizer's measurement construction.
         holdout = int((cloud.t_ms - frames[0][2].t_ms) // 400) % 3 == 2
-        pts, kinds = cloud.points[keep], cloud.kind[keep]
-        good = (kinds == HIT) & ~cloud.doubt[keep]
-        if cloud.slant is not None:
-            good &= ~cloud.slant[keep]
-        good &= np.linalg.norm(pts[:, :2] - cloud.origin[:2], axis=1) <= MATCH_RANGE_M
+        good = cloud.clean(keep, MATCH_RANGE_M)
         if not good.any():
             continue
-        body = pts[good]
+        body = cloud.points[good]
         rel = relative(pose, at)
         xy = align.moved(rel, body[:, :2])
         eye = align.moved(rel, cloud.origin[None, :2])[0]
@@ -307,11 +301,6 @@ def make_submap(rid, number, entries):
     travel = float(np.linalg.norm(np.diff(p[:, :2], axis=0), axis=1).sum())
     duration = (frames[-1][2].t_ms - frames[0][2].t_ms) / 1000
     return Submap((rid, number), ms, pose, points[0], zeros[0], duration, travel, points[1], zeros[1])
-
-
-def _measurement_covariance(match_result, a_pose):
-    """A transform measured in A coordinates already has the factor convention."""
-    return match_result.covariance.copy()
 
 
 class Backend:
@@ -473,7 +462,7 @@ class Backend:
             for key, factor in list(self.factors.items()):
                 if factor.kind == "registration" and factor.b[0] == rid:
                     del self.factors[key]
-            self.factors[(a.key, b.key, "registration")] = Factor(a.key, b.key, measured, cov, "registration", result.agreement)
+            self.factors[(a.key, b.key, "registration")] = Factor(a.key, b.key, measured, cov, "registration")
             self.registration[rid] = result.transform
             self.registration_sizes[rid] = len(other[1])
             self.registration_support.append((frozenset(s.key for s in ref[1]),
@@ -516,10 +505,7 @@ class Backend:
                     # additional inter-robot temporal factors await independent
                     # multi-constraint verification, rather than being guessed.
                     continue
-                if same and (a.ms >= b.ms - 2 * SUBMAP_S * 1000):
-                    continue
-                if not same and (a.key[0] not in self.registration and a.key[0] != min(k[0] for k in self.submaps) or
-                                 b.key[0] not in self.registration and b.key[0] != min(k[0] for k in self.submaps)):
+                if a.ms >= b.ms - 2 * SUBMAP_S * 1000:
                     continue
                 edge = (a.key, b.key, "loop")
                 if edge in self.tested:
@@ -532,15 +518,14 @@ class Backend:
                 pred = relative(self._initial(a), bp)
                 distance = float(np.linalg.norm(pred[:2]))
                 if distance < 1.1:
-                    candidates.append((distance, a, pred, edge, same))
-            accepted = {True: False, False: False}
-            # Bounded work and at most one intra- and one inter-robot factor per
-            # new submap; correlated repeats do not create unlimited confidence.
-            tried = {True: 0, False: 0}
-            for _, a, pred, edge, same in sorted(candidates, key=lambda item: item[0]):
-                if accepted[same] or tried[same] >= 3:
-                    continue
-                tried[same] += 1
+                    candidates.append((distance, a, pred, edge))
+            # Bounded work and at most one factor per new submap; correlated
+            # repeats do not create unlimited confidence.
+            tried = 0
+            for _, a, pred, edge in sorted(candidates, key=lambda item: item[0]):
+                if tried >= 3:
+                    break
+                tried += 1
                 self.tested.add(edge)
                 result = match(a.evidence, b.evidence, pred)
                 if result is None or not result.accepted:
@@ -554,8 +539,8 @@ class Backend:
                     self.rejected["innovation"] = self.rejected.get("innovation", 0) + 1
                     continue
                 cov = result.covariance + np.diag([0.01 ** 2, 0.01 ** 2, math.radians(0.75) ** 2])
-                self.factors[edge] = Factor(a.key, b.key, result.transform, cov, "loop", result.agreement)
-                accepted[same] = True
+                self.factors[edge] = Factor(a.key, b.key, result.transform, cov, "loop")
+                break
 
     def _components(self, robots, factors):
         parent = {rid: rid for rid in robots}
@@ -619,7 +604,7 @@ class Backend:
                         if old.kind == "loop" and old.b[0] == key[0] and (old.b in query_keys or query_keys.intersection(old.support)):
                             del self.factors[old_key]
                     self.factors[(a.key, b.key, "bundle")] = Factor(a.key, b.key, result.transform, cov, "loop",
-                        result.agreement, support=tuple(query_keys))
+                                                                                  support=tuple(query_keys))
                     break
                 if tried >= 3:
                     break
@@ -857,9 +842,8 @@ class Backend:
     def solve(self, robots):
         try:
             return self._solve(robots)
-        except DeferredSolve as error:
+        except DeferredSolve:
             self.rejected["optimizer_deferred"] = self.rejected.get("optimizer_deferred", 0) + 1
-            self.last_failure = str(error)
             return {}
 
     def _solve(self, robots):

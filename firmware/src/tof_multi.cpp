@@ -9,7 +9,6 @@
 
 namespace tofm {
 
-volatile uint32_t uploadStartedMs = 0;
 
 const char *resultName(Result r) {
   switch (r) {
@@ -222,9 +221,7 @@ Result assignAll(Fleet &f, Print &log, uint32_t switchTimeoutMs, bool continueOn
     }
     log.printf("tof: %c init at 0x%02X (firmware upload, ~2 s)...\n", NAME[i], startAddr);
     bus.setTimeOut(5);   // a stalled upload then fails in seconds, not minutes
-    uploadStartedMs = millis();
     bool began = f.sensor[i].begin(startAddr, bus);
-    uploadStartedMs = 0;
     bus.setTimeOut(20);
     if (!began) {
       log.printf("tof: %c init FAILED at 0x%02X\n", NAME[i], startAddr);
@@ -385,9 +382,7 @@ Result assignAll(Fleet &f, Print &log, uint32_t switchTimeoutMs, bool continueOn
     }
     log.printf("tof: %c init at 0x%02X (firmware upload, ~2 s)...\n", NAME[i], startAddr);
     bus.setTimeOut(5);   // a stalled upload then fails in seconds, not minutes
-    uploadStartedMs = millis();
     bool began = f.sensor[i].begin(startAddr, bus);
-    uploadStartedMs = 0;
     bus.setTimeOut(20);
     if (!began) {
       log.printf("tof: %c init FAILED at 0x%02X; aborting before the all-enabled state\n", NAME[i], startAddr);

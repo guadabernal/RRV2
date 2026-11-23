@@ -14,7 +14,6 @@ constexpr size_t LOG_LINE_MAX = 120;
 void begin();
 void setActive(bool active);   // false: ToF asleep and IMU at a slow rate, after a one second delay
 bool tofOnline();
-bool imuOnline();
 bool active();
 uint32_t tofSequence();
 size_t nextTof(uint8_t *out);  // packet size, or 0 when none is waiting

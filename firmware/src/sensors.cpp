@@ -215,11 +215,6 @@ void setActive(bool active) { wanted.store(active); }
 bool tofOnline() { return onlineCache.load(); }
 bool active() { return runningCache.load(); }
 uint32_t tofSequence() { return sequenceCache.load(); }
-#if HAS_IMU
-bool imuOnline() { return imu::online(); }
-#else
-bool imuOnline() { return false; }
-#endif
 
 size_t nextTof(uint8_t *out) {
   static TofPacket packet;
