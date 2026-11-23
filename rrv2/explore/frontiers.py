@@ -83,7 +83,8 @@ def viewpoint(group, V: np.ndarray, occupied: np.ndarray, least_cells: float, mo
 
 def unknown_side(state: np.ndarray, cell, radius_cells: float):
     """(row, col), fractional, of the middle of the unknown cells within `radius_cells` of a frontier
-    cell: where a robot standing on it must look. None when they lie evenly all round."""
+    cell: where a robot standing on it must look. When the mean cancels, face an actual nearby
+    unknown cell instead of omitting the observation. None only when there is no unknown."""
     r = int(math.ceil(radius_cells))
     rows, cols = np.ogrid[max(0, cell[0] - r):min(state.shape[0], cell[0] + r + 1),
                           max(0, cell[1] - r):min(state.shape[1], cell[1] + r + 1)]
@@ -91,16 +92,25 @@ def unknown_side(state: np.ndarray, cell, radius_cells: float):
     if not near.any():
         return None
     row, col = (np.broadcast_to(a, near.shape)[near].mean() for a in (rows, cols))
-    return (float(row), float(col)) if math.hypot(row - cell[0], col - cell[1]) >= 0.5 else None
+    if math.hypot(row - cell[0], col - cell[1]) >= 0.5:
+        return float(row), float(col)
+    candidates = np.column_stack([np.broadcast_to(a, near.shape)[near] for a in (rows, cols)])
+    chosen = candidates[np.argmin(((candidates - cell) ** 2).sum(axis=1))]
+    return float(chosen[0]), float(chosen[1])
 
 
 class Tried:
     """Places a robot has already tried. After a failure the place is left alone for `wait_s` and then
-    tried again; after `max_tries` tries that did not settle it, it is closed for good."""
+    tried again; after `max_tries` tries it is deferred until relevant map evidence changes.
+
+    A failed motion or missing sensor packet is never an observation of the target. This
+    class is a retry budget only; closed entries must be reported as unresolved by Mission.
+    """
 
     def __init__(self, wait_s: float = 30.0, max_tries: int = 3):
         self.wait_s, self.max_tries = wait_s, max_tries
         self.items: list[list] = []     # x, y, radius, tries, free again at
+        self.evidence = {}              # item identity -> local categorical map signature
 
     def add(self, xy, now: float, radius_m: float, failed: bool = True):
         item = next((i for i in self.items if math.hypot(xy[0] - i[0], xy[1] - i[1]) < i[2]), None)
@@ -114,7 +124,35 @@ class Tried:
             item[4] = now + self.wait_s
 
     def state(self, xy, now: float) -> str | None:
-        """"closed" (never again), "waiting" (a failure's wait is running), or None: free to try."""
+        """"closed" (until evidence changes), "waiting", or None: free to try."""
         found = {"closed" if free == math.inf else "waiting" for x, y, radius, _, free in self.items
                  if free > now and math.hypot(xy[0] - x, xy[1] - y) < radius}
         return "closed" if "closed" in found else "waiting" if found else None
+
+    def reopen_changed(self, grid):
+        """Reopen retries after a substantial local map change, using fixed world coordinates.
+
+        This avoids permanent blacklists after an obstruction clears or localization changes.
+        One changed pixel does not erase a retry budget: at least three cells and 20% of the
+        small target patch must change. Full map-frame corrections reset Tried in Mission.
+        """
+        keep = []
+        for item in self.items:
+            key = id(item)
+            radius = min(item[2], 0.08)
+            offsets = np.arange(-radius, radius + grid.cell_m / 2, grid.cell_m)
+            signature = []
+            for dy in offsets:
+                for dx in offsets:
+                    cell = grid.cell(item[0] + dx, item[1] + dy)
+                    signature.append(int(grid.state[cell]) if grid.inside(cell) else UNKNOWN)
+            previous = self.evidence.get(key)
+            if previous is None:
+                self.evidence[key] = tuple(signature)
+            changed = 0 if previous is None or len(previous) != len(signature) else sum(
+                a != b for a, b in zip(previous, signature))
+            if changed < max(3, math.ceil(0.2 * len(signature))):
+                keep.append(item)
+            else:
+                self.evidence.pop(key, None)
+        self.items = keep

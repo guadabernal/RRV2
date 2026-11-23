@@ -112,6 +112,10 @@ class Robot:
         self.profile: Profile = profile_for(self.id)
         self.build = build.split(b"\0", 1)[0].decode("utf-8", "replace")
         self.lock = threading.Lock()
+        # Packet serialization alone is insufficient: a renewer could read the previous
+        # motion, wait for STOP's bytes, then send that stale motion after STOP. Serialize
+        # the motion decision and its packet together, separately from the socket lock.
+        self.motion_lock = threading.Lock()
         self.seq = 0
         self.state_uptime = None
         self.state = None
@@ -176,13 +180,14 @@ class Robot:
         self.logs = (self.logs + [text])[-LOG_LINES:]
 
     def tick(self, now: float):
-        motion = self.motion     # read once: another thread may clear it
-        if motion:
-            if now < self.drive_until and self.state_uptime is not None:
-                self.send(*motion, LEASE_MS)
-            else:
-                self.motion = None
-                self.send(STOP)
+        with self.motion_lock:
+            motion = self.motion
+            if motion:
+                if now < self.drive_until and self.state_uptime is not None:
+                    self.send(*motion, LEASE_MS)
+                else:
+                    self.motion = None
+                    self.send(STOP)
         if now >= self.keepalive_at:
             self.keepalive_at = now + KEEPALIVE_S
             self.send(SENSORS, 1)
@@ -223,7 +228,9 @@ class Fleet:
         self.running = False
         for robot in self.active():
             try:
-                robot.send(STOP)
+                with robot.motion_lock:
+                    robot.motion, robot.drive_until = None, 0.0
+                    robot.send(STOP)
             except OSError:
                 pass
             robot.sock.close()
@@ -236,9 +243,10 @@ class Fleet:
             return sorted(self.robots.values(), key=lambda r: r.profile.name)
 
     def _move(self, robot: Robot, op: int, left: int, right: int):
-        robot.motion = (op, right, left) if robot.profile.swap_sides else (op, left, right)
-        robot.drive_until = time.monotonic() + DRIVE_HOLD_S
-        robot.send(*robot.motion, LEASE_MS)
+        with robot.motion_lock:
+            robot.motion = (op, right, left) if robot.profile.swap_sides else (op, left, right)
+            robot.drive_until = time.monotonic() + DRIVE_HOLD_S
+            robot.send(*robot.motion, LEASE_MS)
 
     def drive_speed(self, robot_id: str, left_mps: float, right_mps: float) -> bool:
         """Chassis wheel speeds through the firmware's speed loop. Repeat within DRIVE_HOLD_S to keep moving."""
@@ -265,8 +273,9 @@ class Fleet:
     def stop(self, robot_id: str):
         robot = self.robots.get(robot_id)
         if robot is not None:
-            robot.motion = None
-            robot.send(STOP)
+            with robot.motion_lock:
+                robot.motion, robot.drive_until = None, 0.0
+                robot.send(STOP)
 
     def _accept(self):
         while self.running:

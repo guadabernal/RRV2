@@ -350,7 +350,7 @@ def explore() -> Diagram:
     d.edge("od.r", "cm.l@0.7", pts=[(400, 122), (410, 122), (410, 106), (420, 106)])
     d.edge("cm.r", "snap.l")
 
-    d.lane(20, 170, 920, 180, "Planning: twice a second, or sooner on an event · mission.py, grid.py, allocate.py")
+    d.lane(20, 170, 920, 180, "Planning: twice a second, or sooner on an event · mission.py, grid.py, allocate.py, inspections.py")
     d.box("grid", 760, 212, 160, 52, "plan grid", "room to things, 2 cm", kind="pc")
     d.box("pass", 580, 212, 160, 52, "where it may be", "clear, doubtful, blocked", kind="pc")
     d.box("cost", 400, 212, 160, 52, "travel costs", "tight places cost ×3", kind="pc")
@@ -359,6 +359,7 @@ def explore() -> Diagram:
     d.box("when", 400, 290, 160, 44, "reassign on", "event, 3 s, 0.3 m driven", kind="plain", dashed=True)
     d.box("al", 220, 290, 160, 44, "allocate", "Burgard 1 or 2; looks", kind="pc")
     d.box("path", 40, 290, 160, 44, "paths, the Plan", "descend, shortcut, tight", kind="pc")
+    d.box("pg", 760, 290, 160, 44, "pose graph", "every 3 s · slam.py", kind="pc")
     for a, b in (("grid", "pass"), ("pass", "cost"), ("cost", "fr"), ("fr", "gates")):
         d.edge(f"{a}.l", f"{b}.r")
     d.edge("fr.b", "al.t")
@@ -366,6 +367,8 @@ def explore() -> Diagram:
     d.edge("when.l", "al.r", dotted=True)
     d.edge("al.l", "path.r")
     d.edge("snap.b", "grid.t", "snapshot", pts=[(790, 122), (790, 212)], lpos=(800, 172), anchor="start", bg=False)
+    d.edge("pg.r", "snap.r@0.75", "lays the maps", pts=[(920, 312), (930, 312), (930, 109), (920, 109)],
+           lpos=(924, 280), anchor="end", bg=False)
 
     d.lane(20, 370, 920, 190, "Driving: a Runner per robot, 20 steps a second · runner.py, safety.py, follow.py", title_at="right")
     d.box("sm", 40, 420, 270, 52, "state machine", "learn, spin, wait, follow, look, hold, recover", kind="pc")

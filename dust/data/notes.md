@@ -30,3 +30,34 @@ The band of suspect cells at the end of ccac's corridor was drawn in the last se
 0.5 to 1 m away (2 suspect cells there at 41.6 s, 78 at 98.6 s). ccac was twice sent to look at the corridor's end (37.0
 and 39.8 s) and the look was dropped each time once its view from 0.3 m closed the frontier behind it; it then stood 18 s
 with nothing to do. Since then suspect cells that hide nothing are looked at too (`rrv2/explore/mission.py`).
+
+**11_19_1924**, replayed six ways (`analysis/experiments.py`; `figures/experiments/11_19_1924/`: each map, all of them
+side by side in `all.png`, every number in `metrics.csv`). The same packets, the maps laid as recorded, by the earlier
+rigid fit and by the pose graph (`rrv2/sensing/slam.py`, which replaced the rigid fit in the mission): from the start
+poses entered, with ccac's entered 25 cm, 25 cm and 25 degrees off, and (the pose graph) from none.
+- Laid any way but as recorded, the robots' returns stay out of what the other holds free: 0.2% and 0.0% at most (7.5%
+  and 1.9% as recorded), except the rigid fit from ccac's wrong start, 1.9% and 0.6%.
+- ccac's start is found at (-0.008, -0.293) facing -4.7 degrees by the rigid fit, (-0.013, -0.290) facing -4.0 by the
+  pose graph, and (-0.005, -0.297) facing -4.0 by the pose graph from no start poses. From the wrong start both are left
+  facing -2.7 and -2.8.
+- ccac's heading drift: back on its start mark at the end, its returns lie 19 mm (median; 90% within 31) from those of
+  its opening spin as recorded, 20 with the rigid fit: no one turn of a whole map takes it out. The pose graph turned
+  ccac's map 4.0 and 4.6 degrees over the run from the wrong start and from none, and those returns then lie 5.6 and
+  4.5 mm off (90%: 11 and 10). From the start poses entered it turned it 1.4 degrees, and they lie 17.0 mm off (29.5).
+  68b6: 4 to 5 mm every way. What decides it is the check the graph makes before letting a map bend over time: bent, the
+  map must lie on held-out returns at least 0.5 mm closer on average than unbent. In the last solve from the start poses
+  entered it was 0.34 mm closer, and the bend was refused. A review of this code reported 4.4 mm for that case; its own
+  frozen copy of the code gives 17.0 here. Its replay had ccac's poses about 1 mm different from 42 s on, and the check
+  passed by 1.4 mm. So the drift taken out turns on a fraction of a millimetre.
+- Each map agrees with itself better where ccac's drift was taken out: ccac's things seen again 10 s or more later lie
+  2.8 and 2.9 mm off (90% within 17 and 18), against 5.7 (26) as recorded and 4.6 (24) by the pose graph from the start
+  poses entered. 1 cm cells per 1000 obstacle points: 75.5 as recorded, 72.6 rigid, 68.7 to 70.6 pose graph.
+- Time: the pose graph's longest solve took 24 to 25 s from the start poses entered (with one BLAS thread or many), 5 s
+  from none, against 1.4 s for the rigid fit. Live, the mission waits on each, and the maps are made again with the
+  robots stopped.
+- The graph has ccac at the end to +-43 mm and +-4.2 degrees from the start poses entered, +-47 mm and 4.1 from the
+  wrong start, +-26 mm and 3.0 from none; 68b6 +-17 mm and 1.8: from noise assumed, not measured.
+- Thin walls are still drawn twice in all six (the middle wall near x = 0.4 m): the 2 to 3.5 cm each robot draws them
+  beyond where they stand is within a map, and laying the maps does not touch it.
+- A replay follows what the robots did: live, with the pose graph they would have waited until the maps were joined,
+  and other maps would have sent them elsewhere. Neither shows here.

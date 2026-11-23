@@ -8,17 +8,22 @@ rrv2/robots/profiles.py have not changed since (the capture records the code ver
 calibration; a different calibration is reported). A capture holds one mission per Start: the last
 one is replayed, up to where it ended, unless --mission picks another or --all carries on to the end
 of the capture. Every robot starts at the start pose the mission recorded, and its map is laid in
-the shared frame where and when the mission laid it (the capture records each move). --align
-instead works the moves out afresh, as the mission would have, for a capture from before it did
-or to try other settings. A capture without a mission (robots driven by hand) is replayed whole,
-every robot at the origin.
+the shared frame where and when the mission laid it (the capture records each correction: `slam`
+from the pose graph, `aligned` from the earlier rigid fit). --slam instead solves the pose graph
+afresh, as the mission would have, every ALIGN_S and once more at the end: for a capture from
+before the mission did, or to try other settings; with --unknown-starts every robot starts at its
+own origin, as the page's "unknown" starting poses have it. --align works out the earlier rigid
+fit afresh, to compare. A capture without a mission (robots driven by hand) is replayed whole,
+every robot at the origin. dust/analysis/experiments.py replays a run all these ways at once and
+tables how they compare.
 
 The report, per robot:
 - what went into the map and what it holds;
 - pose trouble: time without the IMU, and tilts (the robot against something), with how far the
   wheels turned meanwhile;
 - how well the map agrees with itself: obstacle points seen at least 10 s apart that lie within
-  0.1 m of each other should be the same thing, so their distance is the drift. No shape is assumed.
+  0.1 m of each other should be the same thing, so their distance is drift. Points with nothing that
+  near are left out, so this is agreement, not how right the map is. No shape is assumed.
 - whether placing frames a little earlier or later would sharpen the map (POSE_LAG_MS);
 - where its map was laid in the shared frame, how sure that was, and how its returns then sit
   against the other robots': the share that lie on theirs, and deep in what they hold free.
@@ -29,9 +34,10 @@ Figures, named after the run (--out moves them):
   dust/figures/<run>_map.png              the map with each robot's path
   dust/figures/raw_runs/<run>_points.png  what the run collected: obstacle points and paths
   dust/figures/raw_runs/<run>_motion.png  wheel speeds and IMU heading over time
---npz also writes <run>_map.npz beside the map: the states, each robot's path and `observations`
-(which frames went into the map and the pose each was placed at), and what made the map (capture,
-code, calibration versions, settings). Needs numpy, scipy and matplotlib.
+--npz also writes <run>_map.npz beside the map: the states, each robot's path (corrected), its
+`corrections` and their `covariances`, which joined map it is on, and `observations` (which frames
+went into the map and the pose each was placed at), and what made the map (capture, code,
+calibration versions, settings). Needs numpy, scipy and matplotlib.
 """
 from __future__ import annotations
 
@@ -42,6 +48,7 @@ import math
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 import numpy as np
 
@@ -49,7 +56,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from rrv2.link.capture import load  # noqa: E402
 from rrv2.sensing.cloud import HIT  # noqa: E402
 from rrv2.sensing import align as fitting  # noqa: E402
-from rrv2.sensing.mapper import ALIGN_S, IMU, STATE, TILT_DEG, Mapper, adopt, align, due, evidence, feed, place, shared_states, team  # noqa: E402
+from rrv2.sensing.mapper import (ALIGN_S, IMU, STATE, TILT_DEG, Mapper, adopt, align, due, evidence, feed,
+                                 place, shared_states, team, slam_snapshot, slam_solve, slam_adopt, slam_place, robot_states)  # noqa: E402
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
 from rrv2.sensing.odometry import count_delta, yaw_from_quat  # noqa: E402
 from rrv2.robots.profiles import profile_for  # noqa: E402
@@ -67,28 +75,51 @@ def missions(records) -> list[list[dict]]:
     return pieces or [head]
 
 
-def replay(records, cfg: MapConfig | None = None, to_end: bool = True, afresh: bool = False) -> dict[str, Mapper]:
+def replay(records, cfg: MapConfig | None = None, to_end: bool = True, afresh: bool = False,
+           slam: bool = False, placement: str | None = None, starts: dict | None = None,
+           solves: list | None = None) -> dict[str, Mapper]:
     """Rebuild every robot's map from the records of one mission (or of a capture without one),
     stopping where the mission ended unless `to_end`. Each map is laid in the shared frame as the
-    capture says the mission laid it, or with `afresh` as worked out here, every ALIGN_S of the capture."""
+    capture says the mission laid it, or as worked out here every ALIGN_S of the capture: by the pose
+    graph with `slam` (`placement` "unknown": no start poses), by the earlier rigid fit with `afresh`.
+    `starts` replaces the start poses the mission recorded; `solves` gets how long each fit took (s)."""
     records = list(records)
+    if slam and afresh:
+        raise ValueError("the pose graph or the earlier rigid fit, not both")
     start = records[0] if records and records[0].get("event") == "mission" else {}
-    poses = start.get("start_poses") or {r["robot_id"]: (0.0, 0.0, 0.0) for r in records if r.get("event") == "rx"}
-    mappers = team(poses, cfg)
+    poses = starts or start.get("start_poses") or {r["robot_id"]: (0.0, 0.0, 0.0) for r in records if r.get("event") == "rx"}
+    has_graph = any(r.get("event") == "mission" and "slam" in r for r in records)
+    mode = (placement or start.get("placement", "approximate")) if slam or has_graph else "legacy"
+    mappers = team(poses, cfg, placement=mode)
     again = None
     for r in records:
         if r.get("event") == "rx":
             feed(mappers, r["robot_id"], r["kind"], r["data"], r["uptime_ms"], r.get("host_time"))
             again = again or r.get("host_time", 0.0) + ALIGN_S
-            if afresh and r.get("host_time", 0.0) >= again:
+            if (afresh or slam) and r.get("host_time", 0.0) >= again:
                 again = r["host_time"] + ALIGN_S
-                adopt(mappers, align(due(mappers)))
-        elif r.get("event") == "mission" and "aligned" in r and not afresh:
+                began = time.perf_counter()
+                if slam:
+                    slam_adopt(mappers, slam_solve(slam_snapshot(mappers)))
+                else:
+                    adopt(mappers, align(due(mappers)))
+                if solves is not None:
+                    solves.append(time.perf_counter() - began)
+        elif r.get("event") == "mission" and "slam" in r and not (afresh or slam):
+            slam_place(mappers, r["slam"])
+        elif r.get("event") == "mission" and "aligned" in r and not (afresh or slam):
             place(mappers, {rid: anchor for rid, anchor in r["aligned"].items() if rid in mappers})
         elif r.get("event") == "mission" and r.get("look") in mappers:
-            mappers[r["look"]].live.look()      # the robot stopped to look here (rrv2/explore/runner.py)
+            live = mappers[r["look"]].live
+            target = r.get("look_at")
+            live.look(live.own((*target, 0.0))[:2] if target is not None else None)
         elif r.get("event") == "mission" and r.get("phase") in ("done", "stopped") and not to_end:
             break
+    if slam:
+        began = time.perf_counter()
+        slam_adopt(mappers, slam_solve(slam_snapshot(mappers, finalize=True)))
+        if solves is not None:
+            solves.append(time.perf_counter() - began)
     return mappers
 
 
@@ -109,6 +140,7 @@ def sharpness(points: np.ndarray) -> float:
 def agreement(points: np.ndarray, apart_ms: float = 10000.0, within_m: float = 0.1):
     """Obstacle points (x, y, t_ms) seen `apart_ms` apart and lying within `within_m` of each other
     are taken to be the same thing; their distance is how far the map has drifted between visits.
+    Points with nothing within `within_m` are left out: this is how well the map agrees with itself.
     Returns (median m, 90th percentile m, share of the later points that had an earlier one near)."""
     window = np.floor((points[:, 2] - points[:, 2].min()) / (apart_ms / 2)).astype(int)
     found, tried = [], 0
@@ -131,29 +163,65 @@ def laid(mapper: Mapper, mappers: dict[str, Mapper]) -> list[str]:
     live, lines = mapper.live, []
     if len(mappers) < 2:
         return lines
-    x, y, turn = live.shared(live.start)
+    x, y, turn = live.shared(live.start, ms=0)
     where = f"start at ({x:+.3f}, {y:+.3f}) facing {math.degrees(turn):+.1f} deg, placed at ({live.start[0]:+.3f}, {live.start[1]:+.3f}) facing {math.degrees(live.start[2]):+.1f}"
     if mapper.laid or mapper.fit:
         fit, at = mapper.laid or mapper.fit
         lines.append(("laid in the shared frame by its fit" if mapper.laid else "left as placed, the fit was never sure; the last") + f" {at:.0f} s into its run: {where}; "
                      f"the fit +-{1000 * fit.sigma[0]:.0f} mm, +-{1000 * fit.sigma[1]:.0f} mm, +-{math.degrees(fit.sigma[2]):.1f} deg, "
                      f"{fit.agree:.0f} cells agreeing, the next best place {100 * fit.rival:.0f}% as good")
+    elif len(live.corrections):
+        covariance = live.covariance_at()
+        lines.append(f"laid in the shared frame by the pose graph, {len(live.corrections)} corrections over the run: {where}; "
+                     f"at the end +-{1000 * np.sqrt(np.diag(covariance)[:2]).max():.0f} mm, "
+                     f"+-{math.degrees(math.sqrt(covariance[2, 2])):.1f} deg (from noise assumed, not measured)")
     elif live.anchor:
         lines.append(f"laid in the shared frame as the mission laid it: {where}")
-    marks, _ = evidence(mapper)
-    rest = [evidence(m) for rid, m in mappers.items() if m is not mapper]
-    theirs = (np.vstack([e[0] for e in rest]), np.vstack([e[1] for e in rest]))
-    if len(marks) and len(theirs[0]):
-        field = fitting.Field(theirs[0], theirs[1], 0.1)
-        agree, against = field.score(marks[:, :2], fitting.sides(marks[:, 2]), fitting.SIGMA_M)
-        lines.append(f"against the others: {100 * (agree > 0.5).mean():.0f}% of its {len(marks)} marks lie on theirs seen from the same side, "
-                     f"{100 * against.mean():.1f}% deep in what they hold free")
+    if not any(m is not mapper and m.component == mapper.component for m in mappers.values()):
+        lines.append("never joined to the other robots' maps: kept out of the shared map")
+        return lines
+    seen = against(mapper, mappers)
+    if seen:
+        lines.append(f"against the others: {100 * seen[0]:.0f}% of its {seen[2]} marks lie on theirs seen from the same side, "
+                     f"{100 * seen[1]:.1f}% deep in what they hold free")
     return lines
+
+
+def against(mapper: Mapper, mappers: dict[str, Mapper]):
+    """How a robot's returns sit against those of the robots on the same joined map: (the share of its marks
+    that lie on theirs seen from the same side, the share deep in what they hold free, how many marks).
+    None when no other robot is on its map, or one of them has nothing on it yet."""
+    marks, _ = evidence(mapper)
+    rest = [evidence(m) for m in mappers.values() if m is not mapper and m.component == mapper.component]
+    if not rest or not len(marks):
+        return None
+    theirs = (np.vstack([e[0] for e in rest]), np.vstack([e[1] for e in rest]))
+    if not len(theirs[0]):
+        return None
+    field = fitting.Field(theirs[0], theirs[1], 0.1)
+    agree, deep = field.score(marks[:, :2], fitting.sides(marks[:, 2]), fitting.SIGMA_M)
+    return float((agree > 0.5).mean()), float(deep.mean()), len(marks)
+
+
+def obstacle_points(live) -> np.ndarray:
+    """Every obstacle point that went into a robot's map, (x, y, t_ms), each frame laid in the shared
+    frame by its own correction."""
+    rows = []
+    for entry in live.log:
+        if entry[0] == "frame":
+            _, pose, cloud, keep, _ = entry
+            body = cloud.points[keep][cloud.kind[keep] == HIT]
+            if len(body):
+                xy = live.to_world(body, live.shared(pose, cloud.t_ms))
+                rows.append(np.column_stack([xy, np.full(len(xy), cloud.t_ms)]))
+    return np.vstack(rows) if rows else np.zeros((0, 3))
 
 
 def report(mapper: Mapper) -> list[str]:
     live, lines = mapper.live, []
     s = live.snapshot()
+    state, _ = robot_states(mapper)
+    s.update(occupied=int((state == OCC).sum()), suspect=int((state == SUSPECT).sum()), free=int((state == FREE).sum()))
     lines.append(f"{s['frames']} frames, {s['integrated']} in the map; cells: {s['occupied']} occupied ({s['no_floor']} of them missing "
                  f"floor), {s['suspect']} suspect, {s['free']} free")
     trouble = []
@@ -170,7 +238,7 @@ def report(mapper: Mapper) -> list[str]:
         trouble.append(f"tilted more than {TILT_DEG:.0f} deg {mapper.tilts} time(s), {mapper.tilt_frames} frames set aside")
     lines.append("pose: " + ("; ".join(trouble) if trouble else "no trouble"))
     if live.hits:
-        points = np.array(live.hits)
+        points = obstacle_points(live)
         seen = agreement(points)
         lines.append(f"map: {sharpness(points):.1f} cells per 1000 obstacle points" + (
             f"; things seen again 10 s or more later lie {1000 * seen[0]:.0f} mm away (median; 90% within {1000 * seen[1]:.0f} mm; "
@@ -226,19 +294,42 @@ def run_name(path: Path) -> str:
     return path.name.split(".")[0]
 
 
-def plot_paths(ax, mappers: dict[str, Mapper]):
+def draw_path(ax, path: np.ndarray, color: str, markersize: float = 8):
+    """A robot's path, a circle where it started and a square where it ended."""
+    ax.plot(path[:, 0], path[:, 1], color=color, linewidth=1.5)
+    ax.plot(path[0, 0], path[0, 1], "o", color=color, markersize=markersize, markeredgecolor="white")
+    ax.plot(path[-1, 0], path[-1, 1], "s", color=color, markersize=markersize, markeredgecolor="white")
+
+
+def path_handles(names: list[str]) -> list:
+    """The legend for draw_path: each robot's color (a robot named None is left out), then start and end."""
     from matplotlib.lines import Line2D
-    handles = []
+    return ([Line2D([], [], color=color, linewidth=1.5, label=f"{name} path") for name, color in zip(names, ROBOT_COLORS) if name]
+            + [Line2D([], [], marker="o", color="#52514e", linestyle="", markersize=7, label="start"),
+               Line2D([], [], marker="s", color="#52514e", linestyle="", markersize=7, label="end")])
+
+
+def plot_paths(ax, mappers: dict[str, Mapper]):
+    component = mappers[min(mappers)].component
     for mapper, color in zip(mappers.values(), ROBOT_COLORS):
-        path = np.array(mapper.live.path) if mapper.live.path else np.zeros((1, 2))
-        path = fitting.moved(mapper.live.anchor, path) if mapper.live.anchor else path     # as its map is laid in the shared frame
-        ax.plot(path[:, 0], path[:, 1], color=color, linewidth=1.5)
-        ax.plot(path[0, 0], path[0, 1], "o", color=color, markersize=8, markeredgecolor="white")
-        ax.plot(path[-1, 0], path[-1, 1], "s", color=color, markersize=8, markeredgecolor="white")
-        handles.append(Line2D([], [], color=color, linewidth=1.5, label=f"{mapper.profile.name} path"))
-    handles += [Line2D([], [], marker="o", color="#52514e", linestyle="", markersize=7, label="start"),
-                Line2D([], [], marker="s", color="#52514e", linestyle="", markersize=7, label="end")]
-    return handles
+        if mapper.component == component:
+            draw_path(ax, np.array(mapper.live.shared_path()) if mapper.live.path else np.zeros((1, 2)), color)
+    return path_handles([m.profile.name if m.component == component else None for m in mappers.values()])
+
+
+def corrected_extent(mappers, states=None):
+    """(x0, x1, y0, y1) of what the shared map holds, with 20 cm round it: by the corrected map, not by
+    where each robot's own map was touched before it was laid."""
+    first = mappers[min(mappers)].live
+    states = shared_states(mappers)[0] if states is None else states
+    rows, cols = np.nonzero(states != UNKNOWN)
+    if not len(rows):
+        return first.extent()
+    margin = max(1, round(0.20 / first.cfg.cell_m))
+    ix0, ix1 = max(0, int(cols.min()) - margin), min(first.n, int(cols.max()) + margin + 1)
+    iy0, iy1 = max(0, int(rows.min()) - margin), min(first.n, int(rows.max()) + margin + 1)
+    c, o = first.cfg.cell_m, first.origin
+    return o + ix0 * c, o + ix1 * c, o + iy0 * c, o + iy1 * c
 
 
 def plan_view(extent):
@@ -255,29 +346,34 @@ def draw_map(mappers: dict[str, Mapper], png: Path):
     import matplotlib.pyplot as plt
     from matplotlib.patches import Patch
     lives = [m.live for m in mappers.values()]
-    extents = np.array([live.extent() for live in lives if live.touched[2] >= 0] or [lives[0].extent()])
-    x0, x1, y0, y1 = extents[:, 0].min(), extents[:, 1].max(), extents[:, 2].min(), extents[:, 3].max()
+    x0, x1, y0, y1 = corrected_extent(mappers)
     c, o = lives[0].cfg.cell_m, lives[0].origin
     ix0, ix1, iy0, iy1 = (int(round((v - o) / c)) for v in (x0, x1, y0, y1))
     states = shared_states(mappers)[0][iy0:iy1, ix0:ix1]
-    picture = np.zeros(states.shape + (3,))
-    for state, color in STATE_COLORS.items():
-        picture[states == state] = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     fig, ax = plan_view((x0, x1, y0, y1))
-    ax.imshow(picture, origin="lower", extent=(x0, x1, y0, y1), interpolation="nearest")
+    ax.imshow(picture(states), origin="lower", extent=(x0, x1, y0, y1), interpolation="nearest")
     handles = [Patch(facecolor=color, edgecolor="#9a9a9a", label=STATE_NAMES[state]) for state, color in STATE_COLORS.items()]
     ax.legend(handles=handles + plot_paths(ax, mappers), loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
     fig.savefig(png, dpi=150, bbox_inches="tight"); plt.close(fig)
+
+
+def picture(states: np.ndarray) -> np.ndarray:
+    """Map cell states as an RGB image, in STATE_COLORS."""
+    image = np.zeros(states.shape + (3,))
+    for state, color in STATE_COLORS.items():
+        image[states == state] = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return image
 
 
 def draw_points(mappers: dict[str, Mapper], png: Path):
     """Every obstacle point the robots saw, where the pose put it, with their paths."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
-    lives = [m.live for m in mappers.values()]
-    points = np.array([p for live in lives for p in live.hits or []] or [(np.nan, np.nan, 0)])
-    extents = np.array([live.extent() for live in lives if live.touched[2] >= 0] or [lives[0].extent()])
-    fig, ax = plan_view((extents[:, 0].min(), extents[:, 1].max(), extents[:, 2].min(), extents[:, 3].max()))
+    component = mappers[min(mappers)].component
+    clouds = [obstacle_points(m.live)[:, :2] for m in mappers.values() if m.component == component]
+    points = np.vstack(clouds) if clouds else np.zeros((0, 2))
+    points = points if len(points) else np.array([[np.nan, np.nan]])
+    fig, ax = plan_view(corrected_extent(mappers))
     ax.scatter(points[:, 0], points[:, 1], s=1, color="#0b0b0b", alpha=.25, linewidths=0)
     ax.grid(alpha=.15)
     handles = [Line2D([], [], marker="o", color="#0b0b0b", linestyle="", markersize=4, label="obstacle points")]
@@ -327,7 +423,8 @@ def replay_one(capture: Path, a) -> list[Path]:
     pieces = missions(records)
     piece = pieces[(a.mission or len(pieces)) - 1]
     # The live maps are rrv2/explore/world.py's: 8 m, everything else the defaults.
-    mappers = replay(piece, MapConfig(size_m=8.0, keep_hits=True), to_end=a.all, afresh=a.align)
+    mappers = replay(piece, MapConfig(size_m=8.0, keep_hits=True), to_end=a.all, afresh=a.align,
+                     slam=a.slam, placement="unknown" if a.unknown_starts else None)
     if not any(m.live.rays for m in mappers.values()):
         print(f"{capture}: no usable ToF zones with a pose")
         return []
@@ -365,7 +462,10 @@ def replay_one(capture: Path, a) -> list[Path]:
                             cell_m=first.cfg.cell_m, origin=first.origin,
                             capture=capture.name, mission=pieces.index(piece) + 1, recorded_by=code or "unknown", replayed_by=here or "unknown",
                             profiles=json.dumps({rid: m.profile.version for rid, m in mappers.items()}), config=json.dumps(asdict(first.cfg)),
-                            **{f"path_{rid}": np.array(m.live.path) for rid, m in mappers.items()},
+                            components=json.dumps({rid: m.component for rid, m in mappers.items()}),
+                            **{f"path_{rid}": np.array(m.live.shared_path()) for rid, m in mappers.items()},
+                            **{f"corrections_{rid}": m.live.corrections for rid, m in mappers.items()},
+                            **{f"covariances_{rid}": m.live.correction_covariances for rid, m in mappers.items()},
                             **{f"observations_{rid}": np.array(m.live.observations) for rid, m in mappers.items()})
         written.append(out / f"{name}_map.npz")
     return written
@@ -377,9 +477,14 @@ def main():
     ap.add_argument("--mission", type=int, help="which Start in the capture, from 1; default: the last")
     ap.add_argument("--all", action="store_true", help="carry on after the mission ended, to the end of the capture")
     ap.add_argument("--out", type=Path, help="figure folder (default: dust/figures)")
-    ap.add_argument("--align", action="store_true", help="work out afresh where each robot's map lies in the shared frame")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--align", action="store_true", help="work out the earlier rigid fit of each map afresh, to compare")
+    mode.add_argument("--slam", action="store_true", help="solve the pose graph afresh and lay the maps by it")
+    ap.add_argument("--unknown-starts", action="store_true", help="with --slam: every robot starts at its own origin, no start poses")
     ap.add_argument("--npz", action="store_true", help="also save the map and what made it as <run>_map.npz")
     a = ap.parse_args()
+    if a.unknown_starts and not a.slam:
+        ap.error("--unknown-starts requires --slam")
     for capture in a.captures:
         for path in replay_one(capture, a):
             print("wrote", path)

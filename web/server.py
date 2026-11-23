@@ -245,7 +245,8 @@ class Handler(BaseHTTPRequestHandler):
             if action == "start":
                 robots = data.get("robots") or [r.id for r in mission.fleet.active()]
                 mission.start(robots, data.get("start_poses") or {}, data.get("dry_run", False), data.get("algorithm", 1),
-                              data.get("route") or None)
+                              data.get("route") or None,
+                              placement=data.get("placement", "approximate" if data.get("route") else "unknown"))
             elif action == "stop":
                 mission.stop(robot_id or None)
                 if not robot_id:            # STOP ALL also stops robots driven by hand

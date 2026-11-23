@@ -32,7 +32,8 @@ $('ex-start').onclick = () => {
     robots.push(r.id);
     start_poses[r.id] = [x, y, deg * Math.PI / 180];
   }
-  post('start', {robots, start_poses, dry_run: $('ex-dry').checked, algorithm: +$('ex-alg').value, route: $('ex-run').value});
+  post('start', {robots, start_poses, dry_run: $('ex-dry').checked, algorithm: +$('ex-alg').value,
+    route: $('ex-run').value, placement: $('ex-run').value ? 'approximate' : $('ex-placement').value});
 };
 
 // Routes, read afresh each time the tab is shown; the one picked stays picked.
@@ -48,6 +49,7 @@ async function loadRoutes() {
   sel.value = routes.some(r => r.name === was) ? was : '';
 }
 $('ex-run').onchange = () => { if (M) { cards(); poll(); } };
+$('ex-placement').onchange = () => { if (M) cards(); };
 
 // The route to draw, as [{id or null, start, waypoints}]: the running one, or the one picked, given to
 // the robots ticked the way the server will (pinned entries first, then the rest in chip ID order).
@@ -121,6 +123,9 @@ function cards() {
     const card = $('ex-card-' + r.id);
     card.querySelector('.state').textContent = (r.connected ? r.state : 'disconnected') + (r.reason ? ': ' + r.reason : '') +
       (r.driven_m ? `, ${r.driven_m} m driven` : '') + (r.calibrated ? '' : ', not calibrated (dry run only)');
+    const loc = M.localization?.robots?.[r.id];
+    if (loc) card.querySelector('.state').textContent += M.localization.ready ?
+      `, position uncertainty ≈${Math.round(1000 * loc.position_sigma_m)} mm (1σ)` : ', map not yet registered';
     const t = r.target;
     card.querySelector('.target').textContent = r.legs !== undefined ?
       (r.leg < r.legs ? `waypoint ${r.leg + 1} of ${r.legs}` + (t ? ` (${t.xy[0].toFixed(2)}, ${t.xy[1].toFixed(2)})` : '') : 'route finished') :
@@ -130,19 +135,21 @@ function cards() {
       (t.aside ? ', out of another robot\'s way' : t.home ? ', home' :
        t.utility === null ? ' sent by hand' : `, utility ${t.utility}, cost ${t.cost}`);
     card.querySelector('.log').textContent = r.log;
-    card.querySelectorAll('input').forEach(i => { i.disabled = running || (i.classList.contains('pose') && !!$('ex-run').value); });
+    card.querySelectorAll('input').forEach(i => { i.disabled = running || (i.classList.contains('pose') &&
+      (!!$('ex-run').value || $('ex-placement').value === 'unknown')); });
     card.querySelector('.go').classList.toggle('on', pick === r.id);
   }
   $('ex-status').textContent = `${M.phase}${M.reason ? ': ' + M.reason : ''} | ${M.elapsed_s} s | ${M.known_m2} m² known | ` +
     (M.phase === 'route' ? `route ${M.route.name}` :
      `${M.frontiers.reduce((n, f) => n + f.length, 0)} frontier cells (yellow), ` +
      `${(M.blocked || []).reduce((n, f) => n + f.length, 0)} behind something doubtful (red) | plan ${M.plan.version} (${M.plan.reason || '-'})`);
-  ['ex-alg', 'ex-run'].forEach(id => { $(id).disabled = running || (id === 'ex-alg' && !!$('ex-run').value); });
+  ['ex-alg', 'ex-run', 'ex-placement'].forEach(id => { $(id).disabled = running || (id !== 'ex-run' && !!$('ex-run').value); });
   const name = pick && (M.robots.find(r => r.id === pick) || {}).name, route = shownRoute();
   const unplaced = route && route.entries.filter(e => !e.id).length;
   $('ex-sharedinfo').textContent = name ? `- click a map to send ${name} there` :
     route && route.error ? `- ${route.error}` : unplaced ? `- the route has ${route.entries.length} robots: tick that many` :
     route && !RUNNING.has(M.phase) ? `- route ${route.name}: place each robot on its start (the circle), facing its arrow` :
+    M.extent && M.localization && !M.localization.ready ? '- separate local maps; waiting for distinctive overlap' :
     M.extent ? '' : '- none yet';
   document.querySelectorAll('canvas.map').forEach(c => c.classList.toggle('picking', !!pick));
 }
@@ -214,6 +221,9 @@ function draw(canvas, name, only) {
   if (route) course(g, v, route, only);
   for (const r of M.robots) {
     if ((only && r.id !== only) || !r.pose) continue;
+    const loc = M.localization?.robots?.[r.id];
+    const anchor = M.localization?.robots?.[M.robots.find(x => x.pose)?.id];
+    if (!only && M.localization && !M.localization.ready && loc?.component !== anchor?.component) continue;
     line(g, v, r.trail, r.color + 'aa', 1.5);
     line(g, v, r.path, r.color, 3, true);
     const aim = r.target && (r.target.look_at || r.target.face);
@@ -230,12 +240,24 @@ function draw(canvas, name, only) {
       };
       g.strokeStyle = CASING; g.lineWidth = 5; cross();
       g.strokeStyle = r.color; g.lineWidth = 3; cross();
-      if (!M.route || M.phase !== 'route') {     // the area Burgard's utility discounts around a target
+      if ((!M.route || M.phase !== 'route') && aim) {  // the forward sensor view, oriented toward the task
         g.setLineDash([4, 4]); g.lineWidth = 1.5;
-        g.beginPath(); g.arc(v.X(x), v.Y(y), M.max_range_m * v.s, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
+        const a = -Math.atan2(aim[1] - y, aim[0] - x), half = 95 * Math.PI / 360;
+        g.beginPath(); g.moveTo(v.X(x), v.Y(y)); g.arc(v.X(x), v.Y(y), M.max_range_m * v.s, a - half, a + half);
+        g.closePath(); g.stroke(); g.setLineDash([]);
       }
     }
     const [x, y, h] = r.pose;
+    const cov = loc?.covariance;
+    if (cov && M.localization.ready) {
+      const a = cov[0][0], b = cov[0][1], d = cov[1][1];
+      const root = Math.hypot(a - d, 2 * b);
+      const major = 2.45 * Math.sqrt(Math.max(0, (a + d + root) / 2));
+      const minor = 2.45 * Math.sqrt(Math.max(0, (a + d - root) / 2));
+      g.setLineDash([3, 3]); g.strokeStyle = r.color; g.lineWidth = 1;
+      g.beginPath(); g.ellipse(v.X(x), v.Y(y), major * v.s, minor * v.s,
+        -0.5 * Math.atan2(2 * b, a - d), 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
+    }
     const body = () => { g.beginPath(); g.arc(v.X(x), v.Y(y), r.radius * v.s, 0, 2 * Math.PI); };
     const heading = () => {
       g.beginPath(); g.moveTo(v.X(x), v.Y(y));

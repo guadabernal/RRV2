@@ -1,9 +1,9 @@
 """The map: what each small volume of space has been seen to hold, and how well.
 
 A LiveMap is fed Clouds (rrv2/sensing/cloud.py) and the robot's odometry. The pose of a frame is the
-odometry (encoder distance along IMU heading) at its capture time, from the start pose on. Nothing
-here matches scans: the matcher this file used to hold pushed the pose 5 to 10 cm (run
-11_10_1848). The pose is checked against what the robot sees, gently, in rrv2/sensing/mapper.py.
+odometry (encoder distance along IMU heading, with the scan fixes of rrv2/sensing/mapper.py) at its
+capture time, from the start pose on. Nothing here matches scans: the matcher this file used to
+hold pushed the pose 5 to 10 cm (run 11_10_1848).
 
 Evidence is kept per cell (2 cm square) and per height bin (2 cm) from the floor to the top of the
 robot, so a low thing under a clear view above it stays in the map:
@@ -48,10 +48,15 @@ counts toward `since` only when it is known to have come after the cell's last r
 same robot, or by another more than ORDER_S later by the clock they share. Two views that cannot
 be put in order leave the doubt standing.
 
-A robot's own map lies in the shared frame as the robot was placed by hand; `anchor` is the move that
-puts it where the team's maps say it lies (rrv2/sensing/align.py), and what goes into the shared map
-goes in moved by it. The log keeps when each entry was taken, so the shared map can be made again
-when an anchor changes (rrv2/sensing/mapper.py `place`).
+A robot's own map is as its odometry drew it. Where it lies in the team's frame is a correction
+that can differ over the run (`corrections`: time, x, y, turn, from the pose graph in
+rrv2/sensing/slam.py); `shared(pose, ms)` lays a pose by the correction for that moment, so a
+frame from the start of a run is not moved by how the heading has drifted since. What goes into
+the shared map goes in so laid, and only once the robot's map is joined to the team's (`fuse`).
+The log keeps when each frame and disc was taken, so the maps can be made again when the
+corrections change (rrv2/sensing/mapper.py `slam_place`). `anchor` is the one shift and turn of
+the earlier rigid fit (rrv2/sensing/align.py), kept for comparison. The states are what the
+evidence says given the poses; they are not probabilities, and do not allow for a pose being wrong.
 """
 from __future__ import annotations
 
@@ -127,17 +132,25 @@ class LiveMap:
         self.start = tuple(start)                         # map = R(heading) * odom + (x, y)
         self.poses = deque(maxlen=600)                    # odometry (ms, x, y, heading)
         self.path = deque(maxlen=8000)                    # (x, y) in the map
+        self.path_ms = deque(maxlen=8000)                 # matching capture times for revisable trajectories
         self.pose = tuple(start)                          # latest pose in the map
         self.last_seq = {}                                # sensor -> seq of its newest frame: a repeat is dropped
         self.look_left = {}                               # sensor -> frames it may still add standing still
         self.look_at, self.look_reached = None, False     # what the last look was for, and whether a view reached it
         self.keyframes = {}                               # sensor -> pose of its last integrated frame
         self.observations = []                            # (sensor, seq, t_ms, x, y, heading) of every frame integrated
-        self.log = []                                     # ("frame", pose, Cloud, rows, when) and ("disc", x, y, radius), in order
+        self.log = []                                     # ("frame", pose, Cloud, rows, when) and ("disc", x, y, radius, odometry ms), in order
         self.last_disc = None
         self.frames = self.rays = self.skipped = 0
         self.also, self.who = None, 0                     # the map shared with other robots, and this robot's number in it
         self.anchor = None                                # the move (x, y, turn) that lays this map in the shared frame; None: as placed
+        self.corrections = np.zeros((0, 4))               # (odometry ms, x, y, turn): how this map lies in the team's frame, over time
+        self.correction_covariances = np.zeros((0, 3, 3)) # ...how sure each of those is
+        self.correction_raw_poses = np.zeros((0, 3))      # ...the pose in this map at each, and as the graph has it
+        self.correction_graph_poses = np.zeros((0, 3))
+        self.initial_covariance = np.zeros((3, 3))        # how sure where the robot was put down is: infinite for unknown
+        self.revision = 0                                 # of the corrections: goes up each time they change
+        self.fuse = True                                  # this map goes into the shared one: false until it is joined
         self.hits = [] if self.cfg.keep_hits else None    # (x, y, t_ms) of every obstacle point integrated
         self.track = [] if self.cfg.keep_hits else None   # every odometry pose, for placing frames again
         self._clear()
@@ -166,22 +179,62 @@ class LiveMap:
             self.track.append((float(ms), x, y, heading))
         self.pose = self.in_map(x, y, heading)
         self.path.append(self.pose[:2])
+        self.path_ms.append(float(ms))
 
-    def shared(self, pose):
-        """A pose (x, y, heading) of this map, in the frame the team shares."""
-        if self.anchor is None:
-            return tuple(pose)
-        ax, ay, ath = self.anchor
+    def transform_at(self, ms=None):
+        """The correction (x, y, turn) at odometry time `ms` (None: now), between the two either side of it;
+        before the first, the first (ms=0 is where the robot started: home), after the last, the last."""
+        knots = self.corrections
+        if not len(knots):
+            return self.anchor or (0.0, 0.0, 0.0)
+        ms = (self.poses[-1][0] if self.poses else knots[-1, 0]) if ms is None else ms
+        return tuple(float(np.interp(ms, knots[:, 0], values)) for values in
+                     (knots[:, 1], knots[:, 2], np.unwrap(knots[:, 3])))
+
+    def shared(self, pose, ms=None):
+        """A pose (x, y, heading) of this map, in the frame the team shares, as laid at time `ms` (None: now)."""
+        ax, ay, ath = self.transform_at(ms)
         c, s = math.cos(ath), math.sin(ath)
         return c * pose[0] - s * pose[1] + ax, s * pose[0] + c * pose[1] + ay, pose[2] + ath
 
-    def own(self, pose):
+    def own(self, pose, ms=None):
         """A pose in the shared frame, in this map."""
-        if self.anchor is None:
-            return tuple(pose)
-        ax, ay, ath = self.anchor
+        ax, ay, ath = self.transform_at(ms)
         c, s = math.cos(ath), math.sin(ath)
         return c * (pose[0] - ax) + s * (pose[1] - ay), -s * (pose[0] - ax) + c * (pose[1] - ay), pose[2] - ath
+
+    def shared_path(self):
+        """The trail in the team's frame, each point laid by the correction for when it was driven."""
+        return [self.shared((*xy, 0.0), ms)[:2] for ms, xy in zip(self.path_ms, self.path)]
+
+    def covariance_at(self, ms=None, pose=None):
+        """How unsure the pose at time `ms` (None: now) is, in the team's frame: the graph's covariance at the
+        nearest correction, plus slip with the distance driven and heading drift with the time since.
+        Those come from noise assumed, not measured. Before the map is joined: how sure its placing was."""
+        if not self.fuse or not len(self.corrections):
+            return self.initial_covariance.copy()
+        times = self.corrections[:, 0]
+        latest = ms is None
+        ms = (self.poses[-1][0] if self.poses else times[-1]) if latest else ms
+        values = self.correction_covariances
+        node = int(np.argmin(np.abs(times - ms)))
+        cov = values[node].copy()
+        distance = 0.0
+        if len(self.correction_raw_poses) == len(times):
+            if pose is None:
+                pose = (self.pose if latest else self.start if ms <= 0 else
+                        tuple(float(np.interp(ms, times, self.correction_raw_poses[:, j])) for j in range(3)))
+            query = self.shared(pose, ms)
+            offset = np.asarray(query[:2]) - self.correction_graph_poses[node, :2]
+            jac = np.eye(3)
+            jac[:2, 2] = (-offset[1], offset[0])
+            cov = jac @ cov @ jac.T
+            distance = float(np.linalg.norm(np.asarray(pose[:2]) - self.correction_raw_poses[node, :2]))
+        dt = abs(ms - times[node]) / 1000 if ms > 0 else 0.0
+        # Heading uncertainty translates into position uncertainty through the
+        # lever arm above. Additional slip grows with travel, not wall-clock
+        # waiting at a stationary point.
+        return cov + np.diag([(0.05 * distance) ** 2, (0.05 * distance) ** 2, math.radians(0.20 * dt) ** 2])
 
     def nudge(self, dx: float, dy: float):
         """The robot is (dx, dy) from where its odometry had it, and was so for the poses still remembered."""
@@ -232,11 +285,18 @@ class LiveMap:
                 ray, to = tip - eye, np.array(self.look_at) - eye
                 along = np.clip(ray @ to / np.maximum((ray ** 2).sum(axis=1), 1e-9), 0.0, 1.0)
                 miss = np.hypot(*(along[:, None] * ray - to).T)
-                self.look_reached = bool((miss <= cfg.cell_m + ZONE_SPREAD * along * np.hypot(*ray.T) / 2).any())
+                # A projected ray above/below the chassis, or beyond the near
+                # side of a depth step, is not a verification of this cell.
+                z = cloud.origin[2] + along * (cloud.points[keep, 2] - cloud.origin[2])
+                clear = cloud.clear[keep] if cloud.clear is not None else np.ones(len(ray))
+                body_ray = (z >= BIN_M) & (z < cfg.free_below_m) & (along <= clear)
+                endpoint = (cloud.kind[keep] == HIT) & (np.hypot(*(tip - np.array(self.look_at)).T) <= cfg.cell_m)
+                self.look_reached = bool(((miss <= cfg.cell_m + ZONE_SPREAD * along * np.hypot(*ray.T) / 2)
+                                          & (body_ray | endpoint)).any())
         self.log.append(("frame", pose, cloud, keep, at))
         self._integrate(pose, cloud, keep)
-        if self.also is not None:
-            self.also._integrate(self.shared(pose), cloud, keep, self.who, at)
+        if self.also is not None and self.fuse:
+            self.also._integrate(self.shared(pose, cloud.t_ms), cloud, keep, self.who, at)
 
     def look(self, at=None):
         """The robot has stopped to look: let each sensor add `look_frames` more frames from where it
@@ -386,10 +446,11 @@ class LiveMap:
         if self.last_disc and math.hypot(x - self.last_disc[0], y - self.last_disc[1]) < self.cfg.cell_m / 2:
             return
         self.last_disc = (x, y)
-        self.log.append(("disc", x, y, radius))
+        ms = self.poses[-1][0] if self.poses else 0.0
+        self.log.append(("disc", x, y, radius, ms))
         self._disc(x, y, radius)
-        if self.also is not None:
-            self.also._disc(*self.shared((x, y, 0.0))[:2], radius)
+        if self.also is not None and self.fuse:
+            self.also._disc(*self.shared((x, y, 0.0), ms)[:2], radius)
 
     def _disc(self, x, y, radius):
         cell = self.cfg.cell_m
@@ -416,7 +477,7 @@ class LiveMap:
             if entry[0] == "frame":
                 self._integrate(*entry[1:4])
             else:
-                self._disc(*entry[1:])
+                self._disc(*entry[1:4])
 
     # ---- output ----
     def states(self) -> np.ndarray:

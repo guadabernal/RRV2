@@ -1,19 +1,24 @@
-"""Every robot's map, all in one shared frame, fed by the robot link.
+"""Every robot's map, in one shared frame once they are joined, fed by the robot link.
 
 Each robot keeps its own Mapper (odometry and evidence map), the same one a replay of the capture
-uses (dust/analysis/replay.py). It is started at the robot's start pose, which puts every robot in
-the shared frame, and the shared map takes every robot's frames in the order they were taken
-(rrv2/sensing/mapper.py `team`).
+uses (dust/analysis/replay.py), and the shared map takes every robot's frames in the order they
+were taken (rrv2/sensing/mapper.py `team`).
 
-The start pose is where the robot was put down by hand, so it is only roughly right. `align`
-(called by the mission as it goes) lays each robot's map where its returns say it lies among the
-others', once that is sure, and makes the shared map again. Everything this hands out (poses,
-trails, hazards, start poses) is in the shared frame as it is laid then; a robot's own map and
-its picture stay as the robot drew them.
+Where a robot was put down is known roughly (the start poses the page was given) or not at all
+(each robot then starts at the origin of a map of its own). `align`, called by the mission as it
+goes, solves the pose graph (rrv2/sensing/slam.py) and takes its corrections: where each robot's
+map lies among the others' and how its pose drifted, as a correction for every moment of the run.
+Until two robots' maps are joined they are separate components: the shared map holds only the
+lowest robot ID's, and no robot is sent anywhere, only spun (`motion_ready`). Everything this hands
+out (poses, trails, hazards, start poses) is laid by the correction for the moment it was seen.
+
+The solve runs outside the map lock, and can take seconds. Remaking the shared map with new
+corrections holds the map lock, so the robots are stopped first (`on_pause`, under
+`command_lock`, which every wheel command is sent under) and nothing is sent until it is done.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 import threading
 import time
@@ -22,7 +27,8 @@ import numpy as np
 
 from rrv2.sensing.align import moved
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig, png_bytes, state_rgb
-from rrv2.sensing.mapper import ALIGN_S, Mapper, adopt, align, due, feed, shared_states, team
+from rrv2.sensing.mapper import (ALIGN_S, Mapper, feed, shared_states, team,
+                                 slam_snapshot, slam_solve, slam_adopt, robot_states)
 
 MAP_SIZE_M = 8.0
 EXTENT_MARGIN_M = 0.4
@@ -30,6 +36,7 @@ TRAIL_EVERY = 5         # trail points sent to the page: one pose in this many
 HAZARD_M = 0.6          # the guard is told about obstacle points this near the robot...
 TWIST_MS = 300          # a robot's motion is measured over its poses of this long
 FRESH_MS = 1000         # ...all of them from the last second, older ones only where the map has not seen through since
+POSE_RADIUS_SIGMA = 2.45  # another robot is kept clear of by this many standard deviations of where it is: 95% of a round spread
 
 
 @dataclass(frozen=True)
@@ -48,57 +55,173 @@ class Snapshot:
     trails: dict                    # robot id -> [(x, y), ...]
     extent: tuple                   # (x0, x1, y0, y1) metres the page draws
     known_m2: float
+    pose_covariances: dict = field(default_factory=dict)
+    components: dict = field(default_factory=dict)
+    revision: int = 0
 
 
 class World:
     def __init__(self, cfg: MapConfig | None = None):
         self.cfg = cfg or MapConfig(size_m=MAP_SIZE_M)
         self.lock = threading.Lock()
+        # Command send and the transition into a rebuild share this lock. It is
+        # separate from the map lock so stopping never waits for ray integration.
+        self.command_lock = threading.RLock()
         self.maps: dict[str, Mapper] = {}
         self.radii: dict[str, float] = {}
         self.widths: dict[str, float] = {}
         self.placed: dict[str, tuple] = {}      # where each robot was put down, as the page said
         self.judged = (None, None)      # the shared states, and the logs' lengths they were worked out at
         self.aligned = 0.0              # when the maps were last fitted to each other
+        self.revision = 0               # goes up each time the maps are moved: what was checked before is stale
+        self.placement = "approximate"  # the start poses are rough estimates, or "unknown"
+        self.updating = False           # the shared map is being made again: no wheel command is sent
+        self.on_pause = None            # stops every robot: set by the mission
 
     def shared(self):
         """(states, nearest range) of the shared map; worked out again only when a map has changed."""
-        key = tuple((rid, len(m.live.log), m.live.anchor) for rid, m in self.maps.items())
+        key = tuple((rid, len(m.live.log), m.live.anchor, m.live.revision) for rid, m in self.maps.items())
         if self.judged[0] != key:
             self.judged = (key, shared_states(self.maps))
         return self.judged[1]
 
-    def begin(self, start_poses: dict[str, tuple]):
+    def begin(self, start_poses: dict[str, tuple], placement: str = "approximate"):
         """Fresh maps for these robots, each starting at its pose (x, y, heading) in the shared frame."""
         with self.lock:
+            if placement not in ("approximate", "unknown"):
+                raise ValueError("placement must be approximate or unknown")
             self.placed = dict(start_poses)
-            self.maps = team(start_poses, self.cfg)
+            self.placement = placement
+            self.maps = team(start_poses, self.cfg, placement=placement)
             self.radii = {rid: m.profile.footprint_radius_m for rid, m in self.maps.items()}
             self.widths = {rid: m.profile.half_width_m for rid, m in self.maps.items()}
+            self.judged, self.aligned = (None, None), 0.0
+            self.revision += 1
 
     def reset(self):
         with self.lock:
             self.maps, self.placed = {}, {}
+            self.judged = (None, None)
+            self.revision += 1
 
     @property
     def start_poses(self) -> dict:
         """Where each robot started, in the shared frame as its map is laid now."""
         with self.lock:
-            return {rid: self.maps[rid].live.shared(pose) if rid in self.maps else pose for rid, pose in self.placed.items()}
+            return {rid: self.maps[rid].live.shared(self.maps[rid].live.start, ms=0) if rid in self.maps else pose
+                    for rid, pose in self.placed.items()}
 
-    def align(self) -> dict:
-        """Fit the robots' maps to each other, if it is time to and a fit could still be better than the one a
-        map is laid by (rrv2/sensing/mapper.py `due`), and lay the maps whose fit is sure. Returns robot ID ->
-        its map's new anchor for the maps moved. The fitting takes up to a second and is done without the lock."""
+    def align(self, finalize: bool = False) -> dict:
+        """Solve the pose graph, if it is time to (or `finalize`: once more at the end, with the last
+        part of every run), and take its corrections. Returns what the capture needs to make the same
+        moves in a replay ({} for none). A solve for a mission since restarted is thrown away."""
         now = time.monotonic()
-        if now - self.aligned < ALIGN_S:
+        if not finalize and now - self.aligned < ALIGN_S:
             return {}
         self.aligned = now
         with self.lock:
-            maps, given = self.maps, due(self.maps)
-        fits = align(given) if given else {}
+            maps = self.maps
+            given = slam_snapshot(maps, finalize=finalize) if maps else None
+        solution = slam_solve(given) if given is not None else None
+        if not solution or maps is not self.maps:
+            return {}
+        if not solution.get("geometry_changed", True):     # only the uncertainty changed: nothing to remake
+            with self.lock:
+                return slam_adopt(maps, solution) if maps is self.maps else {}
+        # The link keeps renewing the last wheel command on its own: stop the robots before the map lock
+        # is held for the remake, as a runner waiting on that lock could not.
+        try:
+            with self.command_lock:
+                self.updating = True
+                if self.on_pause is not None:
+                    self.on_pause()
+            with self.lock:
+                event = slam_adopt(maps, solution) if maps is self.maps else {}
+                if event:
+                    self.revision += 1
+                    self.judged = (None, None)
+                return event
+        finally:
+            with self.command_lock:
+                self.updating = False
+
+    def _covariance(self, mapper):
+        return np.asarray(mapper.live.covariance_at(), dtype=float)
+
+    def _relative_covariance(self, own, other):
+        """Covariance of where `other` is as seen from `own` (x, y in own's frame, heading).
+
+        What both share (a shift or turn of the whole team frame) cancels: two robots sure of each
+        other are not kept apart by how unsure the frame is. Without the graph's cross terms for the
+        pair, twice the sum is taken, which holds whatever they are. Infinite when it cannot be known.
+        """
+        ca, cb = self._covariance(own), self._covariance(other)
+        if not (np.isfinite(ca).all() and np.isfinite(cb).all()):
+            return np.diag([math.inf] * 3)
+        a, b = own.live.shared(own.live.pose), other.live.shared(other.live.pose)
+        c, s = math.cos(a[2]), math.sin(a[2])
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        qx, qy = c * dx + s * dy, -s * dx + c * dy
+        ha = np.array([[-c, -s, qy], [s, -c, -qx], [0.0, 0.0, -1.0]])
+        hb = np.array([[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]])
+        stored = own.cross_covariances.get(other.id)
+        cross = np.asarray(stored, float) if stored is not None else None
+        def transport(mapper):
+            jac = np.eye(3)
+            if len(mapper.live.correction_graph_poses):
+                now = mapper.live.shared(mapper.live.pose)
+                offset = np.asarray(now[:2]) - mapper.live.correction_graph_poses[-1, :2]
+                jac[:2, 2] = (-offset[1], offset[0])
+            return jac
+        cov = ha @ ca @ ha.T + hb @ cb @ hb.T
+        if cross is None:
+            cov *= 2  # Cov(u+v) <= 2(Cov(u)+Cov(v)) for arbitrary unknown correlation
+        else:
+            cross = transport(own) @ cross @ transport(other).T
+            cov += ha @ cross @ hb.T + hb @ cross.T @ ha.T
+        cov = (cov + cov.T) / 2
+        eigenvalues, vectors = np.linalg.eigh(cov)
+        # Floating point cancellation may leave tiny negative eigenvalues. A material
+        # negative value means inconsistent covariance metadata: hold motion instead.
+        if eigenvalues.min() < -1e-7:
+            return np.diag([math.inf] * 3)
+        return (vectors * np.maximum(eigenvalues, 0.0)) @ vectors.T
+
+    def _relative_radius(self, own, other):
+        cov = self._relative_covariance(own, other)
+        if not np.isfinite(cov).all():
+            return math.inf
+        # The peer is guarded as a circumscribed disk, so its heading uncertainty
+        # already fits inside that shape; do not add it to the radius a second time.
+        return POSE_RADIUS_SIGMA * math.sqrt(max(0.0, float(np.linalg.eigvalsh(cov[:2, :2]).max())))
+
+    def _joined(self) -> bool:
+        """Every robot on one joined map, with a finite uncertainty for each pose and each pair. Under the lock."""
+        maps = list(self.maps.values())
+        return (bool(maps) and len({m.component for m in maps}) == 1
+                and all(np.isfinite(self._covariance(m)).all() for m in maps)
+                and all(np.isfinite(self._relative_covariance(a, b)).all()
+                        for i, a in enumerate(maps) for b in maps[i + 1:]))
+
+    def localization_status(self) -> dict:
+        """For the page and the mission: whether the maps are joined, and each robot's map and uncertainty."""
         with self.lock:
-            return adopt(maps, fits) if fits and maps is self.maps else {}
+            robots = {}
+            for rid, mapper in self.maps.items():
+                cov = self._covariance(mapper)
+                finite = np.isfinite(cov).all()
+                robots[rid] = dict(component=mapper.component,
+                    covariance=cov.tolist() if finite else None,
+                    position_sigma_m=math.sqrt(max(0.0, float(np.linalg.eigvalsh(cov[:2, :2]).max()))) if finite else None,
+                    heading_sigma_deg=math.degrees(math.sqrt(max(0.0, float(cov[2, 2])))) if finite else None)
+            ready = self._joined()
+            return dict(ready=ready, placement=self.placement, revision=self.revision, robots=robots,
+                        reason="relative poses established" if ready else "waiting for distinctive map overlap")
+
+    def motion_ready(self) -> bool:
+        """A robot may be sent somewhere: the maps are joined and not being made again."""
+        with self.lock:
+            return not self.updating and self._joined()
 
     def feed(self, robot, kind: int, data: dict, uptime_ms: int, host_s: float | None = None):
         """Fleet's on_packet: runs in that robot's link thread. `host_s`: when the packet arrived, as the capture has it."""
@@ -176,16 +299,22 @@ class World:
             if mapper is None or not mapper.recent:
                 return np.zeros((0, 2))
             newest = mapper.recent[-1][0]
-            fresh = [p for t, p in mapper.recent if (newest - t) & 0xFFFFFFFF <= FRESH_MS]
-            old = [p for t, p in mapper.recent if (newest - t) & 0xFFFFFFFF > FRESH_MS]
             live = mapper.live
-            lay = (lambda points: moved(live.anchor, points)) if live.anchor else (lambda points: points)
-            if old:
-                old = lay(np.vstack(old))
+            fresh, old = [], []
+            for stamp, raw in mapper.recent:
+                # Each observation follows its capture-time correction; using the latest correction
+                # for every old point would recreate the very trajectory distortion SLAM removes.
+                laid = moved(live.shared((0.0, 0.0, 0.0), ms=stamp), raw)
+                (fresh if (int(newest - stamp) & 0xFFFFFFFF) <= FRESH_MS else old).append(laid)
+            fresh = np.vstack(fresh) if fresh else np.zeros((0, 2))
+            old = np.vstack(old) if old else np.zeros((0, 2))
+            if len(old):
                 ix, iy, ok = live._cells(old[:, 0], old[:, 1])
-                state = self.shared()[0]
-                old = old[ok][state[iy[ok], ix[ok]] != FREE]
-            points = np.vstack([lay(np.vstack(fresh)), old]) if len(old) else lay(np.vstack(fresh))
+                # Only a registered shared map can clear remembered observations from this robot.
+                if len({m.component for m in self.maps.values()}) == 1:
+                    state = self.shared()[0]
+                    old = old[ok][state[iy[ok], ix[ok]] != FREE]
+            points = np.vstack([fresh, old])
             x, y, _ = live.shared(live.pose)
             return points[np.hypot(points[:, 0] - x, points[:, 1] - y) <= HAZARD_M]
 
@@ -195,8 +324,9 @@ class World:
         A robot that has stopped, or gone silent, stays where it was last known to be, moving as it last was."""
         with self.lock:
             out = {}
+            own = self.maps.get(robot_id)
             for rid, mapper in self.maps.items():
-                if rid == robot_id:
+                if rid == robot_id or own is None or mapper.component != own.component:
                     continue
                 poses, twist = mapper.live.poses, (0.0, 0.0)     # not heard from yet: standing on its start
                 if poses:
@@ -205,7 +335,8 @@ class World:
                     dt = (t1 - t0) / 1000
                     if dt >= 0.1:
                         twist = (((x1 - x0) * math.cos(h0) + (y1 - y0) * math.sin(h0)) / dt, math.atan2(math.sin(h1 - h0), math.cos(h1 - h0)) / dt)
-                out[rid] = (mapper.live.shared(mapper.live.pose), twist, mapper.profile, mapper.odometry.lost_m)
+                out[rid] = (mapper.live.shared(mapper.live.pose), twist, mapper.profile,
+                            mapper.odometry.lost_m + self._relative_radius(own, mapper))
             return out
 
     def lost(self, robot_id: str) -> float:
@@ -249,10 +380,22 @@ class World:
             state, near = self.shared()
             first = next(iter(lives.values()))
             touched = [t for t in (live.touched for live in ([first.also] if first.also else lives.values())) if t[2] >= 0]
+            reference = self.maps[min(self.maps)].component
+            # Individual panels use the same display extent. Include disconnected local
+            # bounds for display only; their evidence still does not enter the shared grid.
+            touched += [m.live.touched for m in self.maps.values()
+                        if m.component != reference and m.live.touched[2] >= 0]
             poses = {rid: live.shared(live.pose) for rid, live in lives.items()}
-            trails = {rid: [live.shared((x, y, 0.0))[:2] for x, y in list(live.path)[::TRAIL_EVERY]] for rid, live in lives.items()}
+            trails = {rid: list(live.shared_path())[::TRAIL_EVERY] for rid, live in lives.items()}
             radii, widths = dict(self.radii), dict(self.widths)
+            # A global pose marginal cannot be added to clearance against the robot's own map:
+            # the pose and the wall share transform error. Keep the existing local tracking,
+            # ranging and observed-lost-travel margins. Peer uncertainty is handled separately.
             lost = {rid: m.odometry.lost_m for rid, m in self.maps.items()}
+            covariances = {rid: self._covariance(m).copy() for rid, m in self.maps.items()}
+            components = {rid: m.component for rid, m in self.maps.items()}
+            near = near.copy()
+            revision = self.revision
         c, o = self.cfg.cell_m, -self.cfg.size_m / 2
         box = (min(t[0] for t in touched), min(t[1] for t in touched),
                max(t[2] for t in touched), max(t[3] for t in touched)) if touched else None
@@ -261,7 +404,8 @@ class World:
         m = EXTENT_MARGIN_M
         extent = (max(o, min(xs) - m), min(-o, max(xs) + m), max(o, min(ys) - m), min(-o, max(ys) + m))
         known = float((state != UNKNOWN).sum()) * c * c
-        return Snapshot(state, near, o, c, self.cfg.max_range_m, box, poses, radii, widths, lost, trails, extent, known)
+        return Snapshot(state, near, o, c, self.cfg.max_range_m, box, poses, radii, widths, lost, trails, extent, known,
+                        covariances, components, revision)
 
     def png(self, robot_id: str | None, extent) -> bytes | None:
         """One robot's map (or the shared one for None) cropped to `extent`: white free, black
@@ -272,7 +416,7 @@ class World:
                     return None
                 state = self.shared()[0]
             elif robot_id in self.maps:
-                state = self.maps[robot_id].live.states()
+                state = robot_states(self.maps[robot_id])[0]
             else:
                 return None
         c, o, n = self.cfg.cell_m, -self.cfg.size_m / 2, state.shape[0]

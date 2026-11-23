@@ -290,7 +290,7 @@ TURN_AHEAD = math.radians(20)   # ...or this much more turning, whichever comes 
 SWEEP_M, SWEEP_RAD = 0.01, math.radians(4)  # the motion is checked in steps no longer than these
 MIN_POINTS = 2          # ...if at least this many points say so
 INSIDE_M = 0.02         # a remembered point this far inside the outline is where the robot now stands: forgotten
-PEER_M = 0.03           # another robot may be this far from where the shared frame has it: starts are taped to 3 cm
+PEER_M = 0.03           # another robot may be this far from where the shared frame has it, besides how unsure the two are of each other (World.others)
 PEER_STILL = (0.005, 0.05)      # a robot moving and turning slower than this (m/s, rad/s) is standing
 
 
@@ -320,18 +320,61 @@ def outline_points(profile, pose, grow: float = 0.0, between: int = 3) -> np.nda
     return np.stack([pose[0] + r * np.cos(angle), pose[1] + r * np.sin(angle)], axis=1)
 
 
-def peer_points(others, lost_m: float = 0.0) -> np.ndarray:
+def peer_points(others, lost_m: float = 0.0, *, ego_pose=None, ego_radius_m=None) -> np.ndarray:
     """(K, 2) points a robot must keep its outline off: the other robots. `others` are (pose,
     (forward, turn) as last measured, profile, metres its pose has lost) (World.others); `lost_m`
-    is what this robot's own pose has lost."""
+    is what this robot's own pose has lost.
+
+    Supplying the ego pose and a radius enclosing its whole outline bounds rasterization to
+    its entire stopping sweep (at most AHEAD_M of centre travel, with arbitrary turning).
+    Covariance is never clipped. An envelope containing ego, or a nonfinite envelope, gives
+    an immediate blocking point. The legacy no-ego call is retained for small finite disks;
+    callers must supply ego geometry before asking to rasterize an unbounded/huge disk.
+    """
     out = [np.zeros((0, 2))]
+    spacing = min(SWEEP_M, STOP_MARGIN_M)  # nearest lattice point is closer than STOP_MARGIN_M
+    pad = spacing / math.sqrt(2)
+    if ego_pose is not None:
+        ego = np.asarray(ego_pose[:2], float)
+        if ego_radius_m is None or not math.isfinite(ego_radius_m) or ego_radius_m <= 0 or not np.isfinite(ego).all():
+            raise ValueError("finite ego pose and enclosing body radius required for bounded peer geometry")
+        window = ego_radius_m + AHEAD_M + STOP_MARGIN_M + 2 * spacing
+    else:
+        ego, window = None, None
     for pose, (forward, turn), profile, lost in others:
         grow = PEER_M + lost + lost_m
+        if not math.isfinite(grow) or grow < 0 or not np.isfinite([*pose, forward, turn]).all():
+            if ego is None:
+                raise ValueError("ego geometry required for an unbounded peer envelope")
+            return ego[None].copy()  # no finite separation can be certified: hold
+        # A covariance envelope is a region, not just its boundary. Boundary samples alone miss
+        # a collision when the entire ego robot lies inside a large uncertainty envelope.
+        radius = profile.footprint_radius_m + grow + pad
         if abs(forward) < PEER_STILL[0] and abs(turn) < PEER_STILL[1]:
-            out.append(outline_points(profile, pose, grow))
+            sweep = [pose]
         else:       # moving: everywhere it reaches before it could stop
             t = stop_time(forward, turn)
-            out.extend(outline_points(profile, along(pose, forward, turn, t * k / 2), grow) for k in range(3))
+            sweep = [along(pose, forward, turn, t * k / 2) for k in range(3)]
+        for at in sweep:
+            centre = np.asarray(at[:2], float)
+            if ego is not None:
+                distance = float(np.linalg.norm(centre - ego))
+                if distance <= radius:
+                    return ego[None].copy()
+                if distance > radius + math.sqrt(2) * window + pad:
+                    continue
+                low, high = np.maximum(centre - radius, ego - window), np.minimum(centre + radius, ego + window)
+            else:
+                low, high = centre - radius, centre + radius
+                if (2 * radius / spacing + 3) ** 2 > 40_000:
+                    raise ValueError("ego geometry required to bound a large peer envelope")
+            if (low > high).any():
+                continue
+            axes = [np.arange(math.floor(lo / spacing), math.ceil(hi / spacing) + 1) * spacing
+                    for lo, hi in zip(low, high)]
+            xx, yy = np.meshgrid(*axes)
+            points = np.column_stack([xx.ravel(), yy.ravel()])
+            out.append(points[((points - centre) ** 2).sum(axis=1) <= radius ** 2])
     return np.vstack(out)
 
 
@@ -389,6 +432,13 @@ class Guard:
         """Another robot is in the way of moving like that (`peers` from peer_points). One point is
         enough, however deep in the outline: these are not noisy returns, and a robot is never where
         this one stands."""
+        if not len(peers) or not (forward or turn):
+            return False
+        c, s = math.cos(pose[2]), math.sin(pose[2])
+        d = peers - np.asarray(pose[:2])
+        body = np.column_stack([c * d[:, 0] + s * d[:, 1], -s * d[:, 0] + c * d[:, 1]])
+        if (self.outside(body) <= STOP_MARGIN_M).any():
+            return True
         return self.in_way(pose, peers, forward, turn, inside_m=math.inf) >= 1
 
     def clear_to(self, pose, hazards: np.ndarray, aim) -> bool:

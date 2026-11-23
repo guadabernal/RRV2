@@ -157,9 +157,13 @@ class Runner:
         self.brake = False              # the guard wants the robot stopped: this step's stop is not eased
         self.in_way = False             # the guard said no to the last move asked of it: something in the way...
         self.by_robot = None            # ...or another robot: its ID
+        self.peer_block_kind = None     # nominal physical clearance, or only its localization envelope
         self.refused = False            # the eased wheel speeds had no room, and a stop was sent instead
         self.pose = None                # where the robot is, this step
+        self.map_revision = mission.world.revision
+        self.motion_revision = self.map_revision
         self.peers = {}                 # robot ID -> points round where it could be, this step
+        self.peer_states, self.nominal_peers = {}, {}
         self.held = None                # since when another robot has kept it from turning to look
         self.turning = False            # the follower is in the middle of a turn in place
         self.boost = 1.0                # how much faster than asked turns on the spot are being driven
@@ -190,7 +194,10 @@ class Runner:
             self.mission.notify(self.id, "stopped")     # the others are reassigned without it
 
     def status(self) -> dict:
-        return dict(state=self.state, reason=self.reason, driven_m=round(self.driven_m, 2), running=self.running,
+        reason = ("waiting: peer localization uncertainty" if self.running and self.peer_block_kind == "localization uncertainty"
+                  else "waiting: another robot in the way" if self.running and self.by_robot else self.reason)
+        return dict(state=self.state, reason=reason, driven_m=round(self.driven_m, 2), running=self.running,
+                    peer_hold=self.peer_block_kind, peer_blocker=self.by_robot,
                     **(dict(leg=self.leg, legs=len(self.route)) if self.route is not None else {}))
 
     def enter(self, state: str):
@@ -235,8 +242,19 @@ class Runner:
         return turn * self.boost
 
     def drive(self, forward: float, turn: float):
+        """Serialize the final guard/check/send against map-rebuild STOP commands."""
+        with self.mission.world.command_lock:
+            self._drive_locked(forward, turn)
+
+    def _drive_locked(self, forward: float, turn: float):
         """Wheel speeds for this motion (m/s, rad/s), eased from the ones sent last, and put to the guard
         as they will be sent: with no room for that motion, a stop is sent instead."""
+        # A solve can finish between step() and drive(). Never send a command that was checked
+        # with a pose from the previous map revision. The next step obtains a coherent view.
+        if self.mission.world.updating or self.motion_revision != self.mission.world.revision:
+            forward, turn, self.brake = 0.0, 0.0, True
+        if (forward or (turn and self.state not in ("learn", "spin"))) and not self.mission.world.motion_ready():
+            forward, turn, self.brake = 0.0, 0.0, True
         if turn and not forward and not self.dry_run:
             turn = self.sure_turn(turn)
         else:
@@ -246,7 +264,7 @@ class Runner:
         sent = (0.0, 0.0) if self.brake else shaped(self.commanded, want)
         if any(sent) and not self.dry_run and self.pose is not None:
             move = (sent[0] + sent[1]) / 2, (sent[1] - sent[0]) / (2 * half)
-            if self.guard.blocked(self.pose, self.hazards, *move) or any(self.guard.robot_in_way(self.pose, p, *move) for p in self.peers.values()):
+            if self.blocked(self.pose, *move):
                 sent, self.refused = (0.0, 0.0), True
         self.commanded = sent
         self.brake = False
@@ -264,18 +282,53 @@ class Runner:
         self.in_way = not self.dry_run and self.guard.blocked(pose, self.hazards, forward, turn)
         self.by_robot = None if self.dry_run or self.in_way else next(
             (rid for rid in sorted(self.peers) if self.guard.robot_in_way(pose, self.peers[rid], forward, turn)), None)
+        self.peer_block_kind = None
+        if self.by_robot:
+            self.peer_block_kind = "physical clearance"
+            other = self.peer_states.get(self.by_robot)
+            if other is not None:
+                # The expanded region still controls motion. A nominal comparison is only
+                # diagnostic, and only costs work when that conservative guard has blocked.
+                if self.by_robot not in self.nominal_peers:
+                    nominal = (*other[:3], 0.0)
+                    self.nominal_peers[self.by_robot] = peer_points(
+                        [nominal], ego_pose=pose, ego_radius_m=self.peer_radius)
+                if not self.guard.robot_in_way(pose, self.nominal_peers[self.by_robot], forward, turn):
+                    self.peer_block_kind = "localization uncertainty"
         return self.in_way or bool(self.by_robot)
 
     def see_robots(self):
         """Where the other robots are, for the guard."""
         world = self.mission.world
-        lost = world.lost(self.id)
-        self.peers = {rid: peer_points([other], lost) for rid, other in world.others(self.id).items()}
+        lost = world.lost(self.id)  # World.others already supplies pairwise relative pose uncertainty
+        # Guard.outside uses supporting planes; include their possible polygon corners as
+        # well as the physical turning radius when bounding all stopping/turning sweeps.
+        self.peer_radius = max(self.robot.profile.footprint_radius_m,
+                               float(self.guard.reach.max()) / math.cos(math.pi / len(self.guard.reach)))
+        self.peer_states, self.nominal_peers = world.others(self.id), {}
+        self.peers = {rid: peer_points([other], lost, ego_pose=self.pose, ego_radius_m=self.peer_radius)
+                      for rid, other in self.peer_states.items()}
 
     def step(self, now: float) -> tuple[float, float]:
         world = self.mission.world
+        if world.updating:
+            self.brake = True
+            return 0.0, 0.0
+        revision = world.revision
         pose = world.pose(self.id)
         if pose is None or not self.running:
+            return 0.0, 0.0
+        self.motion_revision = revision
+        if revision != self.map_revision:
+            self.map_revision = revision
+            self.last_xy = None             # a map correction is not physical travel
+            self.target, self.looking = None, None
+            self.hazards, self.peers = (), {}
+            self.peer_states, self.nominal_peers, self.peer_block_kind = {}, {}, None
+            self.brake = True
+            if self.state not in ("learn", "spin"):
+                self.plan_seen = self.mission.plan.version
+                self.enter("wait")
             return 0.0, 0.0
         if self.last_xy is not None:
             self.driven_m += math.hypot(pose[0] - self.last_xy[0], pose[1] - self.last_xy[1])
@@ -297,7 +350,11 @@ class Runner:
                 return 0.0, 0.0
             if self.silent:         # heard again: the wait is not counted against what the robot was doing
                 self.since, self.look_time, self.silent = self.since + now - self.silent, self.look_time + now - self.silent, None
-        self.in_way, self.by_robot = False, None
+        self.in_way, self.by_robot, self.peer_block_kind = False, None, None
+        if self.state not in ("learn", "spin") and not world.motion_ready():
+            self.say("waiting: relative robot poses are not established")
+            self.brake = True
+            return 0.0, 0.0
         stuck = bool(check) and self.state in ("follow", "look", "route") and world.stuck(self.id)
         leaning = bool(check) and world.leaning(self.id)    # tilted for a while: a bump under a wheel passes, and is driven on over
         if self.state == "route" and (leaning or stuck):      # a route goes round nothing: stop where it is
@@ -316,7 +373,9 @@ class Runner:
             move = state(pose, check, now) if state else (0.0, 0.0)
         if check:
             self.say(", ".join(k for k, v in (("contact", leaning), ("bump", check["contact"] and not leaning), ("cliff", check["cliff"]),
-                                              ("blocked", self.in_way), ("robot in the way", bool(self.by_robot)),
+                                              ("blocked", self.in_way),
+                                              ("peer localization uncertainty", self.peer_block_kind == "localization uncertainty"),
+                                              ("robot in the way", bool(self.by_robot) and self.peer_block_kind != "localization uncertainty"),
                                               ("eased motion refused", self.refused), ("stuck", stuck)) if v) or "clear")
             self.refused = False
         return move
@@ -331,7 +390,7 @@ class Runner:
     def _learn(self, pose, check, now):
         if self.route is not None:
             if self.dry_run or not check["learning"] or now - self.since > LEARN_TIMEOUT_S:
-                self.enter("route")
+                self.enter("route" if self.mission.world.motion_ready() else "spin")
         elif self.dry_run:
             self.mission.notify(self.id, "spun")
             self.enter("wait")
@@ -346,7 +405,7 @@ class Runner:
         self.last_heading = heading
         if self.spun >= math.radians(SPIN_TOTAL_DEG):
             self.mission.notify(self.id, "spun")
-            self.enter("wait")
+            self.enter("route" if self.route is not None and self.mission.world.motion_ready() else "wait")
             return 0.0, 0.0
         if now - self.since > SPIN_TIMEOUT_S:
             self.stop("the spin did not finish: check the wheels and odometry")
@@ -360,7 +419,9 @@ class Runner:
             self.pausing = True
             return 0.0, 0.0
         if self.blocked(pose, 0.0, SPIN_RADS):      # the tail would sweep into something: explore with what it has seen
-            self.reason, self.brake = "another robot too near to turn all the way round" if self.by_robot else "no room to turn all the way round", True
+            self.reason = ("peer localization uncertainty prevents a complete turn" if self.peer_block_kind == "localization uncertainty"
+                           else "another robot too near to turn all the way round" if self.by_robot else "no room to turn all the way round")
+            self.brake = True
             self.mission.notify(self.id, "spun")
             self.enter("wait")
             return 0.0, 0.0
@@ -377,7 +438,7 @@ class Runner:
             if now < self.look_time:
                 return None
             world.look(self.id, at)
-            self.mission.record(look=self.id)       # a replay lets the same frames in (dust/analysis/replay.py)
+            self.mission.record(look=self.id, look_at=at)  # retain the target as well as the forced frames for replay
             self.looking, self.look_time = "frames", now + LOOK_FRAMES_S
         left = world.looking(self.id)
         if left and now < self.look_time:
@@ -386,6 +447,11 @@ class Runner:
         return not left
 
     def _wait(self, pose, check, now):
+        if self.route is not None:
+            if self.mission.world.motion_ready():
+                self.reason = ""
+                self.enter("route")
+            return 0.0, 0.0
         plan = self.mission.plan
         if plan.version > self.plan_seen and self.id in plan.targets and plan.paths.get(self.id):
             self.reason = ""
@@ -412,6 +478,8 @@ class Runner:
             return self.back_out(pose)
         if self.blocked(pose, forward, turn):
             if self.by_robot:       # not a thing to back away from, and nothing against the target: wait for it
+                self.reason = ("waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty"
+                               else "waiting: another robot in the way")
                 self.brake = True
                 self.enter("hold")
                 return 0.0, 0.0
@@ -437,11 +505,15 @@ class Runner:
         forward, turn, _ = self.pursue(pose, plan, plan.targets[self.id], path)
         if not (self.blocked(pose, forward, turn) and self.by_robot):
             self.in_way = False     # something else in the way is for follow to deal with
+            self.reason = ""
             self.enter("follow")
-        elif now - self.since > HOLD_S * (1 if self.by_robot < self.id else HOLD_LAST):
-            self.plan_seen = plan.version
-            self.mission.notify(self.id, "blocked")
-            self.enter("wait")
+        else:
+            self.reason = ("waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty"
+                           else "waiting: another robot in the way")
+            if now - self.since > HOLD_S * (1 if self.by_robot < self.id else HOLD_LAST):
+                self.plan_seen = plan.version
+                self.mission.notify(self.id, "blocked")
+                self.enter("wait")
         return 0.0, 0.0
 
     def _look(self, pose, check, now):
@@ -467,6 +539,8 @@ class Runner:
                         self.reason = "no room to turn to face the target"
                         return self.failed()
                     # Another robot where the tail would sweep: wait for it, the turn's time not running; then a new plan.
+                    self.reason = ("waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty"
+                                   else "waiting: another robot prevents this turn")
                     self.held, self.since = self.held or now, self.since + STEP_S
                     if now - self.held > HOLD_S:
                         self.held, self.plan_seen = None, self.mission.plan.version
@@ -487,9 +561,10 @@ class Runner:
         self.failures, self.reason = 0, ""
         if target.look_at:          # with the side it was looked at from, so the next look can take another, and whether a view reached it
             from_side = math.atan2(pose[1] - target.look_at[1], pose[0] - target.look_at[0])
-            self.mission.notify(self.id, "looked", (*target.look_at, from_side, self.mission.world.look_reached(self.id)))
+            self.mission.notify(self.id, "looked", (*target.look_at, from_side, self.mission.world.look_reached(self.id)),
+                                revision=self.motion_revision)
         else:
-            self.mission.notify(self.id, "arrived", target.xy if aim else None)
+            self.mission.notify(self.id, "arrived", target.xy if aim else None, revision=self.motion_revision)
         self.enter("wait")
         return 0.0, 0.0
 
@@ -514,8 +589,10 @@ class Runner:
         if self.blocked(pose, forward, turn) and self.by_robot:
             self.hold_since, self.brake = self.hold_since or now, True
             if now - self.hold_since > ROUTE_HOLD_S:
-                return self.route_stop(f"another robot in the way for {ROUTE_HOLD_S:.0f} s")
-            self.reason = "giving way to another robot"
+                why = "peer localization uncertainty" if self.peer_block_kind == "localization uncertainty" else "another robot in the way"
+                return self.route_stop(f"{why} for {ROUTE_HOLD_S:.0f} s")
+            self.reason = ("waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty"
+                           else "giving way to another robot")
             return 0.0, 0.0
         self.hold_since, self.reason = None, ""
         self.turning = bool(turn) and not forward
@@ -560,9 +637,10 @@ class Runner:
         self.plan_seen = self.mission.plan.version
         target = self.target
         if target and target.look_at:
-            self.mission.notify(self.id, "look failed", target.look_at)
+            self.mission.notify(self.id, "look failed", target.look_at, revision=self.motion_revision)
         else:       # a target sent by hand carries no place: it is not a frontier to try again
-            self.mission.notify(self.id, "failed", target.xy if target and target.utility is not None else None)
+            self.mission.notify(self.id, "failed", target.xy if target and target.utility is not None else None,
+                                revision=self.motion_revision)
         if self.failures >= MAX_FAILURES:
             self.stop(f"{self.reason}, {MAX_FAILURES} times in a row")
         else:
