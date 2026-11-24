@@ -1,15 +1,15 @@
-"""The website's ToF LED viewer (/tof_led.html) as paper figures: the same analysis of a ToF recording
-(shape/data/tof/<run>.csv) taken while the Arduino blinks the IR LEDs through its tests.
+"""The LED bench tests as paper figures: a ToF recording (shape/data/tof/<run>.csv) taken while the Arduino
+blinks the IR LEDs through its tests.
 
-    python shape/analysis/led.py shape/data/tof/11_16_1749.csv [more recordings...]
+    python shape/analysis/led.py shape/data/tof/<run>.csv [more recordings...]   (2026-11-16's: shape/archive/2026-11-16/tof/)
 
 Writes shape/figures/<run>_*.png at IEEE column widths (3.5 in, or 7.16 in across both), 8 pt Times, 600 dpi:
   _ambient   each sensor's brightest zone over the recording, with the tests and the LEDs' commanded states
   _frame     what each sensor sees with the LEDs on: every zone's ambient and range
   _leds      top view of where the LEDs are, from each sensor's bearing and range to them
   _tests     the first 2 s of each test as the brightest sensor read it
-and prints the fit and each LED's position. The LED schedule and the bracket below are the viewer's Setup
-defaults. A recording the schedule does not fit (R² under 0.5 on every sensor) gets no figures.
+and prints the fit and each LED's position. The LED schedule and the bracket are the constants below.
+A recording the schedule does not fit (R² under 0.5 on every sensor) gets no figures.
 Needs numpy and matplotlib.
 """
 from __future__ import annotations

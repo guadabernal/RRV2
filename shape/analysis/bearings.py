@@ -331,14 +331,16 @@ def estimate_bearing(footprint, calibration=None) -> dict:
     return nominal
 
 
-def load_calibration(path, robot_id=None, sensor=None) -> dict:
+def load_calibration(path, robot_id=None, sensor=None, distance_m=None) -> dict:
+    """One calibration from stand.py's calibration.json: the robot's and sensor's, fitted at `distance_m` if given."""
     value = json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(value, dict) and value.get("schema") == BUNDLE_SCHEMA:
         models = value.get("calibrations", [])
         found = [m for m in models if (robot_id is None or str(m.get("robot_id")) == str(robot_id))
-                 and (sensor is None or m.get("sensor") == int(sensor))]
+                 and (sensor is None or m.get("sensor") == int(sensor))
+                 and (distance_m is None or math.isclose(m.get("distance_m") or 0.0, distance_m, abs_tol=1e-6))]
         if len(found) != 1:
-            raise ValueError("select exactly one robot_id/sensor calibration from the bundle")
+            raise ValueError("select exactly one robot_id/sensor/distance calibration from the bundle")
         value = found[0]
     _validate_model(value)
     if robot_id is not None and str(value["robot_id"]) != str(robot_id):

@@ -98,6 +98,7 @@ import numpy as np
 from scipy import ndimage
 
 from rrv2.explore.allocate import burgard_alg1, burgard_alg2
+from rrv2.link.capture import PROJECTS, ROOT
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT
 from rrv2.sensing.odometry import wrap
 from rrv2.sensing.pointcloud import ZONE_SPREAD
@@ -105,6 +106,7 @@ from rrv2.explore.frontiers import Tried, clusters, frontier_mask, unknown_side,
 from rrv2.explore.inspections import InspectionMemory, committed_inspections, local_reach
 from rrv2.explore.grid import SPARE_M, TRACK_M, costmap, descend, in_the_way, need, passable, plan_grid, reach_out, shortcut, start_cell, taken, value_iteration
 from rrv2.explore.route import assign, load
+from rrv2.explore.irhold import MIN_RISE, IrHold
 from rrv2.explore.runner import Runner
 from rrv2.explore.safety import PEER_M, STOP_MARGIN_M
 
@@ -137,7 +139,7 @@ FACE_M = 0.3                # on arrival, face the unknown cells within this dis
 # The circles, not the widths: a robot told to turn on the spot beside another must have the room, or the guard holds
 # both for good.
 PASS_M = PEER_M + STOP_MARGIN_M + TRACK_M
-COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42d4f4"]
+COLORS = ["#2a78d6", "#1baf7a", "#6250d6", "#e87ba4"]     # the robots on the page, as in the figures (dust/analysis/replay.py ROBOT_COLORS)
 
 
 def middle_cell(group):
@@ -180,11 +182,13 @@ class Look:
 
 
 class Mission:
-    def __init__(self, fleet, world):
+    def __init__(self, fleet, world, ir: IrHold | None = None):
         self.fleet, self.world = fleet, world
+        self.ir = ir or IrHold()        # fed every packet by the server; runners freeze while it holds
         self.world.on_pause = self.pause_for_mapping
         self.lock = threading.Lock()
         self.phase, self.reason = "idle", ""
+        self.recording = None       # the capture the latest start went into, relative to the repository
         self.plan = Plan()
         self.runners: dict[str, Runner] = {}
         self.events, self.gotos, self.spun = [], {}, set()
@@ -219,8 +223,11 @@ class Mission:
 
     # ---- commands from the page ----
     def start(self, robot_ids, start_poses: dict, dry_run=False, algorithm=1, route: str | None = None,
-              placement: str = "approximate"):
-        """Explore, or with `route` (project/name) drive that route; its starts replace `start_poses`."""
+              placement: str = "approximate", project: str = "dust", ir_hold: bool = False,
+              ir_min_rise: float = MIN_RISE):
+        """Explore, or with `route` (project/name) drive that route; its starts replace `start_poses`.
+        Always recorded: into the server's capture with --record, else a new one in `project`/data/runs/.
+        `ir_hold`: a robot that sees an IR emitter pulse stands still until the transmission ends (irhold.py)."""
         robots = [self.fleet.robots.get(rid) for rid in robot_ids]
         if not robot_ids or None in robots:
             raise ValueError("pick connected robots to start")
@@ -231,7 +238,11 @@ class Mission:
             lazy = [r.profile.name for r in robots if not r.profile.calibrated]
             if lazy:
                 raise ValueError(f"not calibrated, so they may only dry run: {', '.join(lazy)} (rrv2/robots/profiles.py)")
+        if project not in PROJECTS:
+            raise ValueError(f"record to one of {', '.join(PROJECTS)}")
         self.stop(reason="restarted")
+        self.ir.configure(ir_hold, ir_min_rise)
+        self.recording = self.fleet.begin_run(project).relative_to(ROOT).as_posix()
         defaults = self.default_start_poses(robot_ids)
         poses = {rid: tuple(float(v) for v in start_poses.get(rid, defaults[rid])) for rid in robot_ids}
         if entries:
@@ -253,10 +264,11 @@ class Mission:
             self.runners = {r.id: Runner(self, r, self.dry_run, entries[r.id]["waypoints"] if entries else None) for r in robots}
         if entries:
             self.record(phase="route", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run, route=route,
-                        waypoints={rid: e["waypoints"] for rid, e in entries.items()})
+                        waypoints={rid: e["waypoints"] for rid, e in entries.items()}, freeze_for_ir=bool(ir_hold),
+                        ir_min_rise=float(ir_min_rise))
         else:
             self.record(phase="spin", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run,
-                        algorithm=self.algorithm, placement=placement)
+                        algorithm=self.algorithm, placement=placement, freeze_for_ir=bool(ir_hold), ir_min_rise=float(ir_min_rise))
         self.wake.set()
 
     def new_tries(self):
@@ -304,6 +316,8 @@ class Mission:
         for runner in self.runners.values():
             runner.stop(reason, "done" if phase == "done" else "stopped")
         self.record(phase=phase, reason=reason, **outcome)
+        self.ir.configure(False, self.ir.min_rise)
+        self.fleet.end_run()
 
     def default_start_poses(self, robot_ids) -> dict:
         return {rid: (0.0, -START_SPACING_M * k, 0.0) for k, rid in enumerate(sorted(robot_ids))}
@@ -864,7 +878,9 @@ class Mission:
                 path=path or [], log=robot.logs[-1] if robot and robot.logs else ""))
         route = self.route and dict(name=self.route[0], robots={rid: dict(start=e["start"], waypoints=e["waypoints"])
                                                                  for rid, e in self.route[1].items()})
+        session = self.fleet.capture and self.fleet.capture.path.relative_to(ROOT).parts[0]
         return dict(phase=self.phase, reason=self.reason, dry_run=self.dry_run, algorithm=self.algorithm, route=route,
+                    recording=self.recording, session_project=session, ir_hold=self.ir.enabled,
                     elapsed_s=round(time.monotonic() - self.started, 1) if self.started else 0,
                     known_m2=round(snap.known_m2, 2) if snap else 0, extent=snap.extent if snap else None,
                     max_range_m=self.world.cfg.max_range_m, frontiers=plan.frontiers, blocked=plan.blocked,
@@ -872,5 +888,4 @@ class Mission:
                     localization=self.world.localization_status())
 
     def record(self, **fields):
-        if self.fleet.capture:
-            self.fleet.capture.write(event="mission", **fields)
+        self.fleet.write(event="mission", **fields)

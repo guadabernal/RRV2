@@ -41,7 +41,7 @@ def new_path(folder: Path, suffix: str) -> Path:
 
 
 class Capture:
-    """Writes a capture; web/server.py --record makes one."""
+    """Writes a capture: the whole session with web/server.py --record, else one per Explore start (fleet.py)."""
 
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -51,16 +51,20 @@ class Capture:
         """`host_time` is now, unless the record brings its own."""
         line = json.dumps({"host_time": time.time(), **record}, separators=(",", ":"))
         with self.lock:
-            self.file.write(line + "\n")
+            if self.file:           # closed: a link thread that still held this capture
+                self.file.write(line + "\n")
 
     def flush(self):
         """Out to the file now, for records a stopped server must not lose (the Shape tab's trials)."""
         with self.lock:
-            self.file.flush()
+            if self.file:
+                self.file.flush()
 
     def close(self):
         with self.lock:
-            self.file.close()
+            if self.file:
+                self.file.close()
+            self.file = None
 
 
 def load(path: Path):

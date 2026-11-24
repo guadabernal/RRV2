@@ -15,7 +15,7 @@ import struct
 import threading
 import time
 
-from rrv2.link.capture import Capture
+from rrv2.link.capture import Capture, code_version, new_path, runs_dir
 from rrv2.robots.profiles import Profile, profile_for
 
 PORT = 7447
@@ -131,9 +131,8 @@ class Robot:
     def send(self, op: int, left: int = 0, right: int = 0, lease_ms: int = 0, uptime: int | None = None):
         data = SPEED_DATA if op == DRIVE_SPEED else COMMAND_DATA
         self.send_payload(data.pack(op, left, right, lease_ms, self.token), uptime)
-        if self.fleet.capture:
-            self.fleet.capture.write(robot_id=self.id, session_id=self.session, event="tx", op=op, left=left,
-                                     right=right, lease_ms=lease_ms, seq=self.seq)
+        self.fleet.write(robot_id=self.id, session_id=self.session, event="tx", op=op, left=left,
+                         right=right, lease_ms=lease_ms, seq=self.seq)
 
     def send_payload(self, command: bytes, uptime: int | None = None):
         with self.lock:
@@ -216,7 +215,8 @@ class Fleet:
     def __init__(self, port: int = PORT, bind: str = "0.0.0.0", capture: Path | None = None, on_packet=None):
         self.robots: dict[str, Robot] = {}
         self.lock = threading.Lock()
-        self.capture = Capture(capture) if capture else None
+        self.capture = Capture(capture) if capture else None     # the whole session (--record)
+        self.run: Capture | None = None                         # without --record: the Explore start under way
         self.on_packet = on_packet     # called as (robot, kind, data, uptime_ms, host time) for every decoded packet
         self.running = True
         self.server = socket.create_server((bind, port))
@@ -235,8 +235,38 @@ class Fleet:
                 pass
             robot.sock.close()
         self.server.close()
+        self.end_run()
         if self.capture:
             self.capture.close()
+
+    def write(self, **record):
+        """Into the session's capture and the run's, whichever are open."""
+        for capture in (self.capture, self.run):
+            if capture:
+                capture.write(**record)
+
+    def begin_run(self, project: str) -> Path:
+        """Every Explore start is recorded: into the session's capture with --record, else into a capture of
+        its own in <project>/data/runs/, which end_run closes."""
+        if self.capture:
+            return self.capture.path
+        self.end_run()
+        run = Capture(new_path(runs_dir(project), ".jsonl"))
+        run.write(event="host", code=code_version())
+        for robot in self.active():
+            run.write(**self._hello(robot))
+        self.run = run
+        return run.path
+
+    def end_run(self):
+        run, self.run = self.run, None
+        if run:
+            run.close()
+
+    @staticmethod
+    def _hello(robot: Robot) -> dict:
+        return dict(robot_id=robot.id, session_id=robot.session, event="hello", build=robot.build,
+                    capabilities=robot.capabilities, calibration=robot.profile.version, profile=asdict(robot.profile))
 
     def active(self) -> list[Robot]:
         with self.lock:
@@ -297,9 +327,9 @@ class Fleet:
             while self.running:
                 kind, _, _, seq, uptime, payload = read_packet(sock)
                 data, arrived = robot.receive(kind, uptime, payload), time.time()
-                if self.capture and data is not None:       # the same arrival time to the capture and the map: a replay orders frames as the mission did
-                    self.capture.write(host_time=arrived, robot_id=robot.id, session_id=session, event="rx", kind=kind, seq=seq,
-                                       uptime_ms=uptime, data=data)
+                if data is not None:        # the same arrival time to the capture and the map: a replay orders frames as the mission did
+                    self.write(host_time=arrived, robot_id=robot.id, session_id=session, event="rx", kind=kind, seq=seq,
+                               uptime_ms=uptime, data=data)
                 if self.on_packet and data is not None:
                     self.on_packet(robot, kind, data, uptime, arrived)
         except (OSError, ValueError, struct.error) as error:
@@ -321,10 +351,7 @@ class Fleet:
         if robot.profile.speed_control:
             robot.send_config()
         print(f"{robot.profile.name} connected from {address[0]} ({robot.build})", flush=True)
-        if self.capture:
-            self.capture.write(robot_id=robot.id, session_id=session, event="hello", build=robot.build,
-                               capabilities=robot.capabilities, calibration=robot.profile.version,
-                               profile=asdict(robot.profile))
+        self.write(**self._hello(robot))
         return robot
 
     def _control(self):

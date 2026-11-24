@@ -1,6 +1,6 @@
 """Draw what a ToF recording from the website's Test tab collected (shape/data/tof/<run>.csv).
 
-    python shape/analysis/tof.py shape/data/tof/11_16_1744.csv [more recordings...]
+    python shape/analysis/tof.py shape/data/tof/<run>.csv [more recordings...]   (2026-11-16's: shape/archive/2026-11-16/tof/)
 
 Writes shape/figures/raw_runs/<run>_zones.png: for each sensor (a row), the median over the
 recording of every zone's distance, signal and ambient, laid out as the sensor's zone grid

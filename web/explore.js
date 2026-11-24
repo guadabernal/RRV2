@@ -1,12 +1,12 @@
-// The Explore tab: Start (exploring on their own, or a route from a project's routes/ folder), Reset
-// maps, a card per robot, the shared map and one map per robot, and click to go. A route picked is
-// drawn before it starts. It polls the server only while the tab is shown.
+// The Explore tab: Start (the ticked robots explore on their own, from wherever they were put down), a card per
+// robot, the shared map and one map per robot (all in view at once), and click to go. STOP ALL, in the top bar,
+// stops the robots and clears the maps. It polls the server only while the tab is shown.
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
-const RUNNING = new Set(['spin', 'explore', 'home', 'route']);
+const RUNNING = new Set(['spin', 'explore', 'home']);
 const CASING = 'rgba(0, 0, 0, .45)';     // under robot overlays, so every robot colour reads on white and grey
-let M = null, layout = null, pick = null, timers = [], polling = false, loading = false, noteTimer = 0, routes = [];
+let M = null, layout = null, pick = null, timers = [], polling = false, loading = false, noteTimer = 0;
 const bitmaps = {};          // map name -> {img, extent}
 
 async function post(path, body = {}) {
@@ -24,60 +24,29 @@ async function post(path, body = {}) {
 }
 
 $('ex-start').onclick = () => {
-  const robots = [], start_poses = {};
-  for (const r of M ? M.robots : []) {
-    const card = $('ex-card-' + r.id);
-    if (!r.connected || !card.querySelector('.use').checked) continue;
-    const [x, y, deg] = [...card.querySelectorAll('input.pose')].map(i => parseFloat(i.value) || 0);
-    robots.push(r.id);
-    start_poses[r.id] = [x, y, deg * Math.PI / 180];
-  }
-  post('start', {robots, start_poses, dry_run: $('ex-dry').checked, algorithm: +$('ex-alg').value,
-    route: $('ex-run').value, placement: $('ex-run').value ? 'approximate' : $('ex-placement').value});
+  const robots = (M ? M.robots : []).filter(r => r.connected && $('ex-card-' + r.id).querySelector('.use').checked).map(r => r.id);
+  post('start', {robots, placement: 'unknown',
+    project: $('ex-record').value, ir_hold: $('ex-ir').checked, ir_min_rise: +$('ex-ir-rise').value || 1000});
 };
 
-// Routes, read afresh each time the tab is shown; the one picked stays picked.
-async function loadRoutes() {
+$('ex-record').onchange = () => { $('ex-ir').checked = $('ex-record').value === 'shape'; remember(); };   // shape runs freeze for IR unless unticked
+$('ex-ir').onchange = $('ex-ir-rise').onchange = () => remember();
+
+// record to, freeze for IR and its rise outlast a reload, in this browser only
+const KEPT = 'rrv2.explore.recording';
+function remember() {
   try {
-    routes = await (await fetch('/api/routes')).json();
-  } catch (e) {
-    return;
+    localStorage.setItem(KEPT, JSON.stringify({project: $('ex-record').value, ir: $('ex-ir').checked, rise: $('ex-ir-rise').value}));
+  } catch (e) { /* storage blocked: the defaults stand */ }
+}
+try {
+  const kept = JSON.parse(localStorage.getItem(KEPT) || 'null');
+  if (kept) {
+    if ([...$('ex-record').options].some(o => o.value === kept.project)) $('ex-record').value = kept.project;
+    $('ex-ir').checked = !!kept.ir;
+    if (+kept.rise > 0) $('ex-ir-rise').value = kept.rise;
   }
-  const sel = $('ex-run'), was = sel.value;
-  sel.replaceChildren(new Option('explore on their own', ''), ...routes.map(r =>
-    new Option(`route ${r.name}` + (r.error ? ' (has an error)' : r.description ? ` - ${r.description}` : ''), r.name)));
-  sel.value = routes.some(r => r.name === was) ? was : '';
-}
-$('ex-run').onchange = () => { if (M) { cards(); poll(); } };
-$('ex-placement').onchange = () => { if (M) cards(); };
-
-// The route to draw, as [{id or null, start, waypoints}]: the running one, or the one picked, given to
-// the robots ticked the way the server will (pinned entries first, then the rest in chip ID order).
-function shownRoute() {
-  if (M.route && (RUNNING.has(M.phase) || M.phase === 'done' || M.phase === 'stopped'))
-    return {name: M.route.name, entries: Object.entries(M.route.robots).map(([id, e]) => ({id, ...e}))};
-  const r = routes.find(r => r.name === $('ex-run').value);
-  if (!r || r.error) return r ? {name: r.name, error: r.error, entries: []} : null;
-  const ids = M.robots.filter(x => x.connected && $('ex-card-' + x.id)?.querySelector('.use').checked).map(x => x.id).sort();
-  const entries = r.robots.map(e => {
-    const id = e.robot && ids.find(i => i.startsWith(e.robot.toLowerCase()));
-    if (id) ids.splice(ids.indexOf(id), 1);
-    return {id: id || null, pinned: !!e.robot, ...e};
-  });
-  for (const e of entries) if (!e.pinned) e.id = ids.shift() || null;
-  return {name: r.name, entries};
-}
-
-// What the maps cover: the mapped extent, and any route drawn, with a margin round the route.
-function area() {
-  const route = shownRoute(), xs = [], ys = [];
-  for (const e of route ? route.entries : []) for (const [x, y] of [e.start, ...e.waypoints]) { xs.push(x); ys.push(y); }
-  if (!xs.length) return M.extent;
-  const m = 0.15, e = M.extent || [Infinity, -Infinity, Infinity, -Infinity];
-  return [Math.min(e[0], Math.min(...xs) - m), Math.max(e[1], Math.max(...xs) + m),
-          Math.min(e[2], Math.min(...ys) - m), Math.max(e[3], Math.max(...ys) + m)];
-}
-$('ex-reset').onclick = () => post('reset');
+} catch (e) { /* nothing kept, or storage blocked */ }
 
 // Cards and per-robot maps are rebuilt only when the set of robots changes, so inputs keep their values.
 function build() {
@@ -89,10 +58,8 @@ function build() {
     card.className = 'card';
     card.id = 'ex-card-' + r.id;
     card.style.borderLeftColor = r.color;
-    const deg = Math.round(r.start_pose[2] * 180 / Math.PI);
-    card.innerHTML = `<label><input type="checkbox" class="use" checked> <b></b></label> <small class="state"></small>
-      <small>start x <input class="pose" value="${r.start_pose[0]}"> y <input class="pose" value="${r.start_pose[1]}">
-      heading <input class="pose" value="${deg}">&deg;</small><small class="target"></small><small class="log"></small>`;
+    card.innerHTML = `<label><input type="checkbox" class="use" checked> <b></b></label><span class="mode"></span> <small class="state"></small>
+      <small class="target"></small><small class="log"></small>`;
     card.querySelector('b').textContent = r.name;
     const stop = document.createElement('button');
     stop.textContent = 'Stop';
@@ -109,7 +76,7 @@ function build() {
   $('ex-mine').replaceChildren(...M.robots.map(r => {
     const panel = document.createElement('div');
     panel.className = 'panel';
-    panel.innerHTML = `<h3><span class="swatch"></span><span></span></h3><canvas class="map" id="ex-map-${r.id}"></canvas>`;
+    panel.innerHTML = `<h3><span class="swatch"></span><span></span></h3><div class="fit"><canvas class="map" id="ex-map-${r.id}"></canvas></div>`;
     panel.querySelector('.swatch').style.background = r.color;
     panel.querySelector('h3 span:last-child').textContent = r.name;
     panel.querySelector('canvas').onclick = clicked;
@@ -117,46 +84,113 @@ function build() {
   }));
 }
 
+// What a robot is doing now, in a word, and its kind: go, wait, rx (reading an IR emitter) or off.
+function mode(r) {
+  if (!r.connected) return ['disconnected', 'off'];
+  if (!r.running) return [r.state === 'done' ? 'done' : r.state === 'idle' ? 'idle' : 'stopped', 'off'];
+  if (/^frozen for IR/.test(r.reason)) return ['receiving IR', 'rx'];
+  if (r.state === 'learn' || r.state === 'spin') return ['looking around', 'go'];
+  if (r.state === 'hold' || /^waiting/.test(r.reason)) return ['waiting', 'wait'];
+  return [M.phase === 'home' ? 'going home' : 'exploring', 'go'];
+}
+
+// The mission in a line: what it is doing, in a word, then the numbers, each named.
+const PHASES = {idle: ['idle', 'off'], spin: ['looking around', 'go'], explore: ['exploring', 'go'], home: ['going home', 'go'],
+                done: ['done', 'off'], stopped: ['stopped', 'off']};
+function status(running) {
+  const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
+  const fact = (name, value) => { const s = el('span', name + ' '); s.append(el('b', value)); return s; };
+  const count = groups => (groups || []).reduce((n, f) => n + f.length, 0);
+  const receiving = M.robots.filter(r => mode(r)[1] === 'rx').map(r => r.name);
+  const [doing, kind] = PHASES[M.phase] || [M.phase, 'off'];
+  const parts = [el('span', doing, 'mode ' + kind)];
+  if (receiving.length) parts.push(el('span', 'receiving IR: ' + receiving.join(', '), 'mode rx'));
+  if (M.reason) parts.push(el('span', M.reason));
+  if (running) {
+    parts.push(fact('time', `${Math.round(M.elapsed_s)} s`), fact('mapped', `${M.known_m2} m²`), fact('frontier', `${count(M.frontiers)} cells`),
+                    fact('behind doubt', `${count(M.blocked)} cells`),
+                    fact('plan', `${M.plan.version} (${M.plan.reason || '-'})`));
+    if (M.ir_hold) parts.push(fact('freeze for IR', 'on'));
+  }
+  if (M.recording) parts.push(fact(running ? 'recording to' : 'last run recorded to', M.recording));
+  $('ex-status').replaceChildren(...parts);
+}
+
+// The legend beside the shared map, as the figures draw theirs (dust/analysis/replay.py): the map's states as
+// patches, each robot's path in its colour, the start; then what only the live map shows.
+function legend() {
+  const key = M.robots.filter(r => r.pose).map(r => r.id + r.color).join();
+  if ($('ex-legend').dataset.key === key) return;
+  $('ex-legend').dataset.key = key;
+  const INK = '#52514e';
+  const svg = inner => `<svg width="30" height="14" viewBox="0 0 30 14">${inner}</svg>`;
+  const patch = fill => svg(`<rect x="3" y="2" width="24" height="10" fill="${fill}" stroke="#9a9a9a"/>`);
+  const stroke = (color, width, dash = '') => svg(`<line x1="1" y1="7" x2="29" y2="7" stroke="${color}" stroke-width="${width}" stroke-dasharray="${dash}"/>`);
+  const cell = (fill, rim) => svg(`<rect x="12" y="4" width="6" height="6" fill="${fill}" stroke="${rim}" stroke-width="1.5"/>`);
+  const rows = [[patch('#000000'), 'occupied'], [patch('#f0961e'), 'suspect'], [patch('#ebebeb'), 'free'], [patch('#808080'), 'unknown'],
+    ...M.robots.filter(r => r.pose).map(r => [stroke(r.color, 1.5), `${r.name} path`]),
+    [svg(`<circle cx="15" cy="7" r="4.5" fill="${INK}" stroke="#fff"/>`), 'start'],
+    null,
+    [svg(`<circle cx="13" cy="7" r="5" fill="${INK}55" stroke="${INK}" stroke-width="1.5"/><line x1="13" y1="7" x2="24" y2="7" stroke="${INK}" stroke-width="1.5"/>`), 'robot, now'],
+    [svg(`<ellipse cx="15" cy="7" rx="12" ry="5" fill="none" stroke="${INK}" stroke-dasharray="3 3"/>`), 'where it may be (95%)'],
+    [stroke(INK, 3), 'planned path'],
+    [svg(`<path d="M10 2 L20 12 M20 2 L10 12" stroke="${INK}" stroke-width="2.5"/>`), 'target'],
+    [stroke(INK, 2, '2 4'), 'what it will face there'],
+    [cell('#ffd400', '#7a6400'), 'frontier'], [cell('#e03030', '#6e1010'), 'frontier behind doubt']];
+  $('ex-legend').innerHTML = rows.map(r => r ? `<div>${r[0]}<span></span></div>` : '<div class="gap"></div>').join('');
+  $('ex-legend').querySelectorAll('span').forEach((s, i) => { s.textContent = rows.filter(Boolean)[i][1]; });
+}
+
 function cards() {
   const running = RUNNING.has(M.phase);
   for (const r of M.robots) {
     const card = $('ex-card-' + r.id);
+    const [doing, kind] = mode(r);
+    card.querySelector('.mode').textContent = doing;
+    card.querySelector('.mode').className = 'mode ' + kind;
     card.querySelector('.state').textContent = (r.connected ? r.state : 'disconnected') + (r.reason ? ': ' + r.reason : '') +
-      (r.driven_m ? `, ${r.driven_m} m driven` : '') + (r.calibrated ? '' : ', not calibrated (dry run only)');
+      (r.driven_m ? `, ${r.driven_m} m driven` : '') + (r.calibrated ? '' : ', not calibrated: it may not drive');
     const loc = M.localization?.robots?.[r.id];
     if (loc) card.querySelector('.state').textContent += M.localization.ready ?
       `, position uncertainty ≈${Math.round(1000 * loc.position_sigma_m)} mm (1σ)` : ', map not yet registered';
     const t = r.target;
-    card.querySelector('.target').textContent = r.legs !== undefined ?
-      (r.leg < r.legs ? `waypoint ${r.leg + 1} of ${r.legs}` + (t ? ` (${t.xy[0].toFixed(2)}, ${t.xy[1].toFixed(2)})` : '') : 'route finished') :
-      !t ? '' : t.look_at ?
+    card.querySelector('.target').textContent = !t ? '' : t.look_at ?
       `looking closer at something doubtful near (${t.look_at[0].toFixed(2)}, ${t.look_at[1].toFixed(2)})` :
       `target (${t.xy[0].toFixed(2)}, ${t.xy[1].toFixed(2)})` +
       (t.aside ? ', out of another robot\'s way' : t.home ? ', home' :
        t.utility === null ? ' sent by hand' : `, utility ${t.utility}, cost ${t.cost}`);
     card.querySelector('.log').textContent = r.log;
-    card.querySelectorAll('input').forEach(i => { i.disabled = running || (i.classList.contains('pose') &&
-      (!!$('ex-run').value || $('ex-placement').value === 'unknown')); });
+    card.querySelector('.use').disabled = running;
     card.querySelector('.go').classList.toggle('on', pick === r.id);
   }
-  $('ex-status').textContent = `${M.phase}${M.reason ? ': ' + M.reason : ''} | ${M.elapsed_s} s | ${M.known_m2} m² known | ` +
-    (M.phase === 'route' ? `route ${M.route.name}` :
-     `${M.frontiers.reduce((n, f) => n + f.length, 0)} frontier cells (yellow), ` +
-     `${(M.blocked || []).reduce((n, f) => n + f.length, 0)} behind something doubtful (red) | plan ${M.plan.version} (${M.plan.reason || '-'})`);
-  ['ex-alg', 'ex-run', 'ex-placement'].forEach(id => { $(id).disabled = running || (id !== 'ex-run' && !!$('ex-run').value); });
-  const name = pick && (M.robots.find(r => r.id === pick) || {}).name, route = shownRoute();
-  const unplaced = route && route.entries.filter(e => !e.id).length;
+  status(running);
+  legend();
+  if (M.session_project) $('ex-record').value = M.session_project;     // --record: the server's capture takes every start
+  $('ex-record').disabled = running || !!M.session_project;
+  const dust = $('ex-record').value !== 'shape';       // dust runs have no IR emitters: freezing for IR is the shape project's
+  if (dust) $('ex-ir').checked = false;
+  $('ex-ir').disabled = running || dust;
+  $('ex-ir-rise').disabled = running || !$('ex-ir').checked;
+  const name = pick && (M.robots.find(r => r.id === pick) || {}).name;
   $('ex-sharedinfo').textContent = name ? `- click a map to send ${name} there` :
-    route && route.error ? `- ${route.error}` : unplaced ? `- the route has ${route.entries.length} robots: tick that many` :
-    route && !RUNNING.has(M.phase) ? `- route ${route.name}: place each robot on its start (the circle), facing its arrow` :
-    M.extent && M.localization && !M.localization.ready ? '- separate local maps; waiting for distinctive overlap' :
+    M.extent && M.localization && !M.localization.ready ? '- separate maps: the robots wait until what they see overlaps' :
     M.extent ? '' : '- none yet';
   document.querySelectorAll('canvas.map').forEach(c => c.classList.toggle('picking', !!pick));
 }
 
+// The canvas as large as its box (.fit) lets the whole extent be: the maps fit the window, with no scrolling.
+// The maps get the height the window has left under the controls and the cards, so nothing needs scrolling to.
+function fitMaps() {
+  const tab = $('tab-explore'), maps = tab.querySelector('.maps');
+  const left = tab.getBoundingClientRect().bottom - (maps.getBoundingClientRect().top + tab.scrollTop) - 12;
+  maps.style.height = Math.max(320, Math.floor(left)) + 'px';
+}
+addEventListener('resize', () => { if (M && !$('tab-explore').hidden) { fitMaps(); poll(); } });
+
 function view(canvas, extent) {
-  const [x0, x1, y0, y1] = extent, s = canvas.clientWidth / (x1 - x0);
-  canvas.width = canvas.clientWidth;
+  const [x0, x1, y0, y1] = extent, box = canvas.parentElement;
+  const s = Math.max(1e-6, Math.min(box.clientWidth / (x1 - x0), box.clientHeight / (y1 - y0)));
+  canvas.width = Math.max(1, Math.round((x1 - x0) * s));
   canvas.height = Math.max(1, Math.round((y1 - y0) * s));
   return {s, x0, y1, X: x => (x - x0) * s, Y: y => (y1 - y) * s};
 }
@@ -181,28 +215,10 @@ function cells(g, v, groups, color, rim) {
   for (const f of groups) for (const [x, y] of f) g.fillRect(v.X(x) - 1.5, v.Y(y) - 1.5, 3, 3);
 }
 
-// A route: each robot's course dashed in its colour (near black if no robot is given it yet), its start a
-// circle with an arrow the way to face, and every waypoint a dot.
-function course(g, v, route, only) {
-  for (const e of route.entries) {
-    if (only && e.id !== only) continue;
-    const r = M.robots.find(r => r.id === e.id), color = r ? r.color : '#1d232b';
-    const [x, y, h] = e.start, k = 0.04 * v.s;
-    g.setLineDash([6, 5]);
-    line(g, v, [e.start, ...e.waypoints], color, 2, true);
-    g.setLineDash([]);
-    g.strokeStyle = color; g.lineWidth = 2;
-    g.beginPath(); g.arc(v.X(x), v.Y(y), k, 0, 2 * Math.PI); g.stroke();
-    line(g, v, [[x, y], [x + 0.08 * Math.cos(h), y + 0.08 * Math.sin(h)]], color, 2, true);
-    g.fillStyle = color;
-    for (const [wx, wy] of e.waypoints) { g.beginPath(); g.arc(v.X(wx), v.Y(wy), 3, 0, 2 * Math.PI); g.fill(); }
-  }
-}
-
 function draw(canvas, name, only) {
   if (!canvas) return;
-  const extent = area();
-  if (!extent) {               // no maps (idle or reset) and no route: blank the canvas and forget the old picture
+  const extent = M.extent;
+  if (!extent) {               // no maps (idle, or stopped and cleared): blank the canvas and forget the old picture
     canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
     delete bitmaps[name];
     return;
@@ -215,16 +231,18 @@ function draw(canvas, name, only) {
     const [x0, x1, y0, y1] = b.extent;
     g.drawImage(b.img, v.X(x0), v.Y(y1), (x1 - x0) * v.s, (y1 - y0) * v.s);
   }
-  cells(g, v, M.frontiers, '#ffd400', '#7a6400');
+  cells(g, v, M.frontiers || [], '#ffd400', '#7a6400');
   cells(g, v, M.blocked || [], '#e03030', '#6e1010');
-  const route = shownRoute();
-  if (route) course(g, v, route, only);
   for (const r of M.robots) {
     if ((only && r.id !== only) || !r.pose) continue;
     const loc = M.localization?.robots?.[r.id];
     const anchor = M.localization?.robots?.[M.robots.find(x => x.pose)?.id];
     if (!only && M.localization && !M.localization.ready && loc?.component !== anchor?.component) continue;
-    line(g, v, r.trail, r.color + 'aa', 1.5);
+    line(g, v, r.trail, r.color, 1.5);
+    if (r.trail.length) {                        // where it started: a circle, as in the figures
+      g.beginPath(); g.arc(v.X(r.trail[0][0]), v.Y(r.trail[0][1]), 5, 0, 2 * Math.PI);
+      g.fillStyle = r.color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke();
+    }
     line(g, v, r.path, r.color, 3, true);
     const aim = r.target && (r.target.look_at || r.target.face);
     if (aim) {                                   // dotted line from the target to what the robot will face there
@@ -240,7 +258,7 @@ function draw(canvas, name, only) {
       };
       g.strokeStyle = CASING; g.lineWidth = 5; cross();
       g.strokeStyle = r.color; g.lineWidth = 3; cross();
-      if ((!M.route || M.phase !== 'route') && aim) {  // the forward sensor view, oriented toward the task
+      if (aim) {                                   // the forward sensor view, oriented toward the task
         g.setLineDash([4, 4]); g.lineWidth = 1.5;
         const a = -Math.atan2(aim[1] - y, aim[0] - x), half = 95 * Math.PI / 360;
         g.beginPath(); g.moveTo(v.X(x), v.Y(y)); g.arc(v.X(x), v.Y(y), M.max_range_m * v.s, a - half, a + half);
@@ -290,6 +308,7 @@ async function poll() {
     }
     build();
     cards();
+    fitMaps();
     draw($('ex-shared'), 'shared', null);
     M.robots.forEach(r => draw($('ex-map-' + r.id), r.id, r.id));
   } finally {
@@ -300,7 +319,7 @@ async function poll() {
 async function maps() {
   if (loading || !M || !M.extent) return;
   loading = true;
-  const extent = area().slice();
+  const extent = M.extent.slice();
   const names = ['shared', ...M.robots.filter(r => r.pose).map(r => r.id)];
   await Promise.all(names.map(async name => {
     try {
@@ -316,6 +335,6 @@ addEventListener('rrv2:tab', e => {
   timers = [];
   if (e.detail !== 'explore') return;
   timers = [setInterval(poll, 200), setInterval(maps, 1000)];
-  loadRoutes().then(poll).then(maps);
+  poll().then(maps);
 });
 })();

@@ -10,9 +10,6 @@ How one robot or a team explores an unstructured space (dust, ground, walls) on 
   the maps (as recorded, the rigid fit, the pose graph; from the start poses entered, one entered wrong, or
   none) and writes each map, all of them side by side and a table of numbers to compare them by into
   `figures/experiments/<run>/` (`all.png`, `metrics.csv`; what each column means is in the script).
-- Routes: `routes/<name>.json` are set courses for the Explore tab's **run** menu (format in
-  `rrv2/explore/route.py`). Each robot drives straight legs through its waypoints, the same every run;
-  the capture records each waypoint reached and how far off the leg the robot was there.
 - `data/notes.md` says what each run was and what it showed.
 - `archive/` holds earlier sets of runs with their figures and notes: `2026-11-09_to_11-16/` is the first 13,
   one robot each.

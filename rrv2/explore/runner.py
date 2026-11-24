@@ -59,6 +59,10 @@ against the target; a robot in the way is waited for (hold), with nothing counte
 target. Two robots in each other's way do not both go round at once: the one with the higher chip
 ID asks for a plan round the other after HOLD_S, the other only after three times that.
 
+A robot that sees an IR emitter pulse, with freezing for IR asked at Start (irhold.py), stands still
+and looks until none has pulsed for QUIET_S, and then carries on where it was; the stand is not counted
+against what it was doing.
+
 When nothing is heard from the robot (encoders, a sensor or the IMU gone stale) it stands still and
 waits up to LINK_WAIT_S for the link to come back, and then carries on where it was: on 2026-11-16
 every packet stopped for a second, twice, and the mission ended there. The firmware stops the
@@ -174,6 +178,8 @@ class Runner:
         self.hazards = ()           # obstacle points near the robot, this step
         self.said = None            # what the guard said last, as recorded
         self.silent = None          # since when nothing has been heard from the robot
+        self.ir_since = None        # since when it has stood still for IR pulses
+        self.ir_seen = None         # (seconds since the last pulse, sensor, zones) while it does
         self.failures = 0
         self.escapes, self.escape_xy = 0, None      # times it backed out on the way to the target at escape_xy
         self.back_from, self.back_room, self.back_wheels = None, 0.0, 0.0
@@ -190,8 +196,17 @@ class Runner:
     def stop(self, reason: str = "stopped", state: str = "stopped"):
         if self.running:
             self.reason, self.state, self.running = reason, state, False
+            self.end_ir_hold(time.monotonic(), reason)
             self.mission.record(runner=self.id, state=state, reason=reason)
             self.mission.notify(self.id, "stopped")     # the others are reassigned without it
+
+    def end_ir_hold(self, now: float, reason: str):
+        """Into the capture: how long it stood, and for how much of that pulses kept coming."""
+        since, self.ir_since = self.ir_since, None
+        if since:
+            last = self.mission.ir.last_pulse(self.id)
+            self.mission.record(ir_hold=self.id, action="end", reason=reason, held_s=round(now - since, 1),
+                                pulsing_s=round(max(0.0, last - since), 1) if last else None)
 
     def waiting(self, otherwise: str = "waiting: another robot in the way") -> str:
         return "waiting: peer localization uncertainty" if self.peer_block_kind == "localization uncertainty" else otherwise
@@ -199,6 +214,8 @@ class Runner:
     def status(self) -> dict:
         reason = self.waiting() if self.running and (self.peer_block_kind == "localization uncertainty" or self.by_robot) \
             else self.reason
+        if self.running and self.ir_seen:
+            reason = f"frozen for IR: sensor {'ABC'[self.ir_seen[1]]} pulsed {self.ir_seen[0]:.0f} s ago"
         return dict(state=self.state, reason=reason, driven_m=round(self.driven_m, 2), running=self.running,
                     peer_hold=self.peer_block_kind, peer_blocker=self.by_robot,
                     **(dict(leg=self.leg, legs=len(self.route)) if self.route is not None else {}))
@@ -354,6 +371,17 @@ class Runner:
             if self.silent:         # heard again: the wait is not counted against what the robot was doing
                 self.since, self.look_time, self.silent = self.since + now - self.silent, self.look_time + now - self.silent, None
         self.in_way, self.by_robot, self.peer_block_kind = False, None, None
+        self.ir_seen = self.mission.ir.holding(self.id, now)
+        if self.ir_seen:
+            if not self.ir_since:
+                self.ir_since = now
+                self.mission.record(ir_hold=self.id, action="start", sensor=self.ir_seen[1], zones=self.ir_seen[2])
+            self.say("frozen for IR")
+            self.brake = True
+            return 0.0, 0.0
+        if self.ir_since:           # the transmission has ended: the stand is not counted against what it was doing
+            self.since, self.look_time = self.since + now - self.ir_since, self.look_time + now - self.ir_since
+            self.end_ir_hold(now, "no pulse for 10 s")
         if self.state not in ("learn", "spin") and not world.motion_ready():
             self.say("waiting: relative robot poses are not established")
             self.brake = True
