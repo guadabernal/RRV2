@@ -86,6 +86,7 @@ python dust/analysis/replay.py --slam dust/data/runs/<run>.jsonl.gz  # ...solvin
 python dust/analysis/replay.py --slam --unknown-starts dust/data/runs/<run>.jsonl.gz  # ...with no start poses
 python dust/analysis/replay.py --align dust/data/runs/<run>.jsonl.gz # ...with the earlier rigid fit instead, to compare
 python dust/analysis/experiments.py dust/data/runs/<run>.jsonl.gz   # replay it every way above and compare: maps, metrics.csv
+python dust/analysis/video.py dust/data/runs/<run>.jsonl.gz --phone <phone video> --phone-from <s> [--slam]  # maps beside the phone video, 3x
 python shape/analysis/tof.py shape/data/tof/<run>.csv                # draw a ToF recording
 python shape/analysis/led.py shape/data/tof/<run>.csv                # the LED bench tests of 2026-11-16 as paper figures
 python shape/analysis/freezes.py shape/data/runs/<run>.jsonl        # a moving run's freezes for IR: footprint, bearing, which LED

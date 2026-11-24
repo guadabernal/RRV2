@@ -74,3 +74,10 @@ poses entered, with ccac's entered 25 cm, 25 cm and 25 degrees off, and (the pos
   beyond where they stand is within a map, and laying the maps does not touch it.
 - A replay follows what the robots did: live, with the pose graph they would have waited until the maps were joined,
   and other maps would have sent them elsewhere. Neither shows here.
+
+**11_19_1924**, the video again with the maps laid by the pose graph (`figures/11_19_1924_video_pose_graph.mp4`,
+`analysis/video.py --slam`; the phone video is `.private/11_19_1924_phone.mov` on the lab PC, from 3.3 s, 3x). Every
+frame is laid by the graph's corrections at the end of the run: what the graph makes of the whole run, not what the
+robots had (the run had no pose graph; solved every 3 s, the graph drops the join from about 60 s to 87 s:
+`docs/session_2026-11-23.md`). The wall between the big room and ccac's corridor is drawn once, not twice; the thin
+walls each robot draws through themselves stay as in `11_19_1924_video.mp4`.

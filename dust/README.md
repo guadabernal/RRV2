@@ -10,6 +10,9 @@ How one robot or a team explores an unstructured space (dust, ground, walls) on 
   the maps (as recorded, the rigid fit, the pose graph; from the start poses entered, one entered wrong, or
   none) and writes each map, all of them side by side and a table of numbers to compare them by into
   `figures/experiments/<run>/` (`all.png`, `metrics.csv`; what each column means is in the script).
+  `python dust/analysis/video.py dust/data/runs/<run>.jsonl.gz --phone <phone video> --phone-from <s>` draws the
+  maps as they were built beside the phone video, 3x, into `figures/<run>_video.mp4`; `--slam` lays them by the pose
+  graph (`<run>_video_pose_graph.mp4`).
 - `data/notes.md` says what each run was and what it showed.
 - `archive/` holds earlier sets of runs with their figures and notes: `2026-11-09_to_11-16/` is the first 13,
   one robot each.
