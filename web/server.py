@@ -362,9 +362,14 @@ class Handler(BaseHTTPRequestHandler):
             if action == "start":
                 self.trials.end("explore started")      # a stand trial's capture ends where a mission's begins
                 robots = data.get("robots") or [r.id for r in mission.fleet.active()]
-                mission.start(robots, data.get("start_poses") or {}, data.get("dry_run", False), data.get("algorithm", 1),
-                              data.get("route") or None,
-                              placement=data.get("placement", "approximate" if data.get("route") else "unknown"),
+                # Two or more robots on their marks: the maps lie where the marks say. One alone, or robots
+                # put down anywhere: the pose graph lays the maps.
+                placement = data.get("placement", "approximate" if data.get("route") else "unknown")
+                if data.get("on_marks") and len(robots) > 1 and not data.get("route"):
+                    placement = "legacy"
+                mission.start(robots, {} if placement == "legacy" else data.get("start_poses") or {},
+                              data.get("dry_run", False), data.get("algorithm", 1), data.get("route") or None,
+                              placement=placement,
                               project=data.get("project", "dust"),
                               ir_hold=bool(data.get("ir_hold", False)) and data.get("project") == "shape",
                               ir_min_rise=float(data.get("ir_min_rise", MIN_RISE)))

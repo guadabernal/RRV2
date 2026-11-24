@@ -25,7 +25,7 @@ async function post(path, body = {}) {
 
 $('ex-start').onclick = () => {
   const robots = (M ? M.robots : []).filter(r => r.connected && $('ex-card-' + r.id).querySelector('.use').checked).map(r => r.id);
-  post('start', {robots, placement: 'unknown',
+  post('start', {robots, placement: 'unknown', on_marks: $('ex-marks').checked,
     project: $('ex-record').value, ir_hold: $('ex-ir').checked, ir_min_rise: +$('ex-ir-rise').value || 1000});
 };
 
@@ -88,7 +88,7 @@ function build() {
 function mode(r) {
   if (!r.connected) return ['disconnected', 'off'];
   if (!r.running) return [r.state === 'done' ? 'done' : r.state === 'idle' ? 'idle' : 'stopped', 'off'];
-  if (/^frozen for IR/.test(r.reason)) return ['receiving IR', 'rx'];
+  if (r.receiving ?? /^frozen for IR/.test(r.reason)) return ['receiving IR', 'rx'];
   if (r.state === 'learn' || r.state === 'spin') return ['looking around', 'go'];
   if (r.state === 'hold' || /^waiting/.test(r.reason)) return ['waiting', 'wait'];
   return [M.phase === 'home' ? 'going home' : 'exploring', 'go'];
@@ -107,8 +107,8 @@ function status(running) {
   if (receiving.length) parts.push(el('span', 'receiving IR: ' + receiving.join(', '), 'mode rx'));
   if (M.reason) parts.push(el('span', M.reason));
   if (running) {
-    parts.push(fact('time', `${Math.round(M.elapsed_s)} s`), fact('mapped', `${M.known_m2} m²`), fact('frontier', `${count(M.frontiers)} cells`),
-                    fact('behind doubt', `${count(M.blocked)} cells`),
+    parts.push(fact('time', `${Math.round(M.elapsed_s)} s`), fact('mapped', `${M.known_m2} m²`), fact('frontier', `${M.frontier_cells ?? count(M.frontiers)} cells`),
+                    fact('behind doubt', `${M.blocked_cells ?? count(M.blocked)} cells`),
                     fact('plan', `${M.plan.version} (${M.plan.reason || '-'})`));
     if (M.ir_hold) parts.push(fact('freeze for IR', 'on'));
   }
@@ -172,8 +172,12 @@ function cards() {
   $('ex-ir').disabled = running || dust;
   $('ex-ir-rise').disabled = running || !$('ex-ir').checked;
   const name = pick && (M.robots.find(r => r.id === pick) || {}).name;
-  $('ex-sharedinfo').textContent = name ? `- click a map to send ${name} there` :
-    M.extent && M.localization && !M.localization.ready ? '- separate maps: the robots wait until what they see overlaps' :
+  $('ex-marks').disabled = running;
+  const ticked = M.robots.filter(r => r.connected && $('ex-card-' + r.id).querySelector('.use').checked);
+  const marks = !running && $('ex-marks').checked && ticked.length > 1 &&
+    `- before Start, put them in a row facing the same way: ${ticked.map((r, k) => k ? `${r.name} 30 cm to the right of ${ticked[k - 1].name}` : r.name).join(', ')}`;
+  $('ex-sharedinfo').textContent = name ? `- click a map to send ${name} there` : marks ? marks :
+    M.extent && M.localization && !M.localization.ready ? '- separate maps: each robot explores its own until they overlap' :
     M.extent ? '' : '- none yet';
   document.querySelectorAll('canvas.map').forEach(c => c.classList.toggle('picking', !!pick));
 }
@@ -231,8 +235,9 @@ function draw(canvas, name, only) {
     const [x0, x1, y0, y1] = b.extent;
     g.drawImage(b.img, v.X(x0), v.Y(y1), (x1 - x0) * v.s, (y1 - y0) * v.s);
   }
-  cells(g, v, M.frontiers || [], '#ffd400', '#7a6400');
-  cells(g, v, M.blocked || [], '#e03030', '#6e1010');
+  const of = (only && M.robots.find(r => r.id === only)) || M;     // a robot's map shows its own joined map's frontiers
+  cells(g, v, of.frontiers || [], '#ffd400', '#7a6400');
+  cells(g, v, of.blocked || [], '#e03030', '#6e1010');
   for (const r of M.robots) {
     if ((only && r.id !== only) || !r.pose) continue;
     const loc = M.localization?.robots?.[r.id];

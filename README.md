@@ -45,14 +45,21 @@ robots spread out until nothing reachable is left, then drives home. The status 
 say what it is doing (looking around, exploring, receiving IR, waiting, going home), and the legend beside
 the shared map is the figures' own.
 
-Nothing is said of where the robots were put down. Each starts on a map of its own, and the maps are joined
-where what the robots see overlaps clearly enough. Until then the shared map shows only the map of the robot
-with the lowest chip ID, and the robots spin and wait: nothing yet drives a robot to find overlap, so starts
-that see nothing in common, or only repeated maze cells, leave the team waiting, saying so. With two robots in
-the maze this did not hold on 2026-11-23 and 24: the maps were joined in the wrong place or the join was
-dropped (`dust/data/notes.md`, `docs/session_2026-11-23.md`). Leave each robot room to turn all the way round.
+**Two or more robots are placed on marks** (ticked by default): in a row, 30 cm apart, facing the same way,
+in chip ID order, each to the right of the one before; the page says which goes where. Their maps lie where the
+marks say and nothing moves them, as in the first two-robot run (`11_19_1924`). A robot a few degrees off its
+mark draws its walls beside the other's (9 cm at the far end of a corridor, for 4.5 degrees, in that run).
 
-As the robots go, a pose graph (`rrv2/sensing/slam.py`, `docs/slam.md`) works out where each map
+Unticked, or with one robot, nothing is said of where the robots were put down, and a pose graph lays the maps.
+Each robot starts on a map of its own, and the maps are joined where what the robots see overlaps clearly
+enough. Until then the shared map shows only the map of the robot with the lowest chip ID, and each robot
+explores its own map (its own panel shows its frontiers, target and path). A robot on another map is known only
+as what the sensors see of it: it is kept off like anything else in the way, and drawn into the map as that.
+With two robots in the maze this did not hold on 2026-11-23 and 24: the maps were joined, dropped and joined
+again, once a maze cell out, and the robots held each other up or drove into each other's space
+(`11_24_0009`). Leave each robot room to turn all the way round.
+
+Where the pose graph lays the maps (`rrv2/sensing/slam.py`, `docs/slam.md`), it works out where each map
 lies among the others' and how each robot's pose drifted, as a correction for every moment of the
 run, and the maps are made again with it. The robots stop while that happens. Each robot card shows
 how sure its pose is, and the map draws it as a dashed ellipse; both come from noise assumed, not

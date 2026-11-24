@@ -46,7 +46,13 @@ LOCAL_HALF_M = 0.075        # a match is looked for this far each way from where
 LOCAL_HALF_RAD = math.radians(9.0)  # maze cell, so the cell next door is not taken for it. Never widened
 MATCH_FLOOR = np.array([0.012, 0.012, math.radians(1.0)])  # no match is taken as surer than this (m, m, rad)
 ODOM_TRANS_PER_M = 0.05     # a step between stretches is unsure by this much of the way driven...
-ODOM_YAW_PER_S = math.radians(0.20)  # ...and its heading by this much a second
+ODOM_YAW_PER_S = math.radians(0.05)  # ...and its heading by this much a second while the robot moves: the most a robot's
+                                     # has drifted, ccac's 5 degrees in the 100 s of run 11_19_1924 (68b6's did not). At
+                                     # the 0.20 assumed before, two robots 19 cm apart each held the other for good, by
+                                     # how unsure each was of where the other stood (run 11_24_0025)...
+REST_YAW_PER_S = math.radians(0.01)  # ...and this much while it rests (rrv2/sensing/mapping.py `rested`): standing
+                                     # through an 81 s solve, each robot's heading was held unsure by 25 degrees, and
+                                     # the guard kept the two from moving at all (run 11_23_2326)
 SWITCH_PRIOR = 9.0          # what switching off a match costs the solve...
 PLACEMENT_SWITCH_PRIOR = 1.0    # ...and an entered start pose: less, since a robot put down by hand can be off
 
@@ -352,10 +358,12 @@ class Backend:
                     continue
                 movement = relative(a.pose, b.pose)
                 dt = max(0.1, (b.ms - a.ms) / 1000)
+                marks = data.get("rests") or [(0.0, 0.0)]
+                rest = min(dt, float(np.diff(np.interp([a.ms, b.ms], [m[0] for m in marks], [m[1] for m in marks]))[0]) / 1000)
                 distance = max(np.linalg.norm(movement[:2]), (a.travel_m + b.travel_m) / 2)
                 sd = np.array([0.008 + ODOM_TRANS_PER_M * distance,
                                0.008 + ODOM_TRANS_PER_M * distance,
-                               math.radians(0.4) + ODOM_YAW_PER_S * dt])
+                               math.radians(0.4) + ODOM_YAW_PER_S * (dt - rest) + REST_YAW_PER_S * rest])
                 self.factors[key] = Factor(a.key, b.key, movement, np.diag(sd ** 2), "odometry")
         return fresh
 

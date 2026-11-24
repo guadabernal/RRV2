@@ -77,6 +77,10 @@ FREE, UNKNOWN, OCC, SUSPECT = range(4)
 BIN_M = 0.02            # height of one bin; bin 0 is the floor's own 2 cm and holds no obstacles
 ORDER_S = 0.1           # two robots' views taken within this of each other cannot be put in order: a range is an
                         # average over the 100 ms it was measured in, and the robots' clocks are matched to a few ms
+YAW_DRIFT_DPS = 0.05        # how fast a heading is taken to drift while the robot moves (rrv2/sensing/slam.py ODOM_YAW_PER_S)...
+REST_DRIFT_DPS = 0.01       # ...and while it rests: 68b6 standing still drifted 0.03 degrees in 10 s (docs/robots.md)
+REST_AFTER_MS = 3000        # a robot rests once it has stood this long: the stops of a spin or a look are not that
+REST_TURN = math.radians(0.5)   # ...its heading within this of where it came to a stand
 SHADE = {FREE: 235, UNKNOWN: 128, OCC: 0, SUSPECT: 80}      # grey level of each state in pictures
 
 
@@ -135,6 +139,9 @@ class LiveMap:
         self.poses = deque(maxlen=600)                    # odometry (ms, x, y, heading)
         self.path = deque(maxlen=8000)                    # (x, y) in the map
         self.path_ms = deque(maxlen=8000)                 # matching capture times for revisable trajectories
+        self.stood = None                                 # (ms, x, y, heading) where the robot last came to a stand
+        self.rests = [(0.0, 0.0)]                         # (ms, ms rested so far) where each rest began and ended
+        self.resting = None                               # (ms a rest began to count, ms rested before it)
         self.pose = tuple(start)                          # latest pose in the map
         self.last_seq = {}                                # sensor -> seq of its newest frame: a repeat is dropped
         self.look_left = {}                               # sensor -> frames it may still add standing still
@@ -176,12 +183,28 @@ class LiveMap:
         return c * x - s * y + tx, s * x + c * y + ty, heading + th
 
     def add_pose(self, ms: int, x: float, y: float, heading: float):
-        self.poses.append((float(ms), x, y, heading))
+        ms = float(ms)
+        if self.stood is None or (x, y) != self.stood[1:3] or abs(wrap(heading - self.stood[3])) > REST_TURN:
+            if self.resting:        # it has moved: the rest ended with the pose before
+                self.rests.append((self.poses[-1][0], self.rested(self.poses[-1][0])))
+                self.resting = None
+            self.stood = (ms, x, y, heading)
+        elif not self.resting and ms - self.stood[0] >= REST_AFTER_MS:
+            self.resting = (ms, self.rests[-1][1])
+            self.rests.append(self.resting)
+        self.poses.append((ms, x, y, heading))
         if self.track is not None:
             self.track.append((float(ms), x, y, heading))
         self.pose = self.in_map(x, y, heading)
         self.path.append(self.pose[:2])
         self.path_ms.append(float(ms))
+
+    def rested(self, ms: float) -> float:
+        """How long the robot had rested by odometry time `ms`, in ms: standing still, past the first REST_AFTER_MS
+        of each stand. A heading drifts far less at rest, so uncertainty does not grow with the wait."""
+        marks = self.rests + ([(max(ms, self.resting[0]), self.resting[1] + max(ms, self.resting[0]) - self.resting[0])]
+                              if self.resting else [])
+        return float(np.interp(ms, [m[0] for m in marks], [m[1] for m in marks]))
 
     def transform_at(self, ms=None):
         """The correction (x, y, turn) at odometry time `ms` (None: now), between the two either side of it;
@@ -233,10 +256,12 @@ class LiveMap:
             cov = jac @ cov @ jac.T
             distance = float(np.linalg.norm(np.asarray(pose[:2]) - self.correction_raw_poses[node, :2]))
         dt = abs(ms - times[node]) / 1000 if ms > 0 else 0.0
+        rest = min(dt, abs(self.rested(ms) - self.rested(times[node])) / 1000) if ms > 0 else 0.0
         # Heading uncertainty translates into position uncertainty through the
-        # lever arm above. Additional slip grows with travel, not wall-clock
-        # waiting at a stationary point.
-        return cov + np.diag([(0.05 * distance) ** 2, (0.05 * distance) ** 2, math.radians(0.20 * dt) ** 2])
+        # lever arm above. Additional slip grows with travel, and heading drift with
+        # the time spent moving: hardly at all with waiting at a stationary point.
+        return cov + np.diag([(0.05 * distance) ** 2, (0.05 * distance) ** 2,
+                              math.radians(YAW_DRIFT_DPS * (dt - rest) + REST_DRIFT_DPS * rest) ** 2])
 
     def nudge(self, dx: float, dy: float):
         """The robot is (dx, dy) from where its odometry had it, and was so for the poses still remembered."""

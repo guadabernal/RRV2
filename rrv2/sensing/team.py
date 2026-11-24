@@ -219,7 +219,9 @@ def slam_snapshot(mappers: dict[str, Mapper], finalize: bool = False):
     if backend is None:
         return None
     robots = {rid: {"log": tuple(m.live.log), "latest_ms": m.live.poses[-1][0] if m.live.poses else 0.0,
-                    "start": m.live.start, "finalize": finalize} for rid, m in mappers.items()}
+                    "start": m.live.start, "finalize": finalize,
+                    "rests": m.live.rests + ([(m.live.poses[-1][0], m.live.rested(m.live.poses[-1][0]))] if m.live.poses else [])}
+              for rid, m in mappers.items()}
     return backend, robots
 
 

@@ -29,6 +29,11 @@ A tilt is a contact only when it lasts: a wheel going over something small tilts
 a moment, and the robot drives on. Its pose stands still while it is tilted and is found again
 from what it sees once it is level (rrv2/sensing/mapper.py `_fix`).
 
+A robot with no room to turn where it stands (something beside it, where its tail would swing) has not moved
+and has nothing against its target: it waits BOXED_S and tries again, for up to BOXED_MOST_S, before the
+target counts as failed. In run 11_24_0009 the other robot stood 11 cm away, on a map not joined to this
+one's, and three such refusals in 2 s stopped the robot for good.
+
 A robot whose wheels turn while it does not move is stuck, whatever the reason (rrv2/sensing/mapper.py `_stuck`).
 Its pose stands still meanwhile, and it backs out and tries again as from a contact; three times
 running and it stops and says so. On 2026-11-12 nothing noticed for 130 s.
@@ -52,6 +57,10 @@ motion asked for, only slower or faster (`shaped`): the same turn for the same t
 robot starts along its arc and stops along it. Where they cannot (told to turn on the spot while
 driving on, the eased wheels drive on for a moment) each wheel is eased by itself, and that
 in-between motion is put to the guard as well: with no room for it, the robot stops instead.
+
+How unsure two robots are of each other widens the room one keeps round the other, but only for coming
+nearer: a robot may always turn where it stands, or drive away, if the other is clear of it where it most
+likely is.
 
 Other robots are in the guard's way in every state (safety.py `peer_points`): following, turning
 to look, the spin, backing out, a route. Something in the way is backed away from and counts
@@ -82,7 +91,7 @@ import time
 from rrv2.explore.follow import FollowConfig, pure_pursuit
 from rrv2.explore.route import foot, progress
 from rrv2.sensing.odometry import wrap
-from rrv2.explore.safety import Guard, peer_points
+from rrv2.explore.safety import Guard, along, peer_points, stop_time
 
 STEP_S = 0.05
 ACCEL_MPS2 = 0.10           # a wheel speeds up no faster than this: 0.6 s to cruising speed...
@@ -104,6 +113,8 @@ ESCAPE_M = 0.15             # back out at most this far
 ESCAPE_SPARE_S = 1.5        # ...and for no longer than that takes at BACKUP_MPS, plus this for easing in and out
 MAX_ESCAPES = 2             # blocked this many times on the way to one target: the target has failed
 MAX_FAILURES = 3
+BOXED_S = 5.0               # no room to turn where it stands: try again this long after...
+BOXED_MOST_S = 60.0         # ...and for this long, before it counts as a target that failed
 LOOK_ALIGN_DEG = 10.0       # on arrival: turn until facing the target's unknown side this closely...
 HOME_ALIGN_DEG = 3.0        # ...and at home, the way the robot faced at the start this closely
 LOOK_TURN_S = 8.0           # ...giving up after this
@@ -181,6 +192,8 @@ class Runner:
         self.ir_since = None        # since when it has stood still for IR pulses
         self.ir_seen = None         # (seconds since the last pulse, sensor, zones) while it does
         self.failures = 0
+        self.boxed = None           # (since when, when last) it has had no room to turn where it stands
+        self.retry_at = 0.0         # no new plan is taken before this
         self.escapes, self.escape_xy = 0, None      # times it backed out on the way to the target at escape_xy
         self.back_from, self.back_room, self.back_wheels = None, 0.0, 0.0
         self.plan_seen = -1         # plan version when this robot last arrived, failed or gave way
@@ -217,7 +230,7 @@ class Runner:
         if self.running and self.ir_seen:
             reason = f"frozen for IR: sensor {'ABC'[self.ir_seen[1]]} pulsed {self.ir_seen[0]:.0f} s ago"
         return dict(state=self.state, reason=reason, driven_m=round(self.driven_m, 2), running=self.running,
-                    peer_hold=self.peer_block_kind, peer_blocker=self.by_robot,
+                    peer_hold=self.peer_block_kind, peer_blocker=self.by_robot, receiving=bool(self.running and self.ir_seen),
                     **(dict(leg=self.leg, legs=len(self.route)) if self.route is not None else {}))
 
     def enter(self, state: str):
@@ -273,7 +286,8 @@ class Runner:
         # with a pose from the previous map revision. The next step obtains a coherent view.
         if self.mission.world.updating or self.motion_revision != self.mission.world.revision:
             forward, turn, self.brake = 0.0, 0.0, True
-        if (forward or (turn and self.state not in ("learn", "spin"))) and not self.mission.world.motion_ready():
+        if self.route is not None and (forward or (turn and self.state not in ("learn", "spin"))) \
+                and not self.mission.world.motion_ready():      # a route is in the shared frame: only once the maps are joined
             forward, turn, self.brake = 0.0, 0.0, True
         if turn and not forward and not self.dry_run:
             turn = self.sure_turn(turn)
@@ -300,21 +314,26 @@ class Runner:
         """The robot's outline has no room to move like this: something is in the way, or (`by_robot`)
         only another robot is."""
         self.in_way = not self.dry_run and self.guard.blocked(pose, self.hazards, forward, turn)
-        self.by_robot = None if self.dry_run or self.in_way else next(
-            (rid for rid in sorted(self.peers) if self.guard.robot_in_way(pose, self.peers[rid], forward, turn)), None)
-        self.peer_block_kind = None
-        if self.by_robot:
-            self.peer_block_kind = "physical clearance"
-            other = self.peer_states.get(self.by_robot)
+        self.by_robot, self.peer_block_kind = None, None
+        for rid in () if self.dry_run or self.in_way else sorted(self.peers):
+            if not self.guard.robot_in_way(pose, self.peers[rid], forward, turn):
+                continue
+            kind, other = "physical clearance", self.peer_states.get(rid)
             if other is not None:
-                # The expanded region still controls motion. A nominal comparison is only
-                # diagnostic, and only costs work when that conservative guard has blocked.
-                if self.by_robot not in self.nominal_peers:
+                # Where the other robot most likely is, with no doubt added: is it in the way there too?
+                if rid not in self.nominal_peers:
                     nominal = (*other[:3], 0.0)
-                    self.nominal_peers[self.by_robot] = peer_points(
-                        [nominal], ego_pose=pose, ego_radius_m=self.peer_radius)
-                if not self.guard.robot_in_way(pose, self.nominal_peers[self.by_robot], forward, turn):
-                    self.peer_block_kind = "localization uncertainty"
+                    self.nominal_peers[rid] = peer_points([nominal], ego_pose=pose, ego_radius_m=self.peer_radius)
+                if not self.guard.robot_in_way(pose, self.nominal_peers[rid], forward, turn):
+                    kind = "localization uncertainty"
+                    # Doubt about where the other is stops a robot coming nearer to it, not turning where it
+                    # stands or leaving: two robots 19 cm apart, each unsure of the other by more than that,
+                    # held each other for good (run 11_24_0025).
+                    there = along(pose, forward, turn, stop_time(forward, turn))
+                    if math.dist(there[:2], other[0][:2]) >= math.dist(pose[:2], other[0][:2]):
+                        continue
+            self.by_robot, self.peer_block_kind = rid, kind
+            break
         return self.in_way or bool(self.by_robot)
 
     def see_robots(self):
@@ -382,7 +401,7 @@ class Runner:
         if self.ir_since:           # the transmission has ended: the stand is not counted against what it was doing
             self.since, self.look_time = self.since + now - self.ir_since, self.look_time + now - self.ir_since
             self.end_ir_hold(now, "no pulse for 10 s")
-        if self.state not in ("learn", "spin") and not world.motion_ready():
+        if self.route is not None and self.state not in ("learn", "spin") and not world.motion_ready():
             self.say("waiting: relative robot poses are not established")
             self.brake = True
             return 0.0, 0.0
@@ -484,7 +503,7 @@ class Runner:
                 self.enter("route")
             return 0.0, 0.0
         plan = self.mission.plan
-        if plan.version > self.plan_seen and self.id in plan.targets and plan.paths.get(self.id):
+        if now >= self.retry_at and plan.version > self.plan_seen and self.id in plan.targets and plan.paths.get(self.id):
             self.reason = ""
             self.enter("follow")
         return 0.0, 0.0
@@ -660,6 +679,19 @@ class Runner:
 
     def failed(self):
         """The target was not reached or not seen: tell the Mission, and stop after too many in a row."""
+        now = time.monotonic()
+        if self.reason == "no room to turn":
+            # Something beside the robot, where its tail would swing: it has not moved, and nothing is wrong with
+            # the target. What the guard remembers there is forgotten in 30 s if it has gone (another robot that
+            # stood beside it, in run 11_24_0009), so wait and try again, and give the target up only if it stays.
+            self.boxed = (self.boxed[0] if self.boxed and now - self.boxed[1] < 4 * BOXED_S else now, now)
+            if now - self.boxed[0] < BOXED_MOST_S:
+                self.plan_seen, self.retry_at = self.mission.plan.version, now + BOXED_S
+                self.reason = "waiting: no room to turn here, trying again shortly"
+                self.mission.notify(self.id, "blocked")
+                self.enter("wait")
+                return 0.0, 0.0
+            self.reason = "no room to turn"
         self.failures += 1
         self.plan_seen = self.mission.plan.version
         target = self.target
