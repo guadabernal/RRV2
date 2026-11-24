@@ -14,6 +14,19 @@ The runs of 2026-11-09 to 2026-11-16, their figures and their notes are in `dust
 | Run | Robot | Code | What | Outcome |
 | --- | --- | --- | --- | --- |
 | 11_19_1924 | 68b6 at (0, 0), ccac at (0, -0.3), both facing +x | 7505ad6 | First two-robot explore, regular maze | Explored in 76 s; 7 frontier cells left with no way in a robot fits. Both home: 68b6 within 5 mm, ccac within 10 mm and 2 degrees. No missing-floor cells. Maps agree with themselves (median 3 mm 68b6, 6 mm ccac). `11_19_1924_video.mp4`: the maps from Start with the phone video beside them from 3.3 s (matched on when the robots first drive off; the phone's timestamp is 9 s out), 3x. |
+| 11_24_0009 | 68b6 and ccac, starts unknown | d27ed33 + that night's changes, not committed | Two-robot explore, regular maze, 208 s | Failed. The pose graph joined the maps at 64 s, dropped the join at 79 s and joined them again at 151 s, 37 cm from where it had the first time. 68b6 was held 64 s for "peer localization uncertainty". ccac stopped for good at 99 s ("no room to turn, 3 times in a row"): 68b6 stood 9 to 12 cm from it. |
+| 11_24_0013 | 68b6 and ccac, starts unknown | d27ed33 + that night's changes, not committed | Two-robot explore, 105 s, stopped by hand | The maps were never joined; each robot explored its own. |
+| 11_24_0025 | 68b6 and ccac, starts unknown | d27ed33 + that night's changes, not committed | Two-robot explore, 317 s, stopped by hand | Failed. Maps joined at 16 s, apart at 98 s, joined at 155 s. The robots held each other for "peer localization uncertainty" for most of the run (68b6 199 s, ccac 182 s), 19 cm apart at the end. |
+| 11_24_0051 | 68b6 and ccac, starts unknown | d27ed33 + that night's changes, not committed | Two-robot explore, 36 s, stopped by hand | Stopped 14 s into exploring; the maps not joined. |
+| 11_24_0052 | 68b6 and ccac, on marks (0, 0) and (0, -0.3), no pose graph | d27ed33 + that night's changes, not committed | Two-robot explore, 6 s | Stopped in the spin. |
+| 11_24_0052_2 | 68b6 and ccac, on marks, no pose graph | d27ed33 + that night's changes, not committed | Two-robot explore, 130 s, stopped by hand | The final test, judged a failure at the bench. From the capture: both explored 108 s; 68b6 spent 48 s looking and 32 s waiting against 27 s driving. Not looked into further. |
+| 11_24_0054 | 68b6 and ccac, on marks, no pose graph | d27ed33 + that night's changes, not committed | Two-robot explore, 65 s, stopped by hand | The final test, again. ccac was stuck once (wheels turning, robot not). Not looked into further. |
+
+**2026-11-24, two robots.** None of these runs explored the maze as 11_19_1924 did. The code that ran them is not
+committed (the captures record `d27ed33-dirty`): it changed through the night, and a replay with any committed code
+will not rebuild what the robots did. With unknown starts the pose graph joined the maps in the wrong place or dropped
+the join, and the robots held each other up or drove into each other's space. The last three runs put the robots on
+marks with no pose graph, as on 2026-11-19, and still did not go well.
 
 **11_19_1924**, looked at again (the shared map showed walls twice, up to 9 cm apart). Three things, by size:
 - ccac was put down within 1 cm of its mark but facing about 4.5 degrees right of 68b6: 8 cm at the far end of its
