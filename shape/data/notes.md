@@ -90,6 +90,32 @@ The code that ran 11_23_1843 and later (freeze for IR, a capture for every Start
 is not committed: the captures record `d27ed33-dirty`. `analysis/freezes.py` and `rrv2/sensing/ir.py` `read_frames`,
 named below, are part of it.
 
+## The vine runs of 2026-12-14
+
+ccac alone, placed with no start pose (each run's map has its own frame; 12_14_1658, 1725 and 1739 lie turned
+against the others), code d8b1e5a (the tree's only change, `rrv2/emitters/verify_led.py`, does not run in a
+mission). The vine, clear skin, in the maze; where it lay is not in the captures (every note is empty): the
+phone videos of each run give it, and the robot's, to come. Emitter: the Mega (`transmitter/mega_emitter`) with
+a chain of WS2811F boards on its USB 5 V, no separate supply; 7 checked with `verify_led.py`, one lost in setting
+up, so 6 on the vine (LED n the n-th from the Mega). Figures: `figures/<run>_map.png` and `figures/raw_runs/`
+(`dust/analysis/replay.py`), `figures/vine/<run>/` (`analysis/vine.py`, no layout).
+
+| Run | Experiment | Emitter | What | Outcome |
+| --- | --- | --- | --- | --- |
+| 12_14_1637 | 1, by hand | no LEDs, Mega unplugged | Driven with the arrow keys past the vine, 139 s, stopped by hand | The vine is seen, as a band of points 5 to 8 cm wide where the maze walls give a line, mostly suspect cells; a few points of the wall behind it. |
+| 12_14_1658 | 1 | no LEDs | Explore, 182 s, stopped by hand | Stuck 4 times (5 s), the wheels slipped 7% of their travel, no room to turn twice. The vine again mostly suspect. |
+| 12_14_1702 | 1 | no LEDs | Explore, 109 s | Went home by itself at 84 s with the map unverified: 72 frontier cells it could not fit through, 582 suspect cells. |
+| 12_14_1721 | 2 | `sequence` armed for 180 s | Stopped at 72 s, before any LED came on | A false start. |
+| 12_14_1725 | 2 | `sequence`, 6 LEDs, 10 flashes of 1 s each, from 180 s | Explore and keep moving, track, gate, 330 s, stopped by hand | 2 tracks (267, 290 s), both centred. LEDs 4 and 5 placed; 0 to 3 not seen. 2 of 45 pulses not an LED, both refused by the gate. |
+| 12_14_1731 | 2 | `sequence` armed | Stopped at 5 s | A false start. |
+| 12_14_1731_2 | 2 | `sequence`, as 1725, from 90 s | As 1725, 404 s, stopped by hand | 6 tracks, all centred. All 6 LEDs placed, on obstacles, and in chain order along one line with no layout given; neighbours 13 to 15 cm apart but 27 cm between 4 and 5 (the lost board?). Each LED's schedule matches the light at its place 0.53 to 0.92, the next LED's 0.03 at most. 3 of 138 pulses not an LED. |
+| 12_14_1739 | 3 | `codes`, 6 LEDs, 500 ms a bit, from 90 s | As 1725, 435 s, stopped by hand | 8 tracks, all centred. LEDs 1, 2, 3 placed (2 in open space); 0, 4 and 5 refused, their evidence best where LED 3's schedule matches better: the codes share much of their timing (every LED lights the `111`), so the next LED matches 0.48 to 0.51 against 0.59 to 0.96. Codes read blind: 22, 8 the right LED, 14 none, 0 wrong. 91 of 422 pulses not an LED (8 with every LED dark, ccac turning 9 cm from a wall at 92 s); the gate is open 25% of the run with codes against 12% with `sequence`. |
+
+So far: the ToF sees the clear vine, but not as a wall: as a spread of returns the map leaves suspect, with some of
+the wall behind still seen. One LED at a time places all of them; all at once with codes places half, but names an
+LED from the light alone without a mistake. Nothing is checked against where the LEDs truly were: that waits for
+the videos and a layout with `xy`.
+
 ## What the stand trials were to test, from these runs
 
 The stand trials were built for emitters that pulse a period as their ID, with a logger timing the emitter's

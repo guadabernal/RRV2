@@ -41,7 +41,10 @@ into the run's capture at the time it happened. A robot explores (or is driven b
 
 `python rrv2/emitters/link.py COM5 --leds 20` (or no port: it finds the Mega) checks the board with no server
 running: what answered, each LED in turn for half a second, then all together three times, with every change the
-board reports and how long after it the PC heard.
+board reports and how long after it the PC heard. `python rrv2/emitters/verify_led.py` (LED verification), left
+running, blinks LEDs 0 to 7 every time the Mega is plugged in, the rate alternating along the chain (even LEDs 1 s on
+and off, odd ones a quarter second; `--led` and `--ms` pick others), until Ctrl-C: plug in each LED board, or the
+chain, in turn and watch it on a phone.
 
 `python web/server.py` finds the Mega by itself (`--emitter COM5` names its port; `--emitter sim` is a pretend one,
 for trying the page). On the **Shape** tab: set the wiring (how many LEDs), click each LED's button to see that it
