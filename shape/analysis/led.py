@@ -3,7 +3,7 @@ blinks the IR LEDs through its tests.
 
     python shape/analysis/led.py shape/data/tof/<run>.csv [more recordings...]   (2026-11-16's: shape/archive/2026-11-16/tof/)
 
-Writes shape/figures/<run>_*.png at IEEE column widths (3.5 in, or 7.16 in across both), 8 pt Times, 600 dpi:
+Writes shape/figures/<run>_*.png in the figures' style (rrv2/figures.py: 3.5 in wide, or 7.16 in across both columns):
   _ambient   each sensor's brightest zone over the recording, with the tests and the LEDs' commanded states
   _frame     what each sensor sees with the LEDs on: every zone's ambient and range
   _leds      top view of where the LEDs are, from each sensor's bearing and range to them
@@ -18,11 +18,13 @@ import argparse
 import csv
 import math
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import numpy as np
 
-from style import BAND, COLUMN_IN, GRID, IEEE, INK, INVALID, MUTED, PAGE_IN
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from rrv2.figures import BAND, COLUMN_IN, IEEE, INK, INVALID, MUTED, PAGE_IN  # noqa: E402
 
 FIGURES = Path(__file__).resolve().parents[1] / "figures"
 
@@ -242,7 +244,6 @@ def draw_ambient(a, png: Path):
                 if ax is axes[0]:
                     ax.annotate(f"T{i + 1}", ((begin + min(end, a.length)) / 2, 1), xycoords=("data", "axes fraction"),
                                 xytext=(0, 2), textcoords="offset points", ha="center", va="bottom", fontsize=7)
-        ax.spines[["top", "right"]].set_visible(False)
     for ax, s, side in zip(axes, SENSORS, SIDES):
         ax.step(a.sensors[s].t, a.sensors[s].peak / 1000, where="post", color=COLORS[s])
         ax.set_ylim(0, a.top[s] * 1.05 / 1000)
@@ -274,7 +275,7 @@ def draw_frame(a, png: Path):
     half = FOV_DEG / 2
     ambient, ranged = LinearSegmentedColormap.from_list("ambient", AMBIENT_RAMP), LinearSegmentedColormap.from_list("range", RANGE_RAMP)
     ranged.set_bad(INVALID)
-    fig, axes = plt.subplots(2, len(SENSORS), figsize=(COLUMN_IN, 2.4), sharex=True, sharey=True, layout="constrained")
+    fig, axes = plt.subplots(2, len(SENSORS), figsize=(COLUMN_IN, 2.6), sharex=True, sharey=True, layout="constrained")
     for col, (s, side) in enumerate(zip(SENSORS, SIDES)):
         frames = a.sensors[s]
         f = max(0, int(np.searchsorted(frames.t, at, side="right")) - 1)
@@ -292,14 +293,14 @@ def draw_frame(a, png: Path):
         bottom.plot(-half + (cols + 0.5) * zone, half - (rows + 0.5) * zone, ".", color=MUTED, markersize=1.6)
         top.set_title(f"{s} ({side})", pad=3)
         for ax in (top, bottom):
-            ax.set_xticks([-20, 0, 20]); ax.set_yticks([-20, 0, 20])
+            ax.set_xticks([-20, 0, 20]); ax.set_yticks([-20, 0, 20]); ax.grid(False)
     fig.colorbar(seen, ax=axes[0], shrink=0.92, pad=0.03).set_label("Ambient (kcps/SPAD)", fontsize=7)
     fig.colorbar(far, ax=axes[1], shrink=0.92, pad=0.03, extend="max").set_label("Range (mm)", fontsize=7)
     axes[1][1].set_xlabel("Azimuth (deg)")
-    fig.supylabel("Elevation (deg)", fontsize=8)
-    fig.legend(handles=[Line2D([], [], marker="s", linestyle="", markerfacecolor="none", markeredgecolor=INK, markersize=5, label="brightest zone"),
-                        Line2D([], [], marker="s", linestyle="", markerfacecolor=INVALID, markeredgecolor=MUTED, markeredgewidth=0.4, markersize=5, label="no valid range")],
-               loc="outside lower center", ncols=2, frameon=False, handletextpad=0.3, columnspacing=1.5)
+    fig.supylabel("Elevation (deg)", fontsize=9)
+    fig.legend(handles=[Line2D([], [], marker="s", linestyle="", markerfacecolor="none", markeredgecolor=INK, markersize=5, label="Brightest zone"),
+                        Line2D([], [], marker="s", linestyle="", markerfacecolor=INVALID, markeredgecolor=MUTED, markeredgewidth=0.4, markersize=5, label="No valid range")],
+               loc="outside lower center", ncols=2, handletextpad=0.3, columnspacing=1.5)
     fig.savefig(png)
     plt.close(fig)
 
@@ -316,7 +317,7 @@ def draw_leds(a, png: Path):
     fig, ax = plt.subplots(figsize=(COLUMN_IN, 3.3), layout="constrained")
     ax.set_aspect("equal")
     ax.set_xlim(middle - half, middle + half); ax.set_ylim(y0, y1)
-    ax.grid(color=GRID, linewidth=0.4); ax.set_axisbelow(True)
+    ax.set_axisbelow(True)
     far = 2000
     for s in SENSORS:
         x, y, yaw = a.mounts[s]
@@ -340,7 +341,7 @@ def draw_leds(a, png: Path):
         ax.annotate(f"pin {led.pin}", (led.x, led.y), xytext=(0, 6), textcoords="offset points", ha="center", va="bottom", fontsize=7)
     ax.set_xlabel("x, to the right (mm)"); ax.set_ylabel("y, ahead (mm)")
     if any(not v.strong for led in found for v in led.views):
-        ax.legend(handles=[Line2D([], [], color=MUTED, linewidth=0.9, label="clear view of the LED"),
+        ax.legend(handles=[Line2D([], [], color=MUTED, linewidth=0.9, label="Clear view of the LED"),
                            Line2D([], [], color=MUTED, linewidth=0.9, linestyle=(0, (3, 2)), label="LED at the edge of view")],
                   loc="lower left", frameon=False, handlelength=1.8)
     fig.savefig(png)
@@ -354,15 +355,14 @@ def draw_tests(a, png: Path):
     fig, axes = plt.subplots(len(TESTS), 1, figsize=(COLUMN_IN, 3.3), sharex=True, sharey=True, layout="constrained")
     for ax, (i, begin, _) in zip(axes, tests(a)):
         shown = (frames.t >= begin - 0.25) & (frames.t <= begin + 2.05)
-        ax.axhline(0, color=GRID, linewidth=0.5)
+        ax.axhline(0, color=MUTED, linewidth=0.5)
         ax.step(frames.t[shown] - begin, np.minimum(1.05, a.level[best][shown]), where="post", color=COLORS[best])
         ax.set_ylim(-0.08, 1.12); ax.set_yticks([0, 1]); ax.set_xlim(-0.25, 2.05)
-        ax.spines[["top", "right"]].set_visible(False)
         ax.text(-0.13, 0.5, f"T{i + 1}", transform=ax.transAxes, ha="right", va="center")
         ax.text(1.02, 0.5, " / ".join(f"{hz:g}" if hz else "off" for hz in TESTS[i]), transform=ax.transAxes, va="center", fontsize=7)
     axes[0].text(1.02, 1.25, f"Pins {' / '.join(map(str, PINS))} (Hz)", transform=axes[0].transAxes, va="bottom", fontsize=7)
     axes[-1].set_xlabel("Time since the test began (s)")
-    fig.supylabel(f"Normalized peak ambient, sensor {best}", fontsize=8)
+    fig.supylabel(f"Normalized peak ambient, sensor {best}", fontsize=9)
     fig.savefig(png)
     plt.close(fig)
 

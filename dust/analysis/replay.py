@@ -52,6 +52,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from rrv2.figures import COLUMN_IN, MUTED, PAGE_IN, robot_names, styled  # noqa: E402
 from rrv2.link.capture import code_version, load  # noqa: E402
 from rrv2.sensing.cloud import HIT  # noqa: E402
 from rrv2.sensing import align as fitting  # noqa: E402
@@ -64,10 +65,11 @@ from rrv2.sensing.odometry import count_delta, yaw_from_quat  # noqa: E402
 from rrv2.robots.profiles import profile_for  # noqa: E402
 
 def missions(records) -> list[list[dict]]:
-    """Split a capture at each mission start. Without one, the whole capture is one piece."""
+    """Split a capture at each mission start (exploring, a route, or driven by hand with the map kept).
+    Without one, the whole capture is one piece."""
     pieces, head = [], []
     for r in records:
-        if r.get("event") == "mission" and r.get("phase") in ("spin", "route"):
+        if r.get("event") == "mission" and r.get("phase") in ("spin", "route", "manual") and "start_poses" in r:
             pieces.append([r])
         elif pieces:
             pieces[-1].append(r)
@@ -284,76 +286,95 @@ def story(records, t0: float) -> list[str]:
 # ---- figures ----
 FIGURES = Path(__file__).resolve().parents[1] / "figures"
 ROBOT_COLORS = ("#2a78d6", "#1baf7a", "#6250d6", "#e87ba4")    # blue, aqua, violet, magenta: the map itself uses orange
+ROBOT_LINES = ("-", (0, (4, 1.5)), (0, (1, 1)), "-.")
 WHEEL_STYLES = {"left": "-", "right": "--"}
-STATE_COLORS = {OCC: "#000000", SUSPECT: "#f0961e", FREE: "#ebebeb", UNKNOWN: "#808080"}
-STATE_NAMES = {OCC: "occupied", SUSPECT: "suspect", FREE: "free", UNKNOWN: "unknown"}
+STATE_COLORS = {OCC: "#000000", SUSPECT: "#f0961e", FREE: "#ebebeb", UNKNOWN: "#666666"}
+STATE_NAMES = {OCC: "Occupied", SUSPECT: "Suspect", FREE: "Free", UNKNOWN: "Unknown"}
+MARGIN_M = 0.06
 
 
 def run_name(path: Path) -> str:
     return path.name.split(".")[0]
 
 
-def draw_path(ax, path: np.ndarray, color: str, markersize: float = 8):
-    """A robot's path, a circle where it started and a square where it ended."""
-    ax.plot(path[:, 0], path[:, 1], color=color, linewidth=1.5)
-    ax.plot(path[0, 0], path[0, 1], "o", color=color, markersize=markersize, markeredgecolor="white")
-    ax.plot(path[-1, 0], path[-1, 1], "s", color=color, markersize=markersize, markeredgecolor="white")
+def draw_path(ax, path: np.ndarray, color: str, markersize: float = 5, line="-"):
+    """A robot's path, an open circle where it started and a square where it ended."""
+    ax.plot(path[:, 0], path[:, 1], color=color, linestyle=line)
+    ax.plot(path[0, 0], path[0, 1], "o", color=color, markersize=markersize, markerfacecolor="white")
+    ax.plot(path[-1, 0], path[-1, 1], "s", color=color, markersize=0.55 * markersize, markeredgewidth=0)
+
+
+def state_handles() -> list:
+    from matplotlib.patches import Patch
+    return [Patch(facecolor=color, edgecolor="#9a9a9a", linewidth=0.5, label=STATE_NAMES[state]) for state, color in STATE_COLORS.items()]
 
 
 def path_handles(names: list[str]) -> list:
     """The legend for draw_path: each robot's color (a robot named None is left out), then start and end."""
     from matplotlib.lines import Line2D
-    return ([Line2D([], [], color=color, linewidth=1.5, label=f"{name} path") for name, color in zip(names, ROBOT_COLORS) if name]
-            + [Line2D([], [], marker="o", color="#52514e", linestyle="", markersize=7, label="start"),
-               Line2D([], [], marker="s", color="#52514e", linestyle="", markersize=7, label="end")])
+    return ([Line2D([], [], color=color, linestyle=line, label=name) for name, color, line in zip(names, ROBOT_COLORS, ROBOT_LINES) if name]
+            + [Line2D([], [], marker="o", color=MUTED, linestyle="", markersize=5, markerfacecolor="white", label="Start"),
+               Line2D([], [], marker="s", color=MUTED, linestyle="", markersize=2.75, markeredgewidth=0, label="End")])
 
 
 def plot_paths(ax, mappers: dict[str, Mapper]):
     component = mappers[min(mappers)].component
-    for mapper, color in zip(mappers.values(), ROBOT_COLORS):
+    for mapper, color, line in zip(mappers.values(), ROBOT_COLORS, ROBOT_LINES):
         if mapper.component == component:
-            draw_path(ax, np.array(mapper.live.shared_path()) if mapper.live.path else np.zeros((1, 2)), color)
-    return path_handles([m.profile.name if m.component == component else None for m in mappers.values()])
+            draw_path(ax, np.array(mapper.live.shared_path()) if mapper.live.path else np.zeros((1, 2)), color, line=line)
+    return path_handles([name if m.component == component else None for name, m in zip(robot_names(len(mappers)), mappers.values())])
 
 
-def corrected_extent(mappers, states=None):
-    """(x0, x1, y0, y1) of what the shared map holds, with 20 cm round it: by the corrected map, not by
+def corrected_extent(mappers, states=None, margin_m: float = 0.20):
+    """(x0, x1, y0, y1) of what the shared map holds, with `margin_m` round it: by the corrected map, not by
     where each robot's own map was touched before it was laid."""
     first = mappers[min(mappers)].live
     states = shared_states(mappers)[0] if states is None else states
     rows, cols = np.nonzero(states != UNKNOWN)
     if not len(rows):
         return first.extent()
-    margin = max(1, round(0.20 / first.cfg.cell_m))
+    margin = max(1, round(margin_m / first.cfg.cell_m))
     ix0, ix1 = max(0, int(cols.min()) - margin), min(first.n, int(cols.max()) + margin + 1)
     iy0, iy1 = max(0, int(rows.min()) - margin), min(first.n, int(rows.max()) + margin + 1)
     c, o = first.cfg.cell_m, first.origin
     return o + ix0 * c, o + ix1 * c, o + iy0 * c, o + iy1 * c
 
 
-def plan_view(extent):
+def plan_view(extent, beside: float = 0.85):
+    """A figure one column wide with axes to scale over `extent`, and `beside` inches to their right for the legend."""
     import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator
     x0, x1, y0, y1 = extent
-    fig, ax = plt.subplots(figsize=(8, 8 * (y1 - y0) / max(1e-6, x1 - x0)))
+    left, bottom, top = 0.6, 0.37, 0.05
+    wide = COLUMN_IN - left - beside
+    high = wide * (y1 - y0) / max(1e-6, x1 - x0)
+    fig = plt.figure(figsize=(COLUMN_IN, bottom + high + top))
+    ax = fig.add_axes((left / COLUMN_IN, bottom / (bottom + high + top), wide / COLUMN_IN, high / (bottom + high + top)))
     ax.set_xlim(x0, x1); ax.set_ylim(y0, y1); ax.set_aspect("equal")
+    ax.xaxis.set_major_locator(MaxNLocator(5, steps=[1, 2, 5, 10])); ax.yaxis.set_major_locator(MaxNLocator(5, steps=[1, 2, 5, 10]))
     ax.set_xlabel("x (m)"); ax.set_ylabel("y (m)")
     return fig, ax
 
 
+def beside_legend(ax, handles: list):
+    ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.0, 1.0), borderaxespad=0.6, borderpad=0, frameon=False,
+              handlelength=1.6, labelspacing=0.45)
+
+
+@styled
 def draw_map(mappers: dict[str, Mapper], png: Path):
     """The shared map, each cell's state, with the robots' paths."""
     import matplotlib.pyplot as plt
-    from matplotlib.patches import Patch
     lives = [m.live for m in mappers.values()]
-    x0, x1, y0, y1 = corrected_extent(mappers)
+    x0, x1, y0, y1 = corrected_extent(mappers, margin_m=MARGIN_M)
     c, o = lives[0].cfg.cell_m, lives[0].origin
     ix0, ix1, iy0, iy1 = (int(round((v - o) / c)) for v in (x0, x1, y0, y1))
     states = shared_states(mappers)[0][iy0:iy1, ix0:ix1]
     fig, ax = plan_view((x0, x1, y0, y1))
     ax.imshow(picture(states), origin="lower", extent=(x0, x1, y0, y1), interpolation="nearest")
-    handles = [Patch(facecolor=color, edgecolor="#9a9a9a", label=STATE_NAMES[state]) for state, color in STATE_COLORS.items()]
-    ax.legend(handles=handles + plot_paths(ax, mappers), loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
-    fig.savefig(png, dpi=150, bbox_inches="tight"); plt.close(fig)
+    ax.grid(False)
+    beside_legend(ax, state_handles() + plot_paths(ax, mappers))
+    fig.savefig(png); plt.close(fig)
 
 
 def picture(states: np.ndarray) -> np.ndarray:
@@ -364,6 +385,7 @@ def picture(states: np.ndarray) -> np.ndarray:
     return image
 
 
+@styled
 def draw_points(mappers: dict[str, Mapper], png: Path):
     """Every obstacle point the robots saw, where the pose put it, with their paths."""
     import matplotlib.pyplot as plt
@@ -372,14 +394,15 @@ def draw_points(mappers: dict[str, Mapper], png: Path):
     clouds = [obstacle_points(m.live)[:, :2] for m in mappers.values() if m.component == component]
     points = np.vstack(clouds) if clouds else np.zeros((0, 2))
     points = points if len(points) else np.array([[np.nan, np.nan]])
-    fig, ax = plan_view(corrected_extent(mappers))
-    ax.scatter(points[:, 0], points[:, 1], s=1, color="#0b0b0b", alpha=.25, linewidths=0)
-    ax.grid(alpha=.15)
-    handles = [Line2D([], [], marker="o", color="#0b0b0b", linestyle="", markersize=4, label="obstacle points")]
-    ax.legend(handles=handles + plot_paths(ax, mappers), loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
-    fig.savefig(png, dpi=150, bbox_inches="tight"); plt.close(fig)
+    fig, ax = plan_view(corrected_extent(mappers, margin_m=MARGIN_M), beside=1.1)
+    ax.scatter(points[:, 0], points[:, 1], s=0.4, color="#0b0b0b", alpha=.25, linewidths=0)
+    ax.set_axisbelow(True)
+    handles = [Line2D([], [], marker="o", color="#0b0b0b", linestyle="", markersize=2.5, label="Obstacle points")]
+    beside_legend(ax, handles + plot_paths(ax, mappers))
+    fig.savefig(png); plt.close(fig)
 
 
+@styled
 def draw_motion(records, png: Path) -> bool:
     """Each robot's wheel speeds (from the encoder counts) and IMU heading over the run."""
     import matplotlib.pyplot as plt
@@ -394,8 +417,8 @@ def draw_motion(records, png: Path) -> bool:
             headings.setdefault(r["robot_id"], []).append((r["host_time"] - t0, math.degrees(yaw_from_quat(*r["data"]["quat"]))))
     if not counts:
         return False
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
-    for (rid, rows), color in zip(sorted(counts.items()), ROBOT_COLORS):
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(PAGE_IN, 3.4), sharex=True, layout="constrained")
+    for (rid, rows), color, robot in zip(sorted(counts.items()), ROBOT_COLORS, robot_names(len(counts))):
         p, rows = profile_for(rid), np.array(rows, float)
         metres = math.pi * p.wheel_diameter_m
         travelled = {name: np.concatenate([[0.0], np.cumsum([count_delta(int(b), int(a)) for a, b in zip(rows[:-1, col], rows[1:, col])])])
@@ -405,15 +428,16 @@ def draw_motion(records, png: Path) -> bool:
         grid = np.arange(rows[0, 0], rows[-1, 0], 0.1)
         for name, distance in travelled.items():     # speed over 0.2 s
             speed = (np.interp(grid + 0.1, rows[:, 0], distance) - np.interp(grid - 0.1, rows[:, 0], distance)) / 0.2
-            top.plot(grid, speed, WHEEL_STYLES[name], color=color, linewidth=1.2, label=f"{p.name} {name} wheel")
+            top.plot(grid, speed, WHEEL_STYLES[name], color=color, label=f"{robot}, {name} wheel")
         if rid in headings:
             h = np.array(headings[rid])
-            bottom.plot(h[:, 0], np.degrees(np.unwrap(np.radians(h[:, 1]))), color=color, linewidth=1.5, label=p.name)
-    top.set_ylabel("wheel speed (m/s)"); top.grid(alpha=.15); top.legend(loc="upper right", frameon=False)
-    bottom.set_ylabel("IMU heading (deg)"); bottom.set_xlabel("time (s)"); bottom.grid(alpha=.15)
+            bottom.plot(h[:, 0], np.degrees(np.unwrap(np.radians(h[:, 1]))), color=color, label=robot)
+    top.set_ylabel("Wheel speed (m/s)"); top.legend(ncols=len(counts))
+    bottom.set_ylabel("IMU heading (deg)"); bottom.set_xlabel("Time (s)")
     if headings:
-        bottom.legend(loc="upper right", frameon=False)
-    fig.savefig(png, dpi=150, bbox_inches="tight"); plt.close(fig)
+        bottom.legend()
+    fig.align_ylabels((top, bottom))
+    fig.savefig(png); plt.close(fig)
     return True
 
 

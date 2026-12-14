@@ -218,6 +218,7 @@ class Fleet:
         self.capture = Capture(capture) if capture else None     # the whole session (--record)
         self.run: Capture | None = None                         # without --record: the Explore start under way
         self.on_packet = on_packet     # called as (robot, kind, data, uptime_ms, host time) for every decoded packet
+        self.run_hooks = []            # called as ("begin") once a start's capture is open, and ("end") before it closes
         self.running = True
         self.server = socket.create_server((bind, port))
         self.port = self.server.getsockname()[1]
@@ -249,6 +250,7 @@ class Fleet:
         """Every Explore start is recorded: into the session's capture with --record, else into a capture of
         its own in <project>/data/runs/, which end_run closes."""
         if self.capture:
+            self._hook("begin")
             return self.capture.path
         self.end_run()
         run = Capture(new_path(runs_dir(project), ".jsonl"))
@@ -256,12 +258,23 @@ class Fleet:
         for robot in self.active():
             run.write(**self._hello(robot))
         self.run = run
+        self._hook("begin")
         return run.path
 
     def end_run(self):
+        if self.run or self.capture:
+            self._hook("end")
         run, self.run = self.run, None
         if run:
             run.close()
+
+    def _hook(self, what: str):
+        """Whatever else belongs at the top or the end of a run's capture (the emitter's state, the vine's layout)."""
+        for hook in self.run_hooks:
+            try:
+                hook(what)
+            except Exception as error:      # a run is not lost to what rides along with it
+                print(f"run hook failed at {what}: {error}", flush=True)
 
     @staticmethod
     def _hello(robot: Robot) -> dict:

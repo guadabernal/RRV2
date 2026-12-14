@@ -33,11 +33,11 @@ from types import SimpleNamespace
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parents[1]), str(HERE)]      # rrv2, and bearings.py and style.py beside this
+sys.path[:0] = [str(HERE.parents[1]), str(HERE)]      # rrv2, and bearings.py beside this
+from rrv2.figures import COLUMN_IN, IEEE, INK, MUTED, robot_names  # noqa: E402
 from rrv2.link.capture import load  # noqa: E402
 from rrv2.link.fleet import IMU, STATE, TOF  # noqa: E402
 import bearings  # noqa: E402
-from style import COLUMN_IN, IEEE, INK, MUTED  # noqa: E402
 
 FIGURES = HERE.parent / "figures" / "stand"
 STEP_DEG = 45.0 / 8         # one zone
@@ -190,8 +190,10 @@ def draw(rows: list[dict], png: Path):
     groups = defaultdict(list)
     for r in rows:
         groups[(r["robot"], r["sensor"], r["distance_m"] or 0.0)].append(r)
+    robots = sorted({robot for robot, _, _ in groups})
+    names = dict(zip(robots, robot_names(len(robots))))
     with matplotlib.rc_context(IEEE):
-        fig, axes = plt.subplots(len(groups), 1, figsize=(COLUMN_IN, 1.6 * len(groups)), squeeze=False,
+        fig, axes = plt.subplots(len(groups), 1, figsize=(COLUMN_IN, 1.8 * len(groups)), squeeze=False,
                                  layout="constrained")
         for ax, ((robot, sensor, distance), group) in zip(axes[:, 0], sorted(groups.items())):
             ax.axhline(0, color=MUTED, linewidth=0.5)
@@ -199,16 +201,14 @@ def draw(rows: list[dict], png: Path):
                 g = [r for r in group if r["role"] == role]
                 ax.scatter([r["azimuth_deg"] for r in g], [r["geometric_azimuth_error_deg"] for r in g], s=10,
                            marker=marker, facecolors="none", edgecolors=MUTED, linewidths=0.6,
-                           label=f"geometry, {role}")
+                           label=f"Geometry, {role}")
                 c = [r for r in g if r.get("calibrated_azimuth_error_deg") is not None]
                 ax.scatter([r["azimuth_deg"] for r in c], [r["calibrated_azimuth_error_deg"] for r in c], s=10,
-                           marker=marker, color=INK, label=f"calibrated, {role}")
-            ax.set_title(f"{robot} sensor {sensor}" + (f", {100 * distance:g} cm" if distance else ""))
-            ax.set_ylabel("azimuth error (deg)")
-            ax.spines[["top", "right"]].set_visible(False)
-        axes[-1, 0].set_xlabel("stand azimuth (deg, + left)")
-        fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=2, frameon=False,
-                   fontsize=6)
+                           marker=marker, color=INK, label=f"Calibrated, {role}")
+            ax.set_title(f"{names[robot]}, sensor {sensor}" + (f", {100 * distance:g} cm" if distance else ""))
+            ax.set_ylabel("Azimuth error (deg)")
+        axes[-1, 0].set_xlabel("Stand azimuth, + left (deg)")
+        fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=2)
         fig.savefig(png)
         plt.close(fig)
 

@@ -10,6 +10,7 @@
 <header id="top">
   <b>RRV2</b>
   <nav id="tabs"><a href="#test">Test</a><a href="#explore">Explore</a><a href="#shape">Shape</a></nav>
+  <a id="emitterChip" href="#shape" title="the IR emitter driver (Shape tab)"></a>
   <span id="topNote"></span>
   <button id="stopAll">STOP ALL</button>
 </header>
@@ -35,11 +36,37 @@
 
 <section id="tab-explore" class="tab" hidden>
   <div class="bar">
+    <label title="the vine experiments as planned (shape/README.md): picks the settings a run of each needs; change anything before Start">vine experiment <select id="ex-preset">
+      <option value="">as set here</option>
+      <option value="0">0: through the vine's skin (robot still)</option>
+      <option value="00a">00: reflections, LEDs dark</option>
+      <option value="00b">00: reflections, LEDs flashing</option>
+      <option value="1">1: map the vine, no LEDs</option>
+      <option value="2">2: map 3 min, then one LED at a time</option>
+      <option value="3">3: map 3 min, then all LEDs at once</option>
+    </select></label>
     <label>record to <select id="ex-record"><option value="dust">dust/data/runs</option><option value="shape">shape/data/runs</option></select></label>
-    <label><input type="checkbox" id="ex-ir"> freeze for IR</label>
+    <label>drive <select id="ex-mode"><option value="explore">on their own</option><option value="manual">by hand</option></select></label>
+    <label title="what a robot does when it sees an IR emitter pulse: nothing, stand still until the pulses end, or turn until the emitter is straight ahead, watch it and carry on">on IR
+      <select id="ex-ir"><option value="off">carry on</option><option value="freeze">freeze</option><option value="track">turn to centre it</option></select></label>
     <label>rise <input type="number" id="ex-ir-rise" value="1000" min="50" step="100" style="width: 5em"></label>
+    <label title="a pulse counts only if the emitter driver switched an LED on just before: a robot's own ToF light off metal is not in step"><input type="checkbox" id="ex-ir-gate"> only in step with the emitter</label>
+    <label class="ex-track">watch <input type="number" id="ex-ir-watch" value="10" min="1" max="60" style="width: 4em"> s</label>
+    <label class="ex-track" title="once centred, creep forward until the thing ahead is this near; 0: stay where it is">approach to <input type="number" id="ex-ir-approach" value="0" min="0" max="100" step="5" style="width: 4em"> cm</label>
     <button id="ex-start" class="primary">Start</button>
     <span id="ex-note"></span>
+  </div>
+  <div class="bar" id="ex-shape-bar">
+    <label>label <input id="ex-label" size="22"></label>
+    <label>note <input id="ex-notes" size="44" placeholder="what is where, which vine, anything odd"></label>
+    <label title="with nothing left to explore a robot does not go home: it keeps driving round the map, to the places farthest from where it has been, until it is stopped"><input type="checkbox" id="ex-patrol"> keep moving when the map is done</label>
+    <label title="the scheme set on the Shape tab starts this long after Start, and ends with the run"><input type="checkbox" id="ex-flash"> flash the LEDs</label>
+    <label><input type="number" id="ex-flash-after" value="180" min="0" step="10" style="width: 5em"> s after Start</label>
+    <span id="ex-flash-text" class="note"></span>
+  </div>
+  <div class="bar" id="ex-hand">
+    <label>arrow keys drive <select id="ex-hand-robot"><option value="">nobody</option></select></label>
+    <span class="note">a robot taken over by hand leaves the mission; the map and the recording carry on until STOP ALL</span>
   </div>
   <div id="ex-status"></div>
   <div id="ex-cards"></div>
@@ -51,6 +78,49 @@
 </section>
 
 <section id="tab-shape" class="tab" hidden>
+  <h2>Vine: IR emitter <span class="note">the Arduino Mega on this PC that switches the vine's IR LEDs, fully on or off; every change goes into the run's capture</span></h2>
+  <div class="bar">
+    <span id="vn-state"></span>
+    <label>port <select id="vn-port"></select></label>
+    <button id="vn-connect">Connect</button>
+    <span id="vn-msg"></span>
+  </div>
+  <div class="bar">
+    <label>wiring <select id="vn-kind"><option value="ws">a chain of WS2811F nodes</option><option value="pins">one LED a pin</option></select></label>
+    <label id="vn-pin-l">data pin <input id="vn-pin" type="number" min="0" max="69" value="6"></label>
+    <label id="vn-count-l">LEDs <input id="vn-count" type="number" min="1" max="32" value="20"></label>
+    <label id="vn-khz-l" title="the WS2811F takes 800 kbit/s; 400 is for the slow WS2811, if a chain does not answer">rate <select id="vn-khz"><option value="800">800 kbit/s</option><option value="400">400 kbit/s</option></select></label>
+    <label id="vn-pins-l" hidden>pins, LED 0 first <input id="vn-pins" size="36" placeholder="22, 23, 24, 25"></label>
+    <label title="HIGH whenever any LED is on: a visible LED here, in the phone's view, times a video">indicator pin <input id="vn-mirror" type="number" min="0" max="255" value="13"></label>
+    <button id="vn-setup">Set wiring</button>
+  </div>
+  <div id="vn-leds" title="click an LED to switch it by hand"></div>
+  <div class="bar">
+    <label>scheme <select id="vn-scheme"></select></label>
+    <label title="all, or which: 0-4, 7">LEDs <input id="vn-which" size="9" value="all"></label>
+    <label class="vn-p" data-for="single sequence together binary">on <input id="vn-on" type="number" min="100" step="100" value="1000"> ms</label>
+    <label class="vn-p" data-for="single sequence together binary">off <input id="vn-off" type="number" min="100" step="100" value="1000"> ms</label>
+    <label class="vn-p" data-for="sequence">flashes each <input id="vn-flashes" type="number" min="1" value="10"></label>
+    <label class="vn-p" data-for="codes">bit <input id="vn-bit" type="number" min="100" step="100" value="500"> ms</label>
+    <label class="vn-p" data-for="codes" title="0: frames over and over">frames a burst <input id="vn-frames" type="number" min="0" value="0"></label>
+    <label class="vn-p" data-for="codes">then dark <input id="vn-pause" type="number" min="0" step="1000" value="0"> ms</label>
+    <label title="0: until stopped">cycles <input id="vn-repeat" type="number" min="0" value="0"></label>
+    <button id="vn-play" class="primary">Play now</button>
+    <button id="vn-stop">All off</button>
+  </div>
+  <p id="vn-about" class="note"></p>
+  <p id="vn-playing" class="note"></p>
+  <h3>Vine layout <span class="note">which LED is where along the vine; written into every run's capture and used by shape/analysis/vine.py</span></h3>
+  <textarea id="vn-layout" rows="9" spellcheck="false"></textarea>
+  <div class="bar">
+    <button id="vn-save">Save layout</button>
+    <label>template: <input id="vn-n" type="number" min="1" max="32" value="10"> LEDs, <input id="vn-gap" type="number" min="1" value="10"> cm apart</label>
+    <button id="vn-template">Fill in</button>
+    <span id="vn-layout-msg"></span>
+  </div>
+  <p class="note">channel: the LED's place in the chain, 0 nearest the Mega. s_m: how far along the vine it is. xy: where it is, if measured, in metres
+    from the robot's start mark (x the way the robot faces at Start, y to its left); leave null if not measured. path: the vine's centreline as [x, y] points, if measured.</p>
+
   <h2>Angle test <span class="note">the bearing to one IR emitter from its footprint on a sensor, against a stand, at 5 cm and 10 cm</span></h2>
   <p class="note">Hold the robot still and the emitter (one LED, pulsing) at a measured place. Say where, Start trial, let it pulse
     for ten seconds or so, End trial, move the stand. Each trial is a capture of its own in shape/data/runs/.
@@ -78,6 +148,7 @@
 <script src="test.js"></script>
 <script src="explore.js"></script>
 <script src="shape.js"></script>
+<script src="vine.js"></script>
 <script>
 // The tabs (kept in location.hash) and STOP ALL, which stops every robot and clears the maps. Each tab's script listens for 'rrv2:tab' and polls
 // only while its tab is shown.

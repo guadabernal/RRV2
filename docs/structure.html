@@ -937,6 +937,11 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>calibrate.py</code> <span class="tag pc">PC</span></td><td>Checks a robot's ToF mounts, track width and distance against runs; reports only. Serves both projects.</td></tr>
 </table></details>
 
+<details open><summary>rrv2/figures.py <span>PC: the style of every figure</span></summary>
+<table>
+  <tr><td><code>figures.py</code> <span class="tag pc">PC</span></td><td>The style both projects' analysis draws in: IEEE column widths at printed size, serif 8 pt, PNG at 300 dpi, no titles, robots as Robot 1, Robot 2.</td></tr>
+</table></details>
+
 <details open><summary>rrv2/sensing/ <span>PC: readings to point clouds, pose and the evidence map</span></summary>
 <table>
   <tr><td><code>pointcloud.py</code> <span class="tag pc">PC</span></td><td>One ToF frame to 3-D points in the robot's frame, from the sensor mounts in <code>profiles.py</code>; used by <code>cloud.py</code> and the Test tab.</td></tr>
@@ -993,7 +998,6 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>analysis/freezes.py</code> <span class="tag pc">PC</span></td><td>A moving run's freezes for IR: footprint, bearing, which LED, and zones a frame late.</td></tr>
   <tr><td><code>analysis/stand.py</code> <span class="tag pc">PC</span></td><td>Stand trials: fits the stand calibration (<code>bearings.py</code>) at each distance and draws the bearings.</td></tr>
   <tr><td><code>analysis/bearings.py</code></td><td>Bearing to an emitter from its footprint on one sensor: the stand calibration, and the zone geometry alone outside it.</td></tr>
-  <tr><td><code>analysis/style.py</code></td><td>The paper figures' style: IEEE column widths, 8 pt Times.</td></tr>
   <tr><td><code>transmitter/</code></td><td>The emitters' Uno sketches: five LEDs each sending its own 15-bit frame, over and over (<code>continuous_codes</code>) or in bursts (<code>burst_codes</code>).</td></tr>
   <tr><td><code>routes/</code></td><td>Set courses for the Explore tab's <b>run</b> menu: <code>&lt;name&gt;.json</code>, read by <code>rrv2/explore/route.py</code>.</td></tr>
   <tr><td><code>data/tof/</code></td><td>ToF recordings from the Test tab, one row per zone and target, ambient included.</td></tr>

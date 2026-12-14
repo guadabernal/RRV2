@@ -12,14 +12,18 @@ from __future__ import annotations
 import argparse
 import csv
 from pathlib import Path
+import sys
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from rrv2.figures import PAGE_IN, styled  # noqa: E402
 
 FIGURES = Path(__file__).resolve().parents[1] / "figures"
 VALID = {5, 6, 9}
 MISSING = "#c8c8c8"      # zones with no valid range
-CHANNELS = (("distance_mm", "distance (mm)"), ("signal_kcps_per_spad", "signal (kcps/SPAD)"),
-            ("ambient_kcps_per_spad", "ambient (kcps/SPAD)"))
+CHANNELS = (("distance_mm", "Distance (mm)"), ("signal_kcps_per_spad", "Signal (kcps/SPAD)"),
+            ("ambient_kcps_per_spad", "Ambient (kcps/SPAD)"))
 
 
 def medians(path: Path) -> dict[str, dict[str, np.ndarray]]:
@@ -49,6 +53,7 @@ def medians(path: Path) -> dict[str, dict[str, np.ndarray]]:
     return out
 
 
+@styled
 def draw(path: Path, out: Path) -> Path | None:
     import matplotlib
     matplotlib.use("Agg")
@@ -60,21 +65,22 @@ def draw(path: Path, out: Path) -> Path | None:
     rows = len(grids)
     cmap = matplotlib.colormaps["Blues"].copy()
     cmap.set_bad(MISSING)
-    fig, axes = plt.subplots(rows, len(CHANNELS), figsize=(4.4 * len(CHANNELS), 3.4 * rows + 0.4), squeeze=False,
+    fig, axes = plt.subplots(rows, len(CHANNELS), figsize=(PAGE_IN, 1.85 * rows + 0.35), squeeze=False,
                              layout="constrained")
     for r, (sensor, channels) in enumerate(grids.items()):
         for c, (name, label) in enumerate(CHANNELS):
             ax = axes[r][c]
             image = ax.imshow(channels[name], cmap=cmap, interpolation="nearest")
+            ax.grid(False)
             fig.colorbar(image, ax=ax, shrink=0.9).set_label(label)
             if r == rows - 1:
-                ax.set_xlabel("zone column")
+                ax.set_xlabel("Zone column")
             if c == 0:
-                ax.set_ylabel(f"sensor {sensor}, zone row")
-    fig.legend(handles=[Patch(facecolor=MISSING, label="no valid range")], loc="outside lower center", frameon=False)
+                ax.set_ylabel(f"Sensor {sensor}, zone row")
+    fig.legend(handles=[Patch(facecolor=MISSING, label="No valid range")], loc="outside lower center")
     out.mkdir(parents=True, exist_ok=True)
     png = out / f"{path.name.split('.')[0]}_zones.png"
-    fig.savefig(png, dpi=120)
+    fig.savefig(png)
     plt.close(fig)
     return png
 

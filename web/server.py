@@ -13,6 +13,13 @@ Start to the mission's end, in a capture of its own in the project picked under 
 "freeze for IR" ticked, a robot that sees an IR emitter pulse stands still until none has pulsed for 10 s.
 Needs numpy and scipy.
 
+The vine experiments (shape/README.md): an Arduino Mega on this PC's USB switches the vine's IR LEDs
+(--emitter: its port, "auto" to find it, "sim" for a pretend one, "none"; rrv2/emitters/link.py). The Shape
+tab sets its wiring, plays a flashing scheme and holds the vine's layout; a Start can arm a scheme to begin a
+set time into the run. Every change of the LEDs goes into the run's capture, and into the emitter's own log
+in shape/data/emitter/. Explore can also be started "by hand": the robots are driven with the arrow keys,
+mapped and recorded as any run.
+
 The page is served to this PC only, since it can drive robots.
 """
 from __future__ import annotations
@@ -38,15 +45,19 @@ sys.path.insert(0, str(HERE.parent))
 from rrv2.link.capture import PROJECTS, ROOT, code_version, new_path, runs_dir  # noqa: E402
 from rrv2.link.fleet import PORT, TOF, Fleet  # noqa: E402
 from rrv2.sensing.pointcloud import frame_cloud, rotation  # noqa: E402
-from rrv2.explore.irhold import MIN_RISE, IrHold  # noqa: E402
+from rrv2.emitters import schemes  # noqa: E402
+from rrv2.emitters.link import Emitter, EmitterError  # noqa: E402
+from rrv2.explore.irhold import MIN_RISE, MODES, IrHold  # noqa: E402
 from rrv2.explore.mission import Mission  # noqa: E402
 from rrv2.explore.route import routes  # noqa: E402
 from rrv2.explore.world import World  # noqa: E402
 
 PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/test.js": ("test.js", "text/javascript"),
          "/explore.js": ("explore.js", "text/javascript"), "/shape.js": ("shape.js", "text/javascript"),
+         "/vine.js": ("vine.js", "text/javascript"),
          "/style.css": ("style.css", "text/css")}
 TOF_DIR = ROOT / "shape" / "data" / "tof"
+VINE = ROOT / "shape" / "data" / "vine.json"        # the vine's layout: which LED is where along it
 FORWARD_MPS = 0.05      # driving by hand: both wheels, straight lines
 TURN_MPS = 0.03         # each wheel, opposed, turning on the spot
 RAW_PWM = 80            # robots without the speed loop
@@ -259,11 +270,78 @@ class Trials:
                         seen=self._seen(), done=self.done[-40:])
 
 
+def vine_layout(data) -> dict:
+    """The vine's layout as the page gave it, checked: `leds`, each with the `channel` the emitter driver knows
+    it by (its place in the chain), and what is known of where it is: `s_m` along the vine from its base, the
+    `side` it is on, its `height_m`, and `xy` if measured (the frame the map is in: the robot's start is the
+    origin, facing +x). `path`: the vine's centreline, if measured. A ValueError says what is wrong."""
+    if not isinstance(data, dict) or not isinstance(data.get("leds"), list):
+        raise ValueError('the layout is a JSON object with "leds": a list')
+
+    def place(value, what):
+        if value is None:
+            return None
+        if not (isinstance(value, list) and len(value) == 2 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in value)):
+            raise ValueError(f"{what} is [x, y] in metres, or null")
+        return [float(value[0]), float(value[1])]
+
+    leds = []
+    for i, led in enumerate(data["leds"]):
+        if not isinstance(led, dict):
+            raise ValueError("each LED is an object")
+        channel = led.get("channel", led.get("id", i))
+        if not isinstance(channel, int) or not 0 <= channel < schemes.MAX_LEDS:
+            raise ValueError(f"LED {i}: channel is its place in the chain, 0 to {schemes.MAX_LEDS - 1}")
+        leds.append(dict(id=led.get("id", channel), channel=channel, s_m=number(led, "s_m"), side=str(led.get("side", ""))[:20],
+                         height_m=number(led, "height_m"), xy=place(led.get("xy"), f"LED {i}: xy")))
+    if len({led["channel"] for led in leds}) != len(leds):
+        raise ValueError("two LEDs on one channel")
+    path = data.get("path")
+    if path is not None:
+        if not isinstance(path, list):
+            raise ValueError("path is a list of [x, y], or null")
+        path = [place(p, "a point of the path") for p in path]
+    return dict(name=str(data.get("name", ""))[:80], material=str(data.get("material", ""))[:40], diameter_m=number(data, "diameter_m"),
+                leds=leds, path=path, note=str(data.get("note", ""))[:400])
+
+
+def read_vine() -> dict | None:
+    try:
+        return vine_layout(json.loads(VINE.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return None
+
+
+def leds_of(spec, count: int) -> list[int]:
+    """Which LEDs: a list, "all", or text such as "0-4, 7"."""
+    if isinstance(spec, list):
+        return [int(v) for v in spec]
+    text = str(spec if spec is not None else "all").strip().lower()
+    if text in ("", "all"):
+        if not count:
+            raise ValueError("connect the emitter first, or say which LEDs")
+        return list(range(count))
+    leds = []
+    for part in text.replace(";", ",").split(","):
+        first, dash, last = part.strip().partition("-")
+        leds += list(range(int(first), int(last) + 1)) if dash else [int(first)]
+    return leds
+
+
+def make_scheme(spec: dict, emitter: Emitter) -> dict:
+    """A flashing scheme from the page's form: its `name`, its `leds` and its timings."""
+    if not isinstance(spec, dict):
+        raise ValueError("no scheme given")
+    params = {key: spec[key] for key in schemes.DEFAULTS if spec.get(key) not in (None, "")}
+    return schemes.build(str(spec.get("name")), leds_of(spec.get("leds"), emitter.leds), **params)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     mission: Mission = None
     tof_log: TofLog = None
     trials: Trials = None
+    emitter: Emitter = None
 
     def log_message(self, *args):
         pass
@@ -304,6 +382,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(self.mission.status())
         elif path == "/api/trial":
             self.reply_json(self.trials.status())
+        elif path == "/api/emitter":
+            self.reply_json(dict(self.emitter.status(), schemes=list(schemes.NAMES), defaults=schemes.DEFAULTS, vine=read_vine(),
+                                 vine_file=VINE.relative_to(ROOT).as_posix()))
         elif path == "/api/routes":         # every project's routes, read afresh
             self.reply_json(routes())
         elif path.startswith("/api/map/") and path.endswith(".png"):
@@ -333,11 +414,35 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         mission = self.mission
         try:
-            if path == "/api/drive":        # driving by hand takes the robot out of the mission
-                runner = mission.runners.get(data.get("robot"))
-                if runner and runner.running:
-                    runner.stop("manual control")
+            if path == "/api/drive":        # driving by hand takes the robot out of the mission; the run carries on by hand
+                mission.take_over(data.get("robot"))
                 self.reply_json(dict(ok=move(mission.fleet, data["robot"], data["direction"])))
+                return
+            if path == "/api/emitter":      # the Shape tab's emitter panel
+                emitter, action = self.emitter, data.get("action")
+                if action == "connect":
+                    emitter.connect(data.get("port") or "auto")
+                elif action == "disconnect":
+                    emitter.disconnect("from the page")
+                elif action == "setup":
+                    emitter.setup(data.get("driver") or {})
+                elif action == "play":
+                    emitter.play(make_scheme(data.get("scheme"), emitter))
+                elif action == "stop":
+                    emitter.stop()
+                elif action == "set":
+                    emitter.set(leds_of(data.get("on", []), emitter.leds))
+                elif action == "toggle":
+                    emitter.set(set(emitter.status()["on"]) ^ {int(data["led"])})
+                else:
+                    raise ValueError("connect, disconnect, setup, play, stop, set or toggle")
+                self.reply_json(dict(ok=True))
+                return
+            if path == "/api/vine":         # the vine's layout, kept in shape/data/vine.json and written into every run
+                layout = vine_layout(data.get("layout"))
+                VINE.parent.mkdir(parents=True, exist_ok=True)
+                VINE.write_text(json.dumps(layout, indent=1) + "\n", encoding="utf-8")
+                self.reply_json(dict(ok=True, vine=layout))
                 return
             if path == "/api/tof_record":
                 robot_id, on = data["robot"], bool(data["on"])
@@ -362,12 +467,31 @@ class Handler(BaseHTTPRequestHandler):
             if action == "start":
                 self.trials.end("explore started")      # a stand trial's capture ends where a mission's begins
                 robots = data.get("robots") or [r.id for r in mission.fleet.active()]
+                shape = data.get("project") == "shape"      # dust runs have no emitters
+                ir_mode = data.get("ir_mode") or ("freeze" if data.get("ir_hold") else "off")
+                if ir_mode not in MODES:
+                    raise ValueError(f"what to do about IR is one of {', '.join(MODES)}")
+                flash = data.get("emitter") if shape else None      # {"scheme": {...}, "after_s": 180}: flash from then on
+                scheme = make_scheme(flash.get("scheme"), self.emitter) if flash else None
+                if scheme and not self.emitter.status()["connected"]:
+                    raise ValueError("the emitter is not connected: connect it on the Shape tab, or start without flashing")
+                experiment = data.get("experiment") if isinstance(data.get("experiment"), dict) else None
+                if experiment:
+                    experiment = dict(label=str(experiment.get("label", ""))[:80], note=str(experiment.get("note", ""))[:400])
+                track = dict(lost_s=min(15.0, max(8.0, schemes.dark_s(scheme) + 2.0)) if scheme else 8.0)
+                for key, field in (("watch_s", "ir_watch_s"), ("approach_m", "ir_approach_m")):
+                    if data.get(field) not in (None, ""):
+                        track[key] = float(data[field])
                 mission.start(robots, data.get("start_poses") or {}, data.get("dry_run", False), data.get("algorithm", 1),
                               data.get("route") or None,
                               placement=data.get("placement", "approximate" if data.get("route") else "unknown"),
                               project=data.get("project", "dust"),
-                              ir_hold=bool(data.get("ir_hold", False)) and data.get("project") == "shape",
-                              ir_min_rise=float(data.get("ir_min_rise", MIN_RISE)))
+                              ir_mode=ir_mode if shape else "off", ir_gate=bool(data.get("ir_gate", False)),
+                              ir_min_rise=float(data.get("ir_min_rise", MIN_RISE)), ir_track=track,
+                              manual=data.get("mode") == "manual", experiment=experiment,
+                              patrol=bool(data.get("keep_moving", False)))
+                if scheme:
+                    self.emitter.arm(scheme, float(flash.get("after_s") or 0.0), reason="Start")
             elif action == "stop":
                 mission.stop(robot_id or None)
                 if not robot_id:            # STOP ALL also stops robots driven by hand
@@ -382,7 +506,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply_json(dict(error="not found"), 404)
                 return
             self.reply_json(dict(ok=True))
-        except (KeyError, TypeError, ValueError, OSError) as error:
+        except (KeyError, TypeError, ValueError, OSError, EmitterError) as error:
             self.reply_json(dict(error=str(error)), 409)
 
 
@@ -392,6 +516,9 @@ def main():
     ap.add_argument("--robot-port", type=int, default=PORT, help="port the robots dial")
     ap.add_argument("--record", nargs="?", const="dust", choices=PROJECTS, metavar="PROJECT",
                     help="write a capture to <PROJECT>/data/runs/: dust (the default) or shape")
+    ap.add_argument("--emitter", default="auto", metavar="PORT",
+                    help="the IR emitter driver's serial port (COM5, /dev/ttyACM0), auto to find a Mega (the default), "
+                         "sim for a pretend one, none to leave it")
     a = ap.parse_args()
     world, tof_log, trials, ir = World(), TofLog(), Trials(), IrHold()
 
@@ -410,7 +537,26 @@ def main():
         fleet.capture.write(event="host", code=code_version())
         print(f"recording to {capture.relative_to(ROOT)}")
     trials.fleet, trials.session = fleet, a.record
-    Handler.mission, Handler.tof_log, Handler.trials = Mission(fleet, world, ir), tof_log, trials
+    emitter = Emitter(sink=fleet.write)
+    ir.emitter = emitter
+
+    def on_run(what):       # the top and the end of every run's capture
+        if what == "begin":
+            emitter.snapshot()
+            layout = read_vine()
+            if layout:
+                fleet.write(event="vine", layout=layout)
+        else:
+            emitter.run_ended()
+
+    fleet.run_hooks.append(on_run)
+    if a.emitter != "none":
+        try:
+            emitter.connect(a.emitter)
+            print(f"IR emitter driver on {emitter.port}: {emitter.firmware}, {emitter.leds} LEDs")
+        except EmitterError as error:
+            print(f"no IR emitter driver ({error}); connect it from the Shape tab when it is plugged in")
+    Handler.mission, Handler.tof_log, Handler.trials, Handler.emitter = Mission(fleet, world, ir), tof_log, trials, emitter
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     server.daemon_threads = True
     addresses = sorted({info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)})
@@ -424,6 +570,7 @@ def main():
         Handler.mission.stop(reason="server closed")
         trials.end("server closed")
         fleet.close()
+        emitter.close()
         tof_log.close()
 
 

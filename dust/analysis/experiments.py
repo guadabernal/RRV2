@@ -63,6 +63,7 @@ from scipy.spatial import cKDTree  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import replay  # noqa: E402
+from rrv2.figures import PAGE_IN, robot_names, styled  # noqa: E402
 from rrv2.link.capture import code_version, load  # noqa: E402
 from rrv2.sensing import align as fitting  # noqa: E402
 from rrv2.sensing.mapper import FIX_NEAR_M  # noqa: E402
@@ -218,25 +219,27 @@ def write_csv(results: list[tuple[str, dict]], path: Path):
         writer.writerows(rows)
 
 
+@styled
 def draw_all(results: list[tuple[str, dict]], png: Path, run_name: str):
-    """Every experiment's map in a grid, three across, on the same axes, with how far each robot's
-    map drifted over the run and how much of it lies in what the other holds free."""
+    """Every experiment's map in a grid, three across, on the same axes, each a panel named after its
+    experiment. Their numbers are in metrics.csv."""
     import matplotlib.pyplot as plt
-    from matplotlib.patches import Patch
+    from matplotlib.ticker import MaxNLocator
     boxes = []
     for _, r in results:
         rows, cols = np.nonzero(r["states"] != UNKNOWN)
         c, o = float(r["cell_m"]), float(r["origin"])
         if len(rows):
             boxes.append((o + c * cols.min(), o + c * (cols.max() + 1), o + c * rows.min(), o + c * (rows.max() + 1)))
-    x0, x1 = min(b[0] for b in boxes) - 0.1, max(b[1] for b in boxes) + 0.1
-    y0, y1 = min(b[2] for b in boxes) - 0.1, max(b[3] for b in boxes) + 0.1
+    x0, x1 = min(b[0] for b in boxes) - replay.MARGIN_M, max(b[1] for b in boxes) + replay.MARGIN_M
+    y0, y1 = min(b[2] for b in boxes) - replay.MARGIN_M, max(b[3] for b in boxes) + replay.MARGIN_M
     across = min(3, len(results))
     down = math.ceil(len(results) / across)
-    # laid out in inches: each map W wide and to scale, its title and numbers above it
-    W, H = 4.2, 4.2 * (y1 - y0) / (x1 - x0)
-    left, gap, right, top, head, between, foot = 0.55, 0.4, 0.15, 0.45, 0.75, 0.3, 1.05
-    width, height = left + across * W + (across - 1) * gap + right, top + down * (head + H) + (down - 1) * between + foot
+    # laid out in inches: each map W wide and to scale, its panel label above it
+    left, gap, right, top, head, between, foot = 0.6, 0.1, 0.05, 0.02, 0.2, 0.06, 0.72
+    W = (PAGE_IN - left - (across - 1) * gap - right) / across
+    H = W * (y1 - y0) / (x1 - x0)
+    width, height = PAGE_IN, top + down * (head + H) + (down - 1) * between + foot
     fig = plt.figure(figsize=(width, height))
     robots = []
     for i, (name, r) in enumerate(results):
@@ -245,33 +248,27 @@ def draw_all(results: list[tuple[str, dict]], png: Path, run_name: str):
                            (height - top - (down_at + 1) * (head + H) - down_at * between) / height, W / width, H / height))
         c, o, n = float(r["cell_m"]), float(r["origin"]), r["states"].shape[0]
         ax.imshow(replay.picture(r["states"]), origin="lower", extent=(o, o + n * c, o, o + n * c), interpolation="nearest")
+        ax.grid(False)
         members = json.loads(str(r["robots"]))
         robots = robots if len(robots) >= len(members) else [rid for rid, _ in members]
-        for (rid, joined), color in zip(members, replay.ROBOT_COLORS):
+        for (rid, joined), color, line in zip(members, replay.ROBOT_COLORS, replay.ROBOT_LINES):
             if joined:
-                replay.draw_path(ax, r[f"path_{rid}"], color, markersize=6)
+                replay.draw_path(ax, r[f"path_{rid}"], color, line=line)
         ax.set_xlim(x0, x1); ax.set_ylim(y0, y1); ax.set_aspect("equal")
-        ax.tick_params(labelsize=8, labelbottom=down_at == down - 1 or i + across >= len(results), labelleft=across_at == 0)
-        row = json.loads(str(r["metrics"]))
-        drift, free = [], []
-        for rid, joined in members:
-            who = rid[:4]
-            value = row.get(f"{who}_return_median_mm")
-            drift.append(f"{who} " + ("never joined" if not joined else "-" if value is None else f"{value:.0f} mm"))
-            value = row.get(f"{who}_in_others_free_pct")
-            free.append(f"{who} " + ("-" if value is None else f"{value:.1f}%"))
-        ax.text(0, 1 + 0.62 / H, name, transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="bottom")
-        ax.text(0, 1 + 0.08 / H, f"{EXPERIMENTS[name][0]}\ndrift: {', '.join(drift)}\nin the other's free: {', '.join(free)}",
-                transform=ax.transAxes, fontsize=8.5, color="#3a3a38", va="bottom", linespacing=1.35)
-    handles = [Patch(facecolor=color, edgecolor="#9a9a9a", label=replay.STATE_NAMES[state]) for state, color in replay.STATE_COLORS.items()]
-    fig.legend(handles=handles + replay.path_handles([rid[:4] for rid in robots]), loc="lower center",
-               bbox_to_anchor=(0.5, 0.42 / height), ncol=len(handles) + len(robots) + 2, frameon=False, fontsize=9)
-    fig.text(left / width, 0.12 / height, "drift: how far a robot's returns as it turns on its start mark at the end lie from those of its "
-             "opening spin (median). in the other's free: the share of its returns deep in what the other robot holds free.\n"
-             "Both say how well the maps agree, not how right they are. All of them, per robot, in metrics.csv.",
-             fontsize=8, color="#3a3a38", va="bottom", linespacing=1.4)
-    fig.text(left / width, 1 - 0.12 / height, f"{run_name}: the same mission, the maps laid {len(results)} ways", fontsize=12, va="top")
-    fig.savefig(png, dpi=150); plt.close(fig)
+        ax.xaxis.set_major_locator(MaxNLocator(5, steps=[1, 2, 5, 10])); ax.yaxis.set_major_locator(MaxNLocator(5, steps=[1, 2, 5, 10]))
+        bottom_row = down_at == down - 1 or i + across >= len(results)
+        ax.tick_params(labelbottom=bottom_row, labelleft=across_at == 0)
+        if bottom_row:
+            ax.set_xlabel("x (m)")
+        if across_at == 0:
+            ax.set_ylabel("y (m)")
+        ax.annotate(f"({chr(97 + i)})", (0, 1), xytext=(0, 3), textcoords="offset points", xycoords="axes fraction",
+                    fontsize=9, fontweight="bold", va="bottom")
+        ax.annotate(name.replace("_", " ").capitalize(), (0, 1), xytext=(16, 3), textcoords="offset points",
+                    xycoords="axes fraction", va="bottom")
+    fig.legend(handles=replay.state_handles() + replay.path_handles(robot_names(len(robots))), loc="lower center",
+               bbox_to_anchor=(0.5, 0.03 / height), ncol=len(robots) + 6, columnspacing=1.2, handlelength=1.6)
+    fig.savefig(png); plt.close(fig)
 
 
 def main():

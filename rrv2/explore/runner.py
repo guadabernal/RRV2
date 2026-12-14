@@ -63,6 +63,16 @@ A robot that sees an IR emitter pulse, with freezing for IR asked at Start (irho
 and looks until none has pulsed for QUIET_S, and then carries on where it was; the stand is not counted
 against what it was doing.
 
+With tracking asked instead, it does not freeze: it turns on the spot until the emitter is straight ahead,
+in the middle of the forward sensor's view (within TRACK_CENTRED_DEG), watches it from there for the time
+asked at Start, and carries on. The way to the emitter is kept as a heading by the IMU and renewed by every
+frame that shows it lit, so the robot keeps turning through the dark of a flashing scheme. With an approach
+distance asked, it then creeps forward until what is ahead is that near, as far as the guard lets it. A
+track ends when it has watched, when nothing has been lit for TRACK_LOST_S, or after TRACK_MOST_S whatever
+happens; then no pulse starts another for TRACK_REST_S, so the robot gets on with the map, and an emitter
+already watched is not turned to again from much the same side (TRACK_SAME_DEG). Each track goes into the
+capture: where the robot stood, which way the emitter was, and how far off the thing straight ahead was.
+
 When nothing is heard from the robot (encoders, a sensor or the IMU gone stale) it stands still and
 waits up to LINK_WAIT_S for the link to come back, and then carries on where it was: on 2026-11-16
 every packet stopped for a second, twice, and the mission ended there. The firmware stops the
@@ -111,6 +121,17 @@ LOOK_SETTLE_S = 0.5         # then stand still this long (the wheels ease to a s
 LOOK_FRAMES_S = 2.0         # ...and wait at most this long for the map to take them
 ROUTE_ARRIVE_M = 0.01       # a waypoint this near, or passed, is reached
 ROUTE_HOLD_S = 10.0         # on a route, give way to another robot this long, then stop
+TRACK_RADS = 0.4            # turning to an IR emitter: slower than the spin, the view must not smear
+TRACK_CENTRED_DEG = 4.0     # the emitter this near straight ahead is centred: under a zone (5.6 degrees)
+TRACK_FRESH_S = 1.0         # a pulse this recent starts a track
+TRACK_LOST_S = 8.0          # nothing lit for this long: the emitter has stopped, or something is in the way
+TRACK_MOST_S = 45.0         # a track takes no longer than this, whatever it sees
+TRACK_REST_S = 12.0         # after a track no pulse starts another for this long
+TRACK_STUCK_S = 4.0         # no room to turn to it for this long: leave it
+TRACK_SPOT_M = 0.12         # a pulse from within this of an emitter already watched is that emitter...
+TRACK_SAME_DEG = 40.0       # ...and is passed over when seen from within this of a side it was watched from
+TRACK_CREEP_MPS = 0.03      # approaching it, when asked
+TRACK_FAR_M = 1.5           # an emitter is not looked for farther off than this when matching it to one watched
 
 
 def eased(now: float, to: float) -> float:
@@ -180,6 +201,9 @@ class Runner:
         self.silent = None          # since when nothing has been heard from the robot
         self.ir_since = None        # since when it has stood still for IR pulses
         self.ir_seen = None         # (seconds since the last pulse, sensor, zones) while it does
+        self.tracking = None        # turning to an IR emitter and watching it: what the track knows
+        self.track_rest = 0.0       # no new track before this time
+        self.track_spots = []       # emitters watched: (x, y, [sides it was watched from, radians])
         self.failures = 0
         self.escapes, self.escape_xy = 0, None      # times it backed out on the way to the target at escape_xy
         self.back_from, self.back_room, self.back_wheels = None, 0.0, 0.0
@@ -197,6 +221,8 @@ class Runner:
         if self.running:
             self.reason, self.state, self.running = reason, state, False
             self.end_ir_hold(time.monotonic(), reason)
+            if self.tracking:
+                self.end_track(time.monotonic(), reason, self.pose)
             self.mission.record(runner=self.id, state=state, reason=reason)
             self.mission.notify(self.id, "stopped")     # the others are reassigned without it
 
@@ -216,6 +242,8 @@ class Runner:
             else self.reason
         if self.running and self.ir_seen:
             reason = f"frozen for IR: sensor {'ABC'[self.ir_seen[1]]} pulsed {self.ir_seen[0]:.0f} s ago"
+        if self.running and self.tracking:
+            reason = "watching an IR emitter" if self.tracking["centred"] else "turning to an IR emitter"
         return dict(state=self.state, reason=reason, driven_m=round(self.driven_m, 2), running=self.running,
                     peer_hold=self.peer_block_kind, peer_blocker=self.by_robot,
                     **(dict(leg=self.leg, legs=len(self.route)) if self.route is not None else {}))
@@ -382,6 +410,13 @@ class Runner:
         if self.ir_since:           # the transmission has ended: the stand is not counted against what it was doing
             self.since, self.look_time = self.since + now - self.ir_since, self.look_time + now - self.ir_since
             self.end_ir_hold(now, "no pulse for 10 s")
+        if self.tracking and (self.mission.ir.mode != "track" or world.leaning(self.id)):
+            self.end_track(now, "tilted: against something" if self.mission.ir.mode == "track" else "tracking turned off", pose)
+        elif check and self.mission.ir.mode == "track" and not world.leaning(self.id):
+            move = self.track(pose, check, now)
+            if move is not None:
+                self.say("tracking IR" + (", no room to turn" if self.in_way or self.by_robot else ""))
+                return move
         if self.state not in ("learn", "spin") and not world.motion_ready():
             self.say("waiting: relative robot poses are not established")
             self.brake = True
@@ -410,6 +445,108 @@ class Runner:
                                               ("eased motion refused", self.refused), ("stuck", stuck)) if v) or "clear")
             self.refused = False
         return move
+
+    def track(self, pose, check, now):
+        """Turning to an IR emitter and watching it (irhold.py): the move to make, or None when there is
+        nothing to track and the robot should carry on."""
+        ir, t = self.mission.ir, self.tracking
+        sight = ir.sight(self.id)
+        heading = self.mission.world.odometry_heading(self.id)
+        if t is None:
+            pulse = ir.last_pulse(self.id)
+            if (pulse is None or now - pulse > TRACK_FRESH_S or now < self.track_rest or self.state in ("learn", "recover")
+                    or sight is None or sight["target"] is None or now - sight["at"] > TRACK_FRESH_S or heading is None):
+                return None
+            if self.watched(pose, sight["bearing"]):
+                self.track_rest = now + 2.0         # the same emitter from the same side: not again for a moment
+                return None
+            t = self.tracking = dict(since=now, seen=sight["at"], target=sight["target"], centred=None, stuck=None,
+                                     sensor=sight["sensor"], peak=sight["peak"], ranges=[])
+            self.mission.record(ir_track=self.id, action="start", sensor=sight["sensor"], zone=sight["zone"],
+                                bearing_deg=round(math.degrees(sight["bearing"]), 1), peak=round(sight["peak"]),
+                                pose=[round(v, 3) for v in pose])
+        if sight and sight["at"] > t["seen"] and sight["target"] is not None:
+            t["seen"], t["target"], t["peak"] = sight["at"], sight["target"], max(t["peak"], sight["peak"])
+        settings = self.mission.ir_track
+        if now - t["since"] > TRACK_MOST_S:
+            return self.end_track(now, f"not done in {TRACK_MOST_S:.0f} s", pose)
+        if now - t["seen"] > max(TRACK_LOST_S, settings["lost_s"]):
+            return self.end_track(now, "nothing lit any more", pose)
+        if t["centred"] and now - t["centred"] >= settings["watch_s"]:
+            return self.end_track(now, "watched", pose)
+        error = wrap(t["target"] - heading) if heading is not None else 0.0
+        if abs(error) > math.radians(TRACK_CENTRED_DEG * (2 if t["centred"] else 1)):      # once centred, a zone's jitter does not turn it
+            turn = math.copysign(TRACK_RADS, error)
+            if self.blocked(pose, 0.0, turn):
+                self.brake, t["stuck"] = True, t["stuck"] or now
+                if now - t["stuck"] > TRACK_STUCK_S:
+                    return self.end_track(now, "no room to turn to it", pose)
+                return 0.0, 0.0
+            t["stuck"] = None
+            return 0.0, turn
+        if t["centred"] is None:
+            t["centred"] = now
+            self.mission.record(ir_track=self.id, action="centred", after_s=round(now - t["since"], 1),
+                                pose=[round(v, 3) for v in pose], ahead_m=self.ahead())
+        ahead = self.ahead()
+        if ahead is not None:
+            t["ranges"].append(ahead)
+        if settings["approach_m"] and ahead is not None and ahead > settings["approach_m"] \
+                and not check["cliff"] and not self.blocked(pose, TRACK_CREEP_MPS, 0.0):
+            t["centred"] = now          # the watch starts where the approach ends
+            return TRACK_CREEP_MPS, 0.0
+        return 0.0, 0.0
+
+    def ahead(self) -> float | None:
+        """How far off the thing straight ahead is, metres from the robot's centre: the middle zones of the
+        forward sensor, the nearest half of their good ranges. An emitter's own zone often has no range
+        while it is lit, so its neighbours and its dark frames say."""
+        frame = self.robot.tof.get(1)
+        mount = self.robot.profile.tof_mounts.get(1)
+        if frame is None or mount is None or frame[0].get("resolution") != 64:
+            return None
+        dist, status = frame[0]["dist"], frame[0]["status"]
+        good = sorted(dist[z][0] for z in (8 * r + c for r in (2, 3, 4, 5) for c in (2, 3, 4, 5)) if status[z][0] in (5, 6, 9) and dist[z][0] >= 20)
+        if len(good) < 3:
+            return None
+        return round(mount.x_m + good[len(good) // 4] / 1000, 3)
+
+    def watched(self, pose, way: float) -> bool:
+        """The light `way` off the robot's front comes from an emitter already watched from about this side."""
+        toward = pose[2] + way
+        for x, y, sides in self.track_spots:
+            far = math.hypot(x - pose[0], y - pose[1])
+            if far > TRACK_FAR_M or abs(wrap(math.atan2(y - pose[1], x - pose[0]) - toward)) > math.atan2(TRACK_SPOT_M, max(far, 0.05)):
+                continue
+            side = math.atan2(pose[1] - y, pose[0] - x)
+            if any(abs(wrap(side - s)) < math.radians(TRACK_SAME_DEG) for s in sides):
+                return True
+        return False
+
+    def end_track(self, now: float, reason: str, pose):
+        """Into the capture: how the track went and where the emitter seems to be; then the robot carries on,
+        the track not counted against what it was doing."""
+        t, self.tracking = self.tracking, None
+        self.track_rest = now + TRACK_REST_S
+        took = now - t["since"]
+        self.since, self.look_time = self.since + took, self.look_time + took
+        self.looking, self.last_heading, self.turning = None, None, False      # a look or a spin step starts over from this heading
+        ranges, spot = sorted(t["ranges"]), None
+        if t["centred"] and ranges and pose is not None:
+            far = ranges[len(ranges) // 2]
+            spot = (pose[0] + far * math.cos(pose[2]), pose[1] + far * math.sin(pose[2]))
+            side = math.atan2(pose[1] - spot[1], pose[0] - spot[0])
+            known = next((s for s in self.track_spots if math.dist(s[:2], spot) < TRACK_SPOT_M), None)
+            if known:
+                known[2].append(side)
+            else:
+                self.track_spots.append((spot[0], spot[1], [side]))
+        self.mission.record(ir_track=self.id, action="end", reason=reason, took_s=round(took, 1), centred=bool(t["centred"]),
+                            watched_s=round(now - t["centred"], 1) if t["centred"] else 0.0, peak=round(t["peak"]),
+                            pose=pose and [round(v, 3) for v in pose], ahead_m=ranges[len(ranges) // 2] if ranges else None,
+                            spot=spot and [round(v, 3) for v in spot])
+        self.brake = True
+        return 0.0, 0.0
 
     def say(self, said: str):
         """What the guard says, into the capture whenever it changes."""

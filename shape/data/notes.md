@@ -3,7 +3,16 @@
 - `tof/`: ToF recordings from the Test tab, one row per zone and target of every frame, ambient included.
   Draw one with `python shape/analysis/tof.py shape/data/tof/<run>.csv`.
 - `runs/`: captures from the Explore tab with **record to** shape (or `python web/server.py --record shape`),
-  gzipped: every ToF frame, ambient included, with the encoders, IMU, commands and the mission's decisions.
+  gzipped: every ToF frame, ambient included, with the encoders, IMU, commands and the mission's decisions. From
+  2026-12-14 a run also holds what the vine's IR LEDs did (`emitter` records: the scheme, and every change at the
+  time it happened), the vine's layout (`vine`), and the label and note typed at Start (`experiment`, in the
+  mission's first record).
+- `emitter/`: the emitter driver's own log of every session, run or no run: the same `emitter` records.
+- `vine.json`: the vine's layout as saved on the Shape tab: which LED is where along it, and their measured
+  places if known.
+- `synthetic/`: pretend captures with a known answer (`analysis/synthetic.py`), and
+  `rehearsal_12_14_0126.jsonl.gz`: a rehearsal of experiment 2 with `tests/pretend_robot.py` and a pretend emitter
+  (no robot, no vine, no Mega), kept to try `analysis/vine.py` on. Not kept in git.
 
 Names give the local date and time a recording started, as month_day_HHMM. A second recording in the same
 minute gets `_2`. Figures are in `shape/figures/`.

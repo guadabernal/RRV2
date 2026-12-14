@@ -1,10 +1,12 @@
-// The Explore tab: Start (the ticked robots explore on their own, from wherever they were put down), a card per
-// robot, the shared map and one map per robot (all in view at once), and click to go. STOP ALL, in the top bar,
-// stops the robots and clears the maps. It polls the server only while the tab is shown.
+// The Explore tab: Start (the ticked robots explore on their own, from wherever they were put down, or are driven by
+// hand with the arrow keys), a card per robot, the shared map and one map per robot (all in view at once), and click
+// to go. For the shape project's vine experiments: what a robot does about an IR emitter, a label and a note for the
+// capture, and whether the emitter's scheme (set on the Shape tab) starts some time into the run. STOP ALL, in the top
+// bar, stops the robots and clears the maps. It polls the server only while the tab is shown.
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
-const RUNNING = new Set(['spin', 'explore', 'home']);
+const RUNNING = new Set(['spin', 'explore', 'home', 'manual']);
 const CASING = 'rgba(0, 0, 0, .45)';     // under robot overlays, so every robot colour reads on white and grey
 let M = null, layout = null, pick = null, timers = [], polling = false, loading = false, noteTimer = 0;
 const bitmaps = {};          // map name -> {img, extent}
@@ -25,28 +27,99 @@ async function post(path, body = {}) {
 
 $('ex-start').onclick = () => {
   const robots = (M ? M.robots : []).filter(r => r.connected && $('ex-card-' + r.id).querySelector('.use').checked).map(r => r.id);
-  post('start', {robots, placement: 'unknown',
-    project: $('ex-record').value, ir_hold: $('ex-ir').checked, ir_min_rise: +$('ex-ir-rise').value || 1000});
+  const shape = $('ex-record').value === 'shape', manual = $('ex-mode').value === 'manual';
+  const body = {robots, placement: 'unknown', project: $('ex-record').value, mode: $('ex-mode').value,
+    ir_mode: shape ? $('ex-ir').value : 'off', ir_gate: $('ex-ir-gate').checked, ir_min_rise: +$('ex-ir-rise').value || 1000,
+    ir_watch_s: +$('ex-ir-watch').value || 10, ir_approach_m: (+$('ex-ir-approach').value || 0) / 100,
+    keep_moving: shape && $('ex-patrol').checked};
+  if (shape) {
+    body.experiment = {label: $('ex-label').value.trim(), note: $('ex-notes').value.trim()};
+    if ($('ex-flash').checked) body.emitter = {scheme: window.rrv2Vine.scheme(), after_s: +$('ex-flash-after').value || 0};
+  }
+  if (manual && robots.length === 1) $('ex-hand-robot').value = robots[0];     // by hand: the arrow keys drive it
+  post('start', body);
 };
 
-$('ex-record').onchange = () => { $('ex-ir').checked = $('ex-record').value === 'shape'; remember(); };   // shape runs freeze for IR unless unticked
-$('ex-ir').onchange = $('ex-ir-rise').onchange = () => remember();
+// The vine experiments as planned (shape/README.md): each sets what a run of it needs; change anything before Start.
+const PRESETS = {
+  '0': {label: '0 through the skin', mode: 'manual', ir: 'off', flash: false},
+  '00a': {label: '00 reflections, LEDs dark', mode: 'explore', ir: 'off', flash: false, patrol: true},
+  '00b': {label: '00 reflections, LEDs flashing', mode: 'explore', ir: 'off', flash: true, after: 0, patrol: true,
+          scheme: {name: 'together', leds: 'all', on_ms: 1000, off_ms: 1000, repeat: 0}},
+  '1': {label: '1 map, no LEDs', mode: 'explore', ir: 'off', flash: false},
+  '2': {label: '2 one LED at a time', mode: 'explore', ir: 'track', gate: true, flash: true, after: 180, patrol: true,
+        scheme: {name: 'sequence', leds: 'all', on_ms: 1000, off_ms: 1000, flashes: 10, repeat: 0}},
+  '3': {label: '3 all LEDs at once', mode: 'explore', ir: 'track', gate: true, flash: true, after: 180, patrol: true,
+        scheme: {name: 'codes', leds: 'all', bit_ms: 500, frames: 0, pause_ms: 0, repeat: 0}},
+};
+$('ex-preset').onchange = () => {
+  const p = PRESETS[$('ex-preset').value];
+  if (!p) return;
+  $('ex-record').value = M && M.session_project ? M.session_project : 'shape';
+  $('ex-mode').value = p.mode;
+  $('ex-ir').value = p.ir;
+  $('ex-ir-gate').checked = !!p.gate;
+  $('ex-flash').checked = p.flash;
+  $('ex-patrol').checked = !!p.patrol;
+  if (p.after !== undefined) $('ex-flash-after').value = p.after;
+  if (p.scheme) window.rrv2Vine.setScheme(p.scheme);
+  $('ex-label').value = p.label;
+  remember();
+  flashText();
+};
 
-// record to, freeze for IR and its rise outlast a reload, in this browser only
-const KEPT = 'rrv2.explore.recording';
+function flashText() {
+  $('ex-flash-text').textContent = $('ex-flash').checked ? `${window.rrv2Vine.text()} (change it on the Shape tab)` : '';
+  $('ex-flash-text').className = 'note' + ($('ex-flash').checked && !window.rrv2Vine.connected() ? ' bad' : '');
+  if ($('ex-flash').checked && !window.rrv2Vine.connected()) $('ex-flash-text').textContent += ': the emitter is not connected';
+}
+addEventListener('rrv2:scheme', flashText);
+
+$('ex-record').onchange = () => { if ($('ex-record').value !== 'shape') $('ex-ir').value = 'off'; remember(); };   // dust runs have no emitters
+const KEEP = ['ex-record', 'ex-mode', 'ex-ir', 'ex-ir-rise', 'ex-ir-gate', 'ex-ir-watch', 'ex-ir-approach', 'ex-preset', 'ex-label', 'ex-notes',
+              'ex-patrol', 'ex-flash', 'ex-flash-after'];
+KEEP.filter(id => id !== 'ex-record' && id !== 'ex-preset').forEach(id => $(id).addEventListener('change', () => { remember(); flashText(); }));
+
+// what is set here outlasts a reload, in this browser only
+const KEPT = 'rrv2.explore.settings';
 function remember() {
   try {
-    localStorage.setItem(KEPT, JSON.stringify({project: $('ex-record').value, ir: $('ex-ir').checked, rise: $('ex-ir-rise').value}));
+    localStorage.setItem(KEPT, JSON.stringify(Object.fromEntries(KEEP.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value]))));
   } catch (e) { /* storage blocked: the defaults stand */ }
 }
 try {
-  const kept = JSON.parse(localStorage.getItem(KEPT) || 'null');
-  if (kept) {
-    if ([...$('ex-record').options].some(o => o.value === kept.project)) $('ex-record').value = kept.project;
-    $('ex-ir').checked = !!kept.ir;
-    if (+kept.rise > 0) $('ex-ir-rise').value = kept.rise;
+  const kept = JSON.parse(localStorage.getItem(KEPT) || 'null') || {};
+  for (const id of KEEP) {
+    if (kept[id] === undefined) continue;
+    if ($(id).type === 'checkbox') $(id).checked = !!kept[id];
+    else if ($(id).tagName !== 'SELECT' || [...$(id).options].some(o => o.value === kept[id])) $(id).value = kept[id];
   }
 } catch (e) { /* nothing kept, or storage blocked */ }
+
+// Driving by hand from this tab: the arrow keys, for the robot picked, as on the Test tab. While a key is held the
+// command repeats; the server stops the robot if the repeats end.
+let driving = null, onTab = false;
+function hand(direction) {
+  const robot = $('ex-hand-robot').value;
+  if (!robot || driving === direction) return;
+  driving = direction;
+  drivePost(robot, direction || 'stop');
+}
+function drivePost(robot, direction) {
+  fetch('/api/drive', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({robot, direction})}).catch(() => {});
+}
+setInterval(() => { if (driving && $('ex-hand-robot').value) drivePost($('ex-hand-robot').value, driving); }, 100);
+const KEYS = {ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right'};
+addEventListener('keydown', e => {
+  if (!onTab || !KEYS[e.key] || !$('ex-hand-robot').value || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  e.preventDefault();
+  hand(KEYS[e.key]);
+});
+addEventListener('keyup', e => { if (KEYS[e.key] === driving) hand(null); });
+addEventListener('blur', () => hand(null));
+document.addEventListener('visibilitychange', () => { if (document.hidden) hand(null); });
+addEventListener('rrv2:stopall', () => hand(null));
+$('ex-hand-robot').onchange = () => { driving = null; $('ex-hand-robot').blur(); };
 
 // Cards and per-robot maps are rebuilt only when the set of robots changes, so inputs keep their values.
 function build() {
@@ -73,6 +146,9 @@ function build() {
     return card;
   }));
   if (!M.robots.length) $('ex-cards').innerHTML = '<div class="empty">Waiting for robots...</div>';
+  const by = $('ex-hand-robot').value;
+  $('ex-hand-robot').replaceChildren(new Option('nobody', ''), ...M.robots.filter(r => r.connected).map(r => new Option(r.name, r.id)));
+  if (M.robots.some(r => r.connected && r.id === by)) $('ex-hand-robot').value = by;
   $('ex-mine').replaceChildren(...M.robots.map(r => {
     const panel = document.createElement('div');
     panel.className = 'panel';
@@ -87,8 +163,10 @@ function build() {
 // What a robot is doing now, in a word, and its kind: go, wait, rx (reading an IR emitter) or off.
 function mode(r) {
   if (!r.connected) return ['disconnected', 'off'];
+  if (M.phase === 'manual') return [r.pose ? 'by hand' : 'idle', r.pose ? 'go' : 'off'];
   if (!r.running) return [r.state === 'done' ? 'done' : r.state === 'idle' ? 'idle' : 'stopped', 'off'];
   if (/^frozen for IR/.test(r.reason)) return ['receiving IR', 'rx'];
+  if (/an IR emitter$/.test(r.reason)) return [/^watching/.test(r.reason) ? 'watching IR' : 'turning to IR', 'rx'];
   if (r.state === 'learn' || r.state === 'spin') return ['looking around', 'go'];
   if (r.state === 'hold' || /^waiting/.test(r.reason)) return ['waiting', 'wait'];
   return [M.phase === 'home' ? 'going home' : 'exploring', 'go'];
@@ -96,13 +174,13 @@ function mode(r) {
 
 // The mission in a line: what it is doing, in a word, then the numbers, each named.
 const PHASES = {idle: ['idle', 'off'], spin: ['looking around', 'go'], explore: ['exploring', 'go'], home: ['going home', 'go'],
-                done: ['done', 'off'], stopped: ['stopped', 'off']};
+                manual: ['driven by hand', 'go'], done: ['done', 'off'], stopped: ['stopped', 'off']};
 function status(running) {
   const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
   const fact = (name, value) => { const s = el('span', name + ' '); s.append(el('b', value)); return s; };
   const count = groups => (groups || []).reduce((n, f) => n + f.length, 0);
   const receiving = M.robots.filter(r => mode(r)[1] === 'rx').map(r => r.name);
-  const [doing, kind] = PHASES[M.phase] || [M.phase, 'off'];
+  const [doing, kind] = M.patrolling ? ['map done, keeping on the move', 'go'] : PHASES[M.phase] || [M.phase, 'off'];
   const parts = [el('span', doing, 'mode ' + kind)];
   if (receiving.length) parts.push(el('span', 'receiving IR: ' + receiving.join(', '), 'mode rx'));
   if (M.reason) parts.push(el('span', M.reason));
@@ -110,7 +188,9 @@ function status(running) {
     parts.push(fact('time', `${Math.round(M.elapsed_s)} s`), fact('mapped', `${M.known_m2} m²`), fact('frontier', `${count(M.frontiers)} cells`),
                     fact('behind doubt', `${count(M.blocked)} cells`),
                     fact('plan', `${M.plan.version} (${M.plan.reason || '-'})`));
-    if (M.ir_hold) parts.push(fact('freeze for IR', 'on'));
+    if (M.ir_mode && M.ir_mode !== 'off') parts.push(fact('on IR', (M.ir_mode === 'track' ? 'turn to centre it' : 'freeze') +
+      (M.ir_gate ? (M.ir_gated ? ', in step with the emitter' : ', any pulse (the emitter is not flashing)') : '')));
+    if (M.experiment && M.experiment.label) parts.push(fact('experiment', M.experiment.label));
   }
   if (M.recording) parts.push(fact(running ? 'recording to' : 'last run recorded to', M.recording));
   $('ex-status').replaceChildren(...parts);
@@ -158,7 +238,7 @@ function cards() {
       `looking closer at something doubtful near (${t.look_at[0].toFixed(2)}, ${t.look_at[1].toFixed(2)})` :
       `target (${t.xy[0].toFixed(2)}, ${t.xy[1].toFixed(2)})` +
       (t.aside ? ', out of another robot\'s way' : t.home ? ', home' :
-       t.utility === null ? ' sent by hand' : `, utility ${t.utility}, cost ${t.cost}`);
+       t.utility === null ? (M.patrolling ? ', keeping on the move' : ' sent by hand') : `, utility ${t.utility}, cost ${t.cost}`);
     card.querySelector('.log').textContent = r.log;
     card.querySelector('.use').disabled = running;
     card.querySelector('.go').classList.toggle('on', pick === r.id);
@@ -167,10 +247,15 @@ function cards() {
   legend();
   if (M.session_project) $('ex-record').value = M.session_project;     // --record: the server's capture takes every start
   $('ex-record').disabled = running || !!M.session_project;
-  const dust = $('ex-record').value !== 'shape';       // dust runs have no IR emitters: freezing for IR is the shape project's
-  if (dust) $('ex-ir').checked = false;
-  $('ex-ir').disabled = running || dust;
-  $('ex-ir-rise').disabled = running || !$('ex-ir').checked;
+  const dust = $('ex-record').value !== 'shape';       // dust runs have no IR emitters: all of this is the shape project's
+  const manual = $('ex-mode').value === 'manual', ir = dust || manual ? 'off' : $('ex-ir').value;
+  $('ex-mode').disabled = running;
+  $('ex-ir').disabled = running || dust || manual;
+  $('ex-ir-rise').disabled = $('ex-ir-gate').disabled = running || ir === 'off';
+  document.querySelectorAll('.ex-track').forEach(label => { label.hidden = ir !== 'track'; });
+  $('ex-shape-bar').hidden = dust;
+  for (const id of ['ex-preset', 'ex-label', 'ex-notes', 'ex-flash', 'ex-flash-after']) $(id).disabled = running;
+  $('ex-patrol').disabled = running || manual;
   const name = pick && (M.robots.find(r => r.id === pick) || {}).name;
   $('ex-sharedinfo').textContent = name ? `- click a map to send ${name} there` :
     M.extent && M.localization && !M.localization.ready ? '- separate maps: the robots wait until what they see overlaps' :
@@ -333,7 +418,9 @@ async function maps() {
 addEventListener('rrv2:tab', e => {
   timers.forEach(clearInterval);
   timers = [];
-  if (e.detail !== 'explore') return;
+  onTab = e.detail === 'explore';
+  if (!onTab) { hand(null); return; }
+  flashText();
   timers = [setInterval(poll, 200), setInterval(maps, 1000)];
   poll().then(maps);
 });

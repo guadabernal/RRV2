@@ -34,9 +34,9 @@ marks with no pose graph, as on 2026-11-19, and still did not go well.
   same within 1.5 cm and 2 degrees with the start entered 25 cm and 25 degrees wrong. Laid so, the wall between the big
   room and the corridor is 4.2 cm from itself, not 9.1, and 0.1% and 0.0% of the robots' returns lie deep in what the
   other holds free (7.5% and 1.9% before).
-- Both robots draw these thin clear walls 2 to 3.5 cm beyond where they stand, so a wall seen from both sides lies 3 to
+- Both robots draw the maze walls 2 to 3.5 cm beyond where they stand, so a wall seen from both sides lies 3 to
   6.5 cm through itself whoever looks: 2.0 and 3.1 cm for 68b6 alone on 11_16_2125, 1.5 and 4.4 cm for ccac alone on
-  11_11_1643. Not a pose error; nothing here corrects it. Worth a tape measure against a clear panel and a papered one.
+  11_11_1643. Not a pose error; nothing here corrects it. Worth a tape measure.
 - ccac's heading drifted: back on its start mark its returns sit 5 degrees turned from its own opening spin (68b6: none).
   Not corrected: a pose graph over 4 s stretches took a match one maze cell over and bent 68b6's good path by 29 cm.
 The band of suspect cells at the end of ccac's corridor was drawn in the last second, as ccac turned on its start mark

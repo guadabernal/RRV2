@@ -10,9 +10,113 @@ needs nothing from the firmware or link that exploring does not.
 - Moving trials: Explore with **record to** shape keeps every ToF frame with the encoders, IMU, commands and the
   mission's decisions in `data/runs/`; **freeze for IR** stands a robot still while an emitter pulses (below).
 - The angle test (stand trials, for bearings at 5 cm and 10 cm): below.
+- The vine experiments (the vine's IR LEDs switched from this PC, and which LED is where): next.
 - `data/notes.md` says what each recording and run was. Figures go in `figures/`.
 
-## Emitters for moving trials
+## The vine experiments
+
+An inflated vine robot lies in the maze, fixed to the floor, with IR LEDs at fixed points along one or two of its
+sides. The PC that runs the robots also switches the LEDs, through an Arduino Mega, and every change of an LED goes
+into the run's capture at the time it happened. A robot explores (or is driven by hand) and maps; afterwards
+`analysis/vine.py` says which LED is where.
+
+### The emitter driver
+
+- **The board**: an Arduino Mega 2560 R3 on the PC's USB, running `transmitter/mega_emitter`. From that folder:
+  `pio run -t upload` (add `--upload-port COM5` if it picks the wrong port), or open `mega_emitter.ino` in the
+  Arduino IDE (board: Arduino Mega or Mega 2560; library: Adafruit NeoPixel). It compiles; it has not been run on a
+  board yet.
+- **The LEDs**: the IR_LED_Module boards, one WS2811F and one 940 nm LED each, chained 5V / DATA / GND, IN to OUT
+  (the arrow on the back). The chain's 5 V comes from its own supply, never from the Mega: supply + to the first
+  module's 5V pad, supply GND to its GND pad and to a GND pin of the Mega. Mega pin 6, through 330 to 470 ohm, to
+  the first module's DATA. Each LED draws about 20 mA when lit. LED n is the n-th module from the Mega, counted
+  from 0.
+- **On or off, nothing between**: a lit LED's module is sent 255 on all three outputs and a dark one 0, so the
+  chip never dims the LED.
+- **The indicator**: pin 13 (the board's own LED) is high whenever any LED is on. A visible LED on that pin, in the
+  phone's view, times a video against the capture, as the red LED did on 2026-11-23.
+- Plain LEDs, one a pin, work too (wiring: one LED a pin, and the pins in order), each through a transistor.
+- The Mega sends the chain its state again twice a second, so a chain powered up after the board, or a module that
+  lost its state, does not stay lit unseen.
+
+`python rrv2/emitters/link.py COM5 --leds 20` (or no port: it finds the Mega) checks the board with no server
+running: what answered, each LED in turn for half a second, then all together three times, with every change the
+board reports and how long after it the PC heard.
+
+`python web/server.py` finds the Mega by itself (`--emitter COM5` names its port; `--emitter sim` is a pretend one,
+for trying the page). On the **Shape** tab: set the wiring (how many LEDs), click each LED's button to see that it
+lights (a phone camera shows 940 nm faintly) and that the buttons' order is the order along the vine, and fill in
+the **vine layout**: each LED's `channel` (its place in the chain), `s_m` (how far along the vine it is), its `side`,
+and `xy` if its place has been measured, in metres from the robot's start mark, x the way the robot faces at Start
+and y to its left. The layout is kept in `data/vine.json` and written into every run.
+
+### Flashing schemes
+
+| scheme | what the LEDs do | which LED is which |
+| --- | --- | --- |
+| `steady` | on, and left on | for the bench: a robot only notices a light that comes on |
+| `single` | one LED on and off | there is only one |
+| `sequence` | one LED at a time, each flashing `flashes` times before the next | by when it is seen |
+| `together` | all on and off in step | nothing in the light says: only their order along the vine |
+| `codes` | every LED repeats its own 15-bit frame, all in step (7.5 s at 500 ms a bit); with `frames` and a pause, in bursts | read from the light alone (`rrv2/sensing/ir.py`), and by the schedule |
+| `binary` | all on once, then one flash for each bit of the LED's number | by the schedule only; five flashes tell 15 LEDs apart |
+
+The Mega keeps the time of a scheme and reports every change with its own clock; the PC lines the two clocks up
+every two seconds (`rrv2/emitters/link.py`). Records in a capture, all `event: "emitter"`: `snapshot` (what there is
+and what it is doing, at the top of every run), `scheme` (the scheme, whole), `state` (the LEDs lit from this moment:
+`on`; its `host_time` is when they changed), `start`, `stop`, `armed`. The driver's own log, `data/emitter/<date>.jsonl`,
+holds the same for the whole session, run or no run.
+
+### Running them
+
+On the **Explore** tab, **vine experiment** sets up a run of each; change anything before Start. Write what is where
+under **note**. Every run is a capture in `data/runs/`.
+
+| | what | settings | then |
+| --- | --- | --- | --- |
+| 0 | Does the ToF see through the vine's clear skin? Robot still, the material (or the tube) a measured distance in front of sensor B, a wall a measured distance behind. One run for the bare wall, one for each material. | by hand, nothing flashing; note: `film 200 mm, wall 600 mm` | `analysis/material.py <bare wall> <clear> <fabric> --sensor B` |
+| 00 | Can a robot's own ToF light off the metal extrusions be told from the LEDs? One run with the LEDs dark, one with them flashing in step, the robot exploring past the extrusions. | on IR: carry on (so both runs drive alike) | `analysis/vine.py <run>`: the pulses in step with an LED and not, `pulses.csv` |
+| 1 | How well does one robot map the vine, no LEDs? | explore, nothing flashing | `analysis/vine.py <run>` or `dust/analysis/replay.py`: the map |
+| 2 | Map for 3 minutes, then one LED at a time; the robot keeps going and turns to centre each LED it sees. | on IR: turn to centre it, only in step with the emitter; keep moving when the map is done; `sequence`, 10 flashes each, 180 s after Start | `analysis/vine.py <run>` |
+| 3 | The same, all LEDs at once. | as 2, with `codes` (or `together`) | `analysis/vine.py <run>` |
+
+- **Turn to centre it** (`rrv2/explore/irhold.py`, `runner.py`): a robot that sees a pulse turns on the spot until the
+  light is straight ahead (within 4 degrees), watches for **watch** seconds, and carries on exploring. It does not
+  turn again to an emitter it has watched from much the same side, and takes no new one for 12 s after each. With
+  **approach to** set it also creeps forward until what is ahead is that near. Every track is in the capture
+  (`ir_track`: start, centred, end, with the robot's pose and how far off the thing ahead was).
+- **Only in step with the emitter**: a pulse counts only if an LED was switched on in the 0.45 s before the frame
+  that shows it. An LED already lit when it comes into view is passed over until its next flash.
+- **Keep moving when the map is done**: the maze may be mapped before the three minutes are up, and a robot with
+  nothing left to explore drives home and stands there. With this ticked it goes instead to the place it can stand
+  that is farthest from where it has been lately, then the next, until STOP ALL (`rrv2/explore/mission.py`
+  `keep_moving`; each place is a `patrol` record in the capture). A run with it ticked never ends by itself.
+- **Stopping**: STOP ALL ends the run, closes its capture and puts out the LEDs that Start set flashing. A scheme
+  played from the Shape tab plays on until **All off**.
+- **If exploring fails**: pick the robot under **arrow keys drive** and drive it with the arrow keys. It leaves the
+  mission, and the run carries on by hand with the same map and capture. Or start **drive: by hand** from the
+  beginning. Nothing guards a robot driven by hand.
+- Try other schemes by setting them on the Shape tab; **flash the LEDs** on the Explore tab plays whatever is set
+  there, the set time after Start, and ends it with the run. Or play and stop them by hand from the Shape tab
+  during a run: that is recorded just the same.
+
+### Afterwards
+
+`python shape/analysis/vine.py shape/data/runs/<run>.jsonl` replays the run for the robot's poses and the map, then
+(`rrv2/sensing/leds.py`) places each LED where the frames that show it lit, while the schedule says it is on, cross
+on the map: on or beside an obstacle, since an LED sits on the vine. An LED's ID is its schedule's, so this works
+for every scheme; LEDs flashing in unison are told apart only by their order along the vine. One smooth chain is
+then fitted through the LEDs with the layout's spacing, which also gives a place to the LEDs no robot saw. It
+reports the lag between the two clocks, each LED's place with how many frames and viewpoints it rests on, the error
+against `xy` where the layout has it, the codes read blind, and the pulses that were not an LED. It writes
+`figures/vine/<run>/`: `leds.csv`, `pulses.csv`, `map.png`, `scores.png`, `timeline.png`.
+
+`python shape/analysis/synthetic.py --scheme codes` makes a pretend capture with a known answer (a walled arena, a
+vine, six LEDs) in `data/synthetic/`, to check `vine.py` against. `python tests/pretend_robot.py`, with the server
+started with `--emitter sim`, is a robot that is not there, in the same arena: it rehearses a whole run, page and
+all, with no robot, no vine and no Mega.
+
+## Emitters for moving trials (2026-11-23: an Uno on its own)
 
 An Uno, not on the PC, with five IR LEDs on pins 2 to 6, each through 220 ohm to GND, every LED sending its own
 15-bit frame (sync `111`, `0`, a 10-bit even-parity payload, `0`), 500 ms a bit: 7.5 s a frame, all five in step.

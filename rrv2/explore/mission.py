@@ -1,9 +1,13 @@
 """The team: phases, and the coordinator that turns the shared map into targets and paths.
 
-Two modes. Exploring on its own: idle -> spin (every robot turns once in place) -> explore -> home
+Three modes. Exploring on its own: idle -> spin (every robot turns once in place) -> explore -> home
 -> done, or stopped at any time; the rest of this is about that. On a route (route.py): idle ->
 route -> done, each robot driving its set course from its start in the route; the robots still map
 as they go, and the mission ends when every robot has finished or stopped, saying which and why.
+By hand (manual): the robots are driven from the page with the arrow keys, nothing plans or guards, and
+the run is mapped and recorded like any other until it is stopped. A robot taken over by hand in the
+middle of exploring leaves the mission, and when the last one has, the run carries on by hand rather
+than end: the map and the capture are kept.
 Where a robot is put down is known only roughly, or not at all (the page's starting poses: rough
 estimates, or unknown). As the robots spin and explore, a pose graph (World.align,
 rrv2/sensing/slam.py) works out where each robot's map lies among the others' and how each pose
@@ -79,6 +83,11 @@ the way home.
 When nothing is left to try the robots drive home: back to where each started, facing the way
 it faced. A run that ends on its start mark shows how far the pose has drifted, with a ruler.
 
+Unless the run is to keep moving (`patrol`, asked at Start: a run that is for watching IR emitters come on,
+which may well begin after the map is done). Then a robot with nothing left to explore is sent to the place
+it can stand that is farthest from where it has been lately, and from there to the next, until it is
+stopped: it keeps seeing the space from new sides. Whatever turns up to explore meanwhile comes first.
+
 A target is a place and a way to face: a robot has arrived when it stands there, faces the
 unknown side (or the doubtful thing) and the map has taken fresh frames from that view. A
 target that failed is tried again after a wait, and the mission does not end while one is
@@ -135,6 +144,8 @@ TIGHT_AHEAD_M = 0.25        # a robot goes slowly when its path within this dist
 FAILED_M = 0.2              # frontier this close to a target that failed waits with it
 ARRIVED_M = 0.1             # a target this close to one already arrived at is the same place again
 FACE_M = 0.3                # on arrival, face the unknown cells within this distance of the target
+PATROL_KEPT = 6             # keeping on the move: the next place is the farthest from the last this many, and from where the robot is...
+PATROL_MIN_M = 0.15         # ...and not worth the trip when it is nearer than this to them
 # Room a path keeps between the circles two robots turn in: what the guard asks for between them (safety.py), and straying.
 # The circles, not the widths: a robot told to turn on the spot beside another must have the room, or the guard holds
 # both for good.
@@ -184,7 +195,13 @@ class Look:
 class Mission:
     def __init__(self, fleet, world, ir: IrHold | None = None):
         self.fleet, self.world = fleet, world
-        self.ir = ir or IrHold()        # fed every packet by the server; runners freeze while it holds
+        self.ir = ir or IrHold()        # fed every packet by the server; runners freeze or turn to the emitter by it
+        self.ir.heading = world.odometry_heading
+        self.ir_track = dict(watch_s=10.0, approach_m=0.0, lost_s=8.0)     # tracking an emitter: how long to watch, how near to go, how long dark is gone
+        self.by_hand = False            # the robots are driven from the page: nothing plans
+        self.patrol = False             # with nothing left to explore the robots keep moving, not go home
+        self.patrolled = {}             # robot id -> the places it has been sent to since, in order
+        self.experiment = None          # what the run is for, as the page said at Start
         self.world.on_pause = self.pause_for_mapping
         self.lock = threading.Lock()
         self.phase, self.reason = "idle", ""
@@ -224,24 +241,35 @@ class Mission:
     # ---- commands from the page ----
     def start(self, robot_ids, start_poses: dict, dry_run=False, algorithm=1, route: str | None = None,
               placement: str = "approximate", project: str = "dust", ir_hold: bool = False,
-              ir_min_rise: float = MIN_RISE):
-        """Explore, or with `route` (project/name) drive that route; its starts replace `start_poses`.
+              ir_min_rise: float = MIN_RISE, ir_mode: str | None = None, ir_gate: bool = False,
+              ir_track: dict | None = None, manual: bool = False, experiment: dict | None = None, patrol: bool = False):
+        """Explore, or with `route` (project/name) drive that route; its starts replace `start_poses`; or with
+        `manual` map while the robots are driven by hand from the page.
         Always recorded: into the server's capture with --record, else a new one in `project`/data/runs/.
-        `ir_hold`: a robot that sees an IR emitter pulse stands still until the transmission ends (irhold.py)."""
+        `ir_mode` (irhold.py): "freeze", a robot that sees an IR emitter pulse stands still until the transmission
+        ends (`ir_hold` says the same); "track", it turns to put the emitter straight ahead, watches, and carries
+        on (`ir_track`: watch_s, approach_m, lost_s). `ir_gate`: only pulses in step with the emitter driver count.
+        `experiment`: a label and a note for the capture. `patrol`: with nothing left to explore the robots keep
+        moving round the map until they are stopped, not go home."""
         robots = [self.fleet.robots.get(rid) for rid in robot_ids]
         if not robot_ids or None in robots:
             raise ValueError("pick connected robots to start")
-        entries = assign(load(route), robot_ids) if route else None
+        entries = assign(load(route), robot_ids) if route and not manual else None
         if entries and placement == "unknown":
             raise ValueError("a route needs approximate start poses to locate its waypoints")
-        if not dry_run:
+        ir_mode = ir_mode or ("freeze" if ir_hold else "off")
+        track = dict(self.ir_track, **{k: float(v) for k, v in (ir_track or {}).items() if k in ("watch_s", "approach_m", "lost_s")})
+        if not (1.0 <= track["watch_s"] <= 60.0 and 0.0 <= track["approach_m"] <= 1.0 and track["lost_s"] >= 0.0):
+            raise ValueError("watch an emitter for 1 to 60 s, and approach it to no more than 1 m (0: stay)")
+        if not dry_run and not manual:
             lazy = [r.profile.name for r in robots if not r.profile.calibrated]
             if lazy:
                 raise ValueError(f"not calibrated, so they may only dry run: {', '.join(lazy)} (rrv2/robots/profiles.py)")
         if project not in PROJECTS:
             raise ValueError(f"record to one of {', '.join(PROJECTS)}")
         self.stop(reason="restarted")
-        self.ir.configure(ir_hold, ir_min_rise)
+        self.ir.configure("off" if manual else ir_mode, ir_min_rise, ir_gate)
+        self.ir_track, self.experiment = track, experiment or None
         self.recording = self.fleet.begin_run(project).relative_to(ROOT).as_posix()
         defaults = self.default_start_poses(robot_ids)
         poses = {rid: tuple(float(v) for v in start_poses.get(rid, defaults[rid])) for rid in robot_ids}
@@ -249,7 +277,9 @@ class Mission:
             poses = {rid: e["start"] for rid, e in entries.items()}
         self.world.begin(poses, placement=placement)
         with self.lock:
-            self.phase, self.reason = "route" if entries else "spin", ""
+            self.phase, self.reason = "manual" if manual else "route" if entries else "spin", ""
+            self.by_hand = bool(manual)
+            self.patrol, self.patrolled = bool(patrol) and not manual and not entries, {}
             self.route = (route, entries) if entries else None
             self.dry_run, self.algorithm = bool(dry_run), 2 if int(algorithm) == 2 else 1
             self.plan = Plan()
@@ -261,15 +291,32 @@ class Mission:
             self.home_frontiers, self.home_doubt = set(), set()
             self.started, self.allocated, self.allocated_at, self.spare = time.monotonic(), 0.0, {}, set()
             self.empty_since = self.jam_since = None
-            self.runners = {r.id: Runner(self, r, self.dry_run, entries[r.id]["waypoints"] if entries else None) for r in robots}
-        if entries:
+            self.runners = {} if manual else {r.id: Runner(self, r, self.dry_run, entries[r.id]["waypoints"] if entries else None)
+                                              for r in robots}
+        ir = dict(freeze_for_ir=self.ir.mode == "freeze", ir_mode=self.ir.mode, ir_gate=bool(ir_gate), ir_min_rise=float(ir_min_rise),
+                  **(dict(keep_moving=True) if self.patrol else {}),
+                  **(dict(ir_track_settings=track) if self.ir.mode == "track" else {}), **(dict(experiment=experiment) if experiment else {}))
+        if manual:
+            self.record(phase="manual", robots=list(robot_ids), start_poses=poses, placement=placement, **ir)
+        elif entries:
             self.record(phase="route", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run, route=route,
-                        waypoints={rid: e["waypoints"] for rid, e in entries.items()}, freeze_for_ir=bool(ir_hold),
-                        ir_min_rise=float(ir_min_rise))
+                        waypoints={rid: e["waypoints"] for rid, e in entries.items()}, **ir)
         else:
             self.record(phase="spin", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run,
-                        algorithm=self.algorithm, placement=placement, freeze_for_ir=bool(ir_hold), ir_min_rise=float(ir_min_rise))
+                        algorithm=self.algorithm, placement=placement, **ir)
         self.wake.set()
+
+    def take_over(self, robot_id: str):
+        """The robot is being driven by hand from the page: it leaves the mission. When no robot is left in
+        it, the run carries on by hand, mapped and recorded, until it is stopped."""
+        runner = self.runners.get(robot_id)
+        if not (runner and runner.running):
+            return
+        if self.phase in ("spin", "explore", "home", "route") and not any(r.running for rid, r in self.runners.items() if rid != robot_id):
+            self.by_hand = True         # before the runner stops: the coordinator must not see an empty mission and end it
+            self.record(hand=robot_id, action="took over", was=self.phase)
+            self.phase, self.reason = "manual", "taken over by hand"
+        runner.stop("manual control")
 
     def new_tries(self):
         self.failed = Tried()               # frontier targets a robot could not reach or see from
@@ -284,7 +331,7 @@ class Mission:
         for robot in self.fleet.active():
             if robot_id in (None, robot.id):
                 self.fleet.stop(robot.id)
-        if robot_id is None and self.phase in ("spin", "explore", "home", "route"):
+        if robot_id is None and self.phase in ("spin", "explore", "home", "route", "manual"):
             self.finish("stopped", reason)
         self.wake.set()
 
@@ -312,12 +359,40 @@ class Mission:
         self.wake.set()
 
     def finish(self, phase: str, reason: str, **outcome):
-        self.phase, self.reason = phase, reason
+        self.phase, self.reason, self.by_hand = phase, reason, False
         for runner in self.runners.values():
             runner.stop(reason, "done" if phase == "done" else "stopped")
         self.record(phase=phase, reason=reason, **outcome)
-        self.ir.configure(False, self.ir.min_rise)
+        self.ir.configure("off", self.ir.min_rise)
         self.fleet.end_run()
+
+    def keep_moving(self, grid, snap, stand, runners) -> bool:
+        """Nothing is left to explore and the run is to go on: each robot with nothing to do is sent, as if by
+        hand, to the place it can stand and turn that is farthest from where it has been sent lately and from
+        where it is. False when no robot has anywhere worth going: then the mission ends as it would."""
+        sent = False
+        for rid in sorted(runners):
+            with self.lock:         # a place it was sent to and could not be given a way to: another, then
+                self.gotos.pop(rid, None)
+            rows, cols = np.nonzero(np.isfinite(stand[rid])) if rid in stand else ((), ())
+            if not len(rows):
+                continue
+            places = np.column_stack(grid.xy(rows, cols))
+            been = np.array(self.patrolled.setdefault(rid, [])[-PATROL_KEPT:] + [tuple(snap.poses[rid][:2])])
+            far = np.linalg.norm(places[:, None] - been[None], axis=2).min(axis=1)
+            best = int(np.argmax(far))
+            if far[best] < PATROL_MIN_M:
+                continue
+            to = (float(places[best][0]), float(places[best][1]))
+            self.patrolled[rid].append(to)
+            with self.lock:
+                self.gotos[rid] = to
+            self.record(patrol=rid, to=[round(v, 3) for v in to])
+            sent = True
+        if sent:
+            self.empty_since = self.jam_since = None
+            self.wake.set()
+        return sent
 
     def default_start_poses(self, robot_ids) -> dict:
         return {rid: (0.0, -START_SPACING_M * k, 0.0) for k, rid in enumerate(sorted(robot_ids))}
@@ -388,7 +463,8 @@ class Mission:
                 self.look_tries.add(xy, now, LOOKED_M)
         runners = {rid: r for rid, r in self.runners.items() if r.running}
         if not runners:
-            self.finish("stopped", "every robot has stopped")
+            if not self.by_hand:        # taken over by hand meanwhile: the run carries on
+                self.finish("stopped", "every robot has stopped")
             return
         if self.phase == "home":
             self.go_home(runners, events, now)
@@ -630,7 +706,8 @@ class Mission:
         # Work is left only past a robot in the way, and no robot is moving, to it or out of the way: said, not waited out for ever.
         self.jam_since = (self.jam_since or now) if (kept or jammed) and not paths and not waiting else None
         if self.phase == "explore" and ((self.empty_since and now - self.empty_since >= DONE_AFTER_S)
-                                        or (self.jam_since and now - self.jam_since >= JAM_S)):
+                                        or (self.jam_since and now - self.jam_since >= JAM_S)) \
+                and not (self.patrol and self.keep_moving(grid, snap, stand, runners)):
             real = [k for k in settled if grid.occupied[k]]         # the thing is there; what is unsure is the room beside it
             left = {f"behind something doubtful, looked at {MAX_LOOKS} times and still doubtful": sum(gates[k] for k in settled if k not in real),
                     f"past something looked at {MAX_LOOKS} times and found to be there, with too little room beside it to be sure of":
@@ -818,6 +895,8 @@ class Mission:
     def on_route(self):
         """Each robot drives its route by itself (runner.py); this shows where each is headed, and
         ends the mission when no robot is driving."""
+        if self.by_hand:
+            return
         if not any(r.running for r in self.runners.values()):
             ends = {rid: dict(finished=r.state == "done", reason=r.reason, reached=r.leg, of=len(r.route)) for rid, r in self.runners.items()}
             said = ", ".join(f"{rid[:4]} finished" if e["finished"] else f"{rid[:4]} stopped: {e['reason']}" for rid, e in ends.items())
@@ -880,7 +959,9 @@ class Mission:
                                                                  for rid, e in self.route[1].items()})
         session = self.fleet.capture and self.fleet.capture.path.relative_to(ROOT).parts[0]
         return dict(phase=self.phase, reason=self.reason, dry_run=self.dry_run, algorithm=self.algorithm, route=route,
-                    recording=self.recording, session_project=session, ir_hold=self.ir.enabled,
+                    recording=self.recording, session_project=session, ir_hold=self.ir.mode == "freeze", ir_mode=self.ir.mode,
+                    ir_gate=self.ir.gate, ir_gated=self.ir.gated(), experiment=self.experiment,
+                    patrolling=bool(self.patrol and self.patrolled and self.phase == "explore"),
                     elapsed_s=round(time.monotonic() - self.started, 1) if self.started else 0,
                     known_m2=round(snap.known_m2, 2) if snap else 0, extent=snap.extent if snap else None,
                     max_range_m=self.world.cfg.max_range_m, frontiers=plan.frontiers, blocked=plan.blocked,

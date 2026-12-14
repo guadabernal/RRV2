@@ -16,5 +16,9 @@ __pycache__/
 robot_local.h
 fleet.local.json
 
+# The IR emitter driver's port and wiring on this machine; pretend captures (shape/analysis/synthetic.py makes them again)
+emitter.local.json
+shape/data/synthetic/
+
 # The project zip (made on request; rebuild it rather than commit it)
 /RRV2.zip
