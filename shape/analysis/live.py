@@ -3,7 +3,8 @@ vine's LEDs, and whether this computer keeps up.
 
     python shape/analysis/live.py <capture.jsonl[.gz]> [--speed 1] [--book words,leds=6,bit_ms=300] [--robots 1] [--for S]
 
-Every packet goes in when the run had it, into the code the server runs (rrv2/explore/world.py, irhold.py and
+Every packet goes in when its robot sent it, by the robot's own clock (the PC that recorded the run may have been
+behind itself, and stamped packets late and in bursts: it says by how much), into the code the server runs (rrv2/explore/world.py, irhold.py and
 vinewatch.py with its own process), while the pose graph is solved, the plan's copy of the map is taken twice a
 second and the page's pictures are drawn once a second, as in a mission; the path planning itself is not run.
 --robots N feeds each packet to N robots, for the load of a team. It prints the LEDs as they are placed, then how
@@ -50,7 +51,13 @@ def main():
     patterns, told = vine.book(records, start, a.book)
     if patterns is None or patterns.words is None:
         raise SystemExit(f"the LEDs of this run cannot be read from the light ({told})")
-    packets = [r for r in piece if r.get("event") == "rx" and r["robot_id"] in start["start_poses"] and r["host_time"] - t0 <= a.most]
+    packets = [r for r in records if t0 - 5 <= r.get("host_time", 0.0)]
+    ahead = {}              # robot -> the PC's clock less the robot's: the least any packet has shown
+    for r in packets:
+        if r.get("event") == "rx":
+            ahead[r["robot_id"], r["session_id"]] = min(ahead.get((r["robot_id"], r["session_id"]), 1e18), r["host_time"] - r["uptime_ms"] / 1000)
+    packets = [dict(r, stamped=r["host_time"], host_time=ahead[r["robot_id"], r["session_id"]] + r["uptime_ms"] / 1000) for r in piece if r.get("event") == "rx"]
+    packets = [r for r in sorted(packets, key=lambda r: r["host_time"]) if r["robot_id"] in start["start_poses"] and 0 <= r["host_time"] - t0 <= a.most]
     ids = [(rid, f"{int(rid, 16) + n:012x}" if n else rid) for rid in start["start_poses"] for n in range(a.robots)]
     robots = {new: types.SimpleNamespace(id=new, session=0, profile=profile_for(rid)) for rid, new in ids}
     copies = {rid: [robots[new] for was, new in ids if was == rid] for rid in start["start_poses"]}
@@ -114,6 +121,8 @@ def main():
     late = np.array(late)
     ran = (packets[-1]["host_time"] - t0) / a.speed
     print(f"{a.capture.name}: {ran:.0f} s played in {lasted:.0f} s, {len(ids)} robot(s), {len(packets) * a.robots} packets ({sum(r['kind'] == TOF for r in packets) * a.robots} ToF frames)")
+    then = 1000 * np.array([r["stamped"] - r["host_time"] for r in packets])
+    print(f"when this run was recorded: packets came in {np.median(then):.0f} ms after they were sent in the middle, 99% within {np.percentile(then, 99):.0f} ms, the latest {then.max():.0f} ms")
     print(f"packets dealt with: {np.median(late):.1f} ms after they were due in the middle, 99% within {np.percentile(late, 99):.0f} ms, the latest {late.max():.0f} ms; "
           f"{100 * (late > LATE_MS).mean():.2f}% over {LATE_MS:.0f} ms")
     print(f"the server's process: {100 * cpu / lasted:.0f}% of a core" + (f"; the pose graph, in a process of its own, {len(solves)} solves, {1000 * np.median(solves):.0f} ms in the middle, {1000 * max(solves):.0f} at most" if solves else ""))

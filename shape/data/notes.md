@@ -221,6 +221,10 @@ light curve of its own no starting time. It is now drawn from `history.csv`, map
 - The gate ("only in step with the emitter") was off while a scheme was only armed: 12_14_1721 tracked its own
   ToF light at 10 s, 16 cm from a wall, with every LED dark. The gate used the emitter's clock, which a robot
   does not share, and is gone: light now counts when it lasts two frames on one bearing.
+- The server fell behind itself: in 12_14_1739 packets were stamped up to 4.5 s after the robot sent them (99% within
+  3.4 s, 25 ms in the middle), in bursts of up to 248 in a tenth of a second, worst late in the run, while the pose graph
+  was solved and the maps made again. A robot's guard stops it at 0.5 s without a ToF frame. Played back through the
+  code of 2026-12-15 (`analysis/live.py`, on the desktop PC, not the laptop) no packet waits more than 0.14 s.
 - The seam down the middle of the floor: 12_14_1658 stuck on it (140 s) and read it as a cliff; taped over from
   12_14_1721 on, the black tape still reads as a cliff from beside it (8 times in 12_14_1739) and 12_14_1725
   stuck on it at 316 s.
