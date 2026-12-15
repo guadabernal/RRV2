@@ -5,20 +5,18 @@
 Test tab: which robots are connected, what every sensor reads, a point cloud view, arrow-key
 driving, and ToF recordings to shape/data/tof/ (shape/analysis/tof.py draws one).
 Explore tab: Start, and the connected robots map the space together, or drive a route from a
-project's routes/ folder. Shape tab: the angle test, stand trials of an IR emitter at 5 cm and
-10 cm, each recorded with where the emitter was; the page shows how brightly each sensor sees it meanwhile. --record
-writes everything the robots send, with the mission's decisions, to that project's data/runs/
-(plain --record: dust) for the whole session. Without it, every Explore start is still recorded, from
-Start to the mission's end, in a capture of its own in the project picked under "record to". With
-"freeze for IR" ticked, a robot that sees an IR emitter pulse stands still until none has pulsed for 10 s.
-Needs numpy and scipy.
+project's routes/ folder, or are driven by hand with the arrow keys, mapped and recorded as any run.
+Shape tab: the Arduino Mega that switches the vine's IR LEDs. --record writes everything the robots send,
+with the mission's decisions, to that project's data/runs/ (plain --record: dust) for the whole session.
+Without it, every Explore start is still recorded, from Start to the mission's end, in a capture of its own
+in the project picked under "record to". Needs numpy and scipy.
 
 The vine experiments (shape/README.md): an Arduino Mega on this PC's USB switches the vine's IR LEDs
 (--emitter: its port, "auto" to find it, "sim" for a pretend one, "none"; rrv2/emitters/link.py). The Shape
 tab sets its wiring, plays a flashing scheme and holds the vine's layout; a Start can arm a scheme to begin a
 set time into the run. Every change of the LEDs goes into the run's capture, and into the emitter's own log
-in shape/data/emitter/. Explore can also be started "by hand": the robots are driven with the arrow keys,
-mapped and recorded as any run.
+in shape/data/emitter/, for checking afterwards: a robot is told the LEDs' code book and never when they
+switch (rrv2/sensing/beacons.py).
 
 The page is served to this PC only, since it can drive robots.
 """
@@ -38,7 +36,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, TextIO
 from urllib.parse import parse_qs, urlparse
 
-import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -47,13 +44,15 @@ from rrv2.link.fleet import PORT, TOF, Fleet  # noqa: E402
 from rrv2.sensing.pointcloud import frame_cloud, rotation  # noqa: E402
 from rrv2.emitters import schemes  # noqa: E402
 from rrv2.emitters.link import Emitter, EmitterError  # noqa: E402
+from rrv2.explore.graphwork import GraphWorker  # noqa: E402
 from rrv2.explore.irhold import MIN_RISE, MODES, IrHold  # noqa: E402
 from rrv2.explore.mission import Mission  # noqa: E402
 from rrv2.explore.route import routes  # noqa: E402
+from rrv2.explore.vinewatch import VineWatch  # noqa: E402
 from rrv2.explore.world import World  # noqa: E402
 
 PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/test.js": ("test.js", "text/javascript"),
-         "/explore.js": ("explore.js", "text/javascript"), "/shape.js": ("shape.js", "text/javascript"),
+         "/explore.js": ("explore.js", "text/javascript"),
          "/vine.js": ("vine.js", "text/javascript"),
          "/style.css": ("style.css", "text/css")}
 TOF_DIR = ROOT / "shape" / "data" / "tof"
@@ -180,96 +179,6 @@ def number(data: dict, key: str, default=None):
     return value
 
 
-class Trials:
-    """The Shape tab's angle test: stand trials of an IR emitter at 5 cm and 10 cm. A trial is a capture of its
-    own in shape/data/runs/, from Start trial to End trial (or a stretch of the session's, with --record shape),
-    marked with what was where: the robot and sensor, and where the stand held the emitter. While one is open
-    the page shows how brightly each ToF sensor of its robot sees the emitter, and over how many zones;
-    shape/analysis/stand.py works on the captures afterwards. Frames arrive on each robot's link thread."""
-
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.fleet = None               # writes the trials: into the session's capture, or one of each trial's own
-        self.session = None             # the project the session records to (--record), if any
-        self.recording = None           # the capture the latest trial went into, relative to the repository
-        self.open: dict | None = None
-        self.started = 0.0              # time.monotonic() when the open trial started
-        self.seen: dict = {}            # sensor -> [frames, each zone's least ambient, and its most], for the open trial
-        self.done: list = []            # trials ended since the server started, oldest first
-        self.count = 0
-
-    def on_packet(self, robot, kind, frame, uptime):
-        if kind != TOF or frame.get("resolution") != 64:
-            return
-        with self.lock:
-            trial = self.open
-            if trial is None or robot.id != trial["robot_id"]:
-                return
-            amb = np.asarray(frame["amb"], float)
-            seen = self.seen.setdefault(frame["sensor"], [0, amb, amb])
-            seen[:] = seen[0] + 1, np.minimum(seen[1], amb), np.maximum(seen[2], amb)
-
-    def _seen(self) -> dict:
-        """Sensor -> frames, the emitter's peak over the zone's dark level (kcps/SPAD), and the zones it lights
-        (a quarter of the peak or more). Under the lock."""
-        out = {}
-        for sensor, (frames, least, most) in sorted(self.seen.items()):
-            lit = most - least
-            out[label(sensor)] = dict(frames=frames, peak=round(float(lit.max())),
-                                      zones=int((lit >= 0.25 * lit.max()).sum()) if lit.max() > 0 else 0)
-        return out
-
-    def start(self, data: dict, robot):
-        """Opens a trial from the Shape tab's form; a ValueError says what is wrong with it."""
-        if self.session not in (None, "shape"):
-            raise ValueError(f"this session records to {self.session}: start the server without --record, or with --record shape")
-        if data.get("sensor") not in ("A", "B", "C"):
-            raise ValueError("sensor must be A, B or C")
-        role = data.get("role", "training")
-        if role not in ("training", "validation"):
-            raise ValueError("role must be training or validation")
-        distance, azimuth = number(data, "distance_m"), number(data, "azimuth_deg")
-        if distance is None or azimuth is None:
-            raise ValueError("say where the stand holds the emitter: the distance and the azimuth")
-        trial = dict(robot_id=robot.id, session_id=robot.session, sensor="ABC".index(data["sensor"]),
-                     distance_m=distance, azimuth_deg=azimuth, elevation_deg=number(data, "elevation_deg", 0.0),
-                     angle_sigma_deg=number(data, "angle_sigma_deg"), role=role, single_emitter=True,
-                     note=str(data.get("note", ""))[:200])
-        with self.lock:
-            if self.open:
-                raise ValueError("end the open trial first")
-            self.count += 1
-            self.open = dict(trial=self.count, **trial)
-            self.started, self.seen = time.monotonic(), {}
-            self.recording = self.fleet.begin_run("shape").relative_to(ROOT).as_posix()
-            self._write(event="trial", action="start", **self.open)
-
-    def end(self, why: str = ""):
-        with self.lock:
-            trial = self.open
-            if trial is None:
-                return
-            seen = self._seen()
-            self._write(event="trial", action="end", trial=trial["trial"], robot_id=trial["robot_id"],
-                        seen=seen, **({"why": why} if why else {}))
-            self.fleet.end_run()
-            self.done.append(dict(trial, seconds=round(time.monotonic() - self.started, 1), seen=seen))
-            self.open, self.seen = None, {}
-
-    def _write(self, **record):
-        """Into the capture, and out to the file now: a stopped server must not lose a trial."""
-        self.fleet.write(**record)
-        for capture in (self.fleet.capture, self.fleet.run):
-            if capture:
-                capture.flush()
-
-    def status(self) -> dict:
-        with self.lock:
-            return dict(recording=self.recording, blocked=self.session not in (None, "shape") and self.session,
-                        open=dict(self.open, seconds=round(time.monotonic() - self.started, 1)) if self.open else None,
-                        seen=self._seen(), done=self.done[-40:])
-
-
 def vine_layout(data) -> dict:
     """The vine's layout as the page gave it, checked: `leds`, each with the `channel` the emitter driver knows
     it by (its place in the chain), and what is known of where it is: `s_m` along the vine from its base, the
@@ -340,7 +249,6 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     mission: Mission = None
     tof_log: TofLog = None
-    trials: Trials = None
     emitter: Emitter = None
 
     def log_message(self, *args):
@@ -380,8 +288,6 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(self.tof_log.status(arg("robot")))
         elif path == "/api/mission":
             self.reply_json(self.mission.status())
-        elif path == "/api/trial":
-            self.reply_json(self.trials.status())
         elif path == "/api/emitter":
             self.reply_json(dict(self.emitter.status(), schemes=list(schemes.NAMES), defaults=schemes.DEFAULTS, vine=read_vine(),
                                  vine_file=VINE.relative_to(ROOT).as_posix()))
@@ -451,24 +357,11 @@ class Handler(BaseHTTPRequestHandler):
                     (self.tof_log.start if on else self.tof_log.stop)(robot_id)
                 self.reply_json(dict(ok=ok, **self.tof_log.status(robot_id)))
                 return
-            if path == "/api/trial":        # Start trial opens one from the form; End trial closes it
-                if data.get("action") == "end":
-                    self.trials.end()
-                else:
-                    robot = next((r for r in mission.fleet.active() if r.id == data.get("robot")), None)
-                    if robot is None:
-                        raise ValueError("pick a connected robot")
-                    if any(runner.running for runner in mission.runners.values()):
-                        raise ValueError("stop the mission first: a stand trial needs the robot still, and a capture of its own")
-                    self.trials.start(data, robot)
-                self.reply_json(dict(ok=True, **self.trials.status()))
-                return
             action, _, robot_id = path[len("/api/"):].partition("/") if path.startswith("/api/") else ("", "", "")
             if action == "start":
-                self.trials.end("explore started")      # a stand trial's capture ends where a mission's begins
                 robots = data.get("robots") or [r.id for r in mission.fleet.active()]
                 shape = data.get("project") == "shape"      # dust runs have no emitters
-                ir_mode = data.get("ir_mode") or ("freeze" if data.get("ir_hold") else "off")
+                ir_mode = data.get("ir_mode") or "off"
                 if ir_mode not in MODES:
                     raise ValueError(f"what to do about IR is one of {', '.join(MODES)}")
                 flash = data.get("emitter") if shape else None      # {"scheme": {...}, "after_s": 180}: flash from then on
@@ -478,6 +371,12 @@ class Handler(BaseHTTPRequestHandler):
                 experiment = data.get("experiment") if isinstance(data.get("experiment"), dict) else None
                 if experiment:
                     experiment = dict(label=str(experiment.get("label", ""))[:80], note=str(experiment.get("note", ""))[:400])
+                book = None             # the LEDs' code book: what a robot may know of them. Never when they switch
+                if shape and data.get("ir_read"):
+                    told = scheme or make_scheme(data.get("code_book"), self.emitter)
+                    if not told.get("codes") or told["name"] not in ("words", "codes") or told["params"].get("pause_ms"):
+                        raise ValueError("the robots read the LEDs by their code book: set the scheme to words (or codes with no pause) on the Shape tab, or untick reading")
+                    book = dict(name=told["name"], bit_ms=told["params"]["bit_ms"], words=schemes.book_of(told))
                 track = dict(lost_s=min(15.0, max(8.0, schemes.dark_s(scheme) + 2.0)) if scheme else 8.0)
                 for key, field in (("watch_s", "ir_watch_s"), ("approach_m", "ir_approach_m")):
                     if data.get(field) not in (None, ""):
@@ -486,10 +385,10 @@ class Handler(BaseHTTPRequestHandler):
                               data.get("route") or None,
                               placement=data.get("placement", "approximate" if data.get("route") else "unknown"),
                               project=data.get("project", "dust"),
-                              ir_mode=ir_mode if shape else "off", ir_gate=bool(data.get("ir_gate", False)),
+                              ir_mode=ir_mode if shape else "off", beacons=book,
                               ir_min_rise=float(data.get("ir_min_rise", MIN_RISE)), ir_track=track,
                               manual=data.get("mode") == "manual", experiment=experiment,
-                              patrol=bool(data.get("keep_moving", False)))
+                              patrol=bool(data.get("keep_moving", False)), layout=read_vine() if shape else None)
                 if scheme:
                     self.emitter.arm(scheme, float(flash.get("after_s") or 0.0), reason="Start")
             elif action == "stop":
@@ -498,8 +397,6 @@ class Handler(BaseHTTPRequestHandler):
                     for robot in mission.fleet.active():
                         mission.fleet.stop(robot.id)
                     mission.reset()         # ...and clears the maps: the next Start begins afresh
-            elif action == "reset":
-                mission.reset()
             elif action == "goto" and robot_id:
                 mission.goto(robot_id, (float(data["x"]), float(data["y"])))
             else:
@@ -520,13 +417,16 @@ def main():
                     help="the IR emitter driver's serial port (COM5, /dev/ttyACM0), auto to find a Mega (the default), "
                          "sim for a pretend one, none to leave it")
     a = ap.parse_args()
-    world, tof_log, trials, ir = World(), TofLog(), Trials(), IrHold()
+    sys.setswitchinterval(0.001)        # the packets' threads wait no longer than this for one that is solving or planning
+    graph = GraphWorker()
+    world, tof_log, ir = World(graph=graph), TofLog(), IrHold()
+    vine = VineWatch(world)
 
     def on_packet(robot, kind, data, uptime, arrived):
         world.feed(robot, kind, data, uptime, arrived)
+        vine.feed(robot, kind, data)
         ir.feed(robot, kind, data)
         tof_log.on_packet(robot, kind, data, uptime)
-        trials.on_packet(robot, kind, data, uptime)
 
     capture = new_path(runs_dir(a.record), ".jsonl") if a.record else None
     try:
@@ -536,9 +436,10 @@ def main():
     if fleet.capture:       # which code made the decisions in this capture
         fleet.capture.write(event="host", code=code_version())
         print(f"recording to {capture.relative_to(ROOT)}")
-    trials.fleet, trials.session = fleet, a.record
+    vine.sink = fleet.write
+    vine.open()
+    graph.open()
     emitter = Emitter(sink=fleet.write)
-    ir.emitter = emitter
 
     def on_run(what):       # the top and the end of every run's capture
         if what == "begin":
@@ -556,7 +457,7 @@ def main():
             print(f"IR emitter driver on {emitter.port}: {emitter.firmware}, {emitter.leds} LEDs")
         except EmitterError as error:
             print(f"no IR emitter driver ({error}); connect it from the Shape tab when it is plugged in")
-    Handler.mission, Handler.tof_log, Handler.trials, Handler.emitter = Mission(fleet, world, ir), tof_log, trials, emitter
+    Handler.mission, Handler.tof_log, Handler.emitter = Mission(fleet, world, ir, vine), tof_log, emitter
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     server.daemon_threads = True
     addresses = sorted({info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)})
@@ -568,7 +469,8 @@ def main():
         pass
     finally:
         Handler.mission.stop(reason="server closed")
-        trials.end("server closed")
+        vine.close()
+        graph.close()
         fleet.close()
         emitter.close()
         tof_log.close()

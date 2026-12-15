@@ -1,7 +1,7 @@
-id,channel,side,s_m,on_share,seen,id_from,x_m,y_m,sigma_m,cov_xx,cov_xy,cov_yy,frames,viewpoints,arc_deg,on_obstacle,height_m,rise_kcps,match,next_match,next_led,margin,lead,lead_over,refused_x_m,refused_y_m,chain_x_m,chain_y_m,chain_sigma_m,truth_x_m,truth_y_m,error_m,chain_error_m,blind_codes,blind_other_led
-0,0,,,0.061,False,,,,,,,,0,0,,,,,,,,,,,,,,,,,,,,,
-1,1,,,0.045,False,,,,,,,,0,0,,,,,,,,,,,,,,,,,,,,,
-2,2,,,0.03,False,,,,,,,,0,0,,,,,,,,,,,,,,,,,,,,,
-3,3,,,0.03,False,,,,,,,,0,0,,,,,,,,,,,,,,,,,,,,,
-4,4,,,0.03,True,schedule,0.5869,0.0465,0.0662,0.0016016,-0.0017717,0.0032573,137,1,7,True,0.05,657,0.595,0.014,3,0.581,0.725,0,,,0.5869,0.0465,0.0661,,,,,,
-5,5,,,0.03,True,schedule,0.7838,0.0162,0.0269,0.0005674,0.0001537,0.0005671,166,2,25,True,0.06,4318,0.388,0.0,0,0.388,0.521,1,,,0.7838,0.0162,0.0268,,,,,,
+id,channel,basis,x_m,y_m,sigma_m,cov_xx,cov_xy,cov_yy,stands,frames,arc_deg,fit,rise_kcps,schedule,truth_x_m,truth_y_m,error_m
+0,0,observed,0.0302,0.1419,0.0429,0.0018426,1.64e-05,0.0012896,1,17,0,0.72,120,the emitter's record,0.0826,0.2481,0.1184
+1,1,derived,0.1697,0.2081,0.0465,0.0021585,-1.9e-06,0.0019054,0,0,,,,the emitter's record,0.2054,0.2437,0.0504
+2,2,derived,0.3225,0.187,0.045,0.001984,8.51e-05,0.0018595,0,0,,,,the emitter's record,0.3361,0.19,0.0139
+3,3,observed,0.4373,0.0828,0.0365,0.0007639,-0.0003007,0.0011773,2,30,6,0.97,508,the emitter's record,0.4865,0.1246,0.0646
+4,4,observed,0.5921,0.0484,0.0215,0.0003227,-8.13e-05,0.0004175,7,167,8,0.5,634,the emitter's record,0.6304,0.0543,0.0388
+5,5,observed,0.7699,0.0485,0.0182,0.0002812,-9.3e-06,0.0003287,13,339,35,2.48,5367,the emitter's record,0.7673,-0.0183,0.0669

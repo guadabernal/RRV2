@@ -206,8 +206,16 @@ class LiveMap:
         return c * (pose[0] - ax) + s * (pose[1] - ay), -s * (pose[0] - ax) + c * (pose[1] - ay), pose[2] - ath
 
     def shared_path(self):
-        """The trail in the team's frame, each point laid by the correction for when it was driven."""
-        return [self.shared((*xy, 0.0), ms)[:2] for ms, xy in zip(self.path_ms, self.path)]
+        """The trail in the team's frame, each point laid by the correction for when it was driven: [(x, y), ...]."""
+        if not len(self.path):
+            return []
+        (x, y), knots = np.array(self.path, float).T, self.corrections
+        if len(knots):
+            ax, ay, turn = (np.interp(np.array(self.path_ms), knots[:, 0], v) for v in (knots[:, 1], knots[:, 2], np.unwrap(knots[:, 3])))
+        else:
+            ax, ay, turn = self.anchor or (0.0, 0.0, 0.0)
+        c, sn = np.cos(turn), np.sin(turn)
+        return list(zip((c * x - sn * y + ax).tolist(), (sn * x + c * y + ay).tolist()))
 
     def covariance_at(self, ms=None, pose=None):
         """How unsure the pose at time `ms` (None: now) is, in the team's frame: the graph's covariance at the
@@ -474,8 +482,13 @@ class LiveMap:
 
     # ---- output ----
     def states(self) -> np.ndarray:
-        """(n, n) FREE / UNKNOWN / OCC / SUSPECT."""
-        return column_states(self.cfg, self.hit, self.doubt, self.passes, self.since, self.drop, self.floor, self.floor_since, self.views)
+        """(n, n) FREE / UNKNOWN / OCC / SUSPECT: worked out where something has been seen, unknown everywhere else."""
+        out = np.full((self.n, self.n), UNKNOWN, np.uint8)
+        x0, y0, x1, y1 = self.touched
+        if x1 >= x0:
+            part = (slice(y0, y1 + 1), slice(x0, x1 + 1))
+            out[part] = column_states(self.cfg, *(a[(..., *part)] for a in (self.hit, self.doubt, self.passes, self.since, self.drop, self.floor, self.floor_since, self.views)))
+        return out
 
     def extent(self):
         """(x0, x1, y0, y1) in metres of the touched area with a margin, or the whole map."""

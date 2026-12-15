@@ -80,12 +80,13 @@ def missions(records) -> list[list[dict]]:
 
 def replay(records, cfg: MapConfig | None = None, to_end: bool = True, afresh: bool = False,
            slam: bool = False, placement: str | None = None, starts: dict | None = None,
-           solves: list | None = None) -> dict[str, Mapper]:
+           solves: list | None = None, watch=None) -> dict[str, Mapper]:
     """Rebuild every robot's map from the records of one mission (or of a capture without one),
     stopping where the mission ended unless `to_end`. Each map is laid in the shared frame as the
     capture says the mission laid it, or as worked out here every ALIGN_S of the capture: by the pose
     graph with `slam` (`placement` "unknown": no start poses), by the earlier rigid fit with `afresh`.
-    `starts` replaces the start poses the mission recorded; `solves` gets how long each fit took (s)."""
+    `starts` replaces the start poses the mission recorded; `solves` gets how long each fit took (s); `watch`
+    is called with each packet and the mappers, once they have it."""
     records = list(records)
     if slam and afresh:
         raise ValueError("the pose graph or the earlier rigid fit, not both")
@@ -98,6 +99,8 @@ def replay(records, cfg: MapConfig | None = None, to_end: bool = True, afresh: b
     for r in records:
         if r.get("event") == "rx":
             feed(mappers, r["robot_id"], r["kind"], r["data"], r["uptime_ms"], r.get("host_time"))
+            if watch is not None:
+                watch(r, mappers)
             again = again or r.get("host_time", 0.0) + ALIGN_S
             if (afresh or slam) and r.get("host_time", 0.0) >= again:
                 again = r["host_time"] + ALIGN_S

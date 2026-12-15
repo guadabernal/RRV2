@@ -119,10 +119,3 @@ canvas.map.picking { cursor: crosshair; }
 #vn-leds button.on { background: #b03a8c; border-color: #b03a8c; color: #fff; }
 #vn-layout { width: min(110ch, 100%); font: 12px monospace; display: block; margin-bottom: 6px; }
 #tab-shape h2:not(:first-child) { margin-top: 22px; padding-top: 14px; border-top: 1px solid #ddd; }
-#sh-count td, #sh-count th { padding-right: 18px; }
-#sh-count th { color: #666; }
-#sh-live { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
-#sh-live .panel { min-width: 230px; }
-#sh-live .head { color: #666; width: 100%; font-size: 13px; }
-#sh-trials td, #sh-trials th { padding-right: 14px; }
-#sh-trials th { color: #666; }

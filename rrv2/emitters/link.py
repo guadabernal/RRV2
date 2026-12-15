@@ -194,8 +194,6 @@ class Emitter:
         self.samples = deque(maxlen=SYNC_KEPT)      # (PC time, Mega ms, round trip s)
         self.rate, self.offset, self.rtt = 1.0, None, None
         self.said_offset = None
-        self.rose_at = None             # PC time an LED last came on
-        self.changes = deque(maxlen=400)            # (PC time, mask): what the page draws
         self.timer, self.armed = None, None         # a scheme waiting to start: (scheme, PC time it starts)
         self.by_arm = False             # what is playing was started by a Start's timer, and ends with its run
         self.error = ""
@@ -427,10 +425,7 @@ class Emitter:
         except (ValueError, IndexError):
             return
         at = arrived if self.offset is None else min(arrived, self._pc(ms))     # it cannot have changed after the PC heard
-        if mask & ~self.mask:
-            self.rose_at = at
         self.mask = mask
-        self.changes.append((at, mask))
         self._write("state", host_time=at, on=self._on(mask), mask=mask, step=step, cycle=cycle, mega_ms=ms, arrived=arrived,
                     source="sequence" if self.running else "manual")
 
@@ -548,14 +543,6 @@ class Emitter:
         except EmitterError as error:
             self.error = str(error)
 
-    def rose_within(self, seconds: float, now: float | None = None) -> bool:
-        """An LED came on in the last `seconds` (PC time)."""
-        return self.rose_at is not None and (time.time() if now is None else now) - self.rose_at <= seconds
-
-    def flashing(self) -> bool:
-        """A scheme whose LEDs come on again and again is playing."""
-        return bool(self.serial is not None and self.running and self.scheme and len(self.scheme["steps"]) > 1)
-
     def status(self) -> dict:
         now = time.time()
         return dict(connected=self.serial is not None, port=self.port, firmware=self.firmware, leds=self.leds,
@@ -564,7 +551,6 @@ class Emitter:
                                                 cycle_ms=self.scheme["cycle_ms"], text=schemes.describe(self.scheme)),
                     armed=self.armed and dict(text=schemes.describe(self.armed[0]), in_s=round(max(0.0, self.armed[1] - now), 1)),
                     clock=dict(offset_s=self.offset, rate=self.rate, rtt_ms=self.rtt and round(1000 * self.rtt, 2)),
-                    recent=[[round(at - now, 3), mask] for at, mask in list(self.changes)[-60:]],
                     log=self.session and self.session.path.relative_to(ROOT).as_posix(), error=self.error, ports=ports())
 
 

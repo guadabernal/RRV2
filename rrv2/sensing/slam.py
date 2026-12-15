@@ -44,11 +44,14 @@ MATCH_SIGMA_M = 0.02        # a mark this far from the other's counts for little
 MATCH_TEMPERATURE = 12.0    # agreeing marks that make one unit of log-likelihood (align.TEMPERATURE)
 LOCAL_HALF_M = 0.075        # a match is looked for this far each way from where it is expected: less than a
 LOCAL_HALF_RAD = math.radians(9.0)  # maze cell, so the cell next door is not taken for it. Never widened
+PROPOSED_HALF = (0.12, math.radians(15.0))      # ...and this far each way from where the LEDs two maps share put it
 MATCH_FLOOR = np.array([0.012, 0.012, math.radians(1.0)])  # no match is taken as surer than this (m, m, rad)
 ODOM_TRANS_PER_M = 0.05     # a step between stretches is unsure by this much of the way driven...
 ODOM_YAW_PER_S = math.radians(0.20)  # ...and its heading by this much a second
 SWITCH_PRIOR = 9.0          # what switching off a match costs the solve...
 PLACEMENT_SWITCH_PRIOR = 1.0    # ...and an entered start pose: less, since a robot put down by hand can be off
+REMAKE = (0.004, math.radians(0.25))    # corrections that moved no more than this (m, rad) since the maps were last made are
+                            # not worth making them again for, which stops the robots: a cell is 2 cm. The last solve always is
 
 
 class DeferredSolve(RuntimeError):
@@ -319,9 +322,11 @@ class Backend:
         self.rejected = {}
         self.revision = 0
         self.last_solution = None
+        self.laid = None            # the last solution that moved the maps
         self.cross_covariances = {}
         self.validation = {}
         self.registration_conflicts = {}
+        self.proposed = {}          # robot -> where the LEDs two maps share say its map lies in the lowest ID's (locate.lay)
 
     def _extract(self, robots):
         fresh = []
@@ -411,7 +416,7 @@ class Backend:
             other = self._robot_evidence(rid, offset=0 if refining else None)
             if other is None or len(other[1]) < 2:
                 continue
-            stamp = (tuple(s.key for s in other[1]), tuple(k for k in self.submaps if k[0] in connected))
+            stamp = (tuple(s.key for s in other[1]), tuple(k for k in self.submaps if k[0] in connected), self.proposed.get(rid))
             if self.pending.get(rid, {}).get("stamp") == stamp:
                 continue
             result, ref = None, None
@@ -422,11 +427,18 @@ class Backend:
                     candidate = self._robot_evidence(reference, offset=offset, corrected=True)
                     if candidate is None or len(candidate[1]) < 2:
                         continue
-                    trial = (global_match(candidate[0], other[0]) if self.placement == "unknown" else
-                             match(candidate[0], other[0], (0, 0, 0), (0.30, math.radians(30)), min_marks=120,
-                                   pivot=robots[rid]["start"][:2]))
-                    checked, audit = (self._verify_registration(rid, connected, trial.transform)
-                                      if trial and trial.accepted else (False, {}))
+                    # The LEDs say where to look, and nothing more: what the returns then show is held to the same tests.
+                    trial, checked, audit = None, False, {}
+                    if rid in self.proposed:
+                        trial = match(candidate[0], other[0], self.proposed[rid], PROPOSED_HALF)
+                        checked, audit = (self._verify_registration(rid, connected, trial.transform)
+                                          if trial and trial.accepted else (False, {}))
+                    if not checked:
+                        trial = (global_match(candidate[0], other[0]) if self.placement == "unknown" else
+                                 match(candidate[0], other[0], (0, 0, 0), (0.30, math.radians(30)), min_marks=120,
+                                       pivot=robots[rid]["start"][:2]))
+                        checked, audit = (self._verify_registration(rid, connected, trial.transform)
+                                          if trial and trial.accepted else (False, {}))
                     # A supplied pose is a soft prior, not a hard exclusion of
                     # other physical locations. Search globally when it fails.
                     if self.placement == "approximate" and not checked:
@@ -895,7 +907,7 @@ class Backend:
                 "raw_poses": raw_poses, "graph_poses": graph_poses, "component": components.get(rid, rid),
                 "global_registered": components.get(rid, rid) == components.get(min(robots), min(robots))}
         changed, max_move, max_turn = False, 0.0, 0.0
-        previous = self.last_solution or {"robots": {}}
+        previous = self.laid or {"robots": {}}         # against the corrections the maps were last made by, not the last solve's
         for rid, value in result["robots"].items():
             before = previous["robots"].get(rid, {"knots": [], "component": rid})
             changed |= before["component"] != value["component"]
@@ -907,7 +919,11 @@ class Backend:
                                       for j in (1, 2, 3)]) if len(old) else np.zeros(3)
                     max_move = max(max_move, float(np.linalg.norm(knot[1:3] - prior[:2])))
                     max_turn = max(max_turn, float(abs(wrap(knot[3] - prior[2]))))
-        result["geometry_changed"] = bool(changed or max_move > 1e-8 or max_turn > 1e-8)
+        last = any(data.get("finalize", False) for data in robots.values())
+        least = (1e-8, 1e-8) if last else REMAKE
+        result["geometry_changed"] = bool(changed or max_move > least[0] or max_turn > least[1])
+        if result["geometry_changed"]:
+            self.laid = result
         result["max_position_change_m"], result["max_heading_change_rad"] = max_move, max_turn
         self.last_solution = result
         return result

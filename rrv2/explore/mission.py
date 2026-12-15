@@ -116,6 +116,7 @@ from rrv2.explore.inspections import InspectionMemory, committed_inspections, lo
 from rrv2.explore.grid import SPARE_M, TRACK_M, costmap, descend, in_the_way, need, passable, plan_grid, reach_out, shortcut, start_cell, taken, value_iteration
 from rrv2.explore.route import assign, load
 from rrv2.explore.irhold import MIN_RISE, IrHold
+from rrv2.sensing.beacons import Patterns
 from rrv2.explore.runner import Runner
 from rrv2.explore.safety import PEER_M, STOP_MARGIN_M
 
@@ -193,10 +194,11 @@ class Look:
 
 
 class Mission:
-    def __init__(self, fleet, world, ir: IrHold | None = None):
+    def __init__(self, fleet, world, ir: IrHold | None = None, vine=None):
         self.fleet, self.world = fleet, world
-        self.ir = ir or IrHold()        # fed every packet by the server; runners freeze or turn to the emitter by it
+        self.ir = ir or IrHold()        # fed every packet by the server; runners turn to an emitter by it
         self.ir.heading = world.odometry_heading
+        self.vine = vine                # vinewatch.VineWatch: places the LEDs as a run goes on, when the robots are told their words
         self.ir_track = dict(watch_s=10.0, approach_m=0.0, lost_s=8.0)     # tracking an emitter: how long to watch, how near to go, how long dark is gone
         self.by_hand = False            # the robots are driven from the page: nothing plans
         self.patrol = False             # with nothing left to explore the robots keep moving, not go home
@@ -240,24 +242,24 @@ class Mission:
 
     # ---- commands from the page ----
     def start(self, robot_ids, start_poses: dict, dry_run=False, algorithm=1, route: str | None = None,
-              placement: str = "approximate", project: str = "dust", ir_hold: bool = False,
-              ir_min_rise: float = MIN_RISE, ir_mode: str | None = None, ir_gate: bool = False,
-              ir_track: dict | None = None, manual: bool = False, experiment: dict | None = None, patrol: bool = False):
+              placement: str = "approximate", project: str = "dust",
+              ir_min_rise: float = MIN_RISE, ir_mode: str = "off", beacons: dict | None = None,
+              ir_track: dict | None = None, manual: bool = False, experiment: dict | None = None, patrol: bool = False,
+              layout: dict | None = None):
         """Explore, or with `route` (project/name) drive that route; its starts replace `start_poses`; or with
         `manual` map while the robots are driven by hand from the page.
         Always recorded: into the server's capture with --record, else a new one in `project`/data/runs/.
-        `ir_mode` (irhold.py): "freeze", a robot that sees an IR emitter pulse stands still until the transmission
-        ends (`ir_hold` says the same); "track", it turns to put the emitter straight ahead, watches, and carries
-        on (`ir_track`: watch_s, approach_m, lost_s). `ir_gate`: only pulses in step with the emitter driver count.
+        `ir_mode` (irhold.py): "track", a robot that sees an IR emitter turns to put it straight ahead, watches, and
+        carries on (`ir_track`: watch_s, approach_m, lost_s). `beacons`: the LEDs' code book, all the robots are told of them
+        (`name`, `bit_ms`, `words`: LED -> its word as text): each light is read by it, with no clock shared (rrv2/sensing/beacons.py).
         `experiment`: a label and a note for the capture. `patrol`: with nothing left to explore the robots keep
-        moving round the map until they are stopped, not go home."""
+        moving round the map until they are stopped, not go home. `layout`: the vine's, for its LEDs' order and spacing."""
         robots = [self.fleet.robots.get(rid) for rid in robot_ids]
         if not robot_ids or None in robots:
             raise ValueError("pick connected robots to start")
         entries = assign(load(route), robot_ids) if route and not manual else None
         if entries and placement == "unknown":
             raise ValueError("a route needs approximate start poses to locate its waypoints")
-        ir_mode = ir_mode or ("freeze" if ir_hold else "off")
         track = dict(self.ir_track, **{k: float(v) for k, v in (ir_track or {}).items() if k in ("watch_s", "approach_m", "lost_s")})
         if not (1.0 <= track["watch_s"] <= 60.0 and 0.0 <= track["approach_m"] <= 1.0 and track["lost_s"] >= 0.0):
             raise ValueError("watch an emitter for 1 to 60 s, and approach it to no more than 1 m (0: stay)")
@@ -268,13 +270,21 @@ class Mission:
         if project not in PROJECTS:
             raise ValueError(f"record to one of {', '.join(PROJECTS)}")
         self.stop(reason="restarted")
-        self.ir.configure("off" if manual else ir_mode, ir_min_rise, ir_gate)
+        book = None
+        if beacons and beacons.get("words"):
+            book = Patterns.of_words({int(led): str(word) for led, word in beacons["words"].items()}, float(beacons["bit_ms"]) / 1000, str(beacons.get("name", "")))
+            beacons = dict(name=book.name, bit_ms=round(1000 * book.bit_s), words={str(led): word for led, word in book.words.items()})
+        else:
+            beacons = None
+        self.ir.configure("off" if manual else ir_mode, ir_min_rise, book)
         self.ir_track, self.experiment = track, experiment or None
         self.recording = self.fleet.begin_run(project).relative_to(ROOT).as_posix()
         defaults = self.default_start_poses(robot_ids)
         poses = {rid: tuple(float(v) for v in start_poses.get(rid, defaults[rid])) for rid in robot_ids}
         if entries:
             poses = {rid: e["start"] for rid, e in entries.items()}
+        if self.vine is not None:
+            self.vine.clear()
         self.world.begin(poses, placement=placement)
         with self.lock:
             self.phase, self.reason = "manual" if manual else "route" if entries else "spin", ""
@@ -293,7 +303,7 @@ class Mission:
             self.empty_since = self.jam_since = None
             self.runners = {} if manual else {r.id: Runner(self, r, self.dry_run, entries[r.id]["waypoints"] if entries else None)
                                               for r in robots}
-        ir = dict(freeze_for_ir=self.ir.mode == "freeze", ir_mode=self.ir.mode, ir_gate=bool(ir_gate), ir_min_rise=float(ir_min_rise),
+        ir = dict(ir_mode=self.ir.mode, ir_min_rise=float(ir_min_rise), **(dict(beacons=beacons) if beacons else {}),
                   **(dict(keep_moving=True) if self.patrol else {}),
                   **(dict(ir_track_settings=track) if self.ir.mode == "track" else {}), **(dict(experiment=experiment) if experiment else {}))
         if manual:
@@ -304,6 +314,8 @@ class Mission:
         else:
             self.record(phase="spin", robots=list(robot_ids), start_poses=poses, dry_run=self.dry_run,
                         algorithm=self.algorithm, placement=placement, **ir)
+        if self.vine is not None and book is not None:
+            self.vine.start(book, layout)
         self.wake.set()
 
     def take_over(self, robot_id: str):
@@ -364,6 +376,8 @@ class Mission:
             runner.stop(reason, "done" if phase == "done" else "stopped")
         self.record(phase=phase, reason=reason, **outcome)
         self.ir.configure("off", self.ir.min_rise)
+        if self.vine is not None:
+            self.vine.stop()
         self.fleet.end_run()
 
     def keep_moving(self, grid, snap, stand, runners) -> bool:
@@ -959,13 +973,14 @@ class Mission:
                                                                  for rid, e in self.route[1].items()})
         session = self.fleet.capture and self.fleet.capture.path.relative_to(ROOT).parts[0]
         return dict(phase=self.phase, reason=self.reason, dry_run=self.dry_run, algorithm=self.algorithm, route=route,
-                    recording=self.recording, session_project=session, ir_hold=self.ir.mode == "freeze", ir_mode=self.ir.mode,
-                    ir_gate=self.ir.gate, ir_gated=self.ir.gated(), experiment=self.experiment,
+                    recording=self.recording, session_project=session, ir_mode=self.ir.mode,
+                    ir_reading=self.ir.patterns is not None, experiment=self.experiment,
                     patrolling=bool(self.patrol and self.patrolled and self.phase == "explore"),
                     elapsed_s=round(time.monotonic() - self.started, 1) if self.started else 0,
                     known_m2=round(snap.known_m2, 2) if snap else 0, extent=snap.extent if snap else None,
                     max_range_m=self.world.cfg.max_range_m, frontiers=plan.frontiers, blocked=plan.blocked,
                     plan=dict(version=plan.version, reason=plan.reason), robots=robots,
+                    vine=self.vine.status() if self.vine is not None else None,
                     localization=self.world.localization_status())
 
     def record(self, **fields):

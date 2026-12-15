@@ -7,26 +7,39 @@ what to play, and the capture records the scheme and every change (rrv2/emitters
 steady      the LEDs on, and left on. A robot's pulse detector needs a rise, so this is for the bench.
 single      one LED on for `on_ms`, off for `off_ms`, over and over.
 sequence    one LED at a time, in the order given: on `on_ms`, all dark `off_ms`, `flashes` times over, then
-            the next. Which LED a robot sees is known from when it sees it.
+            the next. Which LED is lit is known only from the emitter's own clock, which a robot does not
+            share: for checking the chain, and for analysis with the emitter's record.
 together    all of them on for `on_ms`, off for `off_ms`, in step. Nothing in the light says which is which.
 codes       every LED repeats its own 15-bit frame, all in step, `bit_ms` a bit: sync 111, 0, a 10-bit payload
-            of even parity with no 111 in it, 0 (as shape/transmitter/burst_codes, whose five frames are the
-            first five here; rrv2/sensing/ir.py `read_frames` reads them with no schedule). With `frames` and
-            `pause_ms`, that many frames and then all dark for the pause, as burst_codes did.
-binary      short codes: all on once, then one flash for each bit of the LED's number (counted from 1, most
-            significant first), lit in the LEDs that have that bit. Five flashes tell 15 LEDs apart, but only
-            with the schedule: there is no sync to find in the light.
+            of even parity with no 111 in it, 0 (what the Uno sketches of 2026-11-23 sent, and run 12_14_1739).
+            Five of its fifteen bits say nothing of which LED it is, and a frame is 7.5 s at 500 ms a bit:
+            kept to hold `words` against. With `frames` and `pause_ms`, that many frames and then all dark for
+            the pause.
+words       every LED repeats its own word, all in step, `bit_ms` a bit, with no start mark and no pause. No turn
+            of one word is near a turn of another (`words`), so any stretch of an LED's light a word long says
+            which LED it is, to a robot that shares no clock with the emitter (rrv2/sensing/beacons.py; the
+            reading and trials behind it: shape/beacons.md). `book`: how many words the book holds, at least
+            the LEDs the vine has (0: as many as the highest LED picked); LED n flashes word n. `bits`: the
+            words' length (0: WORD_BITS, 13: a book of 6 is then 3 bits apart at every turn, one of 32 is 2).
 
 `build` makes a scheme from its name, the LEDs and the timings; `repeat` 0 plays it until told otherwise.
 """
 from __future__ import annotations
 
+import functools
+
 MAX_LEDS = 32               # the driver's mask is 32 bits
 MAX_STEPS = 400             # what the driver holds (mega_emitter.ino)
 MIN_MS = 100                # one ToF frame: nothing shorter can be seen whole
 FRAME_BITS, PAYLOAD_BITS = 15, 10
-NAMES = ("steady", "single", "sequence", "together", "codes", "binary")
-DEFAULTS = dict(on_ms=1000, off_ms=1000, flashes=1, bit_ms=500, frames=0, pause_ms=0, repeat=0)
+NAMES = ("steady", "single", "sequence", "together", "codes", "words")
+DEFAULTS = dict(on_ms=1000, off_ms=1000, flashes=1, bit_ms=500, frames=0, pause_ms=0, repeat=0, bits=0, book=0)
+WORD_BIT_MS = 300           # three ToF frames: two fall wholly inside every bit wherever the frames lie against the bits, and a
+                            # dark bit leaves two frames with clean ranges in the zones the LED lights (shape/beacons.md)
+WORD_BITS = 13              # 3.9 s a word: a book of 6 is 3 bits apart at every turn, one of 32 is 2. Replayed on the paths of
+                            # 2026-12-14, no LED misnamed in 481 readings (shape/analysis/schemes_trial.py)
+WORD_LIMITS = (8, 16)       # the lengths a book can be asked in
+WORD_LIT, WORD_DARK = 3, 2  # the most bits running lit (a steady light is no word) and dark (0.6 s: the bearing is not lost)
 
 
 def payloads(count: int, min_distance: int = 3) -> list[int]:
@@ -53,6 +66,61 @@ def frames(count: int) -> list[str]:
     return [f"1110{p:0{PAYLOAD_BITS}b}0" for p in payloads(count)]
 
 
+def _turns(word: int, bits: int) -> list[int]:
+    full = (1 << bits) - 1
+    return [((word << k) | (word >> (bits - k))) & full for k in range(bits)]
+
+
+@functools.lru_cache(maxsize=None)
+def _necklaces(bits: int) -> tuple:
+    """Every word of `bits` bits that may be flashed, one of each set of turns: at least half lit, no more than
+    WORD_LIT lit or WORD_DARK dark bits running (round the word's end too). Each with how far it is from its own
+    turns; the farthest first."""
+    out = []
+    for word in range(1, 1 << bits):
+        if 2 * bin(word).count("1") < bits:
+            continue
+        turns = _turns(word, bits)
+        if min(turns) != word:
+            continue
+        twice = format(word, f"0{bits}b") * 2
+        if "1" * (WORD_LIT + 1) in twice or "0" * (WORD_DARK + 1) in twice:
+            continue
+        out.append((min(bin(word ^ t).count("1") for t in turns[1:]), word))
+    return tuple(sorted(out, key=lambda pair: (-pair[0], pair[1])))
+
+
+@functools.lru_cache(maxsize=None)
+def words(count: int, bits: int = 0, apart: int = 0) -> tuple:
+    """A book of `count` words of `bits` bits (0: WORD_BITS), as text: each as many bits from every turn of every
+    other, and from its own turns, as a greedy search finds (a cyclically permutable code: Gilbert 1963), or at
+    least `apart` when that is asked. The search is the same wherever it runs, so the emitter and the robot hold
+    the same book from `count` and `bits` alone."""
+    bits = bits or WORD_BITS
+    if not 1 <= count <= MAX_LEDS:
+        raise ValueError(f"a book of 1 to {MAX_LEDS} words")
+    if not WORD_LIMITS[0] <= bits <= WORD_LIMITS[1]:
+        raise ValueError(f"words of {WORD_LIMITS[0]} to {WORD_LIMITS[1]} bits")
+    pool = _necklaces(bits)
+    for least in ([apart] if apart else range(bits // 2, 0, -1)):
+        chosen = []
+        for own, word in pool:
+            if own < least:
+                break
+            if all(min(bin(word ^ t).count("1") for t in _turns(other, bits)) >= least for other in chosen):
+                chosen.append(word)
+                if len(chosen) == count:
+                    return tuple(format(w, f"0{bits}b") for w in chosen)
+    raise ValueError(f"no book of {count} words of {bits} bits" + (f" {apart} bits apart" if apart else ""))
+
+
+def apart(book) -> int:
+    """The least number of bits two words of a book differ in at any turn, or a word from its own turns."""
+    n, values = len(book[0]), [int(w, 2) for w in book]
+    return min([bin(a ^ t).count("1") for i, a in enumerate(values) for b in values[i + 1:] for t in _turns(b, n)]
+               + [bin(a ^ t).count("1") for a in values for t in _turns(a, n)[1:]])
+
+
 def mask_of(leds) -> int:
     return sum(1 << led for led in set(leds))
 
@@ -71,12 +139,14 @@ def build(name: str, leds, **params) -> dict:
         raise ValueError(f"not a setting: {', '.join(sorted(unknown))}")
     p = {key: int(params.get(key, default) or 0) for key, default in DEFAULTS.items()}
     used = {"steady": (), "single": ("on_ms", "off_ms"), "sequence": ("on_ms", "off_ms", "flashes"), "together": ("on_ms", "off_ms"),
-            "codes": ("bit_ms", "frames", "pause_ms"), "binary": ("on_ms", "off_ms")}[name]
+            "codes": ("bit_ms", "frames", "pause_ms"), "words": ("bit_ms", "bits", "book")}[name]
+    if name == "words" and not params.get("bit_ms"):
+        p["bit_ms"] = WORD_BIT_MS
     for key in used:
         if key in ("on_ms", "off_ms", "bit_ms") and p[key] < MIN_MS:
             raise ValueError(f"{key} must be at least {MIN_MS} ms: a ToF frame takes that long")
-    if p["repeat"] < 0 or p["frames"] < 0 or p["pause_ms"] < 0:
-        raise ValueError("repeat, frames and pause_ms cannot be negative")
+    if min(p["repeat"], p["frames"], p["pause_ms"], p["bits"], p["book"]) < 0:
+        raise ValueError("repeat, frames, pause_ms, bits and book cannot be negative")
     if p["flashes"] < 1:
         raise ValueError("flashes must be at least 1")
     every, codes = mask_of(leds), None
@@ -91,15 +161,17 @@ def build(name: str, leds, **params) -> dict:
     elif name == "together":
         steps = [[every, p["on_ms"]], [0, p["off_ms"]]]
     elif name == "codes":
-        words = frames(max(leds) + 1)       # LED n keeps frame n whichever LEDs are picked
-        codes = {str(led): words[led] for led in leds}
-        frame = [[mask_of(led for led in leds if words[led][bit] == "1"), p["bit_ms"]] for bit in range(FRAME_BITS)]
+        sent = frames(max(leds) + 1)        # LED n keeps frame n whichever LEDs are picked
+        codes = {str(led): sent[led] for led in leds}
+        frame = [[mask_of(led for led in leds if sent[led][bit] == "1"), p["bit_ms"]] for bit in range(FRAME_BITS)]
         steps = frame * max(1, p["frames"]) + ([[0, p["pause_ms"]]] if p["pause_ms"] else [])
     else:
-        width = (max(leds) + 1).bit_length()
-        codes = {str(led): "1" + f"{led + 1:0{width}b}" for led in leds}
-        steps = [step for bit in range(width + 1)
-                 for step in ([mask_of(led for led in leds if codes[str(led)][bit] == "1"), p["on_ms"]], [0, p["off_ms"]])]
+        if p["book"] and p["book"] <= max(leds):
+            raise ValueError(f"a book of {p['book']} words has no word for LED {max(leds)}")
+        book = words(p["book"] or max(leds) + 1, p["bits"])
+        p["book"], p["bits"] = len(book), len(book[0])
+        codes = {str(led): book[led] for led in leds}
+        steps = [[mask_of(led for led in leds if book[led][bit] == "1"), p["bit_ms"]] for bit in range(len(book[0]))]
     if len(steps) > MAX_STEPS:
         raise ValueError(f"{len(steps)} steps, and the driver holds {MAX_STEPS}: fewer flashes or frames, or fewer LEDs")
     scheme = dict(name=name, params={key: p[key] for key in (*used, "repeat")}, leds=leds, steps=steps,
@@ -107,6 +179,16 @@ def build(name: str, leds, **params) -> dict:
     if codes:
         scheme["codes"] = codes
     return scheme
+
+
+def book_of(scheme: dict) -> dict:
+    """The code book of a `words` or `codes` scheme: every LED of the book -> its word, as text, whichever LEDs the
+    scheme lights. It is what a robot is told of the LEDs (with the bit time): fixed in advance, with no timing in it."""
+    if scheme["name"] == "words":
+        return {str(led): word for led, word in enumerate(words(scheme["params"]["book"], scheme["params"]["bits"]))}
+    if scheme["name"] == "codes":
+        return dict(scheme["codes"])
+    raise ValueError("only words and codes have a code book")
 
 
 def dark_s(scheme: dict) -> float:
@@ -135,6 +217,6 @@ def describe(scheme: dict) -> str:
             "together": f"{n} LEDs in step, on {p.get('on_ms')} ms, off {p.get('off_ms')} ms",
             "codes": f"{n} LEDs, 15-bit frames at {p.get('bit_ms')} ms a bit"
                      + (f", {p.get('frames') or 1} then dark {p.get('pause_ms')} ms" if p.get("pause_ms") else ""),
-            "binary": f"{n} LEDs, short codes, on {p.get('on_ms')} ms, off {p.get('off_ms')} ms"}[scheme["name"]]
+            "words": f"{n} LEDs, {p.get('bits')}-bit words of a book of {p.get('book')}, {p.get('bit_ms')} ms a bit"}[scheme["name"]]
     turns = "until stopped" if not scheme["repeat"] else f"{scheme['repeat']} time{'s' if scheme['repeat'] != 1 else ''}"
     return f"{scheme['name']}: {what}; a cycle is {scheme['cycle_ms'] / 1000:g} s, {turns}"

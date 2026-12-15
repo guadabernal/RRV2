@@ -11,13 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rrv2.emitters import link, schemes  # noqa: E402
-from rrv2.sensing.ir import FRAMES  # noqa: E402
-
-
-def test_codes_are_the_transmitter_sketches():
-    assert tuple(schemes.frames(5)) == FRAMES
-    every = schemes.frames(32)
-    assert len(set(every)) == 32 and all("111" not in f[4:] and f.count("1") % 2 == 1 for f in every)
+from rrv2.sensing.beacons import Patterns  # noqa: E402
 
 
 def test_schemes():
@@ -25,16 +19,30 @@ def test_schemes():
     assert len(sequence["steps"]) == 4 * 3 * 2 and sequence["cycle_ms"] == 4 * 3 * 500
     assert [mask for mask, _ in sequence["steps"][:8]] == [1, 0, 1, 0, 1, 0, 2, 0]
     codes = schemes.build("codes", [0, 2, 7])
-    assert codes["codes"]["2"] == FRAMES[2] and len(codes["steps"]) == 15
+    assert codes["codes"]["2"] == "111000001100000" and len(codes["steps"]) == 15      # as the Uno sketches of 2026-11-23 sent it
     for bit, (mask, ms) in enumerate(codes["steps"]):
         assert ms == 500 and [mask >> led & 1 for led in (0, 2, 7)] == [int(codes["codes"][str(led)][bit]) for led in (0, 2, 7)]
-    binary = schemes.build("binary", range(6))
-    assert len(set(binary["codes"].values())) == 6
+    every = schemes.frames(32)
+    assert len(set(every)) == 32 and all("111" not in f[4:] and f.count("1") % 2 == 1 for f in every)
     assert schemes.dark_s(schemes.build("codes", range(5))) == 4.5
     for wrong in (dict(name="single", leds=[0, 1]), dict(name="sequence", leds=[0], on_ms=20), dict(name="codes", leds=[40]),
-                  dict(name="sequence", leds=range(32), flashes=10), dict(name="nonsense", leds=[0])):
+                  dict(name="sequence", leds=range(32), flashes=10), dict(name="nonsense", leds=[0]), dict(name="words", leds=[7], book=6)):
         with pytest.raises(ValueError):
             schemes.build(wrong.pop("name"), wrong.pop("leds"), **wrong)
+
+
+def test_words_are_apart_at_every_turn():
+    for count, least in ((6, 3), (32, 2)):
+        book = schemes.words(count)
+        assert len(book) == count and len(book[0]) == schemes.WORD_BITS and schemes.apart(book) >= least
+        for word in book:
+            twice = word * 2
+            assert "1" * (schemes.WORD_LIT + 1) not in twice and "0" * (schemes.WORD_DARK + 1) not in twice and 2 * word.count("1") >= len(word)
+    scheme = schemes.build("words", [0, 2, 5])
+    assert scheme["params"] == dict(bit_ms=schemes.WORD_BIT_MS, bits=schemes.WORD_BITS, book=6, repeat=0) and scheme["cycle_ms"] == 3900
+    assert schemes.book_of(scheme) == {str(led): word for led, word in enumerate(schemes.words(6))}
+    patterns = Patterns.of_scheme(scheme)
+    assert patterns.readable and patterns.in_step and not Patterns.of_scheme(schemes.build("sequence", range(4), flashes=3)).readable
 
 
 def test_link_plays_and_records(monkeypatch, tmp_path):
@@ -59,7 +67,7 @@ def test_link_plays_and_records(monkeypatch, tmp_path):
         emitter.arm(schemes.build("together", range(5), on_ms=200, off_ms=200), 0.4)
         assert emitter.status()["on"] == [] and emitter.status()["armed"]
         time.sleep(1.0)
-        assert emitter.flashing() and emitter.rose_within(0.5)
+        assert emitter.running and emitter.status()["scheme"]["name"] == "together"
         emitter.run_ended()
         time.sleep(0.2)
         assert not emitter.running and emitter.status()["on"] == []

@@ -34,6 +34,7 @@ FOV_DEG = 45.0
 WEIGHTS = {5: 1.0, 6: 0.5, 9: 0.5}     # usable target status -> confidence
 MIN_MM = 20
 READ_MS = 15                           # reading the ~1.4 kB result at 1 MHz, before the firmware stamps it
+READ_MORE_MS = 6                       # ...and each further target a zone is 0.64 kB more
 POSE_LAG_MS = 40                       # measured on the maze run of 2026-11-10
 ZONE_SPREAD = 2 * math.tan(math.radians(FOV_DEG / 8 / 2))    # a zone's width and height per metre of range (8 x 8)
 DEFAULT_HZ = 10                        # firmware/src/sensors.cpp TOF_HZ, for captures without `ranging_hz`
@@ -68,7 +69,7 @@ def zone_rays(mount, n: int) -> tuple:
 
 def capture_ms(frame) -> float:
     """Robot uptime of the pose that belongs to the frame: the middle of its measurement, less the pose's lag."""
-    return frame["esp_millis"] - 500.0 / (frame.get("ranging_hz") or DEFAULT_HZ) - READ_MS + POSE_LAG_MS
+    return frame["esp_millis"] - 500.0 / (frame.get("ranging_hz") or DEFAULT_HZ) - READ_MS - READ_MORE_MS * ((frame.get("targets_per_zone") or 1) - 1) + POSE_LAG_MS
 
 
 def frame_cloud(profile, frame) -> dict | None:

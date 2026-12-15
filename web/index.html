@@ -36,21 +36,24 @@
 
 <section id="tab-explore" class="tab" hidden>
   <div class="bar">
-    <label title="the vine experiments as planned (shape/README.md): picks the settings a run of each needs; change anything before Start">vine experiment <select id="ex-preset">
+    <label title="the vine experiments (shape/README.md): picks the settings a run of each needs; change anything before Start">vine experiment <select id="ex-preset">
       <option value="">as set here</option>
-      <option value="0">0: through the vine's skin (robot still)</option>
-      <option value="00a">00: reflections, LEDs dark</option>
-      <option value="00b">00: reflections, LEDs flashing</option>
       <option value="1">1: map the vine, no LEDs</option>
-      <option value="2">2: map 3 min, then one LED at a time</option>
-      <option value="3">3: map 3 min, then all LEDs at once</option>
+      <option value="D">dark for 120 s, then words: explore and read</option>
+      <option value="S">standing still, LEDs dark</option>
+      <option value="N">set route, LEDs dark</option>
+      <option value="W">words: explore, turn to each LED and read it</option>
+      <option value="R3">set route: words, 300 ms a bit</option>
+      <option value="R2">set route: words, 200 ms a bit</option>
+      <option value="R5">set route: 15-bit frames, 500 ms a bit</option>
     </select></label>
     <label>record to <select id="ex-record"><option value="dust">dust/data/runs</option><option value="shape">shape/data/runs</option></select></label>
-    <label>drive <select id="ex-mode"><option value="explore">on their own</option><option value="manual">by hand</option></select></label>
-    <label title="what a robot does when it sees an IR emitter pulse: nothing, stand still until the pulses end, or turn until the emitter is straight ahead, watch it and carry on">on IR
-      <select id="ex-ir"><option value="off">carry on</option><option value="freeze">freeze</option><option value="track">turn to centre it</option></select></label>
+    <label>drive <select id="ex-mode"><option value="explore">on their own</option><option value="route">a set route</option><option value="manual">by hand</option></select></label>
+    <label id="ex-route-label" hidden title="a course in <project>/routes/, the same every run: place each robot on its start, facing as the route says">route <select id="ex-route"></select></label>
+    <label title="what a robot does when it sees an IR emitter: nothing, or turn until the emitter is straight ahead, watch it and carry on">on IR
+      <select id="ex-ir"><option value="off">carry on</option><option value="track">turn to centre it</option></select></label>
     <label>rise <input type="number" id="ex-ir-rise" value="1000" min="50" step="100" style="width: 5em"></label>
-    <label title="a pulse counts only if the emitter driver switched an LED on just before: a robot's own ToF light off metal is not in step"><input type="checkbox" id="ex-ir-gate"> only in step with the emitter</label>
+    <label title="each light is read against the code book of the scheme set on the Shape tab (words, or codes): which LED it is, or that it is none. The robots are told the words and the bit time, never when the emitter switches: they share no clock with it"><input type="checkbox" id="ex-ir-read"> read the LEDs' words</label>
     <label class="ex-track">watch <input type="number" id="ex-ir-watch" value="10" min="1" max="60" style="width: 4em"> s</label>
     <label class="ex-track" title="once centred, creep forward until the thing ahead is this near; 0: stay where it is">approach to <input type="number" id="ex-ir-approach" value="0" min="0" max="100" step="5" style="width: 4em"> cm</label>
     <button id="ex-start" class="primary">Start</button>
@@ -98,10 +101,12 @@
   <div class="bar">
     <label>scheme <select id="vn-scheme"></select></label>
     <label title="all, or which: 0-4, 7">LEDs <input id="vn-which" size="9" value="all"></label>
-    <label class="vn-p" data-for="single sequence together binary">on <input id="vn-on" type="number" min="100" step="100" value="1000"> ms</label>
-    <label class="vn-p" data-for="single sequence together binary">off <input id="vn-off" type="number" min="100" step="100" value="1000"> ms</label>
+    <label class="vn-p" data-for="single sequence together">on <input id="vn-on" type="number" min="100" step="100" value="1000"> ms</label>
+    <label class="vn-p" data-for="single sequence together">off <input id="vn-off" type="number" min="100" step="100" value="1000"> ms</label>
     <label class="vn-p" data-for="sequence">flashes each <input id="vn-flashes" type="number" min="1" value="10"></label>
-    <label class="vn-p" data-for="codes">bit <input id="vn-bit" type="number" min="100" step="100" value="500"> ms</label>
+    <label class="vn-p" data-for="codes words">bit <input id="vn-bit" type="number" min="100" step="100" value="500"> ms</label>
+    <label class="vn-p" data-for="words" title="how many words the book holds: at least as many as the vine has LEDs. 0: as many as the highest LED lit">book of <input id="vn-book" type="number" min="0" max="32" value="0"> words</label>
+    <label class="vn-p" data-for="words" title="0: 13 bits. 8 to 16: shorter words are read sooner, longer ones are farther apart">of <input id="vn-bits" type="number" min="0" max="16" value="0"> bits</label>
     <label class="vn-p" data-for="codes" title="0: frames over and over">frames a burst <input id="vn-frames" type="number" min="0" value="0"></label>
     <label class="vn-p" data-for="codes">then dark <input id="vn-pause" type="number" min="0" step="1000" value="0"> ms</label>
     <label title="0: until stopped">cycles <input id="vn-repeat" type="number" min="0" value="0"></label>
@@ -120,34 +125,10 @@
   </div>
   <p class="note">channel: the LED's place in the chain, 0 nearest the Mega. s_m: how far along the vine it is. xy: where it is, if measured, in metres
     from the robot's start mark (x the way the robot faces at Start, y to its left); leave null if not measured. path: the vine's centreline as [x, y] points, if measured.</p>
-
-  <h2>Angle test <span class="note">the bearing to one IR emitter from its footprint on a sensor, against a stand, at 5 cm and 10 cm</span></h2>
-  <p class="note">Hold the robot still and the emitter (one LED, pulsing) at a measured place. Say where, Start trial, let it pulse
-    for ten seconds or so, End trial, move the stand. Each trial is a capture of its own in shape/data/runs/.
-    Angles are in the sensor's frame: azimuth + to the robot's left, elevation + up; the distance is from the sensor to the LED.</p>
-  <div class="bar">
-    <label>robot <select id="sh-robot"></select></label>
-    <label>sensor <select id="sh-sensor"><option>A</option><option selected>B</option><option>C</option></select></label>
-    <label>distance <select id="sh-dist"><option value="0.05">5 cm</option><option value="0.10">10 cm</option></select></label>
-    <label>azimuth <input id="sh-az" type="number" step="0.5"> &deg;</label>
-    <label>elevation <input id="sh-el" type="number" step="0.5" value="0"> &deg;</label>
-    <label>for <select id="sh-role"><option>training</option><option>validation</option></select></label>
-    <label>note <input id="sh-note" size="24"></label>
-    <button id="sh-start" class="primary">Start trial</button>
-    <button id="sh-end">End trial</button>
-    <span id="sh-msg"></span>
-  </div>
-  <p id="sh-rec" class="note"></p>
-  <div id="sh-live"></div>
-  <h3>Placements so far <span class="note">each sensor needs three or more for training at each distance, four so that each can be checked against the others</span></h3>
-  <table id="sh-count"></table>
-  <h3>Trials</h3>
-  <table id="sh-trials"></table>
 </section>
 
 <script src="test.js"></script>
 <script src="explore.js"></script>
-<script src="shape.js"></script>
 <script src="vine.js"></script>
 <script>
 // The tabs (kept in location.hash) and STOP ALL, which stops every robot and clears the maps. Each tab's script listens for 'rrv2:tab' and polls

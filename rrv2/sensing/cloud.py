@@ -42,7 +42,7 @@ import math
 import numpy as np
 
 from rrv2.link.fleet import TOF
-from rrv2.sensing.pointcloud import ZONE_SPREAD, frame_cloud
+from rrv2.sensing.pointcloud import MIN_MM, WEIGHTS, ZONE_SPREAD, frame_cloud
 
 MAX_RANGE_M = 1.2       # farther returns are not mapped
 OBSTACLE_MIN_Z = 0.02   # metres above the floor: lower points are floor
@@ -172,6 +172,14 @@ def kinds(points: np.ndarray, origin: np.ndarray, top_m: float, max_range_m: flo
     return what
 
 
+def chosen(data: dict, zone: int) -> float:
+    """The sigma (mm) of the return a zone's point was made from: with several targets a zone, the nearest usable one's."""
+    sigma, depth, status = data["sigma"][zone], data["dist"][zone], data["status"][zone]
+    if not isinstance(sigma, (list, tuple)):
+        return sigma
+    return min((d, s) for d, s, code in zip(depth, sigma, status) if code in WEIGHTS and d >= MIN_MM)[1]
+
+
 def clouds_from_packet(profile, kind: int, data: dict, max_range_m: float = MAX_RANGE_M, robot: str = "",
                        up=None) -> list[Cloud]:
     """Every cloud in one decoded packet (none for packets that carry no points). `up` is straight
@@ -189,10 +197,10 @@ def clouds_from_packet(profile, kind: int, data: dict, max_range_m: float = MAX_
     what = kinds(points, origin, profile.height_m + CLEARANCE_Z, max_range_m)
     n = int(round(math.sqrt(len(data["dist"]))))
     depth, hit, sigma = np.full(n * n, np.nan), np.zeros(n * n, bool), np.zeros(n * n)
-    first = lambda v: v[0] if isinstance(v, (list, tuple)) else v  # noqa: E731
     depth[zones] = np.linalg.norm(ray, axis=1) * 1000
     hit[zones] = what == HIT
-    sigma[zones] = [first(data["sigma"][zone]) for zone in zones] if "sigma" in data else 0
+    if "sigma" in data:
+        sigma[zones] = [chosen(data, zone) for zone in zones]
     doubt = doubtful(depth.reshape(n, n), hit.reshape(n, n), sigma.reshape(n, n)).reshape(-1)[zones]
     rays = np.full((n * n, 3), np.nan)
     rays[zones] = ray

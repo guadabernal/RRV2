@@ -12,8 +12,8 @@ Until two robots' maps are joined they are separate components: the shared map h
 lowest robot ID's, and no robot is sent anywhere, only spun (`motion_ready`). Everything this hands
 out (poses, trails, hazards, start poses) is laid by the correction for the moment it was seen.
 
-The solve runs outside the map lock, and can take seconds. Remaking the shared map with new
-corrections holds the map lock, so the robots are stopped first (`on_pause`, under
+The solve, and making the maps again with its corrections, can take seconds: they run in a process
+of their own (graphwork.py), or at least outside the map lock. Changing over to the new maps holds the lock for a moment, so the robots are stopped first (`on_pause`, under
 `command_lock`, which every wheel command is sent under) and nothing is sent until it is done.
 """
 from __future__ import annotations
@@ -25,14 +25,17 @@ import time
 
 import numpy as np
 
+from rrv2.explore.graphwork import WAIT_S
+from rrv2.sensing import locate
 from rrv2.sensing.align import moved
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig, png_bytes, state_rgb
 from rrv2.sensing.mapper import Mapper
 from rrv2.sensing.odometry import wrap
-from rrv2.sensing.team import (ALIGN_S, feed, shared_states, team, slam_snapshot, slam_solve, slam_adopt,
+from rrv2.sensing.team import (ALIGN_S, feed, shared_states, team, slam_snapshot, slam_solve, slam_make, slam_adopt,
                                robot_states)
 
 MAP_SIZE_M = 8.0
+ALIGN_SHARE = 4.0       # ...nor sooner after the last solve began than this many times what it took, so packets and plans keep their share
 EXTENT_MARGIN_M = 0.4
 TRAIL_EVERY = 5         # trail points sent to the page: one pose in this many
 HAZARD_M = 0.6          # the guard is told about obstacle points this near the robot...
@@ -60,8 +63,10 @@ class Snapshot:
 
 
 class World:
-    def __init__(self, cfg: MapConfig | None = None):
+    def __init__(self, cfg: MapConfig | None = None, graph=None):
+        """`graph`: a graphwork.GraphWorker, to solve the pose graph in a process of its own; None: solved here."""
         self.cfg = cfg or MapConfig(size_m=MAP_SIZE_M)
+        self.graph = graph
         self.lock = threading.Lock()
         # Command send and the transition into a rebuild share this lock. It is
         # separate from the map lock so stopping never waits for ray integration.
@@ -70,19 +75,59 @@ class World:
         self.radii: dict[str, float] = {}
         self.widths: dict[str, float] = {}
         self.placed: dict[str, tuple] = {}      # where each robot was put down, as the page said
-        self.judged = (None, None)      # the shared states, and the logs' lengths they were worked out at
+        self.made = (None, None)        # the shared states as the robots made them, and the logs' lengths they were worked out at
+        self.judged = (None, None)      # ...and with the vine laid over them
         self.aligned = 0.0              # when the maps were last fitted to each other
+        self.align_s = 0.0              # ...and how long that took
         self.revision = 0               # goes up each time the maps are moved: what was checked before is stale
         self.placement = "approximate"  # the start poses are rough estimates, or "unknown"
         self.updating = False           # the shared map is being made again: no wheel command is sent
         self.on_pause = None            # stops every robot: set by the mission
+        self.vine = None                # (the shared map's cells under the vine's tube, those seen only through it): `lay_vine`
+        self.vined = 0                  # goes up each time that changes
 
     def shared(self):
-        """(states, nearest range) of the shared map; worked out again only when a map has changed."""
+        """(states, nearest range) of the shared map, with the vine laid over it where it has been found; worked
+        out again only when a map, or the vine, has changed."""
         key = tuple((rid, len(m.live.log), m.live.anchor, m.live.revision) for rid, m in self.maps.items())
-        if self.judged[0] != key:
-            self.judged = (key, shared_states(self.maps))
+        if self.made[0] != key:
+            self.made = (key, shared_states(self.maps))
+        if self.judged[0] != (self.vined, key):
+            states, near = self.made[1]
+            if self.vine is not None:
+                tube, let_go = self.vine
+                states, near = states.copy(), near.copy()
+                flat = states.reshape(-1)
+                flat[let_go[np.isin(flat[let_go], (OCC, SUSPECT))]] = UNKNOWN
+                flat[tube] = OCC
+                near.reshape(-1)[tube] = 0.0        # where the tube is does not rest on how far off a wall was seen from
+            self.judged = ((self.vined, key), (states, near))
         return self.judged[1]
+
+    def lay_vine(self, tube, let_go, moves: dict | None = None):
+        """The vine as the LEDs place it (vinewatch.py), over the shared map until the next call: its tube's cells are
+        occupied, and those that hold only what was seen through it are unknown again. `moves`: robot -> where the LEDs
+        put its map on the shared one, for the pose graph to try."""
+        with self.lock:
+            if not self.maps:
+                return
+            self.vine, self.vined = (np.asarray(tube, int), np.asarray(let_go, int)), self.vined + 1
+            backend = next(iter(self.maps.values())).slam
+            if backend is not None:
+                backend.proposed = dict(moves or {})
+
+    def views(self) -> list | None:
+        """Every map as it is now, without the vine, for locate.Locator."""
+        with self.lock:
+            if not any(m.live.poses for m in self.maps.values()):
+                return None
+            self.shared()
+            return locate.views(self.maps, self.made[1][0])
+
+    def framed(self, robot_id: str, data: dict):
+        with self.lock:
+            mapper = self.maps.get(robot_id)
+            return locate.framed(mapper, data) if mapper else None
 
     def begin(self, start_poses: dict[str, tuple], placement: str = "approximate"):
         """Fresh maps for these robots, each starting at its pose (x, y, heading) in the shared frame."""
@@ -92,15 +137,17 @@ class World:
             self.placed = dict(start_poses)
             self.placement = placement
             self.maps = team(start_poses, self.cfg, placement=placement)
+            if self.graph is not None and start_poses:
+                self.graph.begin(dict(start_poses), self.cfg, placement)
             self.radii = {rid: m.profile.footprint_radius_m for rid, m in self.maps.items()}
             self.widths = {rid: m.profile.half_width_m for rid, m in self.maps.items()}
-            self.judged, self.aligned = (None, None), 0.0
+            self.made, self.judged, self.aligned, self.vine = (None, None), (None, None), 0.0, None
             self.revision += 1
 
     def reset(self):
         with self.lock:
-            self.maps, self.placed = {}, {}
-            self.judged = (None, None)
+            self.maps, self.placed, self.vine = {}, {}, None
+            self.made, self.judged = (None, None), (None, None)
             self.revision += 1
 
     @property
@@ -113,32 +160,77 @@ class World:
     def align(self, finalize: bool = False) -> dict:
         """Solve the pose graph, if it is time to (or `finalize`: once more at the end, with the last
         part of every run), and take its corrections. Returns what the capture needs to make the same
-        moves in a replay ({} for none). A solve for a mission since restarted is thrown away."""
+        moves in a replay ({} for none). With a `graph` the solve goes on in its process and this returns
+        at once: the corrections are taken by the first call after they are there."""
         now = time.monotonic()
+        with self.lock:
+            maps = self.maps
+        if not maps:
+            return {}
+        if self.graph is not None and (self.graph.alive or self.graph.waiting):
+            return self._align_apart(maps, now, finalize)
+        if not finalize and now - self.aligned < max(ALIGN_S, ALIGN_SHARE * self.align_s):
+            return {}
+        self.aligned = now
+        with self.lock:
+            given = slam_snapshot(maps, finalize=finalize)
+        solution = slam_solve(given) if given is not None else None
+        made = None
+        if solution and solution.get("geometry_changed", True):
+            with self.lock:     # made from the logs as they stand, without the lock, while the robots drive on
+                logs = {rid: list(m.live.log) for rid, m in maps.items()}
+            made = slam_make(maps, solution, logs)
+        self.align_s = time.monotonic() - now
+        return self._take(maps, solution, made)
+
+    def _align_apart(self, maps, now: float, finalize: bool) -> dict:
+        graph, event = self.graph, {}
+        if graph.waiting:
+            found = graph.answer(WAIT_S if finalize else 0.0)
+            if found is None:
+                if not graph.alive:         # it died: from here on World solves for itself
+                    graph.waiting = False
+                return {}
+            event = self._take(maps, *found)
+            if not finalize:                # at the end one more solve follows, whose corrections stand for these too
+                return event
         if not finalize and now - self.aligned < ALIGN_S:
             return {}
         self.aligned = now
         with self.lock:
-            maps = self.maps
-            given = slam_snapshot(maps, finalize=finalize) if maps else None
-        solution = slam_solve(given) if given is not None else None
-        if not solution or maps is not self.maps:
+            if maps is not self.maps:
+                return {}
+            fresh, proposed = graph.fresh(maps), dict(next(iter(maps.values())).slam.proposed)
+        graph.ask(fresh, proposed, finalize)
+        if finalize:
+            found = graph.answer(WAIT_S)
+            return (self._take(maps, *found) if found is not None else {}) or event
+        return {}
+
+    def _take(self, maps, solution: dict, made) -> dict:
+        """Lay the maps by a solve's corrections. One for a mission since restarted is thrown away."""
+        if not solution:
             return {}
         if not solution.get("geometry_changed", True):     # only the uncertainty changed: nothing to remake
             with self.lock:
                 return slam_adopt(maps, solution) if maps is self.maps else {}
+        # What was logged while the solve ran goes into the new maps without the lock, twice over, so that little is left for under it.
+        for _ in range(2 if made is not None else 0):
+            with self.lock:
+                logs = {rid: list(m.live.log) for rid, m in maps.items()}
+            made = slam_make(maps, solution, logs, made)
         # The link keeps renewing the last wheel command on its own: stop the robots before the map lock
-        # is held for the remake, as a runner waiting on that lock could not.
+        # is held for the change over, as a runner waiting on that lock could not.
         try:
             with self.command_lock:
                 self.updating = True
                 if self.on_pause is not None:
                     self.on_pause()
             with self.lock:
-                event = slam_adopt(maps, solution) if maps is self.maps else {}
+                event = slam_adopt(maps, solution, made) if maps is self.maps else {}
                 if event:
                     self.revision += 1
-                    self.judged = (None, None)
+                    self.made, self.judged = (None, None), (None, None)
                 return event
         finally:
             with self.command_lock:

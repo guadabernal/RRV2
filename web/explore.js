@@ -1,12 +1,14 @@
-// The Explore tab: Start (the ticked robots explore on their own, from wherever they were put down, or are driven by
-// hand with the arrow keys), a card per robot, the shared map and one map per robot (all in view at once), and click
-// to go. For the shape project's vine experiments: what a robot does about an IR emitter, a label and a note for the
-// capture, and whether the emitter's scheme (set on the Shape tab) starts some time into the run. STOP ALL, in the top
+// The Explore tab: Start (the ticked robots explore on their own, from wherever they were put down, drive a set route,
+// or are driven by hand with the arrow keys), a card per robot, the shared map and one map per robot (all in view at
+// once), and click to go. For the shape project's vine experiments: what a robot does about an IR emitter, whether it
+// reads the LEDs by their code book, a label and a note for the capture, and whether the emitter's scheme (set on the
+// Shape tab) starts some time into the run. STOP ALL, in the top
 // bar, stops the robots and clears the maps. It polls the server only while the tab is shown.
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
 const RUNNING = new Set(['spin', 'explore', 'home', 'manual']);
+const LED = '#b5175e';
 const CASING = 'rgba(0, 0, 0, .45)';     // under robot overlays, so every robot colour reads on white and grey
 let M = null, layout = null, pick = null, timers = [], polling = false, loading = false, noteTimer = 0;
 const bitmaps = {};          // map name -> {img, extent}
@@ -27,30 +29,35 @@ async function post(path, body = {}) {
 
 $('ex-start').onclick = () => {
   const robots = (M ? M.robots : []).filter(r => r.connected && $('ex-card-' + r.id).querySelector('.use').checked).map(r => r.id);
-  const shape = $('ex-record').value === 'shape', manual = $('ex-mode').value === 'manual';
-  const body = {robots, placement: 'unknown', project: $('ex-record').value, mode: $('ex-mode').value,
-    ir_mode: shape ? $('ex-ir').value : 'off', ir_gate: $('ex-ir-gate').checked, ir_min_rise: +$('ex-ir-rise').value || 1000,
+  const shape = $('ex-record').value === 'shape', manual = $('ex-mode').value === 'manual', route = $('ex-mode').value === 'route';
+  const body = {robots, placement: route ? 'approximate' : 'unknown', project: $('ex-record').value, mode: manual ? 'manual' : 'explore',
+    route: route ? $('ex-route').value : null,
+    ir_mode: shape ? $('ex-ir').value : 'off', ir_read: shape && $('ex-ir-read').checked, ir_min_rise: +$('ex-ir-rise').value || 1000,
     ir_watch_s: +$('ex-ir-watch').value || 10, ir_approach_m: (+$('ex-ir-approach').value || 0) / 100,
     keep_moving: shape && $('ex-patrol').checked};
   if (shape) {
     body.experiment = {label: $('ex-label').value.trim(), note: $('ex-notes').value.trim()};
     if ($('ex-flash').checked) body.emitter = {scheme: window.rrv2Vine.scheme(), after_s: +$('ex-flash-after').value || 0};
+    if (body.ir_read) body.code_book = window.rrv2Vine.scheme();     // its words and bit time: what the robots are told of the LEDs
   }
   if (manual && robots.length === 1) $('ex-hand-robot').value = robots[0];     // by hand: the arrow keys drive it
   post('start', body);
 };
 
-// The vine experiments as planned (shape/README.md): each sets what a run of it needs; change anything before Start.
+// The vine experiments (shape/README.md): each sets what a run of it needs; change anything before Start. The set-route
+// ones drive the same course every run with nothing done about the light, so one flashing scheme can be held against another.
+const WORDS = {name: 'words', leds: 'all', bit_ms: 300, book: 0, bits: 0, repeat: 0};
 const PRESETS = {
-  '0': {label: '0 through the skin', mode: 'manual', ir: 'off', flash: false},
-  '00a': {label: '00 reflections, LEDs dark', mode: 'explore', ir: 'off', flash: false, patrol: true},
-  '00b': {label: '00 reflections, LEDs flashing', mode: 'explore', ir: 'off', flash: true, after: 0, patrol: true,
-          scheme: {name: 'together', leds: 'all', on_ms: 1000, off_ms: 1000, repeat: 0}},
   '1': {label: '1 map, no LEDs', mode: 'explore', ir: 'off', flash: false},
-  '2': {label: '2 one LED at a time', mode: 'explore', ir: 'track', gate: true, flash: true, after: 180, patrol: true,
-        scheme: {name: 'sequence', leds: 'all', on_ms: 1000, off_ms: 1000, flashes: 10, repeat: 0}},
-  '3': {label: '3 all LEDs at once', mode: 'explore', ir: 'track', gate: true, flash: true, after: 180, patrol: true,
-        scheme: {name: 'codes', leds: 'all', bit_ms: 500, frames: 0, pause_ms: 0, repeat: 0}},
+  'D': {label: 'dark for 120 s, then words', mode: 'explore', ir: 'track', read: true, flash: true, after: 120, patrol: true, scheme: WORDS},
+  'S': {label: 'standing still, LEDs dark', mode: 'manual', ir: 'off', flash: false},
+  'N': {label: 'set route, LEDs dark', mode: 'route', route: 'shape/vine_pass', ir: 'off', flash: false},
+  'W': {label: 'words, explore and read', mode: 'explore', ir: 'track', read: true, flash: true, after: 0, patrol: true, scheme: WORDS},
+  'R3': {label: 'set route, words 300 ms', mode: 'route', route: 'shape/vine_pass', ir: 'off', read: true, flash: true, after: 0, scheme: WORDS},
+  'R2': {label: 'set route, words 200 ms', mode: 'route', route: 'shape/vine_pass', ir: 'off', read: true, flash: true, after: 0,
+         scheme: {...WORDS, bit_ms: 200}},
+  'R5': {label: 'set route, 15-bit frames 500 ms', mode: 'route', route: 'shape/vine_pass', ir: 'off', read: true, flash: true, after: 0,
+         scheme: {name: 'codes', leds: 'all', bit_ms: 500, frames: 0, pause_ms: 0, repeat: 0}},
 };
 $('ex-preset').onchange = () => {
   const p = PRESETS[$('ex-preset').value];
@@ -58,7 +65,8 @@ $('ex-preset').onchange = () => {
   $('ex-record').value = M && M.session_project ? M.session_project : 'shape';
   $('ex-mode').value = p.mode;
   $('ex-ir').value = p.ir;
-  $('ex-ir-gate').checked = !!p.gate;
+  $('ex-ir-read').checked = !!p.read;
+  if (p.route && [...$('ex-route').options].some(o => o.value === p.route)) $('ex-route').value = p.route;
   $('ex-flash').checked = p.flash;
   $('ex-patrol').checked = !!p.patrol;
   if (p.after !== undefined) $('ex-flash-after').value = p.after;
@@ -76,7 +84,7 @@ function flashText() {
 addEventListener('rrv2:scheme', flashText);
 
 $('ex-record').onchange = () => { if ($('ex-record').value !== 'shape') $('ex-ir').value = 'off'; remember(); };   // dust runs have no emitters
-const KEEP = ['ex-record', 'ex-mode', 'ex-ir', 'ex-ir-rise', 'ex-ir-gate', 'ex-ir-watch', 'ex-ir-approach', 'ex-preset', 'ex-label', 'ex-notes',
+const KEEP = ['ex-record', 'ex-mode', 'ex-route', 'ex-ir', 'ex-ir-rise', 'ex-ir-read', 'ex-ir-watch', 'ex-ir-approach', 'ex-preset', 'ex-label', 'ex-notes',
               'ex-patrol', 'ex-flash', 'ex-flash-after'];
 KEEP.filter(id => id !== 'ex-record' && id !== 'ex-preset').forEach(id => $(id).addEventListener('change', () => { remember(); flashText(); }));
 
@@ -95,6 +103,19 @@ try {
     else if ($(id).tagName !== 'SELECT' || [...$(id).options].some(o => o.value === kept[id])) $(id).value = kept[id];
   }
 } catch (e) { /* nothing kept, or storage blocked */ }
+
+// the routes of every project (<project>/routes/*.json), read once: a course the robots drive the same every run
+fetch('/api/routes').then(r => r.json()).then(routes => {
+  const kept = (() => { try { return (JSON.parse(localStorage.getItem(KEPT) || 'null') || {})['ex-route']; } catch (e) { return null; } })();
+  $('ex-route').replaceChildren(...routes.map(r => {
+    const o = new Option(r.name + (r.error ? ' (unreadable)' : ''), r.name);
+    o.title = r.error || r.description || '';
+    o.disabled = !!r.error;
+    return o;
+  }));
+  if (kept && routes.some(r => r.name === kept && !r.error)) $('ex-route').value = kept;
+  if (!routes.length) $('ex-mode').querySelector('option[value="route"]').disabled = true;
+}).catch(() => {});
 
 // Driving by hand from this tab: the arrow keys, for the robot picked, as on the Test tab. While a key is held the
 // command repeats; the server stops the robot if the repeats end.
@@ -165,7 +186,6 @@ function mode(r) {
   if (!r.connected) return ['disconnected', 'off'];
   if (M.phase === 'manual') return [r.pose ? 'by hand' : 'idle', r.pose ? 'go' : 'off'];
   if (!r.running) return [r.state === 'done' ? 'done' : r.state === 'idle' ? 'idle' : 'stopped', 'off'];
-  if (/^frozen for IR/.test(r.reason)) return ['receiving IR', 'rx'];
   if (/an IR emitter$/.test(r.reason)) return [/^watching/.test(r.reason) ? 'watching IR' : 'turning to IR', 'rx'];
   if (r.state === 'learn' || r.state === 'spin') return ['looking around', 'go'];
   if (r.state === 'hold' || /^waiting/.test(r.reason)) return ['waiting', 'wait'];
@@ -188,9 +208,17 @@ function status(running) {
     parts.push(fact('time', `${Math.round(M.elapsed_s)} s`), fact('mapped', `${M.known_m2} m²`), fact('frontier', `${count(M.frontiers)} cells`),
                     fact('behind doubt', `${count(M.blocked)} cells`),
                     fact('plan', `${M.plan.version} (${M.plan.reason || '-'})`));
-    if (M.ir_mode && M.ir_mode !== 'off') parts.push(fact('on IR', (M.ir_mode === 'track' ? 'turn to centre it' : 'freeze') +
-      (M.ir_gate ? (M.ir_gated ? ', in step with the emitter' : ', any pulse (the emitter is not flashing)') : '')));
+    if (M.ir_mode && M.ir_mode !== 'off') parts.push(fact('on IR', 'turn to centre it' +
+      (M.ir_reading ? ', reading the LEDs' : '')));
     if (M.experiment && M.experiment.label) parts.push(fact('experiment', M.experiment.label));
+  }
+  if (M.vine) {
+    const placed = M.vine.leds.filter(p => p.basis !== 'unsettled').map(p => p.led), open = M.vine.leds.filter(p => p.basis === 'unsettled' && p.stands).map(p => p.led);
+    parts.push(fact('LEDs placed', placed.length ? placed.join(', ') : 'none yet'));
+    if (open.length) parts.push(fact('seen, place still open', open.join(', ')));
+    parts.push(fact('lights read', `${M.vine.read}`));
+    if (M.vine.let_go) parts.push(fact('seen only through the vine', `${M.vine.let_go} cells`));
+    if (M.vine.error || M.vine.dropped) parts.push(el('span', M.vine.error || `${M.vine.dropped} frames left out of the LED placing: this computer is behind`, 'bad'));
   }
   if (M.recording) parts.push(fact(running ? 'recording to' : 'last run recorded to', M.recording));
   $('ex-status').replaceChildren(...parts);
@@ -199,7 +227,7 @@ function status(running) {
 // The legend beside the shared map, as the figures draw theirs (dust/analysis/replay.py): the map's states as
 // patches, each robot's path in its colour, the start; then what only the live map shows.
 function legend() {
-  const key = M.robots.filter(r => r.pose).map(r => r.id + r.color).join();
+  const key = M.robots.filter(r => r.pose).map(r => r.id + r.color).join() + !!M.vine;
   if ($('ex-legend').dataset.key === key) return;
   $('ex-legend').dataset.key = key;
   const INK = '#52514e';
@@ -216,6 +244,9 @@ function legend() {
     [stroke(INK, 3), 'planned path'],
     [svg(`<path d="M10 2 L20 12 M20 2 L10 12" stroke="${INK}" stroke-width="2.5"/>`), 'target'],
     [stroke(INK, 2, '2 4'), 'what it will face there'],
+    ...(M.vine ? [[svg(`<circle cx="15" cy="7" r="4.5" fill="${LED}" stroke="#fff"/>`), 'LED observed'],
+      [svg(`<circle cx="15" cy="7" r="4" fill="#fff" stroke="${LED}" stroke-width="2"/>`), 'LED derived, between two'],
+      [stroke(LED, 1.5), 'the vine between them']] : []),
     [cell('#ffd400', '#7a6400'), 'frontier'], [cell('#e03030', '#6e1010'), 'frontier behind doubt']];
   $('ex-legend').innerHTML = rows.map(r => r ? `<div>${r[0]}<span></span></div>` : '<div class="gap"></div>').join('');
   $('ex-legend').querySelectorAll('span').forEach((s, i) => { s.textContent = rows.filter(Boolean)[i][1]; });
@@ -251,7 +282,10 @@ function cards() {
   const manual = $('ex-mode').value === 'manual', ir = dust || manual ? 'off' : $('ex-ir').value;
   $('ex-mode').disabled = running;
   $('ex-ir').disabled = running || dust || manual;
-  $('ex-ir-rise').disabled = $('ex-ir-gate').disabled = running || ir === 'off';
+  $('ex-ir-rise').disabled = running || ir === 'off';
+  $('ex-ir-read').disabled = running || dust || manual;
+  $('ex-route-label').hidden = $('ex-mode').value !== 'route';
+  $('ex-route').disabled = running;
   document.querySelectorAll('.ex-track').forEach(label => { label.hidden = ir !== 'track'; });
   $('ex-shape-bar').hidden = dust;
   for (const id of ['ex-preset', 'ex-label', 'ex-notes', 'ex-flash', 'ex-flash-after']) $(id).disabled = running;
@@ -369,6 +403,27 @@ function draw(canvas, name, only) {
     body(); g.fillStyle = r.color + '66'; g.fill();
     g.strokeStyle = CASING; g.lineWidth = 4; g.stroke(); heading();
     g.strokeStyle = r.color; g.lineWidth = 2; body(); g.stroke(); heading();
+  }
+  vine(g, v, only);
+}
+
+// The vine's LEDs as placed so far, on the shared map or on the map of a robot not joined to it yet: a filled dot for one
+// observed, an open one for one derived from the two either side, its 95% ellipse, and the chain between neighbours.
+function vine(g, v, only) {
+  if (!M.vine) return;
+  const own = M.vine.own || {}, leds = only && own[only] ? own[only] : M.vine.leds;
+  if (!(only && own[only])) for (const c of M.vine.chains) line(g, v, c, LED, 1.5, true);
+  for (const p of leds) {
+    if (p.basis === 'unsettled') continue;
+    const [a, b, d] = p.cov, root = Math.hypot(a - d, 2 * b);
+    g.strokeStyle = LED; g.lineWidth = 1;
+    g.beginPath(); g.ellipse(v.X(p.x), v.Y(p.y), 2.45 * Math.sqrt(Math.max(0, (a + d + root) / 2)) * v.s, 2.45 * Math.sqrt(Math.max(0, (a + d - root) / 2)) * v.s,
+      -0.5 * Math.atan2(2 * b, a - d), 0, 2 * Math.PI); g.stroke();
+    g.beginPath(); g.arc(v.X(p.x), v.Y(p.y), 4.5, 0, 2 * Math.PI);
+    g.fillStyle = p.basis === 'observed' ? LED : '#fff'; g.fill();
+    g.strokeStyle = p.basis === 'observed' ? '#fff' : LED; g.lineWidth = p.basis === 'observed' ? 1.5 : 2; g.stroke();
+    g.font = 'bold 12px sans-serif'; g.lineWidth = 3; g.strokeStyle = '#fff'; g.strokeText(p.led, v.X(p.x) + 6, v.Y(p.y) - 6);
+    g.fillStyle = LED; g.fillText(p.led, v.X(p.x) + 6, v.Y(p.y) - 6);
   }
 }
 

@@ -1,6 +1,6 @@
 """A pretend capture with a known answer, to check shape/analysis/vine.py against.
 
-    python shape/analysis/synthetic.py --scheme sequence|codes|together|binary [--leds 6] [--out <file.jsonl.gz>]
+    python shape/analysis/synthetic.py --scheme words|codes|sequence [--leds 6] [--out <file.jsonl.gz>]
 
 A walled arena, 1.5 x 1.2 m, with a vine in the middle of it: a gently curved tube, 5 cm across, lying on the
 floor, with IR LEDs along its sides at known places. One robot stands, spins, then drives a loop round the vine,
@@ -15,10 +15,14 @@ dust/analysis/replay.py's `replay` rebuilds its path and the map from them:
     zones. A few zones show the light a frame late, as the real sensors do. A lit zone often has no range.
   - own reflections: turning with a wall close by, a zone now and then jumps 1100 to 1500 kcps/SPAD for one
     frame: the false pulses of 2026-11-23
-The emitter records (`snapshot`, `scheme`, `start`, `state`) and the vine's layout (`vine`, with every LED's
-true place and the tube's path) are written as web/ will write them; the emitter's clock is `--lag` early, for
-vine.py to find. A `synthetic` record holds what else is true (the reflections, the lag). The mission is
-"manual". Captures go to shape/data/synthetic/, never to shape/data/runs/. Needs numpy and scipy.
+The scheme is one of rrv2/emitters/schemes.py, built there, so its code book is the real one: `words` (each LED
+its own word, read from the light with no clock shared), `codes` (15-bit frames with a sync word) or `sequence`
+(one LED at a time, which only the emitter's own record tells apart: vine.py --emitter-clock). The mission's
+start record holds the code book (`beacons`), as a robot would be told it. The emitter records (`snapshot`,
+`scheme`, `start`, `state`) and the vine's layout (`vine`, with every LED's true place and the tube's path) are
+written as web/ writes them; the emitter's clock is `--lag` early. A `synthetic` record holds what else is
+true (the reflections, the lag). The mission is "manual". Captures go to shape/data/synthetic/, never to
+shape/data/runs/. Needs numpy and scipy.
 """
 from __future__ import annotations
 
@@ -35,9 +39,9 @@ from scipy import ndimage
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from rrv2.emitters import schemes  # noqa: E402
 from rrv2.link.fleet import IMU, STATE, TOF  # noqa: E402
 from rrv2.robots.profiles import profile_for  # noqa: E402
-from rrv2.sensing.ir import FRAMES  # noqa: E402
 from rrv2.sensing.pointcloud import FOV_DEG, POSE_LAG_MS, READ_MS, rotation, zone_rays  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[1] / "data" / "synthetic"
@@ -46,7 +50,7 @@ ARENA_M = (1.5, 1.2)
 TUBE_R = 0.025                  # the vine: 5 cm across
 LOOP = ((0.18, 0.18), (1.32, 0.18), (1.32, 1.02), (0.18, 1.02))   # the corners the robot drives round, counter-clockwise
 SPEED_MPS, TURN_DPS = 0.10, 45.0
-LED_KCPS_M2 = 750.0             # an LED seen square on from 1 m: 3000 kcps/SPAD from 0.5 m, as the runs of 2026-11-23
+LED_KCPS_M2 = 130.0             # an LED seen square on from 1 m: the runs of 2026-12-14 gave 77 to 117 over all the ways their LEDs were seen
 BLOB_ZONES = 0.55               # the blob's spread, in zones (one standard deviation)
 LATE_ZONES = (12, 37, 44, 60)   # zones that show the light a frame late
 REFLECT_M = 0.16                # turning with a return nearer than this: an own reflection now and then
@@ -135,31 +139,9 @@ def drive() -> np.ndarray:
     return np.array(rows)
 
 
-def scheme_of(name: str, leds: list[int], rng) -> dict:
-    if name == "sequence":
-        params = dict(on_ms=300, off_ms=100)
-        steps = [step for k in leds for step in ([1 << k, params["on_ms"]], [0, params["off_ms"]])]
-        return dict(name=name, params=params, leds=leds, steps=steps, repeat=0, cycle_ms=sum(ms for _, ms in steps))
-    if name == "together":
-        params, mask = dict(on_ms=300, off_ms=300), sum(1 << k for k in leds)
-        return dict(name=name, params=params, leds=leds, steps=[[mask, 300], [0, 300]], repeat=0, cycle_ms=600)
-    if name == "codes":
-        frames = list(FRAMES)
-        while len(frames) < len(leds):      # more of the same make: sync 111, 0, ten bits of even parity with no 111, 0
-            payload = "".join(rng.choice(["0", "1"], 10))
-            frame = "1110" + payload + "0"
-            if payload.count("1") % 2 == 0 and "111" not in payload and all(sum(a != b for a, b in zip(frame, f)) >= 4 for f in frames):
-                frames.append(frame)
-        params, codes = dict(bit_ms=300), {str(k): frames[i] for i, k in enumerate(leds)}
-        steps = [[sum(1 << k for k in leds if codes[str(k)][bit] == "1"), params["bit_ms"]] for bit in range(len(frames[0]))]
-        return dict(name=name, params=params, leds=leds, steps=steps, repeat=0, cycle_ms=sum(ms for _, ms in steps), codes=codes)
-    if name == "binary":        # as rrv2/emitters/schemes.py: all on once, then a flash for each bit of the LED's number, from 1
-        params, width = dict(on_ms=300, off_ms=200), (max(leds) + 1).bit_length()
-        codes = {str(k): "1" + f"{k + 1:0{width}b}" for k in leds}
-        steps = [step for bit in range(width + 1)
-                 for step in ([sum(1 << k for k in leds if codes[str(k)][bit] == "1"), params["on_ms"]], [0, params["off_ms"]])]
-        return dict(name=name, params=params, leds=leds, steps=steps, repeat=0, cycle_ms=sum(ms for _, ms in steps), codes=codes)
-    raise SystemExit(f"no such scheme: {name}")
+def scheme_of(name: str, leds: list[int]) -> dict:
+    """The scheme as rrv2/emitters/schemes.py builds it, with timings short enough for a two-minute drive."""
+    return schemes.build(name, leds, **{"sequence": dict(on_ms=300, off_ms=100), "codes": dict(bit_ms=300), "words": {}}[name])
 
 
 def lit_share(changes, mask_bit: int, t0: np.ndarray, t1: np.ndarray) -> np.ndarray:
@@ -193,7 +175,8 @@ def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -
     pose = lambda ms: true[np.clip(np.asarray(ms, int) - UP0, 0, len(true) - 1)]       # noqa: E731
 
     # The emitter: its scheme over and over, from 2 s before the robot's record.
-    scheme = scheme_of(scheme_name, channels, rng)
+    scheme = scheme_of(scheme_name, channels)
+    told = dict(beacons=dict(name=scheme["name"], bit_ms=scheme["params"]["bit_ms"], words=scheme["codes"])) if scheme.get("codes") else {}
     changes, t, step, cycle = [], T0 - 2.0, 0, 0
     while t < T0 + end_s + 1:
         mask, ms = scheme["steps"][step]
@@ -219,7 +202,7 @@ def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -
                      arrived=when - lag_s + 0.004, source="sequence") for when, mask, step, cycle in changes]
     records.append(dict(host_time=T0, event="mission", phase="manual", robots=[ROBOT],
                         start_poses={ROBOT: [LOOP[0][0], LOOP[0][1], 0.0]}, placement="approximate", ir_mode="off",
-                        ir_gate=False, ir_min_rise=1000.0, experiment=dict(label="synthetic", note=scheme_name)))
+                        ir_min_rise=1000.0, experiment=dict(label="synthetic", note=scheme_name), **told))
 
     packets = []        # (uptime ms, kind, data)
     metres = math.pi * profile.wheel_diameter_m
@@ -301,9 +284,9 @@ def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--scheme", default="sequence", choices=("sequence", "codes", "together", "binary"))
+    ap.add_argument("--scheme", default="words", choices=("words", "codes", "sequence"))
     ap.add_argument("--leds", type=int, default=6, help="LEDs along the vine (default 6)")
-    ap.add_argument("--uneven", action="store_true", help="space the LEDs unevenly: unison blinking can then tell the vine's ends apart")
+    ap.add_argument("--uneven", action="store_true", help="space the LEDs unevenly: the gaps grow from 0.6 to 1.4 of the even one, base to tip")
     ap.add_argument("--lag", type=float, default=0.04, help="how early the emitter's records are, seconds (default 0.04)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", type=Path, help="the capture to write (default: shape/data/synthetic/<scheme>.jsonl.gz)")

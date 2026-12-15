@@ -228,10 +228,10 @@ def slam_solve(snapshot):
     return snapshot[0].solve(snapshot[1]) if snapshot is not None else {}
 
 
-def slam_adopt(mappers: dict[str, Mapper], solution: dict):
+def slam_adopt(mappers: dict[str, Mapper], solution: dict, made=None):
     """Take a solve's corrections (`slam_place`), and return them: what the capture records."""
     if solution:
-        slam_place(mappers, solution)
+        slam_place(mappers, solution, made)
     return solution
 
 
@@ -263,9 +263,56 @@ def robot_states(mapper: Mapper):
     return rendered.states(), rendered.near
 
 
-def slam_place(mappers: dict[str, Mapper], solution: dict):
-    """Take a pose graph's corrections (from `slam_solve`, or as a capture recorded them), and make the
-    shared map and each robot's own map again from the logs, every entry laid by its own correction."""
+def _laid(knots: np.ndarray, pose, ms) -> tuple:
+    """A pose of a robot's own map at its uptime `ms`, laid by `knots` (K, 4): uptime, x, y and the turn, unwrapped."""
+    if not len(knots):
+        return tuple(pose)
+    ax, ay, turn = (float(np.interp(ms, knots[:, 0], knots[:, j])) for j in (1, 2, 3))
+    c, s = math.cos(turn), math.sin(turn)
+    return c * pose[0] - s * pose[1] + ax, s * pose[0] + c * pose[1] + ay, pose[2] + turn
+
+
+def slam_make(mappers: dict[str, Mapper], solution: dict, logs: dict | None = None, onto=None):
+    """The shared map and each robot's own, made from the robots' logs with every entry laid by its correction in
+    `solution`. It changes nothing the mappers hold, so it can run without the lock: `logs` (robot ID -> its log as
+    it stood). `onto`: what an earlier call made, to add the entries logged since to. Returns (shared map or None
+    for a robot alone, robot ID -> its map, robot ID -> how many entries of its log are in)."""
+    root, robots = min(mappers), solution.get("robots", {})
+    on = {rid: str(robots[rid]["component"]) if rid in robots else m.component for rid, m in mappers.items()}
+    if onto is None:
+        onto = (LiveMap(mappers[root].live.cfg) if len(mappers) > 1 else None, {rid: LiveMap(m.live.cfg) for rid, m in mappers.items()},
+                dict.fromkeys(mappers, 0))
+    shared, individual, counts = onto
+    entries, knots = [], {}
+    for rid, m in mappers.items():
+        k = np.asarray(robots[rid]["knots"], float).reshape(-1, 4).copy() if rid in robots else m.live.corrections.copy()
+        k[:, 3] = np.unwrap(k[:, 3])
+        knots[rid] = k
+        log, when = (logs or {}).get(rid, m.live.log), -math.inf
+        for i, e in enumerate(log):         # a disc goes in with the frame before it
+            when = e[4] if e[0] == "frame" else when
+            if i >= counts[rid]:
+                entries.append((when, m.live.who, i, rid, e))
+        counts[rid] = len(log)
+    for _, who, _, rid, e in sorted(entries, key=lambda item: item[:3]):
+        fused = shared is not None and on[rid] == on[root]      # only maps joined to the lowest ID's go into the shared map
+        if e[0] == "frame":
+            at = _laid(knots[rid], e[1], e[2].t_ms)
+            if fused:
+                shared._integrate(at, e[2], e[3], who, e[4])
+            individual[rid]._integrate(at, e[2], e[3])
+        else:
+            at = _laid(knots[rid], (e[1], e[2], 0.0), e[4])
+            if fused:
+                shared._disc(*at[:2], e[3])
+            individual[rid]._disc(*at[:2], e[3])
+    return shared, individual, counts
+
+
+def slam_place(mappers: dict[str, Mapper], solution: dict, made=None):
+    """Take a pose graph's corrections (from `slam_solve`, or as a capture recorded them), and lay the shared map
+    and each robot's own by them: `made` (`slam_make`, worked out beforehand) with what was logged since added, or
+    made here."""
     if solution.get("version") != 1:
         raise ValueError("unsupported SLAM event version")
     for rid, result in solution.get("robots", {}).items():
@@ -285,8 +332,7 @@ def slam_place(mappers: dict[str, Mapper], solution: dict):
         m.cross_covariances = solution.get("cross_covariances", {}).get(rid, {})
     if not mappers:
         return
-    root = min(mappers)
-    reference = mappers[root].component
+    reference = mappers[min(mappers)].component
     if not solution.get("geometry_changed", True):
         # Only the uncertainties changed: every entry already lies where it should. Nothing is made again
         # (a moving robot is not held up for it); the remade maps are kept as they are.
@@ -294,30 +340,8 @@ def slam_place(mappers: dict[str, Mapper], solution: dict):
             if m._corrected_map:
                 m._corrected_map = (m.live.revision, m.live.anchor), *m._corrected_map[1:]
         return
-    shared = LiveMap(mappers[root].live.cfg)
-    individual = {rid: LiveMap(m.live.cfg) for rid, m in mappers.items()}
-    entries = []
+    shared, individual, counts = slam_make(mappers, solution, onto=made)
     for rid, m in mappers.items():
-        live = m.live
-        live.fuse = m.component == reference        # only maps joined to the lowest ID's go into the shared map
-        if not live.fuse:
-            continue
-        when = -math.inf
-        for k, e in enumerate(live.log):            # a disc goes in with the frame before it
-            when = e[4] if e[0] == "frame" else when
-            entries.append((when, live.who, k, rid, e))
-    for _, _, _, rid, e in sorted(entries, key=lambda item: item[:3]):
-        live = mappers[rid].live
-        if e[0] == "frame":
-            corrected = live.shared(e[1], e[2].t_ms)
-            shared._integrate(corrected, e[2], e[3], live.who, e[4])
-            individual[rid]._integrate(corrected, e[2], e[3])
-        else:
-            corrected = live.shared((e[1], e[2], 0.0), e[4])
-            shared._disc(*corrected[:2], e[3])
-            individual[rid]._disc(*corrected[:2], e[3])
-    for rid, m in mappers.items():
+        m.live.fuse = m.component == reference
         m.live.also = shared
-        if not m.live.fuse:
-            _replay_corrected(m.live, individual[rid])
-        m._corrected_map = (m.live.revision, m.live.anchor), len(m.live.log), individual[rid]
+        m._corrected_map = (m.live.revision, m.live.anchor), counts[rid], individual[rid]

@@ -8,12 +8,13 @@ const $ = id => document.getElementById(id);
 const ABOUT = {
   steady: 'The LEDs on, and left on: for the bench. A robot only notices an LED that comes on.',
   single: 'One LED flashing: pick which under LEDs.',
-  sequence: 'One LED at a time, in order, each flashing the set number of times before the next: which LED a robot sees is known from when it sees it.',
+  sequence: 'One LED at a time, in order, each flashing the set number of times before the next: which LED is lit is known only from the emitter\'s clock, which a robot does not share. For checking the chain.',
   together: 'All the LEDs flashing in step: nothing in the light says which is which.',
-  codes: 'Every LED repeats its own 15-bit frame, all in step (7.5 s a frame at 500 ms a bit): which LED it is can be read from the light alone.',
-  binary: 'Short codes: all on once, then one flash for each bit of the LED\'s number. Quick, but only the schedule tells the LEDs apart.',
+  codes: 'Every LED repeats its own 15-bit frame with a sync word, all in step (7.5 s a frame at 500 ms a bit): readable from the light alone, but slowly. Kept to hold words against.',
+  words: 'Every LED repeats its own word, all the time, with no start mark: no turn of one word is near a turn of another, so a robot that shares no clock with the emitter reads which LED it is from any stretch a word long.',
 };
-const FIELDS = {on_ms: 'vn-on', off_ms: 'vn-off', flashes: 'vn-flashes', bit_ms: 'vn-bit', frames: 'vn-frames', pause_ms: 'vn-pause', repeat: 'vn-repeat'};
+const FIELDS = {on_ms: 'vn-on', off_ms: 'vn-off', flashes: 'vn-flashes', bit_ms: 'vn-bit', frames: 'vn-frames', pause_ms: 'vn-pause', repeat: 'vn-repeat',
+                book: 'vn-book', bits: 'vn-bits'};
 const KEPT = 'rrv2.vine.scheme';
 let E = null, shown = false, polling = false, msgTimer = 0, wiringShown = '', layoutShown = false, portsShown = '';
 

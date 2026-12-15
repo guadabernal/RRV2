@@ -1,24 +1,23 @@
-"""What a robot does about an IR emitter it sees: stand still (freeze), or turn to put it in the middle of its view (track).
+"""What a robot does about an IR emitter it sees: turn to put it in the middle of its view, watch it, and carry on.
 
-Every ToF frame goes through a pulse detector (rrv2/sensing/ir.py), one per robot, session and sensor. A
-pulse is a rising edge at least `min_rise` (kcps/SPAD) above the zone's background, in a few zones rather
-than most of the sensor (a broad change of light).
-
-freeze: each pulse starts a hold, or keeps one going; the hold ends once QUIET_S pass without one (runner.py
-stands the robot still meanwhile). On 11_23_1843 (ccac exploring) walls going by raised the ambient gradually,
-up to about 700, while sharp blocks of 3000 to 39000 came and went within a frame; on 11_16_1749 and
-11_16_1842_2 (68b6 still, LED tests) a rise of 1000 held through each test and let go 10 s after its last pulse.
+Every ToF frame goes through a pulse detector (rrv2/sensing/ir.py), one per robot, session and sensor, which
+says how far each zone's ambient is over its own background, and whether most of the sensor changed at once (a
+change of the room's light, which is not an emitter).
 
 track: a pulse starts a track, and from then every frame with lit zones says where the brightest of them is:
 which way to turn so that it falls on the forward sensor's axis (runner.py turns the robot, watches for a
 while and carries on). The way is kept as a heading by the IMU, so it stands while the LED is dark between
 flashes and while the map is corrected.
 
-With `gate`, and the emitter driver playing a scheme (rrv2/emitters/link.py), a pulse counts only if an LED was
-switched on in the GATE_S before the frame that shows it arrived. A robot's own ToF light off a close shiny
-surface (metal extrusions; the six false freezes of 11_23_1938) rises when the robot turns, not when an LED
-does, so it is not in step. An LED that was already lit when it came into view is passed over until its next
-flash, which is why the gate is only for schemes that flash. Once a track is under way every lit zone counts.
+A pulse counts only when the light lasts: lit along the same bearing in two frames running (rrv2/sensing/beacons.py
+holds each light on its bearing as the robot turns). A robot's own ToF light off a close shiny surface (metal
+extrusions; six times in 11_23_1938, and the false track of 12_14_1721) is one frame long, and every bit an
+LED sends is two frames or more. Nothing here knows when the emitter switches: the robot and the LEDs share no clock.
+
+With the LEDs' code book (`configure(patterns=...)`: what each LED flashes, the one thing the robot is told of them)
+every light is also read as it is watched: `sight` says which LED it is once that can be said, or that it follows
+no LED's pattern, and `named` lists the LEDs read so far with the bearings they were read along. A track then ends
+as soon as its LED has a name, and a light with no pattern is left.
 """
 from __future__ import annotations
 
@@ -29,21 +28,21 @@ import time
 import numpy as np
 
 from rrv2.link.fleet import TOF
+from rrv2.sensing import beacons
 from rrv2.sensing.ir import MIN_RISE, PulseDetector
 from rrv2.sensing.odometry import wrap
-from rrv2.sensing.pointcloud import FOV_DEG, rotation
+from rrv2.sensing.pointcloud import DEFAULT_HZ, FOV_DEG, rotation
 
-QUIET_S = 10.0          # freeze: no pulse for this long, and the transmission has ended
-GATE_S = 0.45           # a frame arrives up to this long after the LED it shows came on: 0.1 s of ranging, a zone a frame late
-                        # (shape/data/notes.md), the packet's trip, and the PC's own delays
-MODES = ("off", "freeze", "track")
+READ_EVERY = 4          # a light being watched is read again every this many frames
+READ_FROM = 12          # ...once it has this many
+MODES = ("off", "track")
 STEP = math.radians(FOV_DEG / 8)
 
 
 def bearing(mount, rise) -> tuple[float, int]:
     """(which way the brightest light is, counter-clockwise from the robot's front, radians; its zone), from
     one sensor's rise over background in each of its 64 zones: the centroid of the 3 x 3 zones round the
-    brightest, as shape/analysis/stand.py `geometric` takes a footprint's."""
+    brightest."""
     grid = np.asarray(rise, float).reshape(8, 8)
     r, c = np.unravel_index(int(np.argmax(grid)), grid.shape)
     rows, cols = np.arange(max(0, r - 1), min(8, r + 2)), np.arange(max(0, c - 1), min(8, c + 2))
@@ -58,33 +57,34 @@ def bearing(mount, rise) -> tuple[float, int]:
 class IrHold:
     def __init__(self):
         self.lock = threading.Lock()
-        self.mode, self.min_rise, self.gate = "off", MIN_RISE, False
-        self.emitter = None         # rrv2/emitters/link.py Emitter, for the gate: set by the server
+        self.mode, self.min_rise = "off", MIN_RISE
+        self.patterns = None        # beacons.Patterns: the LEDs' code book, all the robot knows of them. None: lights are not read
         self.heading = None         # robot id -> its heading by the IMU now (World.odometry_heading): set by the mission
         self.decoders = {}          # (robot id, session, sensor) -> PulseDetector
+        self.curves = {}            # (robot id, session, sensor) -> beacons.Curves: each light held on its bearing
         self.last = {}              # robot id -> (monotonic time of its last pulse, sensor, zones)
         self.sights = {}            # robot id -> the latest frame with lit zones (`sight`)
-        self.passed = {}            # robot id -> pulses the gate passed over
+        self.clock = {}             # robot id -> where the emitter's clock stands by the robot's, from the last light read alone
+        self.names = {}             # robot id -> the LEDs read: dicts of at, led, how, fit, sensor, bearing (world), up, peak
 
-    @property
-    def enabled(self) -> bool:
-        return self.mode != "off"
-
-    def configure(self, mode="off", min_rise: float = MIN_RISE, gate: bool = False):
-        """At each start; the decoders begin afresh. `mode`: off, freeze or track (True and False still mean
-        freeze and off)."""
-        mode = {True: "freeze", False: "off"}.get(mode, mode)
+    def configure(self, mode="off", min_rise: float = MIN_RISE, patterns: beacons.Patterns | None = None):
+        """At each start; everything begins afresh. `mode`: off or track. `patterns`: the LEDs' code book, to read the lights by."""
         if mode not in MODES:
             raise ValueError(f"what to do about IR is one of {', '.join(MODES)}")
         if not min_rise > 0:
             raise ValueError("the IR rise must be positive")
         with self.lock:
-            self.mode, self.min_rise, self.gate = mode, float(min_rise), bool(gate)
-            self.decoders, self.last, self.sights, self.passed = {}, {}, {}, {}
+            self.mode, self.min_rise, self.patterns = mode, float(min_rise), patterns
+            self.decoders, self.curves, self.last, self.sights, self.clock, self.names = {}, {}, {}, {}, {}, {}
 
-    def gated(self) -> bool:
-        """The gate is asked for and there is a flashing scheme to be in step with."""
-        return bool(self.gate and self.emitter is not None and self.emitter.flashing())
+    def read_s(self) -> float:
+        """How long a light must be watched before it can be read alone, seconds; 0 with no code book."""
+        p = self.patterns
+        return 0.0 if p is None else p.period + (beacons.EXTRA_BITS + 1) * (p.bit_s or 0.3)
+
+    def word_s(self) -> float:
+        """How long the LEDs' longest word lasts, and a frame either side, seconds; 0 with no code book."""
+        return 0.0 if self.patterns is None else self.patterns.period + 0.2
 
     def feed(self, robot, kind: int, data: dict):
         """Fleet's on_packet, on the robot's link thread."""
@@ -96,25 +96,52 @@ class IrHold:
             if decoder is None:
                 decoder = self.decoders[key] = PulseDetector(self.min_rise)
             out = decoder.feed(data)
-            if not out or out["broad"]:
+            mount = robot.profile.tof_mounts.get(data.get("sensor"))
+            if not out or mount is None:
                 return
             now = time.monotonic()
-            if out["edges"]:
-                if self.gated() and not self.emitter.rose_within(GATE_S):
-                    self.passed[robot.id] = self.passed.get(robot.id, 0) + 1
-                else:
-                    self.last[robot.id] = (now, data.get("sensor"), out["edges"])
-            mount = robot.profile.tof_mounts.get(data.get("sensor"))
-            if self.mode == "track" and mount is not None and out["on"].any():
+            heading = self.heading(robot.id) if self.heading else None
+            curves = self.curves.get(key)
+            if curves is None:
+                curves = self.curves[key] = beacons.Curves(*beacons.zone_angles(mount), self.patterns.dark_s() if self.patterns else beacons.DARK_S)
+            hz = float(data.get("ranging_hz") or DEFAULT_HZ)
+            curves.add(out["ms"] / 1000, out["rise"], out["rise"] >= beacons.DETECT, heading or 0.0, out["broad"])
+            curves.done.clear()
+            for c in curves.live:
+                n = len(c["lit"])
+                if n >= 2 and c["lit"][-1] and c["lit"][-2] and (n == 2 or not c["lit"][-3]) and max(c["y"][-2:]) >= self.min_rise:
+                    self.last[robot.id] = (now, data.get("sensor"), [z for z in c["zone"][-2:]])        # it has lasted: a pulse
+                if self.patterns is not None and "read" not in c and n >= READ_FROM and n % READ_EVERY == 0:
+                    self._read(robot.id, data.get("sensor"), c, hz, now)
+            if out["broad"]:
+                return
+            if self.mode == "track" and out["on"].any():
                 lit = np.where(out["on"], out["rise"], 0.0)
                 peak = float(lit.max())
                 old = self.sights.get(robot.id)
                 # Several sensors can see it in one round of frames: the one that sees it brightest says where it is.
                 if old is None or now - old["at"] > 0.15 or peak >= old["peak"]:
                     way, zone = bearing(mount, lit)
-                    heading = self.heading(robot.id) if self.heading else None
-                    self.sights[robot.id] = dict(at=now, sensor=data.get("sensor"), zone=zone, bearing=way, peak=peak,
-                                                 target=None if heading is None else wrap(heading + way))
+                    target = None if heading is None else wrap(heading + way)
+                    curve = None if target is None else min(curves.live, key=lambda c: abs(wrap(c["bearing"] - target)), default=None)
+                    if curve is not None and abs(wrap(curve["bearing"] - target)) > math.radians(beacons.JOIN_DEG):
+                        curve = None
+                    self.sights[robot.id] = dict(at=now, sensor=data.get("sensor"), zone=zone, bearing=way, peak=peak, target=target,
+                                                 led=curve and curve.get("read", {}).get("led"), verdict=curve and curve.get("verdict"),
+                                                 curve_s=curve["t"][-1] - curve["t"][0] if curve else 0.0)
+
+    def _read(self, robot_id: str, sensor, c: dict, hz: float, now: float):
+        """Whose light a curve is, if that can be said yet (with the lock held)."""
+        r = beacons.tell(self.patterns, beacons.recent(c, self.patterns), hz, self.clock.get(robot_id))
+        how = r["how"]
+        c["verdict"] = r["why"]
+        if r["led"] is None:
+            return
+        if how == "alone" and self.patterns.in_step:
+            self.clock[robot_id] = r["shift"]
+        c["read"] = dict(led=r["led"], how=how, fit=round(r["fit"], 2))
+        self.names.setdefault(robot_id, []).append(dict(at=now, led=r["led"], how=how, fit=round(r["fit"], 2), sensor=sensor, bearing=c["bearing"],
+                                                        up=c["up"], peak=max(y for y, lit in zip(c["y"], c["lit"]) if lit)))
 
     def last_pulse(self, robot_id: str) -> float | None:
         """Monotonic time of the robot's last pulse."""
@@ -122,21 +149,15 @@ class IrHold:
             last = self.last.get(robot_id)
         return last and last[0]
 
-    def holding(self, robot_id: str, now: float) -> tuple | None:
-        """Freeze: (seconds since the last pulse, sensor, zones) while the robot should stand and look, else None."""
-        with self.lock:
-            last = self.last.get(robot_id) if self.mode == "freeze" else None
-        if last is None or now - last[0] >= QUIET_S:
-            return None
-        return now - last[0], last[1], last[2]
-
     def sight(self, robot_id: str) -> dict | None:
         """Track: the latest frame that showed something lit: `at` (monotonic), `sensor`, `zone`, `bearing` (from
-        the robot's front, radians), `peak` (kcps/SPAD over background) and `target`, the heading by the IMU
-        that puts it straight ahead."""
+        the robot's front, radians), `peak` (kcps/SPAD over background), `target`, the heading by the IMU that
+        puts it straight ahead, and of the light along it `led` (once read), `verdict` (why it is not read yet:
+        beacons.decode's `why`) and `curve_s` (how long it has been followed)."""
         with self.lock:
             return self.sights.get(robot_id) if self.mode == "track" else None
 
-    def status(self, robot_id: str) -> dict:
+    def named(self, robot_id: str) -> list:
+        """The LEDs this robot has read, in the order it read them."""
         with self.lock:
-            return dict(passed=self.passed.get(robot_id, 0))
+            return list(self.names.get(robot_id, []))
