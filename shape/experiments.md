@@ -11,8 +11,8 @@ the analysis work. The order below matters: each set rests on the one before it.
   the whole set; blinds down, no sun on the floor (sunlight is ambient IR).
 - **Vine**: inflated, taped to the floor at both ends and once in the middle (it crept 1.5 cm during a run on
   2026-12-14). Six LEDs, LED 0 nearest the Mega, on the side the robot drives on.
-- **Layout**: before the first run, Shape tab, template for 6 LEDs, then the distance of each LED along the vine, measured
-  with a tape (`s_m`), and the tube's width. Leave `xy` null: the places come from the video, and nothing places by them.
+- **Layout**: none, ever. Nothing needs one: without it the LEDs are taken in chain order, about 15 cm apart, the tube
+  12 cm (`rrv2/sensing/leds.py`). The vine's and the LEDs' places come from the overhead video afterwards.
 - **Phone**: overhead, fixed, the whole arena and the Mega's indicator LED in view, filming from before Start to after
   STOP ALL. Do not touch it within a set. One still photo with the robot lifted out, at the start of each set.
 - **The emitter** starts once a run and is left alone: if a scheme is stopped and played again in the middle of a run

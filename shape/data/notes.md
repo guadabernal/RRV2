@@ -304,6 +304,49 @@ from a frame its ambient is 100 kcps/SPAD or more over its own dim level, or the
 `SPOILT_RISE`). The bench tests of 2026-11-16, with peaks of 98 000 kcps/SPAD and the whole array aglow, were the
 far end of this.
 
+## The runs of 2026-12-15 (`experiments.md`)
+
+ccac alone, the vine in position A (as on 2026-12-14, not moved all day), 6 LEDs on the Mega, no layout, phone
+overhead for the runs in the arena. Code a45e641. Firmware: the Nov 6 build for step 1, then the day's source as
+`plus` (one target, built 17:33:57) and `plus_two` (two targets, built 17:40:40), flashed over Wi-Fi from the MacBook
+Air. Set 2b (the set route) was tried once and dropped, with set 4, because the wheels slip too much to repeat a
+course; set 5 skipped (one robot); vine positions B and C of set 3 not run (the vine was not moved).
+
+**0. The computer**: `analysis/live.py` on 12_14_1739, MacBook Air M2, on battery and plugged in: "this computer
+keeps up" both times. Packets dealt with 3.6 ms late in the middle, 99% within 22 ms, the latest 48 and 45 ms, none
+over 250 ms; the server 21% of a core, the LED placing 11% of another, no frame dropped, 42 lights read.
+
+| Run | Set | Firmware | Where | What | Outcome |
+| --- | --- | --- | --- | --- | --- |
+| 12_15_1719 | 1, run 1 | Nov 6 | alcove | dark for 120 s, then words; 301 s, stopped at 300 s | Nothing before the LEDs came on at 120.7 s. First word read 128.7 s (LED 4), first LED placed 142.4 s. 7 tracks, 4 read (LED 4 three times, LED 2), 3 refused. LEDs 1 to 4 placed at times, 0 and 5 never. |
+| 12_15_1725 | 1, run 2 | Nov 6 | alcove | as 1719 | Nothing placed or read before 120.7 s, but a track at 10.8 s on a faint light (peak 1007) with every LED dark, 9 s, ended "nothing lit any more": the robot's own light, refused. First LEDs placed 126.2 s; all 6 by 240 s, in chain order, 13 to 17 cm apart. 6 tracks, 5 read. |
+| 12_15_1739 | 2a | one | hallway, plain wall 0.30 m | standing still, LEDs dark, 60 s | below |
+| 12_15_1741 | 2a | two | the same, not moved | as 1739 | below |
+| 12_15_1743 | 2a | two | hallway, plain wall 0.60 m | as 1739 | below |
+| 12_15_1745 | 2a | one | the same, not moved | as 1739 | below |
+| 12_15_1747 | 2a | one | hallway, plain wall 1.20 m | as 1739 | below |
+| 12_15_1748 | 2a | two | the same, not moved | as 1739 | below |
+| 12_15_1752 | 2a | two | arena, square on to the middle of the vine, 0.30 m | as 1739 | below |
+| 12_15_1753 | 2a | one | the same, not moved | as 1739 | below |
+| 12_15_1756 | 2b | one | alcove | set route, LEDs dark | Started before the phone was filming; stopped at 20 s. Does not count. |
+| 12_15_1756_2 | 2b | one | alcove | set route, LEDs dark | Stopped by its guard at 68.5 s, "something in the way" on the way to waypoint 2 (0.5, -0.33), about 9 cm from the wall below; the wheels slipped 25% of their travel. Set 2b dropped. |
+| 12_15_1800 | 3, A | one | alcove | words, explore and read | Stopped itself at 45.6 s: having turned to LED 2 in the alcove, "no room to turn, 3 times in a row". Read LEDs 1 and 2. Does not count. |
+| 12_15_1803 | 3, A, run 1 | two | alcove | words, explore and read; 420 s, then STOP ALL | All 6 LEDs placed by 91 s, in chain order from (0.14, 0.22) to (0.82, -0.08), +-1.7 to 2.0 cm (LED 0 +-4.0, one stand). 15 tracks, 14 read (LEDs 1, 3 and 4 four times each, 2 and 5 once), 1 "nothing lit any more"; every read's spot 2 to 18 cm from its own LED's place. Stuck once, freed itself. |
+
+**2a, one target against two** (`analysis/targets.py`, `figures/targets/12_15/`): the same robot standing still,
+the firmware flashed between two runs at each place, the order alternated (one-two, two-one, one-two, two-one).
+Two targets cost nothing: 10.03 to 10.04 frames a second from each sensor with either, none lost, the longest wait
+147 to 174 ms with one and 148 to 195 with two; usable ranges and scatter the same (100%, and 1.5, 2.2 and 4.5 mm at
+0.3, 0.6 and 1.2 m; 89% facing the vine). Facing the vine a second target is usable in 51.5% of the zones, 215 mm
+behind the first in the middle (sensor B's middle zones: the skin at 322 mm, the second at 602). At the plain wall a
+second target came in 5%, 52% and 28% of zones at 0.3, 0.6 and 1.2 m, 0.1 to 1 m behind: floor, ceiling or the end
+of the hallway. The map keeps the nearest usable target of a zone (`rrv2/sensing/pointcloud.py`), so with two it
+keeps the skin. The moving half of set 2 (2b) was not run, so whether the maps are better is not shown: set 3 runs
+on two targets from 12_15_1803.
+
+Still to do: the LEDs' places in 12_15_1719, 1725 and 1803 from the videos (`data/truth/`), and `analysis/vine.py`
+on them.
+
 ## What the runs of 2026-11-23 settled
 
 From the freezes of those runs (`analysis/freezes.py`, removed on 2026-12-15, in commit `6f68439`). The stand
