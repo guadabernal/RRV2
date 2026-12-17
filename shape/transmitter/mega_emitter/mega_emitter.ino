@@ -33,6 +33,8 @@
     RUN <repeat> <n> <sum>   play steps 0..n-1, <repeat> times (0: until told otherwise);
                              <sum> is the 16-bit sum of (mask low word + mask high word + ms low word)
                              over the steps, so a lost or doubled step is refused
+    GATE <mask>              only these LEDs may light in a sequence, from now on (hex; FFFFFFFF: all, as at power-up):
+                             the LEDs of a vine that have left its tip. The sequence keeps its time
     STOP                     end the sequence, all off
   From this board, on its own:
     R rrv2-emitter <version>             once, when it starts
@@ -51,7 +53,7 @@
 */
 #include <Adafruit_NeoPixel.h>
 
-const char VERSION[] = "1";
+const char VERSION[] = "2";
 const uint8_t MAX_LEDS = 32;
 const uint16_t MAX_STEPS = 400;
 const uint8_t NO_PIN = 255;
@@ -70,6 +72,7 @@ uint8_t mirrorPin = LED_BUILTIN;
 Adafruit_NeoPixel chain(ledCount, chainPin, NEO_RGB + NEO_KHZ800);
 
 uint32_t shown = 0;                   // the LEDs on now
+uint32_t gate = 0xFFFFFFFFUL;         // the LEDs a sequence may light
 uint32_t sentAt = 0;                  // when the chain was last sent its state
 bool running = false;
 uint16_t stepCount = 0, stepIndex = 0;
@@ -229,6 +232,12 @@ void command(char *text) {
     show(a, millis(), true);
     ok(n);
     Serial.println();
+  } else if (!strcmp(name, "GATE")) {
+    if (!hexNumber(rest, a)) return refuse(n, F("GATE <hex mask>"));
+    gate = a;
+    if (running) show(steps[stepIndex].mask & gate, millis(), false);
+    ok(n);
+    Serial.println();
   } else if (!strcmp(name, "CLR") || !strcmp(name, "STOP")) {
     endSequence();
     if (name[0] == 'C') {
@@ -261,7 +270,7 @@ void command(char *text) {
     cycle = 0;
     running = true;
     stepStart = millis();
-    show(steps[0].mask, stepStart, true);
+    show(steps[0].mask & gate, stepStart, true);
     ok(n);
     Serial.print(' ');
     Serial.println(stepStart);
@@ -310,7 +319,7 @@ void loop() {
         break;
       }
     }
-    show(steps[stepIndex].mask, stepStart, stepIndex == 0);
+    show(steps[stepIndex].mask & gate, stepStart, stepIndex == 0);
   }
   if (useChain && millis() - sentAt >= REFRESH_MS && !Serial.available()) {
     chain.show();                     // the same state again; not while a line is coming in, which it would garble

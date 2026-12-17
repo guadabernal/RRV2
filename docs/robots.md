@@ -68,6 +68,9 @@ shrinks by the distance driven. It only reports.
   on the maze floor. The IMU sees the curve; the encoders do not (they even read a slight right
   turn). The curve depends on the floor, so no calibration removes it: heading comes from the IMU
   only (`dust/archive/2026-11-09_to_11-16/notes.md`, runs `11_10_1955` and `11_10_2002`).
+- The gyro reads about 0.12° a second standing still, the same in every run of 2026-12-14 and 15. The IMU's own heading
+  takes off part of it, or none: its heading was 6 to 30° off after 5 to 7 minutes. So the PC adds up the gyro itself and
+  learns the bias whenever the robot stands still (`rrv2/sensing/odometry.py`): leave it standing 10 s before Start.
 
 `68b6`:
 - ToF: the floor at +4, +1 and +2 mm (A, B, C; 7 mm at worst) with the CAD mounts.

@@ -69,6 +69,10 @@ least the vine's LEDs; a book of 6 is 3 bits apart at every turn, one of 32 is 2
 (**of ... bits**: 13 unless set). `rrv2/emitters/schemes.py` makes the same book wherever it runs, so the emitter
 and the robots hold the same one from those two numbers.
 
+**A vine that grows** has LEDs still inside it, turned in on itself, until the tip reaches them. The emitter holds back
+any LED said to be inside (`GATE` in the sketch, version 2): it keeps its place in the scheme and stays dark. On the Explore tab,
+**LEDs out of the tip** says how many are out: press **+** as each comes out. That is written into the run (`out`).
+
 The Mega keeps the time of a scheme and reports every change with its own clock; the PC lines the two clocks up
 every two seconds (`rrv2/emitters/link.py`). Records in a capture, all `event: "emitter"`: `snapshot` (what there is
 and what it is doing, at the top of every run), `scheme` (the scheme, whole), `state` (the LEDs lit from this moment:
@@ -102,6 +106,11 @@ holds the same for the whole session, run or no run.
 - **See the vine for what it is**: between neighbours that are placed, the cells the tube covers are occupied, and cells
   that hold only what was seen through the clear skin are unknown again, for the page and for the planning alike. It is laid over
   the map every 2 s, not written into it, so it follows the LEDs when they move.
+- **Keep up with a vine that moves**: what appears on the map where it had been free is drawn in cyan, ringed where it
+  is still advancing, and is planned round at once, but the robot does not find its place by it until it has stood
+  there 20 s; what is gone is forgotten (`rrv2/sensing/mapping.py`). An LED stays where it was placed unless what is seen
+  of it and of the LEDs beyond it, towards the tip, fits two places in turn much better than one: then only the later
+  counts (`rrv2/sensing/leds.py` `since_moved`). The capture has both (`changes`, `leds`).
 - **Join maps by them** (two robots or more): LEDs both robots have observed say where one map lies on the other; the pose
   graph looks there first, and takes it only if the ToF returns bear it out (`rrv2/sensing/slam.py`).
 - **A zone's range while it is lit** is not to be trusted to exist: an LED's light costs the zones that look at
@@ -114,6 +123,9 @@ under **note**. Every run is a capture in `data/runs/`.
 
 | vine experiment | what | settings |
 | --- | --- | --- |
+| pose check: explore and keep moving, LEDs dark | Whether one robot's map holds still, against the overhead video. | explore, nothing flashing; keep moving when the map is done |
+| growing vine: robot standing still | Whether growth is seen, with nothing else moving. | drive: by hand, and nobody drives; `words` from Start; no LED let out yet |
+| growing vine: explore and read | The whole thing with a vine that grows. | as "words: explore...", no LED let out yet |
 | 1: map the vine, no LEDs | How one robot maps the vine. | explore, nothing flashing |
 | dark for 120 s, then words | Nothing is placed before anything is seen. | as the next, the LEDs from 120 s |
 | standing still, LEDs dark | The sensors alone: one target a zone against two. | drive: by hand, and nobody drives |
@@ -123,7 +135,7 @@ under **note**. Every run is a capture in `data/runs/`.
 | set route: words, 200 ms a bit | The same with shorter bits. | as above, bit 200 ms |
 | set route: 15-bit frames, 500 ms a bit | The same with the scheme of 12_14_1739. | as above, `codes` |
 
-- **A set route** (`rrv2/explore/route.py`): a course in `routes/`, the same every run. Put the robot on the route's
+- **A set route** (not used for now: the wheels slip too much to repeat one) (`rrv2/explore/route.py`): a course in `routes/`, the same every run. Put the robot on the route's
   start, facing as it says. `routes/vine_pass.json` is laid out on the map of run 12_14_1739 (its description says
   where it starts): check it against the arena before the first run. The robot goes round nothing: the guard stops
   it at anything in its way.
@@ -156,26 +168,30 @@ and then, given only the code book:
 When the capture holds the emitter's own record it is used only to check the reading (how far the clock read is
 from it, and whose light each curve really was). `--emitter-clock` takes the schedule from that record instead,
 for schemes that cannot be read from the light (`sequence`). It writes `figures/vine/<run>/`: `leds.csv`,
-`history.csv`, `curves.csv`, `map.png`, `timeline.png`, `corridor.png`. `data/truth/<run>.json`, for a run filmed from above,
-holds where Start falls in the video, the map-to-picture fit and each LED's place read from the video
-(`data/notes.md` says how): `vine.py` compares against it and never places by it.
+`history.csv`, `curves.csv`, `map.png`, `timeline.png`, `corridor.png`, and for a vine that grows `changes.csv` (what
+appeared on the map, and when) and `let_out.csv` (how long after each LED came out it was named, and placed). For a run
+filmed from above it compares the pose and the LEDs' places against the video's, and never places by them.
+
+- `python shape/analysis/overhead.py track <run> --video <phone video> --start <s>` finds the robot in the overhead video,
+  ten times a second: its true path and heading, whatever it drove. `... score` holds the pose of every run tracked against
+  it (`figures/overhead/`). `track` needs OpenCV (`pip install opencv-python-headless`); nothing else does.
 
 - `python shape/analysis/live.py <capture>` plays a run through the live code at the speed it happened, and says
   whether this computer keeps up.
-- `python shape/analysis/targets.py <captures>` holds runs with one target a zone against runs with two.
-- `python shape/analysis/against_video.py` draws two ways of placing the LEDs against the video's places
-  (`figures/vine/12_14_against_video.png`).
+- `python shape/analysis/targets.py <captures>` holds runs with one target a zone against runs with two;
+  with `--map`, a two-target run mapped from each zone's strongest target and from its nearest.
 - `python shape/analysis/schemes_trial.py` holds flashing schemes against each other with no robot: on the
   recorded paths of 2026-12-14 and on the set course (`figures/vine/beacons_schemes.csv`, `.png`).
 - `python shape/analysis/synthetic.py --scheme words` makes a pretend capture with a known answer (a walled
-  arena, a vine, six LEDs) in `data/synthetic/`, to check `vine.py` against. `python tests/pretend_robot.py`,
+  arena, a vine, six LEDs) in `data/synthetic/`, to check `vine.py` against; with `--grow` the vine grows as the robot
+  drives, and then swings aside (`--swing`, degrees). `python tests/pretend_robot.py`,
   with the server started with `--emitter sim`, is a robot that is not there, in the same arena: it rehearses
   a whole run, page and all, with no robot, no vine and no Mega.
-- `python shape/analysis/video.py shape/data/runs/<run>.jsonl.gz --phone <phone video> --camera data/truth/<run>.json
+- `python shape/analysis/video.py shape/data/runs/<run>.jsonl.gz --phone <phone video>
   --leds figures/vine/<run>/history.csv` makes `figures/vine/<run>/<run>_video.mp4`: the phone video from Start beside the map
   as the run had it, the ambient and the LEDs' schedule, 3x, with each LED drawn on both from the moment it was
-  placed, where it was placed then, and their true places on the map (`--cut <file>` also writes the phone video cut to the run, `--still T` one frame; `--phone-start <s>`
-  where there is no truth file).
+  placed, where it was placed then, the robot's outline as its pose has it, and their true places on the map (`--cut <file>` also writes the phone video cut to the run, `--still T` one frame; `--phone-start <s>`
+  for a run not tracked).
 
 ## Earlier trials
 
@@ -183,6 +199,8 @@ holds where Start falls in the video, the map-to-picture fit and each LED's plac
 - **2026-11-23 and 24, an Uno on its own**: five LEDs each sending its 15-bit frame, a robot exploring and
   standing still at each pulse ("freeze for IR"). The sketches and videos are in `archive/2026-11-23/`; what the runs were and
   showed is in `data/notes.md`.
+- Removed on 2026-12-16, and to be had from commit `ca8bf0f`: `analysis/against_video.py`, the LEDs placed by back-projecting
+  every lit frame against placing them by bearings and as a chain (3.8 cm in the middle with 11 of 18 placed, against 3.5 with all 18).
 - Removed on 2026-12-15, and to be had from commit `6f68439`: freezing for IR and its analysis
   (`analysis/freezes.py`, `rrv2/sensing/ir.py` `read_frames`); the angle test on a stand, which was never run
   (`analysis/stand.py`, `bearings.py`, the Shape tab's trials); `analysis/material.py` (ranging through the vine's

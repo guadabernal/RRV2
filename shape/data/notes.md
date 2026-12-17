@@ -10,8 +10,10 @@
 - `emitter/`: the emitter driver's own log of every session, run or no run: the same `emitter` records.
 - `vine.json`: the vine's layout as saved on the Shape tab: which LED is where along it, and their measured
   places if known.
-- `truth/`: for runs filmed from above, where Start falls in the phone video, the map-to-picture fit, and each
-  LED's place read from the video (below).
+- `truth/`: for runs filmed from above, what the phone video says: the robot's path and heading ten times a second
+  (`<run>_track.csv`), where Start falls in the video and where the LEDs lie (`<run>.json`), all in the pixels of one
+  picture of the arena (`arena.jpg`, 880 pixels a metre). Made by `analysis/overhead.py track`; only ever used to
+  check, never to place anything.
 - `synthetic/`: pretend captures with a known answer (`analysis/synthetic.py`), and
   `rehearsal_12_14_0126.jsonl.gz`: a rehearsal of experiment 2 with `tests/pretend_robot.py` and a pretend emitter
   (no robot, no vine, no Mega), kept to try `analysis/vine.py` on. Not kept in git.
@@ -117,8 +119,8 @@ up, so 6 on the vine (LED n the n-th from the Mega). Figures, all in `figures/vi
 
 So far: the ToF sees the clear vine, but not as a wall: as a spread of returns the map leaves suspect, with some of
 the wall behind still seen. One LED at a time places all of them; all at once with codes places half, but names an
-LED from the light alone without a mistake. Nothing is checked against where the LEDs truly were: that waits for
-the videos and a layout with `xy`.
+LED from the light alone without a mistake. (As first analysed, with the LEDs' places unknown; below they are checked against the
+videos.)
 
 ### The vine runs against the phone videos
 
@@ -143,63 +145,15 @@ to move 1.9 to 2.8 s after Start when exploring.
 | 12_14_1731_2 | IMG_3317 | 17.94 | 421.38 | 17.92 |
 | 12_14_1739 | IMG_3318 | 37.08 | 471.59 | 37.10 |
 
-**Where the LEDs were** (`data/truth/<run>.json`, for the three runs with LEDs on): the phone did not move
-between IMG_3316, 3317 and 3318, so one camera is fitted over the three (map to picture, a rigid fit per run to
-the robot seen from above), and each LED board, the dark board on the wire beside its blue mark, is put in the
-run's map frame through it, taken 6 cm up on the side of the tube. A level and a tilted camera fit differ 1.1 cm
-and the vine crept up to 1.5 cm during a run (it jumps and settles; the camera does not), so the places are good
-to about 1.5 cm. LED 5's board is not seen as such: it is taken at the end of the dark wire beside the tip, and
-is less sure. Along the chain the boards are 12.1, 14.6, 16.2, 16.0 and 15.7 cm apart, not 27 cm between 4 and
-5. The file is also a layout for `vine.py --layout`, and the camera for `video.py --camera`.
+**Where the robot and the LEDs were** (`data/truth/`, `analysis/overhead.py`): the robot is followed through the
+video by its own picture, turned to fit, which gives its place and the way it faces; each run's picture is laid on
+one picture of the arena by what does not move in both, so the phone may stand differently from day to day. A run's
+map is laid on the arena by the whole path at once. The LED boards (the dark boards on the wire beside the blue
+marks) are read off by eye. Places are good to 1 to 2 cm (the vine itself crept up to 1.5 cm in a run), the robot's
+heading to a few degrees. LED 5's board is not seen as such: it is taken one wire length (16 cm) past LED 4, beside
+the tip, and is less sure. Along the chain the boards are 12 to 16 cm apart.
 
-**Two ways of placing the LEDs, against them** (`analysis/against_video.py`, `figures/vine/12_14_against_video.png`;
-error in cm, LEDs 0 to 5; `-` not placed, `*` never seen, derived from the LEDs either side):
-
-| Method | 12_14_1725 | 12_14_1731_2 | 12_14_1739 | Placed | Median |
-| --- | --- | --- | --- | --- | --- |
-| Schedule-matched back-projection | - - - - 4.4 3.8 | 3.4 5.3 5.7 3.8 2.6 24.0 | - 10.1 0.6 1.6 - - | 11 of 18 | 3.8 |
-| Bearings per stand, joint chain | 11.8 5.0* 1.4* 6.5 3.9 6.7 | 2.2 3.4 3.6 1.1 4.2 13.2 | 2.1 1.0 0.7 1.2 1.6 3.0 | 18 of 18 | 3.5 |
-
-- **Schedule-matched back-projection** (the analysis of the day of the runs; its places are kept as
-  `figures/vine/<run>/leds_backprojection.csv`): every map cell is given evidence by the frames that show its
-  direction lit while the emitter's record says an LED is on, on or beside an obstacle; an LED is at its best
-  cell. No LED is given another's name. Its two bad places: LED 5 in 12_14_1731_2 was seen from two places
-  4 degrees apart, one bearing in effect, and was put on the wall behind it; LED 1 in 12_14_1739 took light that
-  was LED 0's and LED 2's. It refuses LEDs whose on-times it cannot tell apart, half of them with `codes`.
-- **Bearings per stand, joint chain** (`rrv2/sensing/leds.py`, what `analysis/vine.py` now runs): each stretch
-  the robot stands still is fitted with all the LEDs' on-times at once, none negative, so light is shared out
-  between LEDs that flash together and a rise of 80 kcps/SPAD is enough where a single frame needs 400; the
-  100 frames of a 10 s watch are one bearing, not 100; how bright an LED looks gives its range to a factor of
-  1.3 (rise x distance^2 is about 100 kcps/SPAD m^2: 104, 77 and 117 on the three runs, each from the other
-  two); the lit zone's own range only says "no nearer than", and is read in frames the zone is dark in; and all
-  six are placed together as a chain, neighbours about 15 cm apart, over a lattice of places near something
-  mapped. Every LED lies nearest its own true place. The truth is inside the 95% ellipse for 14 of the 18.
-- **The schedule.** For 12_14_1739 it is read from the light, with no more than the code book
-  (`rrv2/sensing/beacons.py`): 35 of 239 light curves named, all 35 the LED the emitter's record says, the clock
-  read 25 ms after the record's (95% within 7 ms). The two `sequence` runs cannot be read from the light (every
-  LED flashes alike): their schedule is the emitter's record (`vine.py --emitter-clock`), which a robot in the
-  field does not have.
-- **What limits it.** Parallax: the LEDs seen over 60 degrees or more are 0.6 to 3.4 cm off; LED 5 of 12_14_1731_2 (four
-  stands over 7 degrees) is 13 cm off and LED 0 of 12_14_1725 (one stand) 12 cm. Then heading: against the
-  robot's course in the video the replayed heading is 2 to 5 degrees off early and 6 to 8 degrees late in
-  12_14_1725 and 12_14_1731_2, within 2 degrees in 12_14_1739; the place is right to 1 to 2 cm. A constant yaw
-  or timing correction does not help (fitted on one run it makes the others worse), nor do frames in which an
-  LED was on and nothing lit.
-
-**When each LED was placed** (`history.csv`; `rrv2/sensing/locate.py`, given at every moment only what had been
-seen by then; seconds after Start, `*` derived):
-
-| Run | LEDs on from | First placed (s), LEDs 0 to 5 |
-| --- | --- | --- |
-| 12_14_1725 | 181 | 318 318* 320* 306 267 284 |
-| 12_14_1731_2 | 91 | 97 113 135 151 292 325 |
-| 12_14_1739 | 91 | 124 118 118 118 118 106 |
-
-As first given the 18 places were 4.2 cm off in the middle and 12.7 at most; as the runs ended, 3.5 and 13.5.
-In 12_14_1725 LED 0 was seen once, at 316 s: 1.5 s of sensor C at 120 to 270 kcps/SPAD, coming and going with the
-record's flashes. LEDs 1 and 2 were never seen and rest on LEDs 0 and 3. Until 2026-12-15 the video of that run
-showed LEDs 0 to 2 from its first frame, and all six where the whole run placed them: the video gave an LED with no
-light curve of its own no starting time. It is now drawn from `history.csv`, map included.
+How far off the LEDs were placed, in these runs and those of 2026-12-15, is in one table below ("The LEDs").
 
 **What the runs showed, with the videos:**
 - The clear vine is mapped at its near face in the three runs with LEDs: under its outline 35 to 42% of cells are
@@ -244,10 +198,10 @@ trials. In short:
 - **The trials** (`analysis/schemes_trial.py`, `figures/vine/beacons_schemes.png`): schemes replayed on the three
   recorded paths (36 LEDs to name) and on a set course the robot never stops on (6 to name). One LED at a time,
   with or without a start mark and a hand-over by silence, names none without the emitter's clock. `words` names
-  36 of 36 and 5.7 of 6, with a book of 30 words 36 of 36 and 5.0 of 6, no LED misnamed in 571 readings. Frames
+  36 of 36 and 5.7 of 6, with a book of 30 words 36 of 36 and 5.0 of 6, none of 560 readings misnamed. Frames
   or codes longer than a view (15-bit frames at 500 ms, 31-bit Gold codes) name none on the set course.
-- **To do on the robots**: the set course (`routes/vine_pass.json`), one scheme a run (the Explore tab's
-  set-route experiments), and the checks `beacons.md` lists.
+- **On the robots**: `words` was run on 2026-12-15 (below); the set course, one scheme a run, was dropped. `beacons.md` lists
+  what is still to be checked.
 
 ### The vine in the 3-D points (2026-12-15)
 
@@ -340,12 +294,113 @@ Two targets cost nothing: 10.03 to 10.04 frames a second from each sensor with e
 0.3, 0.6 and 1.2 m; 89% facing the vine). Facing the vine a second target is usable in 51.5% of the zones, 215 mm
 behind the first in the middle (sensor B's middle zones: the skin at 322 mm, the second at 602). At the plain wall a
 second target came in 5%, 52% and 28% of zones at 0.3, 0.6 and 1.2 m, 0.1 to 1 m behind: floor, ceiling or the end
-of the hallway. The map keeps the nearest usable target of a zone (`rrv2/sensing/pointcloud.py`), so with two it
-keeps the skin. The moving half of set 2 (2b) was not run, so whether the maps are better is not shown: set 3 runs
-on two targets from 12_15_1803.
+of the hallway. The moving half of set 2 (2b) was not run; 12_15_1803,
+on two targets, was mapped both ways instead (below).
 
-Still to do: the LEDs' places in 12_15_1719, 1725 and 1803 from the videos (`data/truth/`), and `analysis/vine.py`
-on them.
+### What the two days' runs showed (2026-12-16)
+
+All replayed through the code as it now is, and held against the overhead videos. `<run>_video.mp4` in
+`figures/vine/<run>/` has each beside its map, the robot's outline, the LEDs and the new cells drawn on both.
+
+**The map shifts because the heading drifts, more than because the wheels slip.** Heading came from the IMU's own
+chip, and nothing measured it against the walls: the check against the map only ever moved the robot sideways. The gyro
+reads about 0.12 degrees a second while the robot stands still, the same in every run. The chip takes some of it off,
+leaving 0.03 to 0.05 in most runs, and took none off in 12_15_1719 and 1725. The gyro's scale is right: over 18 full
+turns it is within 0.2% of the video in the middle. Encoder slip, with the smaller wheel
+believed, cost 2 to 8 cm over 7 to 11 m. The pose graph could not mend it: it looks for a match within 9 degrees,
+and found none in 12_15_1719, 1725 or 1803.
+
+The pose is now worked out in two steps, both live and the same in a replay. The gyro is added up without its
+bias, which is learned whenever the robot stands still and before Start, and the heading is held while it stands
+(`rrv2/sensing/odometry.py` `Heading`). Then, as the robot goes, what it has just seen is laid on the walls as they
+were first seen, in x, y and heading at once, and the answer counts as much as the walls can tell: along a bare wall it says
+nothing of how far along (`rrv2/sensing/matching.py`). Against the videos (`figures/overhead/score.csv`, `score.png`):
+
+| Run | Length (s) | Position, rms (cm) | Position, 95% (cm) | Heading at the end (deg) | Heading at the end, IMU alone (deg) |
+| --- | --- | --- | --- | --- | --- |
+| 12_14_1725 | 330 | 1.7 | 3.1 | 2.1 | 11.7 |
+| 12_14_1731_2 | 403 | 2.0 | 3.5 | 1.4 | 9.4 |
+| 12_14_1739 | 432 | 1.6 | 2.8 | -0.8 | 9.9 |
+| 12_15_1719 | 301 | 1.9 | 3.0 | 3.8 | 24.1 |
+| 12_15_1725 | 301 | 1.8 | 3.2 | 3.7 | 30.2 |
+| 12_15_1756_2 | 68 | 0.6 | 1.3 | 2.5 | 0.8 |
+| 12_15_1800 | 46 | 0.4 | 0.7 | 0.9 | 3.0 |
+| 12_15_1803 | 420 | 1.4 | 2.8 | 3.6 | 5.9 |
+
+Only returns on walls already known to both sides of them are matched. The rest, wall seen for the first time, lie on nothing
+known and would pull every match back: on the pretend robot, whose heading is known, that held the opening spin 5 degrees
+short, and 1.4 without. The position error above does not show such a thing, since a run is laid on the video as a
+whole, so look at the heading too.
+
+The position error is about what the truth itself is good to, and does not grow with time in any run. The settings of the
+match were chosen on these same runs, so the next ones are the test. What this
+does not show: these are replays, so the robot drove where the pose of the day sent it; every run is in the one
+small arena, about 1.2 m across, with walls always in view.
+
+In the videos the robot's drawn outline sits 1 to 3 cm behind the robot. About half of that is the pose at that moment. The rest
+does not change: turning on the spot, ccac pivots within 0.2 to 0.7 cm of the middle of its body, where the CAD outline
+(`rrv2/robots/profiles.py`) has the middle 1.5 cm behind the axle. So its front may reach about 1 cm farther ahead than the guard
+takes it to, whose margin is 1 cm. Not corrected: it wants a ruler first (`experiments.md`). A larger space, or a long bare corridor, is not tried.
+
+**One target a zone, not two.** Two cost nothing (above) but do not help. A second return is usable in half the
+zones facing the vine, but a solid wall's edge, or the floor below it, gives one nearly as often, so it does not say
+that a thing is clear. And the second return has to be chosen from: on 12_15_1803, the one long run with two, the
+map from each zone's strongest return has 818 suspect cells and from its nearest 972, with 262 against 285 of them on
+the floor behind the vine and the vine itself mapped the same (`analysis/targets.py --map`,
+`figures/targets/12_15/12_15_1803_map.png`). The map now takes the strongest, which is what the one-target firmware
+sends. The chain of LEDs remains what says which returns came through the vine.
+
+**The LEDs.** `words` is read without a mistake: 241 lights named in the four runs that flashed it, 239 of them the LED
+the emitter's record says, the other 2 too short to check against it, none another LED. Nothing was placed, or named, before the LEDs came on. Final places against the video (cm, LEDs
+0 to 5; `*` derived from the LEDs either side, `-` not placed):
+
+| Run | LEDs on from (s) | 0 | 1 | 2 | 3 | 4 | 5 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 12_14_1725 | 181 | 3.7 | 2.1* | 3.1* | 4.1 | 1.1 | 4.8 |
+| 12_14_1731_2 | 91 | 2.1 | 2.4 | 3.5 | 1.1 | 2.4 | 9.1 |
+| 12_14_1739 | 91 | 0.8 | 1.2 | 1.0 | 1.2 | 0.6 | 1.5 |
+| 12_15_1719 | 121 | - | 2.4 | 0.8 | 2.0 | 1.9 | - |
+| 12_15_1725 | 121 | 1.9 | 0.5 | 1.2 | 2.8 | 3.2 | 5.4 |
+| 12_15_1800 (46 s) | 1 | - | 0.7 | 3.7 | 7.5* | 10.1 | - |
+| 12_15_1803 | 1 | 2.8 | 1.8 | 3.4 | 2.3 | 2.2 | 2.9 |
+
+38 of 42 placed, 2.2 cm off in the middle, 5.0 at nine in ten, 10.1 at most; the truth is inside the 95% ellipse for
+37 of the 38. Every large error is an LED seen from one or two places in a short time or over a narrow angle. The two
+`sequence` runs (12_14_1725 and 1731_2) take the schedule from the emitter's record, which a robot in the field does not
+have: one LED at a time cannot be read from the light. In 12_15_1803 the first LED was placed at 8 s and all six by 91 s.
+
+**What else went wrong.** 12_15_1800 stopped itself at 46 s: turned to an LED in the alcove, it asked for the same
+turn three times in under a second, had no room for it, and gave up the mission. A robot now turns the other way
+round when the short way has no room, and inches forward before it gives up (`rrv2/explore/runner.py`). 12_15_1756_2, the
+set route, ended at a wall with a quarter of its wheel travel slipped: the course itself was laid right (from
+the robot's true start the LEDs lie about 2 cm at most from where it was drawn for), so it was the driving that went off it. A
+course laid down beforehand cannot be repeated with these wheels, and with the overhead track it need not be.
+
+### A vine that grows (2026-12-16)
+
+A vine robot lengthens at its tip: new material turns out there, and what has come out stays where it lies unless the
+vine is steered. So the map must take up a thing that appears where it has seen free floor, not use it to find the
+robot by, and let it go if it moves; and an LED that has been placed should stay, unless all the LEDs beyond it move too.
+
+- **The map** (`rrv2/sensing/mapping.py`): returns where the map has seen only free space, on the cell, round it and
+  up to the return's height, are a thing that has appeared. It is mapped at once, not outvoted by the passes from before, is left
+  out of the walls the robot finds itself by until it has stood 20 s, and is forgotten when it has been looked
+  through 12 times. The page draws it in cyan, with a ring on the part still advancing; the capture has `changes` records.
+- **The LEDs** (`rrv2/sensing/leds.py` `since_moved`): an LED's bearings are split in time when two places for it, and for the LEDs
+  beyond it, explain them much better than one. Only the later ones then place it.
+- **The emitter** sends `GATE`: which LEDs have come out of the tip. Those still inside are kept dark
+  (`transmitter/mega_emitter`, version 2), and the page lets them out one by one as the vine grows.
+
+Tried on made-up runs only (`analysis/synthetic.py --grow`, `--swing`), and on the seven still-vine runs above for false
+alarms:
+
+| | |
+| --- | --- |
+| Growth at 1.2 cm/s from 60 s | its first returns at 64 s, shown as new from 82 to 84 s |
+| A steer of 24 degrees, which moves LEDs 3 to 5 by 8 to 21 cm | LEDs 3 to 5 found to have moved; all six 2.6 cm off in the middle at the end, 5.4 at most |
+| A steer of 14 degrees, which moves them by 5 to 12 cm | the same; 2.3 cm in the middle, 5.0 at most |
+| An LED let out | five of six named, in 4 to 108 s, as the robot comes to look; first placed 1 to 24 cm off, from one place |
+| Seven runs with the vine still | no LED wrongly taken to have moved; a new thing wrongly seen in two, for 4 to 10 s, and gone again: up to 68 cells at the end of the free-standing wall in 12_14_1725, 17 in 12_14_1739 |
 
 ## What the runs of 2026-11-23 settled
 

@@ -1,0 +1,53 @@
+{
+ "run": "12_15_1719",
+ "video": "IMG_3326_trimmed.MOV",
+ "start_in_video_s": 211.36,
+ "video_px": [
+  1920,
+  1080
+ ],
+ "video_to_arena": [
+  [
+   -0.009637598,
+   1.009648946,
+   17.286059371
+  ],
+  [
+   -1.00041208,
+   -0.034399193,
+   1952.398715502
+  ],
+  [
+   1.9802e-05,
+   -1.5709e-05,
+   1.0
+  ]
+ ],
+ "leds_px": [
+  [
+   206,
+   1220
+  ],
+  [
+   228,
+   1118
+  ],
+  [
+   292,
+   996
+  ],
+  [
+   360,
+   870
+  ],
+  [
+   438,
+   752
+  ],
+  [
+   514,
+   634
+  ]
+ ],
+ "note": "The LED boards are the dark boards on the wire, 6 cm up on the side of the tube; the vine crept up to 1.5 cm in a run. LED 5's board is not seen as such: it is taken one wire length (16 cm) past LED 4, beside the tip, and is less sure."
+}

@@ -51,7 +51,7 @@ def framed(mapper, data: dict) -> tuple | None:
     if at is None:
         return None
     return (mapper.id, data["sensor"], mount, mapper.clock + data["esp_millis"] / 1000, ms, float(data.get("ranging_hz") or DEFAULT_HZ),
-            data["amb"], leds.nearest(data), mapper.live.in_map(*at))
+            data["amb"], leds.ranges(data), mapper.live.in_map(*at))
 
 
 def views(mappers: dict, states=None) -> list[dict]:
@@ -130,7 +130,7 @@ class Locator:
     # ---- frames ----
     def frame(self, robot: str, index: int, mount, t: float, ms: float, hz: float, amb, near, pose):
         """One ToF frame: read out at `t` by the PC's clock; `ms` the robot's uptime of the pose it belongs to, and
-        `pose` that pose in the robot's own map; `amb` and `near` (leds.nearest) its 64 zones."""
+        `pose` that pose in the robot's own map; `amb` and `near` (leds.ranges) its 64 zones."""
         track = self.tracks.get((robot, index))
         if track is None:
             track = self.tracks[robot, index] = Track(robot, index, mount, hz, self.patterns.dark_s() if self.patterns else beacons.DARK_S)

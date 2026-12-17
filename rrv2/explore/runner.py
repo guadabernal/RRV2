@@ -113,6 +113,7 @@ SPIN_TIMEOUT_S = 60.0
 HOLD_S = 5.0                # a robot with a lower chip ID in the way for this long: ask for a plan that goes round it
 HOLD_LAST = 3               # ...and this many times as long for one with a higher chip ID, which goes round first
 BACKUP_MPS = 0.04
+INCH_M = 0.03               # ...or, with no known room behind, this far forward
 ESCAPE_M = 0.15             # back out at most this far
 ESCAPE_SPARE_S = 1.5        # ...and for no longer than that takes at BACKUP_MPS, plus this for easing in and out
 MAX_ESCAPES = 2             # blocked this many times on the way to one target: the target has failed
@@ -199,6 +200,7 @@ class Runner:
         self.peer_states, self.nominal_peers = {}, {}
         self.held = None                # since when another robot has kept it from turning to look
         self.turning = False            # the follower is in the middle of a turn in place
+        self.long_way = 0.0             # ...the long way round, this way (+1: left), the short way having no room; 0: not
         self.boost = 1.0                # how much faster than asked turns on the spot are being driven
         self.headings = []              # (time, heading by the IMU) over the turn on the spot now under way
         self.moving = False
@@ -213,7 +215,7 @@ class Runner:
         self.track_leds = {}        # LEDs read while watched: LED -> the bearings (world) it was watched along
         self.failures = 0
         self.escapes, self.escape_xy = 0, None      # times it backed out on the way to the target at escape_xy
-        self.back_from, self.back_room, self.back_wheels = None, 0.0, 0.0
+        self.back_from, self.back_room, self.back_wheels, self.back_way = None, 0.0, 0.0, -1.0
         self.plan_seen = -1         # plan version when this robot last arrived, failed or gave way
         self.spun = self.step_from = 0.0
         self.last_heading = None
@@ -245,7 +247,7 @@ class Runner:
                     **(dict(leg=self.leg, legs=len(self.route)) if self.route is not None else {}))
 
     def enter(self, state: str):
-        self.state, self.since, self.turning = state, time.monotonic(), False
+        self.state, self.since, self.turning, self.long_way = state, time.monotonic(), False, 0.0
         self.mission.record(runner=self.id, state=state, reason=self.reason)
 
     def run(self):
@@ -637,6 +639,12 @@ class Runner:
             self.escapes, self.escape_xy = 0, target.xy
         forward, turn, arrived = self.pursue(pose, plan, target, path)
         self.turning = bool(turn) and not forward
+        if not self.turning:
+            self.long_way = 0.0
+        elif self.long_way:                 # already going the long way round: on, until it faces where it is to go
+            turn = math.copysign(turn, self.long_way)
+        elif self.blocked(pose, 0.0, turn) and not self.by_robot and not self.blocked(pose, 0.0, -turn):
+            self.long_way, turn = -math.copysign(1.0, turn), -turn      # no room to turn the short way, and there is the other
         if arrived:                 # at the spot: now face what the target is for and look
             self.plan_seen, self.target, self.looking = plan.version, target, None
             self.enter("look")
@@ -773,10 +781,13 @@ class Runner:
         return 0.0, 0.0
 
     def back_out(self, pose):
-        """Start backing out of where the robot is, as far as the map knows the ground behind is free."""
+        """Start backing out of where the robot is, as far as the map knows the ground behind is free; with none behind,
+        a little forward, if that is clear."""
         self.back_from, self.brake = pose[:2], True
         self.back_wheels = self.mission.world.wheel_travel(self.id)
-        self.back_room = 0.0 if self.dry_run else self.mission.world.room_behind(self.id, ESCAPE_M)
+        self.back_room, self.back_way = 0.0 if self.dry_run else self.mission.world.room_behind(self.id, ESCAPE_M), -1.0
+        if not self.dry_run and self.back_room < 0.02 and not self.blocked(pose, BACKUP_MPS, 0.0):
+            self.back_room, self.back_way = INCH_M, 1.0
         self.enter("recover")
         return 0.0, 0.0
 
@@ -784,8 +795,9 @@ class Runner:
         backed = max(math.hypot(pose[0] - self.back_from[0], pose[1] - self.back_from[1]),
                      self.mission.world.wheel_travel(self.id) - self.back_wheels)
         in_time = now - self.since < self.back_room / BACKUP_MPS + ESCAPE_SPARE_S
-        if backed < self.back_room and in_time and not self.blocked(pose, -BACKUP_MPS, 0.0):
-            return -BACKUP_MPS, 0.0
+        edge = self.back_way > 0 and check and check["cliff"]
+        if backed < self.back_room and in_time and not edge and not self.blocked(pose, self.back_way * BACKUP_MPS, 0.0):
+            return self.back_way * BACKUP_MPS, 0.0
         self.escapes += 1
         self.target = self.mission.plan.targets.get(self.id)
         if self.escapes >= MAX_ESCAPES or self.back_room < 0.02 or (check and check["contact"]):

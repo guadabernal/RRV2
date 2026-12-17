@@ -8,9 +8,9 @@ Pose: encoder distance along the IMU heading (rrv2/sensing/odometry.py), with:
 - tilt: tilted more than TILT_DEG from level is contact; the pose holds still and the frames are set
   aside. A tilt shorter than LEAN_MS is a bump under a wheel, and the robot drives on;
 - stuck: the wheels turn and the IMU or the range straight ahead says the robot does not;
-- a check twice a second while driving: the clean returns of the last 2 s are slid over where older
-  clean returns fell, and the pose is moved part of the way when they fit clearly better. Heading
-  stays the IMU's. After a tilt the pose is looked for a little farther ahead.
+- a check twice a second while driving: the latest clean returns are slid and turned over the walls as
+  they were first seen (rrv2/sensing/matching.py), and the pose, heading included, is moved by as much
+  as the match is surer than it. After a tilt the pose is looked for a little farther ahead.
 """
 from __future__ import annotations
 
@@ -18,14 +18,16 @@ from collections import deque
 import math
 
 import numpy as np
-from scipy import ndimage
 
 from rrv2.link.fleet import IMU, STATE, TOF
 from rrv2.sensing.cloud import HIT, clouds_from_packet
 from rrv2.sensing.mapping import LiveMap, MapConfig
-from rrv2.sensing.odometry import Odometry, wrap, yaw_from_quat
+from rrv2.sensing.matching import NEAR_M as MATCH_NEAR_M, Matcher
+from rrv2.sensing.odometry import Heading, Odometry, wrap, yaw_from_quat
 from rrv2.robots.profiles import profile_for
 
+POSES = "gyro, walls"    # how the poses are worked out, as a capture's start record names it: a pose graph's corrections hold only
+                        # for the poses they were solved for (dust/analysis/replay.py)
 IMU_FRESH_MS = 200
 OTHER_MARGIN_M = 0.03   # points this close to another robot are that robot, not a wall
 REST_SAMPLES = 50       # IMU samples, standing still, that say which way is up when the robot stands on the floor
@@ -47,24 +49,15 @@ AHEAD_ZONE_DEG = 9.0    # "straight ahead": the forward sensor's zones within th
 AHEAD_RANGE_M = 0.4     # ...with something nearer than this in them all the while: farther off the range is too noisy to say
 AHEAD_HELD_M = 0.01     # stuck that way, it stays stuck until the range ahead changes by this much
 LEAN_MS = 600           # tilted for this long: leaning on something. Shorter: a bump under a wheel, which passes
-FIX_MS = 500            # how often the pose is checked against what the robot sees...
-SEEN_MS = 2000          # ...by sliding the clean returns of this long...
-FIX_OLD_MS = 2500       # ...over the places where clean returns first fell longer ago than this
-FIX_CELL_M = 0.01       # the older ones are kept on a grid this fine...
-FIX_NEAR_M = 0.8        # ...from returns no farther off than this, where the range is good to a centimetre
-FIX_SIGMA_M = 0.015     # a return this far from any older one counts for little
-FIX_POINTS = 150        # with fewer returns than this, or fewer older cells near them, nothing is checked
-FIX_MOST_M = 0.04       # a check looks no farther from the pose than this...
-FIX_SHARE = 0.6         # ...nor farther than this share of what the wheels turned since the last check, plus a centimetre
-FIX_FIT = 0.35          # a move is believed when the returns then fit this well...
-FIX_GAIN = 0.03         # ...and this much better than where the pose is
-FIX_TIE = 0.01          # places that fit within this of the best are as good as it: the nearest of them is taken
-FIX_PART = 0.4          # the pose is moved this much of the way: the next checks do the rest. Moving it all the way
-                        # at once, even on a much better fit, made the maps of the recorded runs worse
-FIX_TURN_DEG = 8.0      # no check while the robot has turned more than this since the last one
+FIX_MS = 500            # how often the pose is checked against what the robot sees (rrv2/sensing/matching.py), while it moves
+SWEEP_MS = 2000         # how often what has been seen through since is taken out of the walls the pose is checked against
+FIX_SLIP = 0.06         # how unsure the pose gets with travel: the square root of each 5 cm driven times this, metres...
+FIX_TURN = 0.01         # ...with turning: this share of the turn...
+FIX_DRIFT_DPS = 0.02    # ...and with time: the gyro's bias is known to about this
 ASTRAY_MOST_M = 0.15    # after a tilt the pose is looked for up to this far ahead of where it stood...
 ASTRAY_FIT = 0.45       # ...and taken where the returns fit this well...
 ASTRAY_TRIES = 10       # ...within this many checks
+FIX_NEAR_M = 0.8        # the returns kept to compare whole maps by are no farther off than this, where the range is good to a centimetre
 REBOOT_S = 10.0         # a robot's clock this far behind where it was has started again
 
 
@@ -96,11 +89,12 @@ class Mapper:
         self.stuck, self.stucks, self.stuck_ms = False, 0, 0    # the wheels turn and the robot does not; times; ms in all
         self.recent = deque()                   # (uptime ms, (K, 2) map points): what the guard still remembers
         self.leaning, self.tilt_ms = False, 0   # tilted for LEAN_MS or more; since when it has been tilted
-        size = int(round(self.live.cfg.size_m / FIX_CELL_M))
-        self.marks = np.full((size, size), np.inf)      # uptime ms of the first clean return in each FIX_CELL_M cell
-        self.seen = deque()                     # [uptime ms, (K, 2) map points]: the clean returns of the last SEEN_MS
-        self.fix_ms, self.fix_wheels, self.fix_heading = 0, 0.0, 0.0   # when the pose was last checked, what the wheels had turned and the heading then
-        self.fixes, self.fixed_m = 0, 0.0       # times the pose was moved by what the robot saw, and how far in all
+        self.heading = Heading()
+        self.matcher = Matcher(self.live.cfg.size_m)
+        self.swept_ms = 0
+        self.fix_ms, self.fix_wheels = 0, 0.0   # when the pose was last checked, and what the wheels had turned then
+        self.doubt, self.doubt_at = np.zeros((3, 3)), (0.0, 0.0, 0)     # the pose's covariance against its own map, and the travel, heading and time it is of
+        self.fixes, self.fixed_m, self.fixed_rad = 0, 0.0, 0.0      # times the pose was moved by what the robot saw, and how far and how much turned in all
         self.astray, self.astray_tries, self.lost_before = 0.0, 0, 0.0     # how far the pose may be behind after a tilt
         self.clock = None                       # PC time less the robot's uptime, seconds: the least any packet has shown
         self.returns = []                       # (K, 3) x, y and the direction looked along, of each frame's clean returns, in its map
@@ -122,8 +116,11 @@ class Mapper:
             if self.clock is None or offset < self.clock or offset > self.clock + REBOOT_S:
                 self.clock = offset
         if kind == IMU:
-            self.yaw, self.yaw_ms = yaw_from_quat(*data["quat"]), uptime_ms
-            self._tilt(up_in_board(data["quat"]), uptime_ms)
+            up, gyro = up_in_board(data["quat"]), data.get("gyro_rads")
+            rest = (uptime_ms - self.still_ms) & 0xFFFFFFFF if self.still_ms is not None else 0
+            self.yaw = self.heading.feed(uptime_ms, yaw_from_quat(*data["quat"]), float(np.dot(gyro, up)) if gyro is not None else None, rest)
+            self.yaw_ms = uptime_ms
+            self._tilt(up, uptime_ms)
         elif kind == STATE:
             counts = (data["encoder_left"], data["encoder_right"])
             if counts != self.counts or self.still_ms is None:
@@ -148,12 +145,15 @@ class Mapper:
                 for (x, y, _), radius in others:
                     keep &= np.hypot(world[:, 0] - x, world[:, 1] - y) > radius + OTHER_MARGIN_M
                 live.add_cloud(cloud, keep, (self.clock or 0.0) + cloud.t_ms / 1000)
-                good = cloud.clean(keep, FIX_NEAR_M)
+                good = cloud.clean(keep, MATCH_NEAR_M)
                 then = live.odom_at(cloud.t_ms)         # where the robot was when the frame was taken, as the map places it
                 if then is not None and good.any():
                     at = live.in_map(*then)
                     points, eye = live.to_world(cloud.points[good], at), live.to_world(cloud.origin[None], at)[0]
-                    self._seen(uptime_ms, points)
+                    if not self.stuck:      # a stuck robot's pose is not to be drawn from
+                        self.matcher.add(uptime_ms, points, ~live.unsettled(points, cloud.t_ms / 1000))
+                    near = np.hypot(*(points - eye).T) <= FIX_NEAR_M
+                    points = points[near]
                     self.returns.append(np.column_stack([points, np.arctan2(points[:, 1] - eye[1], points[:, 0] - eye[0])]))
                     self.seen_ms = (self.seen_ms[0] if self.seen_ms else uptime_ms, uptime_ms)
                 self.recent.append((uptime_ms, world[keep & (cloud.kind == HIT)]))
@@ -177,78 +177,45 @@ class Mapper:
         self.stuck_ms += 50 * stuck
         self.stuck = stuck
 
-    def _seen(self, uptime_ms, points):
-        """Clean returns of one frame, in the map: remembered for the next check of the pose, and
-        marked where they fell for the checks after that."""
-        if len(points):
-            self.seen.append([uptime_ms, points])
-        if len(points) and not self.stuck:      # a stuck robot's pose is not to be drawn from
-            cell = np.floor((points - self.live.origin) / FIX_CELL_M).astype(int)
-            cell = cell[((cell >= 0) & (cell < len(self.marks))).all(axis=1)]
-            self.marks[cell[:, 1], cell[:, 0]] = np.minimum(self.marks[cell[:, 1], cell[:, 0]], uptime_ms)
+    def _unsure(self, uptime_ms):
+        """How unsure the pose has got since it was last checked: it grows with travel, turning and time."""
+        o = self.odometry
+        step, turn = o.wheels_m - self.doubt_at[0], abs(wrap(o.pose.heading_rad - self.doubt_at[1]))
+        seconds = ((uptime_ms - self.doubt_at[2]) & 0xFFFFFFFF) / 1000
+        self.doubt_at = (o.wheels_m, o.pose.heading_rad, uptime_ms)
+        h = self.live.pose[2]
+        arm = np.array([[1.0, 0.0, -step * math.sin(h)], [0.0, 1.0, step * math.cos(h)], [0.0, 0.0, 1.0]])
+        slip = FIX_SLIP ** 2 * step * 0.05
+        self.doubt = arm @ self.doubt @ arm.T + np.diag([slip, slip, (FIX_TURN * turn) ** 2 + (math.radians(FIX_DRIFT_DPS) * seconds) ** 2])
 
     def _fix(self, uptime_ms):
-        """Check the pose against what the robot sees. The clean returns of the last SEEN_MS are slid
-        over the cells where older clean returns fell; if they fit clearly better a little way off,
-        within what the wheels' travel allows, the pose is moved part of the way there. Heading is
-        the IMU's and is left alone. Where the fit does not change with the slide (along a wall) the
-        slide stays nought: the nearest of the equally good places is the one taken. After a tilt the
-        search reaches ahead as far as the wheels turned while the pose stood still."""
+        """Check the pose, heading included, against what the robot sees, and move it by as much as the match is
+        surer than the pose. After a tilt the search reaches ahead as far as the wheels turned while the pose stood still."""
         o, live = self.odometry, self.live
         if (uptime_ms - self.fix_ms) & 0xFFFFFFFF < FIX_MS or self.tilted:
             return
         self.fix_ms = uptime_ms
-        while self.seen and (uptime_ms - self.seen[0][0]) & 0xFFFFFFFF > SEEN_MS:
-            self.seen.popleft()
-        turned = o.wheels_m - self.fix_wheels
-        swung = abs(wrap(o.pose.heading_rad - self.fix_heading))
-        self.fix_heading = o.pose.heading_rad
-        if swung > math.radians(FIX_TURN_DEG):      # turning: what one sensor drew is now seen by another, and they do not
-            self.seen.clear()                       # agree to the millimetre. The pose is checked when the robot drives on
-            self.fix_wheels = o.wheels_m
-            return
-        if not self.seen or (turned < 0.005 and not self.astray):
-            return
-        points = np.vstack([p for _, p in self.seen])
-        if len(points) < FIX_POINTS:
+        self._unsure(uptime_ms)
+        moving = o.wheels_m - self.fix_wheels >= 0.003 or (uptime_ms - self.still_ms) & 0xFFFFFFFF < 2 * FIX_MS
+        if not moving and not self.astray:      # standing still, the same returns would be counted again and again
             return
         self.fix_wheels = o.wheels_m
-        points = points[::max(1, len(points) // 800)]
-        step = FIX_CELL_M / 2
-        reach = min(FIX_MOST_M, FIX_SHARE * turned + 0.01)
+        if uptime_ms - self.swept_ms >= SWEEP_MS:       # walls seen through since are not walls to go by
+            self.swept_ms = uptime_ms
+            self.matcher.forget(live.gone())
+        found = self.matcher.match(uptime_ms, live.pose, min(self.astray, ASTRAY_MOST_M))
         if self.astray:
-            along = np.arange(-4, round(min(self.astray, ASTRAY_MOST_M) / step) + 5) * step
-            across = np.arange(-4, 5) * step
-        else:
-            along = across = np.arange(-round(reach / step), round(reach / step) + 1) * step
-        c, s = math.cos(live.pose[2]), math.sin(live.pose[2])
-        a, b = (v.reshape(-1) for v in np.meshgrid(along, across, indexing="ij"))
-        slides = np.stack([c * a - s * b, s * a + c * b], axis=1)
-        # the cells of older returns round these points, as a field: 1 on a cell, falling off round it
-        margin = float(np.abs(slides).max()) + 4 * FIX_SIGMA_M
-        lo = np.maximum(0, np.floor((points.min(axis=0) - margin - live.origin) / FIX_CELL_M).astype(int))
-        hi = np.minimum(len(self.marks), np.ceil((points.max(axis=0) + margin - live.origin) / FIX_CELL_M).astype(int))
-        old = self.marks[lo[1]:hi[1], lo[0]:hi[0]] < uptime_ms - FIX_OLD_MS
-        if old.sum() < FIX_POINTS // 3:
-            self._astray_tried()
-            return
-        field = np.exp(-(ndimage.distance_transform_edt(~old) * FIX_CELL_M / FIX_SIGMA_M) ** 2 / 2)
-        at = np.floor((points[None] + slides[:, None] - live.origin) / FIX_CELL_M).astype(int) - lo
-        inside = ((at >= 0) & (at < np.array(old.shape)[::-1])).all(axis=2)
-        fit = np.where(inside, field[np.clip(at[..., 1], 0, old.shape[0] - 1), np.clip(at[..., 0], 0, old.shape[1] - 1)], 0.0).mean(axis=1)
-        far = np.hypot(*slides.T)
-        here = int(np.argmin(far))
-        good = np.nonzero(fit >= fit.max() - FIX_TIE)[0]
-        best = int(good[np.argmin(far[good])])
-        if self.astray:
-            if fit[best] >= ASTRAY_FIT:
-                self._nudge(slides[best])
+            if found is not None and found[2] >= ASTRAY_FIT:
+                self._nudge(found[0])
                 o.lost_m = max(0.0, o.lost_m - self.astray)
                 self.astray = 0.0
             else:
                 self._astray_tried()
-        elif fit[best] >= FIX_FIT and fit[best] - fit[here] >= FIX_GAIN and far[best] >= step:
-            self._nudge(FIX_PART * slides[best])
+        elif found is not None:
+            move, cov, _ = found
+            gain = self.doubt @ np.linalg.inv(self.doubt + cov)
+            self.doubt = (np.eye(3) - gain) @ self.doubt
+            self._nudge(gain @ move)
 
     def _astray_tried(self):
         self.astray_tries -= 1
@@ -256,15 +223,16 @@ class Mapper:
             self.astray = 0.0
 
     def _nudge(self, move):
-        """The robot is `move` (map frame) from where the pose has it."""
+        """The robot is `move` (x, y and turn, map frame) from where the pose has it."""
         o, live = self.odometry, self.live
+        about = np.array(live.pose[:2])
         c, s = math.cos(live.start[2]), math.sin(live.start[2])
         dx, dy = c * move[0] + s * move[1], -s * move[0] + c * move[1]
-        o.pose.x_m, o.pose.y_m = o.pose.x_m + dx, o.pose.y_m + dy
-        live.nudge(dx, dy)
-        for entry in self.seen:
-            entry[1] = entry[1] + move
-        self.fixes, self.fixed_m = self.fixes + 1, self.fixed_m + float(np.hypot(*move))
+        live.nudge(dx, dy, float(move[2]))
+        o.pose.x_m, o.pose.y_m, o.pose.heading_rad = o.pose.x_m + dx, o.pose.y_m + dy, wrap(o.pose.heading_rad + move[2])
+        self.matcher.moved(about, np.asarray(move, float))
+        self.fixes, self.fixed_m = self.fixes + 1, self.fixed_m + float(np.hypot(*move[:2]))
+        self.fixed_rad += abs(float(move[2]))
 
     def _ahead(self, cloud, uptime_ms):
         """One frame of the forward sensor: is the range straight ahead shrinking as the wheels say?"""
@@ -336,6 +304,6 @@ class Mapper:
             self.tilt_ms, self.lost_before = uptime_ms, self.odometry.lost_m
         elif self.tilted and not tilted:
             self.astray, self.astray_tries = self.odometry.lost_m - self.lost_before, ASTRAY_TRIES
-            self.seen.clear()
+            self.matcher.drop()
         self.tilted = tilted
         self.leaning = tilted and (uptime_ms - self.tilt_ms) & 0xFFFFFFFF >= LEAN_MS

@@ -1,7 +1,0 @@
-id,channel,side,s_m,on_share,seen,id_from,x_m,y_m,sigma_m,cov_xx,cov_xy,cov_yy,frames,viewpoints,arc_deg,on_obstacle,height_m,rise_kcps,match,next_match,next_led,margin,lead,lead_over,refused_x_m,refused_y_m,chain_x_m,chain_y_m,chain_sigma_m,truth_x_m,truth_y_m,error_m,chain_error_m,blind_codes,blind_other_led
-0,0,,,0.061,False,,,,,,,,0,0,,,,,,,,,,,,,,,,,,,,,
-1,1,,,0.045,False,,,,,,,,0,0,,,,,,,,,,,,,,,,,,,,,
-2,2,,,0.03,False,,,,,,,,0,0,,,,,,,,,,,,,,,,,,,,,
-3,3,,,0.03,False,,,,,,,,0,0,,,,,,,,,,,,,,,,,,,,,
-4,4,,,0.03,True,schedule,0.5869,0.0465,0.0662,0.0016016,-0.0017717,0.0032573,137,1,7,True,0.05,657,0.595,0.014,3,0.581,0.725,0,,,0.5869,0.0465,0.0661,,,,,,
-5,5,,,0.03,True,schedule,0.7838,0.0162,0.0269,0.0005674,0.0001537,0.0005671,166,2,25,True,0.06,4318,0.388,0.0,0,0.388,0.521,1,,,0.7838,0.0162,0.0268,,,,,,

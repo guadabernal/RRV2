@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import functools
 import json
 import math
 from multiprocessing import Pool
@@ -99,6 +100,7 @@ def book(kind: str, total: int) -> beacons.Patterns:
     raise ValueError(kind)
 
 
+VINE_ENDS = ((0.167, 0.229), (0.790, -0.169))      # LEDs 0 and 5 in the frame routes/vine_pass.json is drawn in
 SCHEMES = (("turns", "One LED at a time, 10 flashes of 1 s"),
            ("handover", "One at a time after a start mark, 2 s of dark handing over"),
            ("slots", "All flash together, then a 300 ms slot each"),
@@ -130,8 +132,15 @@ def recorded(run: str) -> dict:
         s.pose = trails[s.robot].at(s.ms)
         end = s.t - READ_MS / 1000
         s.dark = timeline.fractions(end - 2 / s.hz, end).max(axis=1, initial=0.0) == 0
-    truth = np.array(json.loads((SHAPE / "data" / "truth" / f"{run}.json").read_text(encoding="utf-8"))["truth_xy"])
-    return dict(t0=t0, sensors=sensors, truth=truth, path=next(iter(trails.values())).xyh[:, :2])
+    return dict(t0=t0, sensors=sensors, truth=places(run, records, trails, t0), path=next(iter(trails.values())).xyh[:, :2])
+
+
+def places(run: str, records: list, trails: dict, t0: float) -> np.ndarray:
+    """(LEDs, 2): where the overhead video shows the LEDs, in the run's map (overhead.py)."""
+    from overhead import Overhead
+    rid, video = min(trails), Overhead(run)
+    clock = min(r["host_time"] - r["uptime_ms"] / 1000 for r in records if r.get("event") == "rx" and r["robot_id"] == rid and r["host_time"] >= t0)
+    return video.fit(clock + trails[rid].ms / 1000 - t0, trails[rid].xyh).to_map(video.leds)
 
 
 def course(seed: int) -> dict:
@@ -160,8 +169,16 @@ def course(seed: int) -> dict:
                                 np.interp(at - t0, path[:, 0], np.unwrap(path[:, 3]))])
         sensors.append(SimpleNamespace(robot=rid, index=index, mount=mount, hz=10.0, t=at, pose=pose,
                                        amb=DARK_LEVEL + rng.normal(0, DARK_NOISE, (len(at), 64)), dark=np.ones(len(at), bool)))
-    truth = np.array(json.loads((SHAPE / "data" / "truth" / "12_14_1739.json").read_text(encoding="utf-8"))["truth_xy"])
-    return dict(t0=t0, sensors=sensors, truth=truth, path=path[:, 1:3])
+    return dict(t0=t0, sensors=sensors, truth=on_course("12_14_1739"), path=path[:, 1:3])
+
+
+@functools.lru_cache
+def on_course(run: str) -> np.ndarray:
+    """A run's LEDs where the set course was drawn for them: turned and moved so that the first and last lie at VINE_ENDS."""
+    lie, (a, b) = recorded(run)["truth"] @ [1, 1j], np.array(VINE_ENDS) @ [1, 1j]
+    way = (b - a) / (lie[-1] - lie[0])
+    laid = (lie - (lie[0] + lie[-1]) / 2) * way / abs(way) + (a + b) / 2
+    return np.column_stack([laid.real, laid.imag])
 
 
 # ---- the light a scheme would add ----

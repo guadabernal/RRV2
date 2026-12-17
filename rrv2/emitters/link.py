@@ -89,6 +89,7 @@ class SimulatedMega:
         self.lock, self.out, self.open = threading.Lock(), queue.Queue(), True
         self.born, self.drift = time.monotonic() - 1.0, drift
         self.chain, self.count, self.pin, self.shown = True, 20, 6, 0
+        self.gate = (1 << schemes.MAX_LEDS) - 1
         self.steps, self.running, self.index, self.cycle, self.repeats, self.start = {}, False, 0, 0, 0, 0
         self.out.put("R rrv2-emitter sim")
         threading.Thread(target=self._play, daemon=True).start()
@@ -119,7 +120,7 @@ class SimulatedMega:
                             self._show(0, self.start, True)
                             self.out.put(f"D {self.start} {cycles}")
                             break
-                    self._show(self.steps[self.index][0], self.start, self.index == 0)
+                    self._show(self.steps[self.index][0] & self.gate, self.start, self.index == 0)
             time.sleep(0.004)
 
     def write(self, data: bytes):
@@ -150,6 +151,10 @@ class SimulatedMega:
         elif name == "SET":
             self._end()
             self._show(int(args[0], 16), self.ms(), True)
+        elif name == "GATE":
+            self.gate = int(args[0], 16)
+            if self.running:
+                self._show(self.steps[self.index][0] & self.gate, self.ms(), False)
         elif name in ("CLR", "STOP"):
             self._end()
             if name == "CLR":
@@ -164,7 +169,7 @@ class SimulatedMega:
             if sum((m & 0xffff) + (m >> 16) + (ms & 0xffff) for m, ms in (self.steps[i] for i in range(length))) & 0xffff != total:
                 raise ValueError("the steps do not add up: send them again")
             self.repeats, self.length, self.index, self.cycle, self.running, self.start = repeats, length, 0, 0, True, self.ms()
-            self._show(self.steps[0][0], self.start, True)
+            self._show(self.steps[0][0] & self.gate, self.start, True)
             return f" {self.start}"
         else:
             raise ValueError("unknown command")
@@ -190,6 +195,7 @@ class Emitter:
         self.driver = dict(DEFAULT_DRIVER)
         self.leds = 0
         self.scheme, self.running, self.mask = None, False, 0
+        self.out = None                 # how many LEDs have left the vine's tip, and may light: the first this many; None: all
         self.replies, self.asked = {}, 0
         self.samples = deque(maxlen=SYNC_KEPT)      # (PC time, Mega ms, round trip s)
         self.rate, self.offset, self.rtt = 1.0, None, None
@@ -217,7 +223,7 @@ class Emitter:
         """What there is and what it is doing, into the capture: at the top of every run."""
         if self.serial is not None:
             self._write("snapshot", port=self.port, firmware=self.firmware, leds=self.leds, driver=dict(self.driver),
-                        scheme=self.scheme, running=self.running, on=self._on(self.mask), mask=self.mask,
+                        scheme=self.scheme, running=self.running, on=self._on(self.mask), mask=self.mask, out=self.out,
                         offset_s=self.offset, rate=self.rate, rtt_ms=self.rtt and round(1000 * self.rtt, 2))
 
     @staticmethod
@@ -501,6 +507,24 @@ class Emitter:
             self.running, self.by_arm, self.scheme = False, False, None
             self._ask(f"SET {mask:X}")
 
+    def let_out(self, count: int | None):
+        """A growing vine: only its first `count` LEDs, those that have left the tip, light from now on (None: all).
+        What plays keeps its time, so an LED let out joins the others in step."""
+        with self.lock:
+            if self.serial is None:
+                raise EmitterError("the emitter is not connected")
+            if count is not None and not 0 <= count <= self.leds:
+                raise EmitterError(f"there are {self.leds} LEDs")
+            mask = (1 << (schemes.MAX_LEDS if count is None else count)) - 1
+            try:
+                self._ask(f"GATE {mask:X}")
+            except EmitterError as error:
+                if "unknown command" in str(error):
+                    raise EmitterError("the Mega runs an older sketch, which lights every LED: upload shape/transmitter/mega_emitter again") from error
+                raise
+            self.out = count
+            self._write("out", count=count, leds=self.leds)
+
     def arm(self, scheme: dict, after_s: float, reason: str = ""):
         """Start the scheme `after_s` from now (a Start's "map first, then flash"); everything dark until then."""
         after_s = max(0.0, float(after_s))
@@ -546,7 +570,7 @@ class Emitter:
     def status(self) -> dict:
         now = time.time()
         return dict(connected=self.serial is not None, port=self.port, firmware=self.firmware, leds=self.leds,
-                    driver=self.driver, running=self.running, on=self._on(self.mask),
+                    driver=self.driver, running=self.running, on=self._on(self.mask), out=self.out,
                     scheme=self.scheme and dict(name=self.scheme["name"], params=self.scheme["params"], leds=self.scheme["leds"],
                                                 cycle_ms=self.scheme["cycle_ms"], text=schemes.describe(self.scheme)),
                     armed=self.armed and dict(text=schemes.describe(self.armed[0]), in_s=round(max(0.0, self.armed[1] - now), 1)),

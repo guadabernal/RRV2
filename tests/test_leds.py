@@ -140,11 +140,11 @@ def test_the_chain_flags_what_is_behind_it():
     assert corridor.flagged_returns == 1 and (states[tube] == OCC).all()
 
 
-def test_a_frame_with_two_targets_gives_the_nearer():
+def test_a_frame_with_two_targets_gives_the_strongest_usable():
     dist, status = [[900, 400]] * 64, [[5, 9]] * 64
-    dist[3], status[3] = [900, 400], [5, 255]
-    assert leds.nearest(dict(dist=dist, status=status))[2:4].tolist() == [400.0, 900.0]
-    assert chosen(dict(dist=dist, status=status, sigma=[[1, 2]] * 64), 2) == 2
+    dist[3], status[3] = [900, 400], [255, 5]
+    assert leds.ranges(dict(dist=dist, status=status))[2:4].tolist() == [900.0, 400.0]
+    assert [chosen(dict(dist=dist, status=status, sigma=[[1, 2]] * 64), z) for z in (2, 3)] == [1, 2]
 
 
 def test_maps_made_ahead_and_added_to_equal_maps_made_at_once():
@@ -160,3 +160,24 @@ def test_maps_made_ahead_and_added_to_equal_maps_made_at_once():
     ahead = shared_states(mappers)[0].copy()
     slam_place(mappers, solution)
     assert (ahead == shared_states(mappers)[0]).all() and (ahead == FREE).any()
+
+
+def test_an_led_carried_aside_is_placed_where_it_is_now():
+    grid = wall(0.5)
+    grid.states[grid.cells(0.0, 0.64)[0], :] = OCC
+    eyes, before, after = ((0.2, 0.1), (0.5, 0.15), (0.8, 0.1)), {0: (0.30, 0.5), 1: (0.45, 0.5), 2: (0.60, 0.5)}, {0: (0.30, 0.5), 1: (0.43, 0.64), 2: (0.56, 0.64)}
+    seen = {led: [stand(led, eye, at[led], t + 10 * k) for t, at in ((0.0, before), (200.0, after)) for k, eye in enumerate(eyes)] for led in before}
+    trail = {ROBOT: leds.Trail(np.arange(3.0), np.array([[*eye, 0.0] for eye in eyes]))}
+    places, rests = leds.place(seen, [0, 1, 2], grid, trail, spacing=[0.17, 0.15])
+    assert set(rests["moved"]) == {1, 2} and all(20 < t < 200 for t in rests["moved"].values())
+    assert all(math.dist(places[led].xy, after[led]) < 0.03 for led in after)
+    still = {led: stood[:3] for led, stood in seen.items()}
+    assert leds.place(still, [0, 1, 2], grid, trail, spacing=[0.15, 0.15])[1]["moved"] == {}
+
+
+def test_the_glow_of_a_near_led_in_another_sensor_is_not_a_sighting():
+    near = dict(led=0, robot=ROBOT, sensor=1, t=5.0, ms=0.0, eye=np.zeros(2), az=0.0, el=0.0, rise=9000.0, range_m=math.nan, frames=40, edge=False)
+    glow = dict(near, sensor=0, az=0.6, rise=120.0, t=5.4)
+    assert [v.sensor for v in leds.stands([near, glow])[0]] == [1]
+    assert len(leds.stands([near, dict(glow, t=60.0)])[0]) == 2
+

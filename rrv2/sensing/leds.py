@@ -65,8 +65,11 @@ UNMIX_LEDS, UNMIX_FOLLOWS = 8, 0.5      # more LEDs than this are not fitted all
 SPOILT_RISE = 100.0         # a zone's range is not read from a frame its ambient is this far over its dark level in, or the frame after:
                             # an LED's light costs the zone its range (usable 99% of frames under 30 kcps/SPAD added, 86% at 100 to 300,
                             # 54% at 300 to 1000, 60% in the frame after; shape/beacons.md). A stand's range comes from the frames between
+STAND_S = 45.0              # sightings this long apart are two stands, wherever from: the LED may have moved between them
 STAND_M, STAND_RAD = 0.03, math.radians(4.0)    # sightings by one sensor from within this, this near in bearing, are one stand
-SIGMA_AZ = math.radians(3.0)        # a stand's bearing: the robot's heading (2 to 8 degrees off in the runs of 2026-12-14), and where on the tube the light shows
+SIGMA_AZ = math.radians(2.5)        # a stand's bearing: the robot's heading (2 to 4 degrees off, by the videos of 2026-12-14 and 15), and where on the tube the light shows
+SIGMA_SPOT_M = 0.015        # ...and from how far the spot that shines is from the LED itself, which is an angle of its own from near
+GLOW, GLOW_S = 10.0, 3.0    # a sighting this many times fainter than another sensor's of the same LED within this long is its glow, not its light
 SIGMA_RANGE_M = 0.04        # the lit zone's own range, when it is the LED's surface
 BEHIND, NEARER = 0.35, 0.03 # ...but it may be something behind the LED this readily, and something nearer than it hardly ever
 BRIGHT_K = 100.0            # rise x distance^2, kcps/SPAD m^2: 104, 77 and 117 on the runs of 2026-12-14, each from the other two
@@ -82,8 +85,9 @@ SPACING_M, SPACING_SIGMA_M = 0.15, 0.025    # neighbours along the vine, when no
 LAYOUT_SIGMA_M = 0.015      # ...and how well a layout's spacing is taken to hold
 SIGMA_FLOOR_M = 0.015       # no place is surer than this: the lattice, and the pose
 SETTLED_M = 0.06            # an LED is placed when its belief spreads no more than this (one standard deviation, the long way)...
+MOVED_COST, MOVED_EACH, MOVED_M, MOVED_FIT = 12.0, 2.5, 0.04, 3.0    # LEDs have moved when two places each, this far apart, fit their stands this much better than one (`since_moved`)
 KEEP = 1.25                 # ...one placed before stays so up to this many times that, or it would come and go
-FIT_MOST = 3.0              # ...and its stands' bearings miss its place by no more than this many SIGMA_AZ, RMS
+FIT_MOST = 3.0              # ...and its stands' bearings miss its place by no more than this many SIGMA_AZ, by the middle one of them
 
 TUBE_M = 0.12               # the tube's width and height when no layout says (the runs of 2026-12-14: 12 cm by its ranges)
 DIRECT = 4                  # returns that reached a cell past no vine, this many, hold it whatever else was seen through the vine
@@ -318,11 +322,12 @@ def tof_frames(records):
         yield key[0], key[1], key[2], clock[key[:2]] + ms / 1000, r
 
 
-def nearest(frame: dict) -> np.ndarray:
-    """(64,): each zone's nearest usable range in a decoded 8x8 ToF frame, mm; nan where there is none."""
+def ranges(frame: dict) -> np.ndarray:
+    """(64,): each zone's range in a decoded 8x8 ToF frame, mm, as the map takes it (pointcloud.py): its strongest
+    usable target's; nan where there is none."""
     depth, code = np.asarray(frame["dist"], float).reshape(64, -1), np.asarray(frame["status"]).reshape(64, -1)
-    depth = np.where(np.isin(code, tuple(WEIGHTS)) & (depth >= MIN_MM), depth, np.inf).min(axis=1)
-    return np.where(np.isfinite(depth), depth, np.nan)
+    usable = np.isin(code, tuple(WEIGHTS)) & (depth >= MIN_MM)
+    return np.where(usable.any(axis=1), depth[np.arange(64), usable.argmax(axis=1)], np.nan)
 
 
 def read_sensors(records, profiles: dict, since: float = -math.inf, until: float = math.inf) -> list[Sensor]:
@@ -341,7 +346,7 @@ def read_sensors(records, profiles: dict, since: float = -math.inf, until: float
             continue
         out.append(Sensor(robot, sensor, profiles[robot].tof_mounts[sensor], float(found[0][1].get("ranging_hz") or DEFAULT_HZ),
                           np.array([t for t, _ in found]), np.array([capture_ms(d) for _, d in found]),
-                          np.array([d["amb"] for _, d in found], float), np.array([nearest(d) for _, d in found])))
+                          np.array([d["amb"] for _, d in found], float), np.array([ranges(d) for _, d in found])))
     return out
 
 
@@ -551,14 +556,31 @@ def sightings(s: Sensor, timeline: Timeline, lo: int = 0, hi: int | None = None)
     return out
 
 
+def _direct(found: list[dict]) -> list[dict]:
+    """The sightings without the stray ones: an LED close to one sensor of a robot lights the rim of the next one's view
+    too, GLOW times fainter or more, and the rim is not where the LED is (14 of the 18 sightings over 12 degrees off on
+    four runs were of an LED under 20 cm away, most of them this)."""
+    best = defaultdict(list)
+    for o in found:
+        best[o["led"], o["robot"]].append((o["t"], o["rise"]))
+    best = {key: np.array(sorted(v)).T for key, v in best.items()}
+    out = []
+    for o in found:
+        t, rise = best[o["led"], o["robot"]]
+        a, b = np.searchsorted(t, (o["t"] - GLOW_S, o["t"] + GLOW_S))
+        if o["rise"] * GLOW >= rise[a:b].max():
+            out.append(o)
+    return out
+
+
 def stands(found: list[dict]) -> dict:
     """LED -> its stands (`Stand`), from what `sightings` found. Sightings by one sensor from within STAND_M and
-    STAND_RAD of each other are one stand: the middle of their bearings, and of their ranges when a third of them have one."""
+    STAND_RAD of each other, and none STAND_S after the one before it, are one stand: the middle of their bearings, and of their ranges when a third of them have one."""
     groups, out = defaultdict(list), defaultdict(list)
-    for o in sorted(found, key=lambda o: o["t"]):
+    for o in sorted(_direct(found), key=lambda o: o["t"]):
         near = groups[o["led"], o["robot"], o["sensor"]]
         for g in near:
-            if math.hypot(*(g[0]["eye"] - o["eye"])) <= STAND_M and abs(wrap(g[0]["az"] - o["az"])) <= STAND_RAD:
+            if o["t"] - g[-1]["t"] <= STAND_S and math.hypot(*(g[0]["eye"] - o["eye"])) <= STAND_M and abs(wrap(g[0]["az"] - o["az"])) <= STAND_RAD:
                 g.append(o)
                 break
         else:
@@ -611,7 +633,7 @@ def _evidence(seen: list, points: np.ndarray, to_map: np.ndarray, bright: float)
     for v in seen:
         dx, dy = points[:, 0] - v.eye[0], points[:, 1] - v.eye[1]
         r = np.hypot(dx, dy)
-        cost = cost + _huber(wrap(np.arctan2(dy, dx) - v.az) / (SIGMA_AZ * (2.0 if v.edge > 0.5 else 1.0)))
+        cost = cost + _huber(wrap(np.arctan2(dy, dx) - v.az) / (np.hypot(SIGMA_AZ, SIGMA_SPOT_M / np.maximum(r, 0.02)) * (2.0 if v.edge > 0.5 else 1.0)))
         cost = cost + _huber(np.log(np.maximum(r, 1e-3) / math.sqrt(bright / v.rise)) / SIGMA_BRIGHT)
         if math.isfinite(v.range_m):
             cost = cost - 2 * np.log(np.exp(-0.5 * ((r - v.range_m) / SIGMA_RANGE_M) ** 2) + np.where(r < v.range_m, BEHIND, NEARER))
@@ -680,17 +702,59 @@ def _chain(costs: list, at: np.ndarray, spacing: list, sigma: float) -> list:
     return out
 
 
+def since_moved(seen: dict, order: list, points: np.ndarray, to_map: np.ndarray, bright: float) -> tuple[dict, dict]:
+    """(`seen` with the stands of an LED from before it last moved left out, LED -> when it moved). Everted skin stays
+    where it is, but a vine that steers carries its outer part aside: from some LED on, every LED to the tip moves at
+    once. It has when, with the stands of those LEDs from before some moment and from after it placed apart, each LED
+    by itself, they fit better than placed together, by MOVED_COST in all (twice the logarithm), less MOVED_EACH for
+    every LED given two places. What says so must be two LEDs, or one seen from two places or more both before and
+    after; and each part must fit, to MOVED_FIT a stand and two over: one stand that disagrees with the rest is a bad stand, not a move."""
+    out, when = {led: sorted(stood, key=lambda v: v.t) for led, stood in seen.items()}, {}
+    flat = np.minimum((to_map / SIGMA_MAP_M) ** 2, 9.0)
+    cost = {led: np.array([_evidence([v], points, to_map, bright) - flat for v in stood]) for led, stood in out.items()}
+    while True:
+        times = sorted(v.t for stood in out.values() for v in stood)
+        best = (MOVED_COST, None, None)
+        for at in (np.array(times[:-1]) + np.array(times[1:])) / 2 if len(times) > 1 else ():
+            gain, told, stood_for = 0.0, 0, []
+            for led in reversed(order):
+                if not out.get(led):
+                    continue
+                n = sum(v.t < at for v in out[led])
+                if 0 < n < len(out[led]):
+                    before, after = cost[led][:n].sum(axis=0), cost[led][n:].sum(axis=0)
+                    here = float((before + after).min() - before.min() - after.min())
+                    fits = before.min() <= MOVED_FIT * (n + 2) and after.min() <= MOVED_FIT * (len(out[led]) - n + 2)
+                    apart = math.dist(points[before.argmin()], points[after.argmin()]) >= MOVED_M
+                    gain += here - MOVED_EACH
+                    told += (2 if min(n, len(out[led]) - n) > 1 else 1) if here > 2 * MOVED_EACH and fits and apart else 0
+                    if not fits:
+                        break
+                stood_for.append(led)
+                if told > 1 and gain > best[0]:
+                    best = (gain, at, list(stood_for))
+        if best[1] is None:
+            return out, when
+        for led in best[2]:
+            n = sum(v.t < best[1] for v in out[led])
+            if n < len(out[led]):           # one not seen since keeps what was seen of it before: better than nothing
+                if n:
+                    when[led] = best[1]
+                out[led], cost[led] = out[led][n:], cost[led][n:]
+
+
 def place(seen: dict, order: list, grid: Grid, trails: dict, spacing: list | None = None, bright: float | None = None, was: frozenset = frozenset()) -> tuple[dict, dict]:
     """The places of the LEDs from the first one seen to the last, along the vine: of one beyond them nothing is
     known, and none is given. `seen`: LED -> its stands; `order`: the LEDs as they lie along the vine; `spacing`:
     the distances between neighbours (None: about SPACING_M each). Returns (LED -> Place, what it rests on:
-    `bright` the brightness constant used, `refit` whether the run set it, `spacing`, `points`). With `bright`
+    `bright` the brightness constant used, `refit` whether the run set it, `spacing`, `points`, and `moved`, the LEDs
+    that have moved and when, placed by what was seen of them since: `since_moved`). With `bright`
     None the constant is BRIGHT_K, and the run sets its own from the LEDs its bearings alone place well
     (BRIGHT_LEDS of them seen over BRIGHT_ARC, by BRIGHT_STANDS stands in all), then places them again with it.
     `was`: the LEDs placed the last time, which stay placed up to SETTLED_M times KEEP."""
     gaps = [float(v) for v in spacing] if spacing else [SPACING_M] * (len(order) - 1)
     sigma = LAYOUT_SIGMA_M if spacing else SPACING_SIGMA_M
-    rests = dict(bright=bright or BRIGHT_K, refit=False, spacing=gaps, spacing_sigma=sigma, points=0)
+    rests = dict(bright=bright or BRIGHT_K, refit=False, spacing=gaps, spacing_sigma=sigma, points=0, moved={})
     held = [i for i, led in enumerate(order) if seen.get(led)]
     if not held:
         return {}, rests
@@ -698,6 +762,7 @@ def place(seen: dict, order: list, grid: Grid, trails: dict, spacing: list | Non
     points, to_map, at = lattice(grid, trails)
     if not len(points):
         return {}, rests
+    seen, rests["moved"] = since_moved(seen, order, points, to_map, rests["bright"])
     arcs = {led: max((abs(float(wrap(a.az - b.az))) for a in seen.get(led, []) for b in seen.get(led, [])), default=0.0) for led in order}
 
     def solve(k):
@@ -708,10 +773,10 @@ def place(seen: dict, order: list, grid: Grid, trails: dict, spacing: list | Non
             d = points - mean
             cov = (p[:, None, None] * d[:, :, None] * d[:, None, :]).sum(axis=0) + np.eye(2) * SIGMA_FLOOR_M ** 2
             mine = seen.get(led, [])
-            miss = [float(wrap(math.atan2(mean[1] - v.eye[1], mean[0] - v.eye[0]) - v.az)) / SIGMA_AZ for v in mine]
+            miss = [float(wrap(math.atan2(mean[1] - v.eye[1], mean[0] - v.eye[0]) - v.az)) / math.hypot(SIGMA_AZ, SIGMA_SPOT_M / max(0.02, math.dist(mean, v.eye))) for v in mine]
             out[led] = Place(led, mean, cov, bool(mine), len(mine), sum(v.frames for v in mine), math.degrees(arcs[led]),
                              float(np.sqrt(np.mean(np.square(miss)))) if miss else math.nan, float(np.median([v.rise for v in mine])) if mine else math.nan)
-            if p.sum() > 0.5 and out[led].sigma <= SETTLED_M * (KEEP if led in was else 1.0) and (not mine or out[led].fit <= FIT_MOST):
+            if p.sum() > 0.5 and out[led].sigma <= SETTLED_M * (KEEP if led in was else 1.0) and (not mine or 1.48 * float(np.median(np.abs(miss))) <= FIT_MOST):
                 out[led].basis = "observed" if mine else "derived"
         for i, led in enumerate(order):             # between two LEDs seen, and only as good as they are
             if out[led].basis == "derived":

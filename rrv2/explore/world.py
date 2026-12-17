@@ -26,12 +26,13 @@ import time
 import numpy as np
 
 from rrv2.explore.graphwork import WAIT_S
+from rrv2.link.fleet import IMU, STATE
 from rrv2.sensing import locate
 from rrv2.sensing.align import moved
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig, png_bytes, state_rgb
-from rrv2.sensing.mapper import Mapper
-from rrv2.sensing.odometry import wrap
-from rrv2.sensing.team import (ALIGN_S, feed, shared_states, team, slam_snapshot, slam_solve, slam_make, slam_adopt,
+from rrv2.sensing.mapper import Mapper, up_in_board
+from rrv2.sensing.odometry import Heading, wrap, yaw_from_quat
+from rrv2.sensing.team import (ALIGN_S, feed, shared_changes, shared_states, team, slam_snapshot, slam_solve, slam_make, slam_adopt,
                                robot_states)
 
 MAP_SIZE_M = 8.0
@@ -74,9 +75,12 @@ class World:
         self.maps: dict[str, Mapper] = {}
         self.radii: dict[str, float] = {}
         self.widths: dict[str, float] = {}
+        self.resting: dict[str, Heading] = {}   # robot -> its gyro, watched whether or not there is a run
+        self.counts: dict[str, tuple] = {}      # robot -> (its encoder counts, uptime they last changed)
         self.placed: dict[str, tuple] = {}      # where each robot was put down, as the page said
         self.made = (None, None)        # the shared states as the robots made them, and the logs' lengths they were worked out at
         self.judged = (None, None)      # ...and with the vine laid over them
+        self.changed = (None, [])       # ...and what has appeared on them
         self.aligned = 0.0              # when the maps were last fitted to each other
         self.align_s = 0.0              # ...and how long that took
         self.revision = 0               # goes up each time the maps are moved: what was checked before is stale
@@ -103,6 +107,16 @@ class World:
                 near.reshape(-1)[tube] = 0.0        # where the tube is does not rest on how far off a wall was seen from
             self.judged = ((self.vined, key), (states, near))
         return self.judged[1]
+
+    def changes(self) -> list:
+        """What has appeared since the place was first seen (team.shared_changes), worked out again only when the map has changed."""
+        with self.lock:
+            if not any(m.live.poses for m in self.maps.values()):
+                return []
+            self.shared()
+            if self.changed[0] != self.made[0]:
+                self.changed = (self.made[0], shared_changes(self.maps, self.made[1][0]))
+            return self.changed[1]
 
     def lay_vine(self, tube, let_go, moves: dict | None = None):
         """The vine as the LEDs place it (vinewatch.py), over the shared map until the next call: its tube's cells are
@@ -137,17 +151,21 @@ class World:
             self.placed = dict(start_poses)
             self.placement = placement
             self.maps = team(start_poses, self.cfg, placement=placement)
+            for rid, m in self.maps.items():        # what its gyro reads at rest, learned while it waited for this
+                known = self.resting.get(rid)
+                if known is not None:
+                    m.heading.bias, m.heading.doubt = known.bias, known.doubt
             if self.graph is not None and start_poses:
                 self.graph.begin(dict(start_poses), self.cfg, placement)
             self.radii = {rid: m.profile.footprint_radius_m for rid, m in self.maps.items()}
             self.widths = {rid: m.profile.half_width_m for rid, m in self.maps.items()}
-            self.made, self.judged, self.aligned, self.vine = (None, None), (None, None), 0.0, None
+            self.made, self.judged, self.changed, self.aligned, self.vine = (None, None), (None, None), (None, []), 0.0, None
             self.revision += 1
 
     def reset(self):
         with self.lock:
             self.maps, self.placed, self.vine = {}, {}, None
-            self.made, self.judged = (None, None), (None, None)
+            self.made, self.judged, self.changed = (None, None), (None, None), (None, [])
             self.revision += 1
 
     @property
@@ -230,7 +248,7 @@ class World:
                 event = slam_adopt(maps, solution, made) if maps is self.maps else {}
                 if event:
                     self.revision += 1
-                    self.made, self.judged = (None, None), (None, None)
+                    self.made, self.judged, self.changed = (None, None), (None, None), (None, [])
                 return event
         finally:
             with self.command_lock:
@@ -299,7 +317,8 @@ class World:
         with self.lock:
             robots = {}
             for rid, mapper in self.maps.items():
-                cov = self._covariance(mapper)
+                # A robot alone is as sure as its last check against the walls left it; among others, as the pose graph has it.
+                cov = mapper.doubt if len(self.maps) == 1 else self._covariance(mapper)
                 finite = np.isfinite(cov).all()
                 robots[rid] = dict(component=mapper.component,
                     covariance=cov.tolist() if finite else None,
@@ -317,7 +336,26 @@ class World:
     def feed(self, robot, kind: int, data: dict, uptime_ms: int, host_s: float | None = None):
         """Fleet's on_packet: runs in that robot's link thread. `host_s`: when the packet arrived, as the capture has it."""
         with self.lock:
+            self._rest(robot.id, kind, data, uptime_ms)
             feed(self.maps, robot.id, kind, data, uptime_ms, host_s)
+
+    def _rest(self, robot_id: str, kind: int, data: dict, uptime_ms: int):
+        """Every connected robot's gyro is watched, run or no run: the longer it has stood, the better its bias is known at Start."""
+        if kind == STATE:
+            counts = (data["encoder_left"], data["encoder_right"])
+            if self.counts.get(robot_id, (None,))[0] != counts:
+                self.counts[robot_id] = (counts, uptime_ms)
+        elif kind == IMU and robot_id in self.counts and data.get("gyro_rads") is not None:
+            known = self.resting.get(robot_id)
+            if known is None or known.ms is None or (uptime_ms - known.ms) & 0xFFFFFFFF > 60000:     # new here, or its clock began again
+                known = self.resting[robot_id] = Heading()
+            known.feed(uptime_ms, yaw_from_quat(*data["quat"]), float(np.dot(data["gyro_rads"], up_in_board(data["quat"]))),
+                       (uptime_ms - self.counts[robot_id][1]) & 0xFFFFFFFF)
+
+    def gyro_bias(self) -> dict:
+        """Robot -> (what its gyro reads at rest, rad/s, and the variance of that) as its map began with: what a replay needs to begin alike."""
+        with self.lock:
+            return {rid: (m.heading.bias, m.heading.doubt) for rid, m in self.maps.items()}
 
     def look(self, robot_id: str, at=None):
         """The robot has stopped to look, at the thing at `at` if given: its next few frames go into the

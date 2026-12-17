@@ -15,7 +15,8 @@ firmware/          runs ON the robot (PlatformIO): sensors, motors with a speed 
 rrv2/              runs on the PC, shared by both projects
   link/            talking to the robots (fleet.py) and recording runs (capture.py)
   robots/          what each robot is (profiles.py) and checking its calibration (calibrate.py)
-  sensing/         readings -> point clouds, pose, the evidence map (pointcloud, cloud, odometry, mapping, mapper),
+  sensing/         readings -> point clouds, pose (odometry, then matching against the walls), the evidence map and what has appeared
+                   or gone in it (pointcloud, cloud, odometry, matching, mapping, mapper),
                    the team's maps and where each lies in the team's frame, over the run (team, slam; align scores the matches);
                    the ambient IR of each zone against its background (ir); which LED of a vine a light is, with no clock
                    shared with the emitter (beacons); where each LED is, and what lies behind the vine (leds), and that as
@@ -30,12 +31,12 @@ rrv2/              runs on the PC, shared by both projects
 web/               the website: Test, Explore and Shape tabs
 dust/              Project 1: analysis/replay.py and experiments.py, data/runs/, data/notes.md, figures/, archive/ (earlier runs)
 shape/             Project 2: beacons.md (what the vine's LEDs flash and how a robot reads them), experiments.md (the next runs),
-                   analysis/ (vine, live, targets, against_video, schemes_trial, synthetic, video; tof and led for the bench), transmitter/mega_emitter (the vine's LED driver),
-                   routes/, data/runs/, data/truth/ (LED places read from videos), data/emitter/ (the LED driver's own logs),
+                   analysis/ (vine, overhead, live, targets, schemes_trial, synthetic, video; tof and led for the bench), transmitter/mega_emitter (the vine's LED driver),
+                   routes/, data/runs/, data/truth/ (the robot's path and the LEDs' places, from the overhead videos), data/emitter/ (the LED driver's own logs),
                    data/tof/, data/vine.json (the vine's layout), data/notes.md, figures/, archive/ (the 2026-11-16 bench tests,
                    the Uno sketches of 2026-11-23)
 tests/             python -m pytest tests: the flashing schemes and the emitter link against a pretend Mega, turning to an
-                   LED and reading it, placing the LEDs from a pretend run, keeping on the move; pretend_robot.py, a robot
+                   LED and reading it, placing the LEDs from a pretend run, the pose and what moves in the map, keeping on the move; pretend_robot.py, a robot
                    that is not there, for rehearsing a run
 docs/              robots.md (robots and calibration), router_notes.md (network), structure.html (how it fits together),
                    slam.md (the pose graph)
@@ -125,9 +126,10 @@ python shape/analysis/led.py shape/archive/2026-11-16/tof/<run>.csv  # the LED b
 python shape/analysis/vine.py shape/data/runs/<run>.jsonl.gz         # a vine run: which LED is which and where, the vine in the map
 python shape/analysis/live.py shape/data/runs/<run>.jsonl.gz         # play a run through the live code: does this computer keep up?
 python shape/analysis/targets.py <captures>                          # one ToF target a zone against two
-python shape/analysis/against_video.py                               # the LEDs placed against where the phone videos show them
+python shape/analysis/overhead.py track <run> --video <phone video> --start <s>  # the robot's true path, from the overhead video (needs OpenCV)
+python shape/analysis/overhead.py score                              # the robot's pose against it, every run tracked
 python shape/analysis/schemes_trial.py                               # flashing schemes held against each other, with no robot
-python shape/analysis/video.py shape/data/runs/<run>.jsonl.gz --phone <phone video> --camera shape/data/truth/<run>.json  # a run beside its video
+python shape/analysis/video.py shape/data/runs/<run>.jsonl.gz --phone <phone video>  # a run beside its video
 python rrv2/robots/calibrate.py dust/data/runs/*.jsonl.gz           # check ToF mounts and odometry against runs
 ```
 

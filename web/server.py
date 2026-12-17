@@ -338,10 +338,13 @@ class Handler(BaseHTTPRequestHandler):
                     emitter.stop()
                 elif action == "set":
                     emitter.set(leds_of(data.get("on", []), emitter.leds))
+                elif action == "out":           # a growing vine: how many LEDs have left its tip ("all": every one)
+                    count = data.get("count")
+                    emitter.let_out(None if count in (None, "", "all") else int(count))
                 elif action == "toggle":
                     emitter.set(set(emitter.status()["on"]) ^ {int(data["led"])})
                 else:
-                    raise ValueError("connect, disconnect, setup, play, stop, set or toggle")
+                    raise ValueError("connect, disconnect, setup, play, stop, set, out or toggle")
                 self.reply_json(dict(ok=True))
                 return
             if path == "/api/vine":         # the vine's layout, kept in shape/data/vine.json and written into every run

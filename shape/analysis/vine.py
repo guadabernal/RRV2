@@ -19,15 +19,17 @@ the map (dust/analysis/replay.py), and then:
     (or about 15 cm). An LED is placed only where it was observed, or between two that were (`basis`: observed
     or derived); one that was not, or whose place is left open by what was seen, is not placed
   - does the same as the run went, with nothing but what had been seen by then (rrv2/sensing/locate.py, the code
-    the live page runs), every 2 s: history.csv, when each LED was first placed and how its place moved
+    the live page runs), every 2 s: history.csv, when each LED was first placed and how its place moved; and
+    changes.csv, what had appeared by then where the map had been free (a vine that grows), and where it came to last
   - takes the chain, from the first LED seen to the last, as the vine: flags the ToF returns from behind it and
     gives the map with those let go and the tube's strip occupied
 The vine's layout (`vine` record, or --layout: the same dict in a JSON file) gives the LEDs' order and spacing,
-the tube's width, and their true places if measured. shape/data/truth/<run>.json, when there is one, gives the
-true places read from a video: they are compared against, never used to place.
+the tube's width, and their true places if measured. For a run filmed from above (shape/analysis/overhead.py) the
+places and the robot's pose are compared against the video's, which are never used to place.
 
 Writes shape/figures/vine/<run>/ (--out moves it): leds.csv, curves.csv, map.png (the map, the path, each LED
-with its 95% ellipse, the chain, the truth if known), history.csv, timeline.png (each sensor's brightest zone against the
+with its 95% ellipse, the chain, the truth if known), history.csv, let_out.csv (a growing vine: how long after each LED
+came out of the tip it was named, and placed), timeline.png (each sensor's brightest zone against the
 schedule), corridor.png (the map before and after the vine is taken into account) and replay.npz (the poses
 and the map, which --reuse reads back instead of replaying: a replay is most of the wait). Needs numpy, scipy
 and matplotlib.
@@ -46,6 +48,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1]), str(HERE.parents[1] / "dust" / "analysis"), str(HERE)]
+from overhead import Overhead  # noqa: E402
 from rrv2.emitters import schemes  # noqa: E402
 from rrv2.figures import PAGE_IN, TOL_MUTED, panel_label, robot_names, styled  # noqa: E402
 from rrv2.link.capture import load  # noqa: E402
@@ -53,9 +56,9 @@ from rrv2.link.fleet import TOF  # noqa: E402
 from rrv2.robots.profiles import profile_for  # noqa: E402
 from rrv2.sensing import beacons, leds, locate  # noqa: E402
 from rrv2.sensing.mapping import MapConfig  # noqa: E402
+from rrv2.sensing.team import shared_changes  # noqa: E402
 
 FIGURES = HERE.parent / "figures" / "vine"
-TRUTH = HERE.parent / "data" / "truth"
 STARTS = ("spin", "route", "manual")        # a mission's first record: exploring, a set route, or driven by hand
 PLACED, CHAIN, MEASURED, BEHIND = TOL_MUTED["rose"], TOL_MUTED["green"], TOL_MUTED["indigo"], TOL_MUTED["cyan"]
 SENSOR_COLORS = ("#2a78d6", "#eb6834", "#1baf7a")     # A, B, C as shape/analysis/led.py draws them
@@ -90,6 +93,7 @@ class Follower:
 
     def __init__(self, locator: locate.Locator, t0: float, t1: float):
         self.locator, self.t0, self.t1, self.due, self.rows, self.was = locator, t0, t1, t0 + locate.UPDATE_S, [], {}
+        self.changes = []           # (changes.csv) what had appeared on the map at each update, while there was anything
 
     def __call__(self, r: dict, mappers: dict):
         if r["host_time"] > self.t1:
@@ -100,7 +104,11 @@ class Follower:
             self.locator.frame(*frame)
         if r["host_time"] >= self.due:
             self.due = r["host_time"] + locate.UPDATE_S
-            places = self.locator.update(locate.views(mappers)[:1])[0]["places"]
+            views = locate.views(mappers)[:1]
+            places = self.locator.update(views)[0]["places"]
+            for c in shared_changes(mappers, views[0]["grid"].states):
+                self.changes.append(dict(t_s=round(r["host_time"] - self.t0, 1), cells=len(c["cells"]), since_s=round(c["since"] - self.t0, 1), last_s=round(c["last"] - self.t0, 1),
+                                         front_x_m=round(float(c["front"][0]), 3), front_y_m=round(float(c["front"][1]), 3)))
             for led in sorted({*places, *self.was}):
                 p = places.get(led)
                 row = dict(t_s=round(r["host_time"] - self.t0, 1), led=led, basis=p.basis if p else "unsettled")
@@ -140,6 +148,35 @@ def kept(path: Path):
     robots = json.loads(str(z["robots"]))
     return (leds.Grid(z["states"], *(float(v) for v in z["at"])), {rid: leds.Trail(z[f"ms_{rid}"], z[f"xyh_{rid}"]) for rid in robots},
             {rid: z[f"path_{rid}"] for rid in robots})
+
+
+def let_out(records: list, reading, history: Path, true_at, t0: float) -> list:
+    """A growing vine (the emitter's `out` records): for each LED let out during the run, when that was, when its light
+    was first named and when it was first placed (seconds after Start), and how far off it was then. `true_at(t)`: the
+    LEDs' true places at that moment, as far as they are known."""
+    count, out = 0, {}
+    for r in records:
+        if r.get("event") == "emitter" and r.get("action") in ("snapshot", "out"):
+            now = r.get("leds", 0) if (said := r.get("out" if r["action"] == "snapshot" else "count")) is None else said
+            if r["action"] == "out":
+                for led in range(count, now):
+                    out.setdefault(led, r["host_time"] - t0)
+            count = now
+    if not out or not history.exists():
+        return []
+    placed = {}
+    with history.open(encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            if r["x_m"] and int(r["led"]) in out and float(r["t_s"]) >= out[int(r["led"])]:
+                placed.setdefault(int(r["led"]), r)
+    found = []
+    for led, at in sorted(out.items()):
+        named = [float(c["t"][-1] - t0) for c in (reading.curves if reading is not None else []) if c["read"]["led"] == led and c["t"][-1] - t0 > at]
+        first = placed.get(led)
+        true = true_at(float(first["t_s"])).get(led) if first else None
+        found.append(dict(led=led, out_s=round(at, 1), named_s=round(min(named), 1) if named else None, placed_s=float(first["t_s"]) if first else None,
+                          first_error_m=round(math.hypot(float(first["x_m"]) - true[0], float(first["y_m"]) - true[1]), 4) if true else None))
+    return found
 
 
 def book(records, start: dict, asked: str | None) -> tuple:
@@ -341,12 +378,19 @@ def main():
                                            schedule=recorded if a.emitter_clock else None, lag=lag), t0, t1)
         grid, trails, paths = scene(piece, a.slam, follower)
         write_csv(out / "history.csv", follower.rows or [dict.fromkeys(("t_s", "led", "basis", "x_m", "y_m", "sigma_m", "stands", "frames"))])
+        if follower.changes:
+            write_csv(out / "changes.csv", follower.changes)
+            print(f"something appeared on the map where it had been free, from {min(c['since_s'] for c in follower.changes):.0f} s on: {max(c['cells'] for c in follower.changes)} cells at most (changes.csv)")
+        else:
+            (out / "changes.csv").unlink(missing_ok=True)
+            print("nothing appeared on the map where it had been free")
         first = {r["led"]: r for r in reversed(follower.rows) if r["basis"] != "unsettled"}
         print("placed as the run went (history.csv): " + (", ".join(f"LED {led} from {r['t_s']:.0f} s ({r['basis']})" for led, r in sorted(first.items())) or "none"))
         keep(out / "replay.npz", grid, trails, paths)
         print(f"poses and map: replayed in {time.perf_counter() - began:.0f} s")
     profiles = {rid: profile_for(rid) for rid in trails}
     since, until = (t0 + a.window[0], t0 + a.window[1]) if a.window else (t0, t1)
+    clocks = {rid: min(r["host_time"] - r["uptime_ms"] / 1000 for r in here if r.get("event") == "rx" and r["robot_id"] == rid) for rid in trails}
     sensors = leds.posed(leds.read_sensors(here, profiles, since, until), trails)
     if not sensors:
         raise SystemExit(f"{run}: no ToF frames of a robot on the map")
@@ -390,11 +434,13 @@ def main():
 
     # The layout, the stands, the places.
     truth = {d["channel"]: d["xy"] for d in layout.leds if d["xy"] is not None}
-    measured = TRUTH / f"{run}.json"
-    if not truth and measured.exists():
-        places_read = json.loads(measured.read_text(encoding="utf-8"))["truth_xy"]
-        truth = {d["channel"]: places_read[d["channel"]] for d in layout.leds if d["channel"] < len(places_read)}
-        print(f"truth: {measured} (compared against, not used to place)")
+    true_at = lambda t: truth      # noqa: E731
+    if not truth and Overhead.exists(run):
+        video, rid = Overhead(run), min(trails)
+        laid = video.fit(clocks[rid] + trails[rid].ms / 1000 - t0, trails[rid].xyh)
+        true_at = lambda t: {k: xy.tolist() for k, xy in enumerate(laid.to_map(video.leds_at(t))) if np.isfinite(xy).all()}      # noqa: E731
+        truth = true_at(math.inf)
+        print("against the overhead video (never used to place): " + ", ".join(f"{k} {v}" for k, v in laid.summary().items()))
     print("layout: " + (f"'{layout.name}', {len(layout.leds)} LEDs, tube {100 * layout.diameter_m:g} cm"
                         + (f", spacing {', '.join(f'{100 * v:.1f}' for v in layout.spacing)} cm" if layout.spaced else ", spacing not given")
                         if described else f"none: the LEDs are taken to lie along the vine in their order, about {100 * leds.SPACING_M:g} cm apart, the tube {100 * layout.diameter_m:g} cm"))
@@ -402,6 +448,8 @@ def main():
     places, rests = leds.place(seen, order, grid, trails, layout.spacing)
     print(f"placing: {sum(len(v) for v in seen.values())} stands; {rests['points']} places tried; rise x distance^2 = {rests['bright']:.0f} kcps/SPAD m^2 "
           + ("(set by this run's own stands)" if rests["refit"] else "(the constant: too few LEDs seen over a wide angle for the run to set its own)") + f"; {time.perf_counter() - began:.0f} s")
+    for led, when in rests["moved"].items():
+        print(f"  LED {led} moved about {when - t0:.0f} s after Start: placed by what was seen of it since")
     rows = []
     for d in layout.leds:
         p = places.get(d["channel"])
@@ -448,6 +496,13 @@ def main():
         print(f"  map: {show(grid.states)} -> {show(after)}; under the strip: {show(grid.states[tube])} -> {show(after[tube])}")
 
     write_csv(out / "leds.csv", rows)
+    growth = let_out(here, reading, out / "history.csv", true_at, t0)
+    if growth:
+        write_csv(out / "let_out.csv", growth)
+        for r in growth:
+            print(f"  LED {r['led']} let out at {r['out_s']:.0f} s: " + ", ".join(
+                f"{name} {r[key] - r['out_s']:.0f} s later" if r[key] is not None else f"never {name}" for name, key in (("named", "named_s"), ("placed", "placed_s")))
+                + (f", first {100 * r['first_error_m']:.1f} cm off" if r["first_error_m"] is not None else ""))
     if reading is not None:
         write_csv(out / "curves.csv", [dict(t_s=round(float(c["t"][0] - t0), 2), lasts_s=round(float(c["t"][-1] - c["t"][0]), 2), robot=c["robot"], sensor="ABC"[c["sensor"]],
                                             bearing_deg=round(math.degrees(float(np.median(c["az"][c["lit"]]))) % 360, 1),

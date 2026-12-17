@@ -2,8 +2,7 @@
 
 A LiveMap is fed Clouds (rrv2/sensing/cloud.py) and the robot's odometry. The pose of a frame is the
 odometry (encoder distance along IMU heading, with the scan fixes of rrv2/sensing/mapper.py) at its
-capture time, from the start pose on. Nothing here matches scans: the matcher this file used to
-hold pushed the pose 5 to 10 cm (run 11_10_1848).
+capture time, from the start pose on. Nothing here matches scans: rrv2/sensing/matching.py does.
 
 Evidence is kept per cell (2 cm square) and per height bin (2 cm) from the floor to the top of the
 robot, so a low thing under a clear view above it stays in the map:
@@ -33,6 +32,14 @@ What the planner is told about a cell (`states`), from the bins a robot would oc
   space; a thing lower than the lowest view through a far cell is found when the robot is near.
   UNKNOWN: nothing seen.
 Nothing is decided for good: every state follows from the counts, and the counts keep changing.
+
+Things that move (a vine that grows, or steers): a return where the map has seen nothing but free space, on its
+cell and all round it, up to its height, is something that has appeared (`new_at`: when). The passes from before
+say nothing of it, so it is mapped at once and not outvoted by them; it is not taken for a fixed part of the place
+until it has stood there `settle_s` (`unsettled`: rrv2/sensing/mapper.py finds the robot by fixed walls only). What
+has been looked through `gone_passes` times since its last return has gone, and is forgotten (`went_at`, `gone`).
+`appeared` gives the patches of new things that are there now. A robot standing still adds no frames but for what is
+new in them.
 
 Which frames go in: a sensor adds a frame only after the robot has moved or turned a little since
 that sensor's last one (a keyframe), so a parked robot does not pile the same view up. `look()`
@@ -75,6 +82,8 @@ from rrv2.sensing.pointcloud import ZONE_SPREAD
 
 FREE, UNKNOWN, OCC, SUSPECT = range(4)
 BIN_M = 0.02            # height of one bin; bin 0 is the floor's own 2 cm and holds no obstacles
+NEWS_MS, NEWS_POINTS = 500, 3       # a robot standing still puts in what is new no oftener than this, and not fewer returns of it than this
+NEW_CELLS, NEW_SOLID = 16, 6        # `appeared`: the least cells of something new, and the least of them occupied
 ORDER_S = 0.1           # two robots' views taken within this of each other cannot be put in order: a range is an
                         # average over the 100 ms it was measured in, and the robots' clocks are matched to a few ms
 SHADE = {FREE: 235, UNKNOWN: 128, OCC: 0, SUSPECT: 80}      # grey level of each state in pictures
@@ -92,6 +101,9 @@ class MapConfig:
     pass_share: float = 1 / 6          # six passes undo one hit
     clear_passes: float = 2.0          # pass weight since a cell's last return that clears a suspect cell, or twice
                                        # what the cell's returns weigh if that is less: a faint far return clears easily
+    new_passes: float = 10.0           # a return where the map has seen this much pass no higher than it, and nothing ever, is a thing that has appeared
+    settle_s: float = 20.0             # ...and is taken for a fixed part of the place once it has stood there this long
+    gone_passes: float = 12.0          # pass weight since a cell's last return that says what was there has gone
     free_passes: float = 1.0           # pass weight that makes an empty cell free
     keyframe_m: float = 0.02           # integrate frames only after this much travel...
     keyframe_deg: float = 2.0          # ...or this much turn since the last integration
@@ -142,7 +154,7 @@ class LiveMap:
         self.keyframes = {}                               # sensor -> pose of its last integrated frame
         self.observations = []                            # (sensor, seq, t_ms, x, y, heading) of every frame integrated
         self.log = []                                     # ("frame", pose, Cloud, rows, when) and ("disc", x, y, radius, odometry ms), in order
-        self.last_disc = None
+        self.last_disc, self.news_ms = None, {}           # news_ms: sensor -> when a still robot last put in something new
         self.frames = self.rays = self.skipped = 0
         self.also, self.who = None, 0                     # the map shared with other robots, and this robot's number in it
         self.anchor = None                                # the move (x, y, turn) that lays this map in the shared frame; None: as placed
@@ -165,6 +177,8 @@ class LiveMap:
         self.floor_since = np.zeros(shape[1:], np.float32)
         self.views = np.zeros(shape, np.uint16)
         self.near = np.full(shape[1:], np.inf, np.float32)        # nearest range the returns now on the cell came from
+        self.new_at = np.full(shape[1:], np.inf)        # when something appeared on the cell, where the map had been free (`_appeared`); inf: nothing has
+        self.went_at = np.full(shape[1:], np.inf)       # when what was on the cell was last found gone
         self.seen_at = None     # a map several robots add to: when and by which of them each voxel last had a return, and
                                 # each cell last had the floor missing (`_stamps`)
         self.touched = [self.n, self.n, -1, -1]                   # min ix, min iy, max ix, max iy
@@ -246,9 +260,14 @@ class LiveMap:
         # waiting at a stationary point.
         return cov + np.diag([(0.05 * distance) ** 2, (0.05 * distance) ** 2, math.radians(0.20 * dt) ** 2])
 
-    def nudge(self, dx: float, dy: float):
-        """The robot is (dx, dy) from where its odometry had it, and was so for the poses still remembered."""
-        self.poses = deque(((t, x + dx, y + dy, h) for t, x, y, h in self.poses), maxlen=self.poses.maxlen)
+    def nudge(self, dx: float, dy: float, turn: float = 0.0):
+        """The robot is (dx, dy), and turned by `turn`, from where its odometry had it; the poses still remembered are
+        moved with it, turned about where it stands."""
+        if self.poses:
+            _, x0, y0, _ = self.poses[-1]
+            c, s = math.cos(turn), math.sin(turn)
+            self.poses = deque(((t, x0 + c * (x - x0) - s * (y - y0) + dx, y0 + s * (x - x0) + c * (y - y0) + dy, h + turn) for t, x, y, h in self.poses),
+                               maxlen=self.poses.maxlen)
         if self.poses:
             self.pose = self.in_map(*self.poses[-1][1:])
 
@@ -282,8 +301,12 @@ class LiveMap:
             moved = math.hypot(pose[0] - previous[0], pose[1] - previous[1])
             turned = abs(wrap(pose[2] - previous[2]))
             if moved < cfg.keyframe_m and turned < math.radians(cfg.keyframe_deg):
-                self.skipped += 1
-                return
+                # Standing still, only what is new goes in: something is moving in front of the robot.
+                news = self._news(cloud, pose, keep) if cloud.t_ms - self.news_ms.get(sensor, -math.inf) >= NEWS_MS else None
+                if news is None or news.sum() < NEWS_POINTS:
+                    self.skipped += 1
+                    return
+                keep, self.news_ms[sensor] = news, cloud.t_ms
         self.keyframes[sensor] = pose
         self.observations.append((sensor, cloud.seq, cloud.t_ms, *pose))
         cloud = replace(cloud, frame=None)      # the log keeps the points, not the raw frame
@@ -304,7 +327,7 @@ class LiveMap:
                 self.look_reached = bool(((miss <= cfg.cell_m + ZONE_SPREAD * along * np.hypot(*ray.T) / 2)
                                           & (body_ray | endpoint)).any())
         self.log.append(("frame", pose, cloud, keep, at))
-        self._integrate(pose, cloud, keep)
+        self._integrate(pose, cloud, keep, at=cloud.t_ms / 1000)
         if self.also is not None and self.fuse:
             self.also._integrate(self.shared(pose, cloud.t_ms), cloud, keep, self.who, at)
 
@@ -397,6 +420,14 @@ class LiveMap:
         # Returns the robot would touch: spread across the zone's width at that range.
         thing = kind == HIT
         if thing.any():
+            fresh = self._appeared(xy[thing], points[thing, 2])
+            if fresh.any():
+                ix, iy, _ = self._cells(*xy[thing][fresh].T)
+                ry, rx, free, _ = self._round(iy, ix, points[thing, 2][fresh])      # a return is a cell or three wide: the free cells round it are marked with it
+                self.new_at[ry[free], rx[free]] = np.minimum(self.new_at[ry[free], rx[free]], at)
+                sure = free & ~cloud.doubt[keep][thing][fresh][:, None]
+                iy, ix = ry[sure], rx[sure]                 # what is there now was not when the rays passed: they say nothing of it
+                self.passes[:, iy, ix], self.since[:, iy, ix] = 0, 0
             width = np.clip(np.rint(ZONE_SPREAD * length[thing] / cell), 1, 8).astype(int)
             side = side[thing]
             iz = np.floor(points[thing, 2] / BIN_M).astype(int)
@@ -429,6 +460,17 @@ class LiveMap:
             if self.hits is not None:
                 self.hits.extend((px, py, cloud.t_ms) for px, py in xy[thing].tolist())
 
+        # What was there and has been looked through many times since has gone.
+        if steps.sum():
+            there = np.unique(voxel)
+            flat_hit, flat_doubt, flat_since = (a.reshape(-1) for a in (self.hit, self.doubt, self.since))
+            gone = there[(flat_hit[there] + flat_doubt[there] > 0) & (flat_since[there] >= cfg.gone_passes)]
+            if len(gone):
+                flat_hit[gone], flat_doubt[gone], self.views.reshape(-1)[gone] = 0, 0, 0
+                iy, ix = np.divmod(gone % (self.n * self.n), self.n)
+                empty = (self.hit[:, iy, ix] + self.doubt[:, iy, ix]).sum(axis=0) == 0
+                self.near[iy[empty], ix[empty]], self.new_at[iy[empty], ix[empty]], self.went_at[iy[empty], ix[empty]] = np.inf, np.inf, at
+
         # The floor: seen where a floor return lands, missing where a steep zone should have met it.
         floor = kind == FLOOR
         ix, iy, ok = self._cells(xy[floor, 0], xy[floor, 1])
@@ -443,6 +485,74 @@ class LiveMap:
             newer = at >= drop_at[iy[ok], ix[ok]]
             drop_at[iy[ok][newer], ix[ok][newer]], drop_by[iy[ok][newer], ix[ok][newer]] = at, who
         self._touch(ix[ok], iy[ok])
+
+    def _appeared(self, xy: np.ndarray, z: np.ndarray) -> np.ndarray:
+        """Which returns (K, 2), `z` high, lie where the map has been free up to that height and held nothing: on the cell
+        itself, and on every cell round it but for what has appeared there too. A fixed wall has cells round it nothing
+        ever passed, and a low thing has been passed over, not through."""
+        ix, iy, ok = self._cells(xy[:, 0], xy[:, 1])
+        ok &= (ix > 0) & (ix < self.n - 1) & (iy > 0) & (iy < self.n - 1)
+        out = np.zeros(len(xy), bool)
+        if not ok.any():
+            return out
+        _, _, free, new = self._round(iy[ok], ix[ok], z[ok])
+        out[ok] = (free | new)[:, 4] & (free | new).all(axis=1) & free.any(axis=1)
+        return out
+
+    def _round(self, iy, ix, z) -> tuple:
+        """The nine cells on and round each of these: (rows, columns, seen free and holding nothing, marked new), (K, 9) each."""
+        dy, dx = (v.reshape(-1) for v in np.mgrid[-1:2, -1:2])
+        ry, rx = iy[:, None] + dy, ix[:, None] + dx
+        held = (self.hit[:, ry, rx] + self.doubt[:, ry, rx]).sum(axis=0) > 0
+        low = np.arange(self.nz)[:, None, None] <= np.clip((z / BIN_M).astype(int), 1, 3)[None, :, None]      # no higher than the return
+        low[0] = False
+        return ry, rx, ((self.passes[:, ry, rx] * low).sum(axis=0) >= self.cfg.new_passes) & ~held, np.isfinite(self.new_at[ry, rx])
+
+    def appeared(self, states: np.ndarray | None = None) -> np.ndarray:
+        """(n, n) int: what has appeared since the place was first seen, and is there now: 0 nowhere, else the number of
+        the patch a cell is in. A patch is at least NEW_CELLS cells together, NEW_SOLID of them occupied: less is a stray return."""
+        from scipy import ndimage
+        states = self.states() if states is None else states
+        patch, n = ndimage.label(np.isfinite(self.new_at) & np.isin(states, (OCC, SUSPECT)), structure=np.ones((3, 3)))
+        if not n:
+            return patch
+        every, solid = np.bincount(patch.ravel(), minlength=n + 1), np.bincount(patch.ravel(), (states == OCC).ravel(), n + 1)
+        real = (every >= NEW_CELLS) & (solid >= NEW_SOLID)
+        real[0] = False
+        return (np.cumsum(real) * real)[patch]
+
+    def _news(self, cloud, pose, keep=None) -> np.ndarray:
+        """(N,) bool: the clean returns of a frame that show something new, or something that has appeared and is not yet sure."""
+        good = (cloud.kind == HIT) & ~cloud.doubt
+        if keep is not None:
+            good &= keep
+        if good.any():
+            xy = self.to_world(cloud.points[good], pose)
+            ix, iy, ok = self._cells(xy[:, 0], xy[:, 1])
+            news = self._appeared(xy, cloud.points[good, 2])
+            news[ok] |= np.isfinite(self.new_at[iy[ok], ix[ok]]) & (self.hit[1:, iy[ok], ix[ok]].max(axis=0) < self.cfg.occupied)
+            good[good] = news
+        return good
+
+    def gone(self) -> np.ndarray:
+        """(K, 2) map points: the middles of the cells where something was and has gone, with nothing left on them or beside them."""
+        iy, ix = np.nonzero(np.isfinite(self.went_at))
+        inside = (ix > 0) & (ix < self.n - 1) & (iy > 0) & (iy < self.n - 1)
+        iy, ix = iy[inside], ix[inside]
+        dy, dx = (v.reshape(-1) for v in np.mgrid[-1:2, -1:2])
+        ry, rx = iy[:, None] + dy, ix[:, None] + dx
+        bare = (self.hit[:, ry, rx] + self.doubt[:, ry, rx]).sum(axis=(0, 2)) == 0
+        return np.column_stack([ix[bare], iy[bare]]) * self.cfg.cell_m + self.origin + self.cfg.cell_m / 2
+
+    def unsettled(self, xy: np.ndarray, now: float) -> np.ndarray:
+        """Which points lie on something that appeared less than `settle_s` ago: it may be moving still, and is not yet
+        a part of the place to find oneself by. (A return in the open that has only just appeared is not said to be one:
+        a pose a few centimetres off puts the returns of a wall there too, and those are what puts it right.)"""
+        ix, iy, ok = self._cells(xy[:, 0], xy[:, 1])
+        out = np.zeros(len(xy), bool)
+        since = self.new_at[iy[ok], ix[ok]]
+        out[ok] = np.isfinite(since) & (since > now - self.cfg.settle_s)
+        return out
 
     def _held(self, iy, ix) -> np.ndarray:
         """Which of these cells still hold a return that counts: occupied or suspect at some height."""

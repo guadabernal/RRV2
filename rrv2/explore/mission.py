@@ -108,6 +108,7 @@ from scipy import ndimage
 
 from rrv2.explore.allocate import burgard_alg1, burgard_alg2
 from rrv2.link.capture import PROJECTS, ROOT
+from rrv2.sensing.mapper import POSES
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT
 from rrv2.sensing.odometry import wrap
 from rrv2.sensing.pointcloud import ZONE_SPREAD
@@ -135,6 +136,7 @@ LOOK_APART_DEG = 25.0       # how different the side of the next look must be...
 LOOK_NEARER = 0.7           # ...or, with no other side to stand on, how much nearer it must stand (share of the distance before)
 LOOK_FROM_M = 0.10          # stand at least this far short of a gate to look at it...
 LOOK_NEAR_M = 0.15          # ...and no farther than this, where there is such a spot: a zone is 1.5 cm across there
+CHANGED_CELLS = 5           # something that appeared goes into the capture again when it has grown, or shrunk, by this many cells
 STAND_BACK_M = 0.06         # frontier this near to where a robot may be is in its reach: it stands back and looks
 HOLE_M = 0.25               # one look at a wall's holes serves the holes this near it: about what a look from 15 cm takes in
 DOUBT_CELLS = 5             # suspect cells that hide nothing are looked at in stretches of at least this many: 10 cm of wall. In
@@ -288,7 +290,7 @@ class Mission:
         self.world.begin(poses, placement=placement)
         with self.lock:
             self.phase, self.reason = "manual" if manual else "route" if entries else "spin", ""
-            self.by_hand = bool(manual)
+            self.by_hand, self.changed_cells = bool(manual), 0
             self.patrol, self.patrolled = bool(patrol) and not manual and not entries, {}
             self.route = (route, entries) if entries else None
             self.dry_run, self.algorithm = bool(dry_run), 2 if int(algorithm) == 2 else 1
@@ -303,7 +305,7 @@ class Mission:
             self.empty_since = self.jam_since = None
             self.runners = {} if manual else {r.id: Runner(self, r, self.dry_run, entries[r.id]["waypoints"] if entries else None)
                                               for r in robots}
-        ir = dict(ir_mode=self.ir.mode, ir_min_rise=float(ir_min_rise), **(dict(beacons=beacons) if beacons else {}),
+        ir = dict(poses=POSES, gyro_bias=self.world.gyro_bias(), ir_mode=self.ir.mode, ir_min_rise=float(ir_min_rise), **(dict(beacons=beacons) if beacons else {}),
                   **(dict(keep_moving=True) if self.patrol else {}),
                   **(dict(ir_track_settings=track) if self.ir.mode == "track" else {}), **(dict(experiment=experiment) if experiment else {}))
         if manual:
@@ -380,6 +382,14 @@ class Mission:
             self.vine.stop()
         self.fleet.end_run()
 
+    def watch_changes(self):
+        """What has appeared since the place was first seen goes into the capture when it has grown."""
+        found = self.world.changes()
+        cells = sum(len(c["cells"]) for c in found)
+        if abs(cells - self.changed_cells) >= CHANGED_CELLS or (cells > 0) != (self.changed_cells > 0):
+            self.changed_cells = cells
+            self.record(changes=[dict(cells=len(c["cells"]), since=round(c["since"], 1), last=round(c["last"], 1), front=[round(float(v), 3) for v in c["front"]]) for c in found])
+
     def keep_moving(self, grid, snap, stand, runners) -> bool:
         """Nothing is left to explore and the run is to go on: each robot with nothing to do is sent, as if by
         hand, to the place it can stand and turn that is farthest from where it has been sent lately and from
@@ -429,6 +439,8 @@ class Mission:
         revision = self.world.revision
         events = [(rid, event, xy) for rid, event, xy, at in pending
                   if event not in ("looked", "look failed", "arrived", "failed") or at == revision]
+        if self.phase in ("spin", "explore", "home", "route", "manual"):
+            self.watch_changes()
         if self.phase not in ("spin", "explore", "home", "route"):
             return
         laid = self.world.align()
@@ -981,6 +993,8 @@ class Mission:
                     max_range_m=self.world.cfg.max_range_m, frontiers=plan.frontiers, blocked=plan.blocked,
                     plan=dict(version=plan.version, reason=plan.reason), robots=robots,
                     vine=self.vine.status() if self.vine is not None else None,
+                    changes=[dict(cells=np.round(c["cells"], 3).tolist(), since_s=round(time.time() - c["since"]), last_s=round(time.time() - c["last"]),
+                                  front=np.round(c["front"], 3).tolist()) for c in self.world.changes()],
                     localization=self.world.localization_status())
 
     def record(self, **fields):

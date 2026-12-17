@@ -1,18 +1,18 @@
 """A vine run beside the phone video of it, sped up: the map as it grew, the ambient IR, and the LEDs' schedule.
 
-    python shape/analysis/video.py shape/data/runs/<run>.jsonl.gz --phone <phone video> --phone-start 17.9
-                                   [--camera camera.json] [--leds history.csv] [--speed 3] [--still 120] [--cut <file>]
+    python shape/analysis/video.py shape/data/runs/<run>.jsonl.gz --phone <phone video> [--phone-start 17.9]
+                                   [--leds history.csv] [--speed 3] [--still 120] [--cut <file>]
 
-Left: the phone video from Start (--phone-start: where Start falls in it, seconds; found from the robot's motion,
-not from the files' clocks) to 3 s after the stop. Right: the map, the robot and its path as the run had them at
+Left: the phone video, turned the way the arena's picture lies, from Start (--phone-start: where Start falls in it,
+seconds; default: what shape/analysis/overhead.py wrote for the run) to 3 s after the stop. Right: the map, the robot and its path as the run had them at
 that moment, corrections of the pose graph included when they were made; below, each sensor's brightest zone with
 the stretches the robot was tracking IR shaded, and which LEDs the emitter had on. With --leds
 (shape/analysis/vine.py's history.csv) each LED placed is a star with its ID, from the moment what had been seen
 placed it, where that put it then: a large star for an LED observed, a small one for an LED derived from the two
 observed either side of it. Each time the robot centred an LED a dashed line runs from where it stood to where it
-took the LED to be. With --camera (map -> picture, and
-the LEDs' places read from the video: `H_map_to_picture` for a picture 540 wide, `truth_xy`) the stars are
-drawn on the phone video too, and the LEDs' true places on the map.
+took the LED to be. Cells where something has appeared since the place was first seen are outlined. For a run that
+overhead.py has tracked, the stars and the outline of the robot as its own pose has it are drawn on the phone video
+too, and the LEDs' places in the video on the map.
 
 --still T writes one frame, T seconds after Start, as a PNG. --cut also writes the phone video cut to the run
 (tone-mapped H.264), for .private/videos/<run>_phone.mov.
@@ -22,10 +22,8 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import math
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -34,11 +32,13 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1]), str(HERE.parents[1] / "dust" / "analysis"), str(HERE)]
 import replay as R  # noqa: E402
+from overhead import TONE, Overhead, ffmpeg, is_hdr  # noqa: E402
 from rrv2.link.capture import load  # noqa: E402
 from rrv2.robots.profiles import profile_for  # noqa: E402
 from rrv2.sensing import leds  # noqa: E402
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
-from rrv2.sensing.team import feed, shared_states, slam_place, team  # noqa: E402
+from rrv2.sensing.mapper import POSES  # noqa: E402
+from rrv2.sensing.team import ALIGN_S, begin_gyros, feed, shared_changes, shared_states, slam_adopt, slam_place, slam_snapshot, slam_solve, team  # noqa: E402
 
 W, H, PHONE_W, FPS = 1600, 1280, 720, 30
 TAIL_S = 3.0                                # of video after the stop
@@ -47,24 +47,6 @@ STARTS = ("spin", "route", "manual")
 SENSOR_COLORS = ("#2a78d6", "#eb6834", "#1baf7a")     # A, B, C as shape/analysis/vine.py draws them
 LED_COLORS = ("#332288", "#44AA99", "#999933", "#CC6677", "#882255", "#88CCEE", "#117733", "#AA4499")
 ESTIMATE, TRUTH, TRACKING = "#b5175e", "#1f5fd0", "#f7ddb0"
-# iPhone video is HLG: to ordinary video, keeping the white floor from burning out
-TONE = "zscale=t=linear:npl=400,format=gbrpf32le,zscale=p=bt709,tonemap=reinhard:param=0.6,zscale=t=bt709:m=bt709:r=tv"
-
-
-def ffmpeg() -> str:
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except ImportError:
-        found = shutil.which("ffmpeg")
-        if not found:
-            raise SystemExit("needs ffmpeg: put it on the PATH, or pip install imageio-ffmpeg")
-        return found
-
-
-def is_hdr(ff: str, phone: Path) -> bool:
-    told = subprocess.run([ff, "-hide_banner", "-i", str(phone)], capture_output=True, text=True).stderr
-    return "arib-std-b67" in told or "smpte2084" in told
 
 
 def modes(piece, t0: float) -> list[tuple[float, str]]:
@@ -103,25 +85,32 @@ class Grown:
         self.records, self.t0, self.at = piece, t0, 0
         start = piece[0]
         self.mappers = team(start["start_poses"], MapConfig(size_m=8.0), placement=start.get("placement", "approximate"))
+        begin_gyros(self.mappers, start)
         self.mapper = self.mappers[min(self.mappers)]
+        self.own, self.solve_at = start.get("poses") == POSES, t0 + ALIGN_S     # corrections recorded for other poses are solved again (replay.py)
 
     def to(self, t: float):
         while self.at < len(self.records) and self.records[self.at].get("host_time", 0.0) <= self.t0 + t:
             r, self.at = self.records[self.at], self.at + 1
             if r.get("event") == "rx":
                 feed(self.mappers, r["robot_id"], r["kind"], r["data"], r["uptime_ms"], r["host_time"])
+                if not self.own and r["host_time"] >= self.solve_at:
+                    self.solve_at = r["host_time"] + ALIGN_S
+                    slam_adopt(self.mappers, slam_solve(slam_snapshot(self.mappers)))
             elif r.get("event") == "mission" and "slam" in r:
-                slam_place(self.mappers, r["slam"])
+                if self.own:
+                    slam_place(self.mappers, r["slam"])
             elif r.get("event") == "mission" and r.get("look") in self.mappers:
                 live, target = self.mappers[r["look"]].live, r.get("look_at")
                 live.look(live.own((*target, 0.0))[:2] if target is not None else None)
             elif r.get("event") == "mission" and r.get("phase") in ("done", "stopped"):
                 self.at = len(self.records)
-        live = self.mapper.live
-        return shared_states(self.mappers)[0], np.array(live.shared_path()).reshape(-1, 2), live.shared(live.pose)
+        live, states = self.mapper.live, shared_states(self.mappers)[0]
+        new = [c["cells"] for c in shared_changes(self.mappers, states)]
+        return states, np.array(live.shared_path()).reshape(-1, 2), live.shared(live.pose), np.vstack(new) if new else np.zeros((0, 2))
 
 
-def render(capture: Path, phone: Path, phone_start: float, speed: int, out: Path, camera: dict | None, history: Path | None,
+def render(capture: Path, phone: Path, phone_start: float, speed: int, out: Path, overhead: Overhead | None, history: Path | None,
            still: float | None, cut: Path | None):
     import matplotlib
     matplotlib.use("Agg")
@@ -136,7 +125,7 @@ def render(capture: Path, phone: Path, phone_start: float, speed: int, out: Path
     t0 = piece[0]["host_time"]
     stop = next((r["host_time"] for r in piece if r.get("event") == "mission" and r.get("phase") in ("done", "stopped")), piece[-1]["host_time"]) - t0
     ff = ffmpeg()
-    tone = (TONE + ",") if is_hdr(ff, phone) else ""
+    tone = (TONE + ",") if is_hdr(phone) else ""
     if cut:
         subprocess.run([ff, "-v", "error", "-y", "-ss", f"{phone_start:.3f}", "-i", str(phone), "-t", f"{stop + TAIL_S:.3f}",
                         "-vf", tone + "format=yuv420p", "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "aac",
@@ -145,7 +134,18 @@ def render(capture: Path, phone: Path, phone_start: float, speed: int, out: Path
 
     mappers = R.replay(piece, MapConfig(size_m=8.0, keep_hits=True), to_end=False)
     rid = min(mappers)
-    live, profile = mappers[rid].live, profile_for(rid)
+    live, profile, trail_of = mappers[rid].live, profile_for(rid), leds.Trail.of(mappers[rid])
+    pose_at = lambda t: trail_of.at(np.array([(t0 + t - mappers[rid].clock) * 1000]))[0]        # noqa: E731
+    turned, to_picture, truth = "", None, None
+    if overhead is not None:
+        fit, (vw, vh) = overhead.fit(mappers[rid].clock + trail_of.ms / 1000 - t0, trail_of.xyh), overhead.info["video_px"]
+        way = np.array(overhead.info["video_to_arena"])
+        quarter = round(math.degrees(math.atan2(way[1, 0], way[0, 0])) / 90) % 4
+        turned = ("", "transpose=1,", "hflip,vflip,", "transpose=2,")[quarter]
+        turn = np.array([[[1, 0, 0], [0, 1, 0]], [[0, -1, vh], [1, 0, 0]], [[-1, 0, vw], [0, -1, vh]], [[0, 1, 0], [-1, 0, vw]]][quarter] + [[0, 0, 1]], float)
+        pw, ph = (vh, vw) if quarter % 2 else (vw, vh)
+        to_picture = np.diag([PHONE_W / pw, H / ph, 1.0]) @ turn @ fit.to_video()
+        truth = fit.to_map(overhead.leds) if len(overhead.leds) else None
     x0, x1, y0, y1 = R.corrected_extent(mappers)
     c, o = live.cfg.cell_m, live.origin
     image_extent = (o, -o, o, -o)
@@ -166,10 +166,8 @@ def render(capture: Path, phone: Path, phone_start: float, speed: int, out: Path
         elif r["action"] == "end" and began is not None:
             shaded.append((began, t))
             began = None
-    lines = [(t, r["pose"], r["ahead_m"]) for t, r in tracks if r["action"] == "centred" and r.get("ahead_m")]
+    lines = [(t, pose_at(t), r["ahead_m"]) for t, r in tracks if r["action"] == "centred" and r.get("ahead_m")]
     places = led_history(history) if flashing else {}
-    to_picture = np.array(camera["H_map_to_picture"]) if camera and "truth_xy" in camera else None
-    truth = np.array(camera["truth_xy"]) if camera and camera.get("truth_xy") else None
     mode = modes(piece, t0)
 
     fig = plt.figure(figsize=(W / 100, H / 100), dpi=100)
@@ -213,6 +211,13 @@ def render(capture: Path, phone: Path, phone_start: float, speed: int, out: Path
             stars[led] += [phone_ax.plot([], [], "*", color=ESTIMATE, markerfacecolor="white", markeredgewidth=2)[0],
                            phone_ax.text(0, 0, f"ID: {led}", ha="center", va="bottom", visible=False, **name)]
 
+    def on_phone(points) -> np.ndarray:
+        q = np.column_stack([points, np.ones(len(points))]) @ to_picture.T
+        return q[:, :2] / q[:, 2:]
+
+    own = phone_ax.add_patch(Polygon(np.zeros((len(outline), 2)), closed=True, facecolor="none", edgecolor=color, linewidth=2.2, visible=to_picture is not None))
+    new_at, = big.plot([], [], "s", color="#0b8fa0", markersize=4.5, markerfacecolor="none", markeredgewidth=0.9, zorder=5)
+
     def show_stars(t: float):
         for led, artists in stars.items():
             _, xy, observed = next((h for h in reversed(places[led]) if h[0] <= t), (0.0, None, False))
@@ -224,8 +229,7 @@ def render(capture: Path, phone: Path, phone_start: float, speed: int, out: Path
             artists[0].set_markersize(17 if observed else 11)
             artists[1].set_position((xy[0], xy[1] + 0.035))
             if to_picture is not None:
-                q = to_picture @ np.array([*xy, 1.0])
-                u, v = q[0] / q[2] * PHONE_W / camera["picture"][0], q[1] / q[2] * H / camera["picture"][1]
+                (u, v), = on_phone([xy])
                 artists[2].set_data([u], [v])
                 artists[2].set_markersize(19 if observed else 13)
                 artists[3].set_position((u, v - 22))
@@ -272,10 +276,13 @@ def render(capture: Path, phone: Path, phone_start: float, speed: int, out: Path
     doing = fig.text(0.983, 0.945, "", fontsize=12, ha="right")
 
     def draw(t: float):
-        states, path, (x, y, h) = grown.to(min(t, stop))
+        states, path, (x, y, h), new = grown.to(min(t, stop))
+        new_at.set_data(new[:, 0], new[:, 1])
         image.set_data(R.picture(states))
         trail.set_data(path[::5, 0], path[::5, 1])
         body.set_xy(np.column_stack([x + outline * np.cos(angles + h), y + outline * np.sin(angles + h)]))
+        if to_picture is not None:
+            own.set_xy(on_phone(body.get_xy()))
         head.set_data([x, x + outline[0] * math.cos(h)], [y, y + outline[0] * math.sin(h)])
         show_stars(min(t, stop))
         for since, artists in drawn:
@@ -288,14 +295,14 @@ def render(capture: Path, phone: Path, phone_start: float, speed: int, out: Path
 
     if still is not None:
         raw = subprocess.run([ff, "-v", "error", "-ss", f"{phone_start + still:.3f}", "-i", str(phone), "-frames:v", "1", "-an",
-                              "-vf", f"{tone}scale={PHONE_W}:{H}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+                              "-vf", f"{tone}{turned}scale={PHONE_W}:{H}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
         phone_img.set_data(np.frombuffer(raw, np.uint8).reshape(H, PHONE_W, 3))
         draw(still)
         fig.savefig(out)
         plt.close(fig)
         return
     video = subprocess.Popen([ff, "-v", "error", "-ss", f"{phone_start:.3f}", "-i", str(phone), "-an",
-                              "-vf", f"setpts=PTS/{speed},fps={FPS},{tone}scale={PHONE_W}:{H}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                              "-vf", f"setpts=PTS/{speed},fps={FPS},{tone}{turned}scale={PHONE_W}:{H}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                              stdout=subprocess.PIPE)
     encoder = subprocess.Popen([ff, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
                                 "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21", "-preset", "slow",
@@ -320,22 +327,21 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("capture", type=Path)
     ap.add_argument("--phone", type=Path, required=True, help="the phone video of the run")
-    ap.add_argument("--phone-start", type=float, help="where Start falls in the phone video, seconds (default: the camera file's)")
-    ap.add_argument("--camera", type=Path, help="JSON: H_map_to_picture, picture, truth_xy, start_in_video_s")
+    ap.add_argument("--phone-start", type=float, help="where Start falls in the phone video, seconds (default: as overhead.py has it)")
     ap.add_argument("--leds", type=Path, help="shape/analysis/vine.py's history.csv for the run: the LEDs as they were placed")
     ap.add_argument("--speed", type=int, default=3)
     ap.add_argument("--still", type=float, help="write one frame, this many seconds after Start, as a PNG")
     ap.add_argument("--cut", type=Path, help="also write the phone video cut to the run, from Start to 3 s after the stop")
     ap.add_argument("--out", type=Path, help="video file (default: shape/figures/vine/<run>/<run>_video.mp4)")
     a = ap.parse_args()
-    camera = json.loads(a.camera.read_text(encoding="utf-8")) if a.camera else None
-    start = a.phone_start if a.phone_start is not None else camera["start_in_video_s"] if camera else None
-    if start is None:
-        raise SystemExit("where does Start fall in the phone video? --phone-start, or a --camera file that says")
     run = R.run_name(a.capture)
+    overhead = Overhead(run) if Overhead.exists(run) else None
+    start = a.phone_start if a.phone_start is not None else overhead.info["start_in_video_s"] if overhead else None
+    if start is None:
+        raise SystemExit("where does Start fall in the phone video? --phone-start, or track the run with shape/analysis/overhead.py first")
     out = a.out or FIGURES / run / (f"{run}_video.mp4" if a.still is None else f"{run}_video_at_{a.still:g}s.png")
     out.parent.mkdir(parents=True, exist_ok=True)
-    render(a.capture, a.phone, start, a.speed, out, camera, a.leds, a.still, a.cut)
+    render(a.capture, a.phone, start, a.speed, out, overhead, a.leds, a.still, a.cut)
     print("wrote", out)
 
 

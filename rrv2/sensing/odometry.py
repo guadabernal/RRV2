@@ -20,6 +20,48 @@ def yaw_from_quat(i: float, j: float, k: float, real: float) -> float:
     return math.atan2(2 * (real * k + i * j), 1 - 2 * (j * j + k * k))
 
 
+GYRO_BIAS_RAD = math.radians(0.3)       # how far off the gyro may read at rest when nothing is known of it yet (one standard deviation)...
+GYRO_WANDER_RAD = math.radians(0.01)    # ...how that may change, per root second...
+GYRO_NOISE_RAD = math.radians(0.3)      # ...and how far one sample says it wrongly: its noise, and that samples a hundredth apart are alike
+GYRO_REST_MS = 400                      # the wheels unturned for this long: at rest
+GYRO_PUSHED_RAD = math.radians(0.6)     # ...unless it turns this fast: something is turning it
+GYRO_GAP_MS = 100                       # samples farther apart than this: the chip's own heading says what happened between them
+
+
+class Heading:
+    """The heading from the gyro's rate, with what the gyro reads at rest learned every time the robot stands still.
+
+    The WT901 works out a heading of its own (its quaternion), but keeps part of its gyro's bias in it, and how much
+    changes from one power-up to the next: 0.03 to 0.05 degrees a second on the runs of 2026-12-14, and all of it, 0.12,
+    on 12_15_1719 and 12_15_1725, which ended 25 and 27 degrees off against the video. A robot that stands, stands: at
+    rest the heading holds, and the rate it reads then is the bias. `yaw` runs on past half a turn, in the sense of
+    `yaw_from_quat`."""
+
+    def __init__(self):
+        self.yaw, self.bias, self.doubt = None, 0.0, GYRO_BIAS_RAD ** 2
+        self.ms = self.chip = self.rate = None
+
+    def feed(self, ms: int, chip: float, rate: float | None, rest_ms: float):
+        """One IMU sample: `chip` its own heading, `rate` its turn rate about straight up (rad/s; None: it gives none),
+        `rest_ms` how long the wheels have not turned."""
+        if self.yaw is None:
+            self.yaw, self.ms, self.chip, self.rate = chip, ms, chip, rate
+            return self.yaw
+        dt = ((ms - self.ms) & 0xFFFFFFFF) / 1000
+        turned = wrap(chip - self.chip)
+        if rate is not None and self.rate is not None and dt <= GYRO_GAP_MS / 1000:
+            self.doubt += GYRO_WANDER_RAD ** 2 * dt
+            rest = rest_ms >= GYRO_REST_MS and abs(rate - self.bias) < GYRO_PUSHED_RAD
+            if rest:
+                gain = self.doubt / (self.doubt + GYRO_NOISE_RAD ** 2)
+                self.bias += gain * (rate - self.bias)
+                self.doubt *= 1 - gain
+            turned = 0.0 if rest else ((rate + self.rate) / 2 - self.bias) * dt
+        self.yaw += turned
+        self.ms, self.chip, self.rate = ms, chip, rate
+        return self.yaw
+
+
 @dataclass
 class Pose:
     x_m: float = 0.0
@@ -32,7 +74,7 @@ SLIP_MIN_M = 0.0003     # ...and by more than this, which is a few encoder count
 
 
 class Odometry:
-    """Distance from the encoders, heading from the IMU.
+    """Distance from the encoders, heading from the IMU (`Heading`).
 
     The encoders cannot give heading: the wheels creep by an amount that depends on the floor, up to
     18 degrees per metre (docs/robots.md). So a robot with an IMU never falls back on them. When no fresh

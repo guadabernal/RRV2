@@ -2,186 +2,52 @@
  "run": "12_14_1725",
  "video": "IMG_3316.MOV",
  "start_in_video_s": 4.58,
- "stop_in_video_s": 334.89,
- "start_by_wheel_speed_s": 4.64,
- "picture": [
-  540,
-  960
- ],
- "H_map_to_picture": [
-  [
-   43.820101,
-   -422.436197,
-   210.100466
-  ],
-  [
-   -440.298452,
-   -33.91442,
-   652.328435
-  ],
-  [
-   -0.020048,
-   0.021343,
-   1.0
-  ]
- ],
- "truth_xy": [
-  [
-   0.0826,
-   0.2481
-  ],
-  [
-   0.2054,
-   0.2437
-  ],
-  [
-   0.3361,
-   0.19
-  ],
-  [
-   0.4865,
-   0.1246
-  ],
-  [
-   0.6304,
-   0.0543
-  ],
-  [
-   0.7673,
-   -0.0183
-  ]
- ],
- "truth_good_to_m": 0.015,
- "moved_during_run_m": [
-  0.0021,
-  0.003,
-  0.004,
-  0.005,
-  0.0066,
-  0.0072
- ],
- "blue_mark_px": [
-  [
-   123.8,
-   1209.4
-  ],
-  [
-   145.1,
-   1092.2
-  ],
-  [
-   223.1,
-   971.5
-  ],
-  [
-   292.1,
-   838.2
-  ],
-  [
-   374.0,
-   704.9
-  ],
-  [
-   465.5,
-   589.9
-  ]
- ],
- "board_px": [
-  [
-   211.6,
-   1215.0
-  ],
-  [
-   226.9,
-   1108.5
-  ],
-  [
-   285.7,
-   999.1
-  ],
-  [
-   357.1,
-   872.6
-  ],
-  [
-   432.8,
-   751.0
-  ],
-  [
-   510.5,
-   634.9
-  ]
- ],
- "px_of": [
+ "video_px": [
   1080,
   1920
  ],
- "layout": {
-  "name": "12_14_1725: the LED boards as the phone video shows them",
-  "material": "clear",
-  "diameter_m": 0.1,
-  "leds": [
-   {
-    "id": 0,
-    "channel": 0,
-    "s_m": 0.0,
-    "side": "right",
-    "xy": [
-     0.0826,
-     0.2481
-    ]
-   },
-   {
-    "id": 1,
-    "channel": 1,
-    "s_m": 0.1229,
-    "side": "right",
-    "xy": [
-     0.2054,
-     0.2437
-    ]
-   },
-   {
-    "id": 2,
-    "channel": 2,
-    "s_m": 0.2642,
-    "side": "right",
-    "xy": [
-     0.3361,
-     0.19
-    ]
-   },
-   {
-    "id": 3,
-    "channel": 3,
-    "s_m": 0.4282,
-    "side": "right",
-    "xy": [
-     0.4865,
-     0.1246
-    ]
-   },
-   {
-    "id": 4,
-    "channel": 4,
-    "s_m": 0.5883,
-    "side": "right",
-    "xy": [
-     0.6304,
-     0.0543
-    ]
-   },
-   {
-    "id": 5,
-    "channel": 5,
-    "s_m": 0.7433,
-    "side": "right",
-    "xy": [
-     0.7673,
-     -0.0183
-    ]
-   }
+ "video_to_arena": [
+  [
+   1.001570256,
+   0.000353576,
+   -0.715609678
+  ],
+  [
+   0.000367037,
+   1.002233683,
+   -2.153333079
+  ],
+  [
+   2.86e-07,
+   9.23e-07,
+   1.0
   ]
- },
- "note": "Start and stop in the phone video from the robot's motion (map fit; the wheel-speed match beside it), not the files' clocks: the phone's ran about 10 s ahead of the PC's. H_map_to_picture: the run's map (x, y) to a pixel of the video scaled to 540 x 960, one camera fitted over IMG_3316 to 3318 (the phone did not move) with a rigid fit per run to the robot seen from above. truth_xy: each LED board (the dark board on the wire beside its blue mark, taken 6 cm up on the side of the tube) in the run's map frame, the mean of a level and a tilted camera fit, which differ 1.1 cm; the vine crept up to 1.5 cm during a run. LED 5's board is not seen as such: it is taken at the end of the dark wire beside the tip, one wire length (16 cm) from LED 4, and is less sure. LED n is the n-th from the Mega."
+ ],
+ "leds_px": [
+  [
+   211.4,
+   1214.2
+  ],
+  [
+   226.7,
+   1107.7
+  ],
+  [
+   285.5,
+   998.3
+  ],
+  [
+   356.9,
+   871.7
+  ],
+  [
+   432.7,
+   750.1
+  ],
+  [
+   510.4,
+   633.9
+  ]
+ ],
+ "note": "The LED boards are the dark boards on the wire, 6 cm up on the side of the tube; the vine crept up to 1.5 cm in a run. LED 5's board is not seen as such: it is taken one wire length (16 cm) past LED 4, beside the tip, and is less sure."
 }

@@ -13,7 +13,14 @@ writes to targets.csv:
   - the map, when the robot drove: how many 1 cm cells its obstacle points fall in for every thousand of them (the
     fewer, the sharper), and how far apart the same wall lies in views 10 s apart (dust/analysis/replay.py)
 and draws targets.png: (a) the share of usable ranges and (b) the scatter, against the range, one line for one
-target and one for two; (c) how far behind the first target the second lies. Needs numpy, scipy and matplotlib.
+target and one for two; (c) how far behind the first target the second lies.
+
+    python shape/analysis/targets.py --map <capture with two targets, filmed from above>
+
+maps one run twice from the same frames: by the strongest usable target of each zone, which is what a map takes
+(rrv2/sensing/pointcloud.py), and by the nearest. Prints how many cells each makes occupied, doubtful and free, and how
+many of them lie within BEHIND_M behind the line of the LEDs, where the floor is bare; draws <run>_map.png, both on the
+arena's picture. Needs numpy, scipy and matplotlib.
 """
 from __future__ import annotations
 
@@ -30,11 +37,12 @@ sys.path[:0] = [str(HERE.parents[1]), str(HERE.parents[1] / "dust" / "analysis")
 from rrv2.figures import PAGE_IN, TOL_MUTED, panel_label, styled  # noqa: E402
 from rrv2.link.capture import load  # noqa: E402
 from rrv2.link.fleet import STATE, TOF  # noqa: E402
-from rrv2.sensing.mapping import MapConfig  # noqa: E402
+from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
 from rrv2.sensing.pointcloud import MIN_MM, WEIGHTS  # noqa: E402
 from vine import missions, write_csv  # noqa: E402
 
 FIGURES = HERE.parent / "figures" / "targets"
+BEHIND_M = 0.5              # --map: how far behind the vine is looked at
 STILL_S = 0.5               # the encoders unchanged for this long: the robot stands
 STRETCH = (10, 100)         # frames of a stretch standing still that a zone's scatter is worked out over
 RANGES_MM = np.arange(0, 2100, 150)
@@ -148,11 +156,88 @@ def draw(found: dict, png: Path):
     plt.close(fig)
 
 
+def nearest_first(frame: dict) -> dict:
+    """A frame with each zone's usable targets put nearest first."""
+    out = dict(frame)
+    keys = ("sig", "sigma", "dist", "status", "refl")
+    orders = [sorted(range(len(d)), key=lambda i: (s[i] not in WEIGHTS or d[i] < MIN_MM, d[i])) for d, s in zip(frame["dist"], frame["status"])]
+    out.update({k: [[zone[i] for i in order] for zone, order in zip(frame[k], orders)] for k in keys})
+    return out
+
+
+def mapped(records, pick) -> tuple:
+    """(the map's states, its LiveMap, seconds after Start, poses) of one robot's run, every ToF frame put through `pick`."""
+    from rrv2.sensing.team import feed, shared_states, team
+    mappers = team(records[0]["start_poses"], MapConfig(size_m=8.0), placement="unknown")
+    mapper, rows = mappers[min(mappers)], []
+    for r in records:
+        if r.get("event") == "rx" and r["robot_id"] in mappers:
+            feed(mappers, r["robot_id"], r["kind"], pick(r["data"]) if r["kind"] == TOF and r["data"]["resolution"] == 64 else r["data"], r["uptime_ms"], r["host_time"])
+            if r["kind"] == STATE and mapper.live.poses:
+                rows.append((r["uptime_ms"], *mapper.live.pose))
+        elif r.get("event") == "mission" and r.get("look") in mappers:
+            live, target = mapper.live, r.get("look_at")
+            live.look(live.own((*target, 0.0))[:2] if target is not None else None)
+        elif r.get("event") == "mission" and r.get("phase") in ("done", "stopped"):
+            break
+    rows = np.array(rows)
+    return shared_states(mappers)[0], mapper.live, mapper.clock + rows[:, 0] / 1000 - records[0]["host_time"], rows[:, 1:4]
+
+
+@styled
+def draw_maps(run: str, png: Path):
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from overhead import RUNS, Overhead
+    from rrv2.sensing.leds import _off_line, census
+    piece, truth = missions(list(load(next(RUNS.glob(f"{run}.jsonl*")))))[-1], Overhead(run)
+    fig, axes = plt.subplots(1, 2, figsize=(PAGE_IN, 4.5), layout="constrained")
+    shades = ((FREE, "#1b7837", 1.8, 0.5), (SUSPECT, "#f0961e", 3.0, 0.9), (OCC, "#b2182b", 3.0, 0.9))
+    for ax, (name, pick), letter in zip(axes, (("strongest", lambda d: d), ("nearest", nearest_first)), "ab"):
+        states, live, t, poses = mapped(piece, pick)
+        fit = truth.fit(t, poses)
+        iy, ix = np.nonzero(states != UNKNOWN)
+        xy = np.column_stack([ix, iy]) * live.cfg.cell_m + live.origin + live.cfg.cell_m / 2
+        line = fit.to_map(truth.leds)
+        along = line[-1] - line[0]
+        side = np.column_stack([-along[1], along[0]]) / np.hypot(*along)
+        robots = np.sign(np.median((poses[:, :2] - line.mean(axis=0)) @ side.ravel()))
+        beyond = (xy - line.mean(axis=0)) @ side.ravel() * -robots
+        u = (xy - line[0]) @ along / (along @ along)
+        behind = (_off_line(xy, line) > 0.16) & (beyond > 0) & (beyond < BEHIND_M) & (u > 0) & (u < 1)
+        here = states[iy, ix]
+        print(f"{run}, the {name} target: " + ", ".join(f"{n} {k}" for k, n in census(states).items() if k != "unknown")
+              + f"; behind the vine {int((here[behind] == OCC).sum())} occupied, {int((here[behind] == SUSPECT).sum())} doubtful, {int((here[behind] == FREE).sum())} free; "
+              + f"position {fit.summary()['position_rms_cm']} cm")
+        at = np.column_stack([xy, np.ones(len(xy))]) @ fit.to_arena().T
+        ax.imshow(plt.imread(Overhead(run).arena))
+        for code, color, mark, alpha in shades:
+            ax.plot(*at[here == code, :2].T, "s", color=color, markersize=mark * 0.6, markeredgewidth=0, alpha=alpha)
+        ax.set_xlim(0, 1080)
+        ax.set_ylim(1480, 260)
+        ax.set_axis_off()
+        ax.text(0.03, 0.97, f"({letter})", transform=ax.transAxes, va="top", fontweight="bold", bbox=dict(facecolor="white", edgecolor="none", pad=1.5))
+    fig.legend(handles=[Line2D([], [], color=c, marker="s", linestyle="", markersize=4, markeredgewidth=0, label=n) for c, n in (("#b2182b", "Occupied"), ("#f0961e", "Suspect"), ("#1b7837", "Free"))],
+               loc="outside lower center", ncols=3)
+    fig.savefig(png)
+    plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("captures", type=Path, nargs="+")
+    ap.add_argument("--map", action="store_true", help="map each capture by the strongest and by the nearest target of every zone")
     ap.add_argument("--out", type=Path, default=FIGURES)
     a = ap.parse_args()
+    if a.map:
+        import matplotlib
+        matplotlib.use("Agg")
+        a.out.mkdir(parents=True, exist_ok=True)
+        for path in a.captures:
+            run = path.name.split(".")[0]
+            draw_maps(run, a.out / f"{run}_map.png")
+            print("wrote", a.out / f"{run}_map.png")
+        return
     rows, found = [], defaultdict(list)
     for path in a.captures:
         row, parts = measure(path)

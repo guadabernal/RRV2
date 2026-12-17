@@ -39,6 +39,7 @@ from rrv2.sensing.mapper import FIX_NEAR_M, Mapper
 from rrv2.sensing.mapping import FREE, LiveMap, MapConfig
 
 PLACED = (0.10, math.radians(10.0))     # how well a robot is put down by hand: one standard deviation, metres and radians
+FRONT_S = 5.0           # the front of a thing that grows: what appeared of it this shortly before the latest of it
 ALIGN_S = 3.0           # how often the maps are fitted to each other again (the pose graph, or the earlier rigid fit)
 ALIGN_DRIFT_DPS = 0.05  # a heading may have drifted this fast since the robot started (ccac: 5 degrees in the 100 s of run 11_19_1924)
 ALIGN_BETTER = 0.95     # a new fit is taken when it is this much surer than the one the map is laid by
@@ -68,6 +69,13 @@ def team(start_poses: dict[str, tuple], cfg: MapConfig | None = None, placement:
         for mapper in mappers.values():
             mapper.component = min(mappers)
     return mappers
+
+
+def begin_gyros(mappers: dict[str, Mapper], start: dict):
+    """In a replay: each robot's gyro as well known as it was at Start, if the mission's start record says (`gyro_bias`)."""
+    for rid, (bias, doubt) in (start.get("gyro_bias") or {}).items():
+        if rid in mappers:
+            mappers[rid].heading.bias, mappers[rid].heading.doubt = bias, doubt
 
 
 def feed(mappers: dict[str, Mapper], robot_id: str, kind: int, data: dict, uptime_ms: int, host_s: float | None = None):
@@ -113,6 +121,26 @@ def shared_states(mappers: dict[str, Mapper]):
     if shared is None:
         raise ValueError("several robots' maps with no shared map: make them with team()")
     return shared.states(), shared.near
+
+
+def shared_changes(mappers: dict[str, Mapper], states: np.ndarray) -> list[dict]:
+    """What has appeared on the shared map since it was first seen, and is there now (LiveMap.appeared), `states` the map
+    as it is. Each patch: `cells` (K, 2) their middles, `at` (K,) when each appeared, `since` and `last`, the first and the
+    latest of them, by the PC's clock, and `front`, the middle of what came in the last FRONT_S of its growth."""
+    first = mappers[min(mappers)]
+    if len(mappers) > 1:
+        live, clock = first.live.also, 0.0
+    else:
+        live, clock = first._corrected_map[2] if first._corrected_map is not None and len(first.live.corrections) else first.live, first.clock or 0.0
+    if live is None or not np.isfinite(live.new_at).any():
+        return []
+    patch, out = live.appeared(states), []
+    for k in range(1, patch.max() + 1):
+        iy, ix = np.nonzero(patch == k)
+        at = live.new_at[iy, ix] + clock
+        cells = np.column_stack([ix, iy]) * live.cfg.cell_m + live.origin + live.cfg.cell_m / 2
+        out.append(dict(cells=cells, at=at, since=float(at.min()), last=float(at.max()), front=cells[at >= at.max() - FRONT_S].mean(axis=0)))
+    return out
 
 
 def evidence(mapper: Mapper):
@@ -239,7 +267,7 @@ def _replay_corrected(live, target, who=None, start=0):
     """Put a map's log from entry `start` on into `target`, each entry laid by its own correction."""
     for e in live.log[start:]:
         if e[0] == "frame":
-            target._integrate(live.shared(e[1], e[2].t_ms), e[2], e[3], who, e[4])
+            target._integrate(live.shared(e[1], e[2].t_ms), e[2], e[3], who, e[4] if who is not None else e[2].t_ms / 1000)
         else:
             target._disc(*live.shared((e[1], e[2], 0.0), e[4])[:2], e[3])
 
@@ -300,7 +328,7 @@ def slam_make(mappers: dict[str, Mapper], solution: dict, logs: dict | None = No
             at = _laid(knots[rid], e[1], e[2].t_ms)
             if fused:
                 shared._integrate(at, e[2], e[3], who, e[4])
-            individual[rid]._integrate(at, e[2], e[3])
+            individual[rid]._integrate(at, e[2], e[3], at=e[2].t_ms / 1000)
         else:
             at = _laid(knots[rid], (e[1], e[2], 0.0), e[4])
             if fused:

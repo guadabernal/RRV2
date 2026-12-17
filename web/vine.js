@@ -192,7 +192,8 @@ $('vn-template').onclick = () => {
     path: null, note: ''}, null, 1);
 };
 
-window.rrv2Vine = {scheme, setScheme, text, connected: () => !!(E && E.connected)};
+window.rrv2Vine = {scheme, setScheme, text, connected: () => !!(E && E.connected), count: () => E && E.connected ? E.leds : 0,
+  out: () => E && E.out !== undefined ? E.out : null, letOut: count => post('emitter', {action: 'out', count}, 'ex-out-msg', 'set')};
 addEventListener('rrv2:tab', e => { shown = e.detail === 'shape'; if (shown) poll(); });
 setInterval(() => { if (shown || !document.hidden) poll(); }, 700);
 poll();

@@ -57,8 +57,8 @@ from rrv2.link.capture import code_version, load  # noqa: E402
 from rrv2.sensing.cloud import HIT  # noqa: E402
 from rrv2.sensing import align as fitting  # noqa: E402
 from rrv2.link.fleet import IMU, STATE  # noqa: E402
-from rrv2.sensing.mapper import TILT_DEG, Mapper  # noqa: E402
-from rrv2.sensing.team import (ALIGN_S, adopt, align, due, evidence, feed, shared_states, team, slam_snapshot,  # noqa: E402
+from rrv2.sensing.mapper import POSES, TILT_DEG, Mapper  # noqa: E402
+from rrv2.sensing.team import (ALIGN_S, adopt, align, begin_gyros, due, evidence, feed, shared_states, team, slam_snapshot,  # noqa: E402
                                slam_solve, slam_adopt, slam_place, robot_states)
 from rrv2.sensing.mapping import FREE, OCC, SUSPECT, UNKNOWN, MapConfig  # noqa: E402
 from rrv2.sensing.odometry import count_delta, yaw_from_quat  # noqa: E402
@@ -85,6 +85,8 @@ def replay(records, cfg: MapConfig | None = None, to_end: bool = True, afresh: b
     stopping where the mission ended unless `to_end`. Each map is laid in the shared frame as the
     capture says the mission laid it, or as worked out here every ALIGN_S of the capture: by the pose
     graph with `slam` (`placement` "unknown": no start poses), by the earlier rigid fit with `afresh`.
+    The corrections a capture recorded are for the poses its mission worked out: from one made before the poses were
+    worked out as they are now (mapper.POSES) they are not used, and the pose graph is solved afresh.
     `starts` replaces the start poses the mission recorded; `solves` gets how long each fit took (s); `watch`
     is called with each packet and the mappers, once they have it."""
     records = list(records)
@@ -93,8 +95,11 @@ def replay(records, cfg: MapConfig | None = None, to_end: bool = True, afresh: b
     start = records[0] if records and records[0].get("event") == "mission" else {}
     poses = starts or start.get("start_poses") or {r["robot_id"]: (0.0, 0.0, 0.0) for r in records if r.get("event") == "rx"}
     has_graph = any(r.get("event") == "mission" and "slam" in r for r in records)
+    if has_graph and start.get("poses") != POSES and not afresh:
+        slam = True         # its corrections were solved for poses worked out another way: they are solved again for these
     mode = (placement or start.get("placement", "approximate")) if slam or has_graph else "legacy"
     mappers = team(poses, cfg, placement=mode)
+    begin_gyros(mappers, start)
     again = None
     for r in records:
         if r.get("event") == "rx":

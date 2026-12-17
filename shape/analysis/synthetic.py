@@ -1,6 +1,6 @@
 """A pretend capture with a known answer, to check shape/analysis/vine.py against.
 
-    python shape/analysis/synthetic.py --scheme words|codes|sequence [--leds 6] [--out <file.jsonl.gz>]
+    python shape/analysis/synthetic.py --scheme words|codes|sequence [--leds 6] [--grow] [--out <file.jsonl.gz>]
 
 A walled arena, 1.5 x 1.2 m, with a vine in the middle of it: a gently curved tube, 5 cm across, lying on the
 floor, with IR LEDs along its sides at known places. One robot stands, spins, then drives a loop round the vine,
@@ -15,6 +15,10 @@ dust/analysis/replay.py's `replay` rebuilds its path and the map from them:
     zones. A few zones show the light a frame late, as the real sensors do. A lit zone often has no range.
   - own reflections: turning with a wall close by, a zone now and then jumps 1100 to 1500 kcps/SPAD for one
     frame: the false pulses of 2026-11-23
+With --grow the vine grows while the robot drives: a 12 cm tube comes out of the wall at GROW_FROM_S, GROW_MPS along
+its path, an LED leaves the tip every 15 cm and is lit from then on, and when it has stood for a while its outer part
+swings aside, as a vine that steers does. The robot drives the loop until well after that. What was out when is in the
+`synthetic` record (`grown`: time, how far, how far swung).
 The scheme is one of rrv2/emitters/schemes.py, built there, so its code book is the real one: `words` (each LED
 its own word, read from the light with no clock shared), `codes` (15-bit frames with a sync word) or `sequence`
 (one LED at a time, which only the emitter's own record tells apart: vine.py --emitter-clock). The mission's
@@ -50,11 +54,17 @@ ARENA_M = (1.5, 1.2)
 TUBE_R = 0.025                  # the vine: 5 cm across
 LOOP = ((0.18, 0.18), (1.32, 0.18), (1.32, 1.02), (0.18, 1.02))   # the corners the robot drives round, counter-clockwise
 SPEED_MPS, TURN_DPS = 0.10, 45.0
+GYRO_BIAS = math.radians(0.1)   # rad/s: as 12_15_1719 and 12_15_1725 had it
 LED_KCPS_M2 = 130.0             # an LED seen square on from 1 m: the runs of 2026-12-14 gave 77 to 117 over all the ways their LEDs were seen
 BLOB_ZONES = 0.55               # the blob's spread, in zones (one standard deviation)
 LATE_ZONES = (12, 37, 44, 60)   # zones that show the light a frame late
 REFLECT_M = 0.16                # turning with a return nearer than this: an own reflection now and then
 REFLECT_SHARE = 0.12            # ...in this share of such frames
+GROWN_R = 0.06                  # --grow: the tube is 12 cm across, as the runs' was
+GROW_FROM_S, GROW_MPS = 60.0, 0.012         # ...it starts this long into the run, at this speed
+GROW_FIRST_M, GROW_STEP_M = 0.10, 0.15      # ...its first LED is this far from the wall, and the others this far apart
+SWING_AFTER_S, SWING_S, SWING_RAD = 60.0, 8.0, math.radians(14)     # ...and this long after it stopped, it swings, in this long, this far...
+SWING_FROM_M = 0.35                         # ...from this far along it
 GRID_M = 0.002                  # the tube's distance field is kept this fine
 
 
@@ -76,17 +86,25 @@ def along(path: np.ndarray, s) -> tuple[np.ndarray, np.ndarray]:
 class World:
     """The arena as a distance field: how far any point is from the nearest wall, floor or tube."""
 
-    def __init__(self, path: np.ndarray):
+    def __init__(self, path: np.ndarray, radius: float = TUBE_R):
+        self.radius = radius
+        if not len(path):           # no vine yet
+            self.flat = None
+            return
         nx, ny = int(ARENA_M[0] / GRID_M) + 1, int(ARENA_M[1] / GRID_M) + 1
-        gx, gy = np.meshgrid(np.arange(nx) * GRID_M, np.arange(ny) * GRID_M)
-        p, a, b = np.stack([gx, gy], axis=-1)[:, :, None], path[None, None, :-1], path[None, None, 1:]
-        t = np.clip(((p - a) * (b - a)).sum(-1) / ((b - a) ** 2).sum(-1), 0, 1)
-        self.flat = np.linalg.norm(p - (a + t[..., None] * (b - a)), axis=-1).min(axis=-1)      # to the tube's centreline, on the floor
+        d = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))])
+        fine = np.arange(0.0, d[-1] + GRID_M / 4, GRID_M / 2)
+        on = np.zeros((ny, nx), bool)       # the tube's centreline, on the floor
+        on[np.clip(np.rint(np.interp(fine, d, path[:, 1]) / GRID_M).astype(int), 0, ny - 1), np.clip(np.rint(np.interp(fine, d, path[:, 0]) / GRID_M).astype(int), 0, nx - 1)] = True
+        self.flat = ndimage.distance_transform_edt(~on) * GRID_M
 
     def distance(self, p: np.ndarray) -> np.ndarray:
         x, y = np.clip(p[:, 0], 0, ARENA_M[0]), np.clip(p[:, 1], 0, ARENA_M[1])
-        flat = ndimage.map_coordinates(self.flat, [y / GRID_M, x / GRID_M], order=1, mode="nearest")
-        tube = np.hypot(flat, p[:, 2] - TUBE_R) - TUBE_R
+        if self.flat is None:
+            tube = np.full(len(p), np.inf)
+        else:
+            flat = ndimage.map_coordinates(self.flat, [y / GRID_M, x / GRID_M], order=1, mode="nearest")
+            tube = np.hypot(flat, p[:, 2] - self.radius) - self.radius
         walls = np.minimum(np.minimum(p[:, 0], ARENA_M[0] - p[:, 0]), np.minimum(p[:, 1], ARENA_M[1] - p[:, 1]))
         return np.minimum(np.minimum(tube, walls), p[:, 2])
 
@@ -100,8 +118,50 @@ class World:
         return reach
 
 
-def drive() -> np.ndarray:
-    """The robot's true pose every millisecond: (N, 5) x, y, heading, distance driven, turned."""
+class Vine:
+    """The vine as it is at each moment: fixed, or growing (--grow). `at(t)`, seconds into the run: which of `worlds`
+    holds, with every LED's place, the way it faces, and whether it is out yet."""
+
+    def __init__(self, leds_at: np.ndarray, sides: np.ndarray, path: np.ndarray, grow: bool, swing: float = SWING_RAD):
+        self.s, self.sides, self.path, self.grow, self.swing, self.made = leds_at, sides, path, grow, swing, {}
+        self.radius = GROWN_R if grow else TUBE_R
+        self.length = float(np.hypot(*np.diff(path, axis=0).T).sum())
+
+    def shape(self, t: float) -> tuple:
+        """(how far it has grown, how far its outer part has swung, rad), in steps of 1 cm and 1 degree."""
+        if not self.grow:
+            return self.length, 0.0
+        out = min(max(0.0, (t - GROW_FROM_S) * GROW_MPS), self.length)
+        swung = np.clip((t - GROW_FROM_S - self.length / GROW_MPS - SWING_AFTER_S) / SWING_S, 0, 1) * self.swing
+        return round(out, 2), math.radians(round(math.degrees(swung)))
+
+    def at(self, t: float) -> tuple:
+        key = self.shape(t)
+        if key not in self.made:
+            out, swung = key
+            path = self.path
+            if swung:
+                d = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))])
+                pivot, c, sn = along(path, np.array([SWING_FROM_M]))[0][0], math.cos(swung), math.sin(swung)
+                path = np.where((d > SWING_FROM_M)[:, None], (path - pivot) @ np.array([[c, sn], [-sn, c]]) + pivot, path)
+            d = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))])
+            centre, normal = along(path, self.s)
+            xy = centre + (self.sides * (self.radius + 0.003))[:, None] * normal
+            part = path[d <= out] if out < self.length else path
+            self.made[key] = (World(part if len(part) > 1 else np.zeros((0, 2)), self.radius), np.column_stack([xy, np.full(len(xy), self.radius)]),
+                              np.column_stack([self.sides[:, None] * normal, np.zeros(len(xy))]), self.s <= out - self.radius * self.grow)
+        return self.made[key]
+
+
+def grown_path(n: int = 300) -> np.ndarray:
+    """Out of the left wall, across the middle."""
+    u = np.linspace(0, 1, n)
+    return np.stack([0.0 + 0.95 * u, 0.60 + 0.05 * np.sin(1.3 * math.pi * u)], axis=1)
+
+
+def drive(laps: int = 1) -> np.ndarray:
+    """The robot's true pose every millisecond: (N, 5) x, y, heading, distance driven, turned. More than one lap: three sides
+    of the room and back, again and again, which leaves the left wall, where the vine grows from, alone."""
     x, y = LOOP[0]
     rows, state = [], [x, y, 0.0, 0.0, 0.0]
 
@@ -132,6 +192,13 @@ def drive() -> np.ndarray:
         turn(90), creep(nearer), stand(seconds), creep(-nearer), turn(-90)
 
     stand(2.5), turn(360), stand(0.5)
+    if laps > 1:
+        for _ in range(laps):
+            forward((0.62, 0.18)), turn(90), stand(5.5), turn(-90), forward((1.0, 0.18)), turn(90), stand(5.5), turn(-90), forward(LOOP[1]), turn(90)
+            forward((1.32, 0.60)), turn(90), stand(5.5), turn(-90), forward(LOOP[2]), turn(90)
+            forward((0.95, 1.02)), turn(90), stand(5.5), turn(-90), forward((0.45, 1.02)), turn(90), stand(5.5), turn(90)
+            forward(LOOP[2]), turn(-90), forward(LOOP[1]), turn(-90), forward(LOOP[0]), turn(180)
+        return np.array(rows)
     forward((0.55, 0.18)), look(10, 0.17), forward((0.95, 0.18)), look(10, 0.17), forward(LOOP[1]), turn(90)
     forward((1.32, 0.60)), look(4, 0.08), forward(LOOP[2]), turn(90)
     forward((0.95, 1.02)), look(10, 0.17), forward((0.55, 1.02)), look(10, 0.17), forward(LOOP[3]), turn(90)
@@ -152,23 +219,22 @@ def lit_share(changes, mask_bit: int, t0: np.ndarray, t1: np.ndarray) -> np.ndar
     return (np.interp(t1, t, total) - np.interp(t0, t, total)) / (t1 - t0)
 
 
-def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -> list[dict]:
+def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool, grow: bool = False, swing: float = SWING_RAD) -> list[dict]:
     rng = np.random.default_rng(seed)
     profile = profile_for(ROBOT)
-    path = vine_path()
-    world = World(path)
+    path = grown_path() if grow else vine_path()
     length = float(np.hypot(*np.diff(path, axis=0).T).sum())
-    s = np.linspace(0.07, length - 0.07, n_leds)
+    s = GROW_FIRST_M + GROW_STEP_M * np.arange(n_leds) if grow else np.linspace(0.07, length - 0.07, n_leds)
+    if s[-1] > length - 0.05:
+        raise ValueError("more LEDs than the vine has room for")
     if uneven:      # the gaps grow from 0.6 to 1.4 of the even one, base to tip
         s = s[0] + np.concatenate([[0.0], np.cumsum(np.linspace(0.6, 1.4, n_leds - 1))]) * (s[-1] - s[0]) / (n_leds - 1)
     sides = np.where(np.arange(n_leds) % 2 == 0, 1.0, -1.0)       # left, right, left, ...
-    centre, normal = along(path, s)
-    led_xy = centre + (sides * (TUBE_R + 0.003))[:, None] * normal
-    led_out = np.column_stack([sides[:, None] * normal, np.zeros(n_leds)])      # the way each LED faces
-    led_at = np.column_stack([led_xy, np.full(n_leds, TUBE_R)])
+    vine = Vine(s, sides, path, grow, swing)
     channels = list(range(n_leds))
 
-    true = drive()
+    true = drive(4 if grow else 1)
+    led_xy = vine.at(1e9)[1][:, :2]             # where the LEDs end up
     T0, UP0 = 1.8e9, 60000                      # PC time and robot uptime (ms) when the robot's record begins
     clock = T0 - UP0 / 1000                     # PC time less robot uptime, seconds
     end_s = len(true) / 1000
@@ -180,6 +246,7 @@ def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -
     changes, t, step, cycle = [], T0 - 2.0, 0, 0
     while t < T0 + end_s + 1:
         mask, ms = scheme["steps"][step]
+        mask &= sum(1 << k for k in channels if vine.at(t - T0)[3][k])     # an LED is lit only once it is out
         changes.append((t, mask, step, cycle))
         t, step = t + ms / 1000, step + 1
         if step == len(scheme["steps"]):
@@ -191,9 +258,9 @@ def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -
                dict(host_time=T0 - 3.0, event="emitter", action="snapshot", leds=max(8, n_leds), scheme=None, running=False,
                     on=[], mask=0, offset_s=0.0, rtt_ms=2.0, driver=dict(name="synthetic")),
                dict(host_time=T0 - 2.5, event="vine", layout=dict(
-                   name="synthetic", material="fabric", diameter_m=2 * TUBE_R, note="made by shape/analysis/synthetic.py",
+                   name="synthetic", material="fabric", diameter_m=2 * vine.radius, note="made by shape/analysis/synthetic.py",
                    leds=[dict(id=k + 1, channel=k, s_m=round(float(s[k]), 4), side="left" if sides[k] > 0 else "right",
-                              height_m=TUBE_R, xy=[round(float(v), 4) for v in led_xy[k]]) for k in channels],
+                              height_m=vine.radius, xy=[round(float(v), 4) for v in led_xy[k]]) for k in channels],
                    path=[[round(float(v), 4) for v in p] for p in path[::8]])),
                dict(host_time=T0 - 2.2, event="emitter", action="scheme", scheme=scheme),
                dict(host_time=T0 - 2.0, event="emitter", action="start")]
@@ -215,11 +282,11 @@ def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -
                                         free_heap_bytes=240000, tof_seq=(ms - UP0) // 100)))
     board = Rotation.from_matrix([[0, 0, 1], [1, 0, 0], [0, 1, 0]])     # the board's x, y, z in the robot's axes: left, up, forward
     for n, ms in enumerate(range(UP0 + 7, UP0 + len(true), 20)):
-        heading = pose(ms - POSE_LAG_MS)[2] + math.radians(0.02) * (ms - UP0) / 1000        # the IMU's heading drifts
+        heading = pose(ms - POSE_LAG_MS)[2] + GYRO_BIAS * (ms - UP0) / 1000         # the IMU's heading drifts by what its gyro reads at rest
         rate = (pose(ms - POSE_LAG_MS + 10)[2] - pose(ms - POSE_LAG_MS - 10)[2]) / 0.02
         quat = (Rotation.from_euler("z", heading) * board).as_quat()
         packets.append((ms, IMU, dict(seq=n, quat=[float(v) for v in quat],
-                                      gyro_rads=[float(v) for v in np.array([0, rate, 0]) + rng.normal(0, 0.002, 3)],
+                                      gyro_rads=[float(v) for v in np.array([0, rate + GYRO_BIAS, 0]) + rng.normal(0, 0.002, 3)],
                                       accel_ms2=[float(v) for v in np.array([0, 9.81, 0]) + rng.normal(0, 0.03, 3)], accuracy=3)))
 
     # ToF: every frame of every sensor at once.
@@ -235,7 +302,11 @@ def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -
         world_v = np.stack([c[:, None] * v[:, 0] - sn[:, None] * v[:, 1], sn[:, None] * v[:, 0] + c[:, None] * v[:, 1],
                             np.broadcast_to(v[:, 2], (len(at), 64))], axis=-1)
         scale = np.linalg.norm(v, axis=1)
-        reach = world.cast(np.repeat(eye, 64, axis=0), (world_v / scale[None, :, None]).reshape(-1, 3)).reshape(-1, 64)
+        whole = [vine.at((ms - UP0 - READ_MS - 50) / 1000) for ms in times]
+        alike = [np.flatnonzero([w[0] is world for w in whole]) for world in {id(w[0]): w[0] for w in whole}.values()]
+        reach = np.zeros((len(times), 64))
+        for same in alike:
+            reach[same] = whole[same[0]][0].cast(np.repeat(eye[same], 64, axis=0), (world_v[same] / scale[None, :, None]).reshape(-1, 3)).reshape(-1, 64)
         depth = reach / scale * 1000 * (1 + rng.normal(0, 0.006, reach.shape)) + rng.normal(0, 1.5, reach.shape)
         amb = 12 + 8 * rng.random(64)[None] + rng.normal(0, 3, reach.shape) + 250 * np.exp(-reach / 0.08)
         light = np.zeros_like(amb)
@@ -243,10 +314,12 @@ def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -
         rows, cols = np.divmod(np.arange(64), 8)
         late = np.where(np.isin(np.arange(64), LATE_ZONES), 0.1, 0.0)
         for k in channels:
-            to = led_at[k] - eye
+            to = np.array([w[1][k] for w in whole]) - eye
             far = np.linalg.norm(to, axis=1)
-            seen = world.cast(eye, to / far[:, None], far) >= far - 0.004
-            facing = np.clip(-(to / far[:, None]) @ led_out[k], 0, None)
+            seen = np.zeros(len(times), bool)
+            for same in alike:
+                seen[same] = whole[same[0]][0].cast(eye[same], to[same] / far[same, None], far[same]) >= far[same] - 0.004
+            facing = np.clip(-((to / far[:, None]) * np.array([w[2][k] for w in whole])).sum(axis=1), 0, None)
             body = np.stack([c * to[:, 0] + sn * to[:, 1], -sn * to[:, 0] + c * to[:, 1], to[:, 2]], axis=1) @ R   # in the sensor's frame
             ahead = body[:, 0] > 0.01
             row = np.arctan2(body[:, 1], np.maximum(body[:, 0], 1e-6)) / step + 3.5
@@ -276,9 +349,14 @@ def make(scheme_name: str, n_leds: int, seed: int, lag_s: float, uneven: bool) -
         arrived = max(arrived + 1e-5, clock + ms / 1000 + 0.006 + float(rng.exponential(0.004)))     # in the order sent
         records.append(dict(host_time=arrived, robot_id=ROBOT, session_id=1, event="rx", kind=kind, seq=seq,
                             uptime_ms=ms, data=data))
+    if grow:
+        counts = [(float(t), int(np.sum(vine.at(t)[3]))) for t in np.arange(0.0, end_s, 0.5)]
+        records += [dict(host_time=T0 + t, event="emitter", action="out", count=count, leds=n_leds)
+                    for (t, count), (_, last) in zip(counts, [(0.0, -1), *counts]) if count != last]
     records.append(dict(host_time=T0 + end_s + 0.2, event="mission", phase="stopped", reason="synthetic"))
     records.append(dict(host_time=T0 + end_s + 0.3, event="synthetic", lag_s=lag_s, reflections=reflections,
-                        leds={k + 1: [float(v) for v in led_xy[k]] for k in channels}))
+                        leds={k + 1: [float(v) for v in led_xy[k]] for k in channels},
+                        grown=[[t, *(round(float(v), 3) for v in vine.shape(t))] for t in range(0, int(end_s), 2)] if grow else None))
     return sorted(records, key=lambda r: r["host_time"])
 
 
@@ -287,14 +365,16 @@ def main():
     ap.add_argument("--scheme", default="words", choices=("words", "codes", "sequence"))
     ap.add_argument("--leds", type=int, default=6, help="LEDs along the vine (default 6)")
     ap.add_argument("--uneven", action="store_true", help="space the LEDs unevenly: the gaps grow from 0.6 to 1.4 of the even one, base to tip")
+    ap.add_argument("--grow", action="store_true", help="the vine grows out of the wall as the robot drives, and swings aside at the end")
+    ap.add_argument("--swing", type=float, default=math.degrees(SWING_RAD), help="how far it swings, degrees (default 14)")
     ap.add_argument("--lag", type=float, default=0.04, help="how early the emitter's records are, seconds (default 0.04)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", type=Path, help="the capture to write (default: shape/data/synthetic/<scheme>.jsonl.gz)")
     a = ap.parse_args()
-    out = a.out or OUT / f"{a.scheme}.jsonl.gz"
+    out = a.out or OUT / f"{a.scheme}{'_grow' if a.grow else ''}.jsonl.gz"
     if out.resolve().parent == (OUT.parent / "runs").resolve():
         raise SystemExit("not into shape/data/runs/: that holds what the robots really did")
-    records = make(a.scheme, a.leds, a.seed, a.lag, a.uneven)
+    records = make(a.scheme, a.leds, a.seed, a.lag, a.uneven, a.grow, math.radians(a.swing))
     out.parent.mkdir(parents=True, exist_ok=True)
     with (gzip.open(out, "wt", encoding="utf-8") if out.suffix == ".gz" else out.open("w", encoding="utf-8")) as fh:
         for r in records:

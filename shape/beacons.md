@@ -77,11 +77,11 @@ over a word and two bits; otherwise it is refused. One curve read sets the emitt
 LEDs keep time together), and later curves are read against it from 8 bits, with a margin of 0.25.
 
 **On the real coded run.** 12_14_1739 (15-bit frames with a sync word, 500 ms a bit), read with no schedule
-(`analysis/vine.py`, `figures/vine/12_14_1739/curves.csv`): of 239 light curves the reader names 35, 29 alone
-and 6 against the clock the others gave. All 35 are the LED the emitter's own record says was flashing that way;
+(`analysis/vine.py`, `figures/vine/12_14_1739/curves.csv`): of 237 light curves the reader names 35, 30 alone
+and 5 against the clock the others gave. All 35 are the LED the emitter's own record says was flashing that way;
 none is wrong. Four of them are not the LED itself but its reflection in the floor, at the LED's bearing and
 14 to 20 degrees below it, flashing its word. The rest were not named because they were too short for a 7.5 s
-frame (175), steady (26), or fitted nothing or two LEDs (3). LEDs 1 to 5 were named; LED 0 never was, and is
+frame (174), steady (25), or fitted nothing or two LEDs (3). LEDs 1 to 5 were named; LED 0 never was, and is
 still placed, by its bearings from the two places it was seen and by the chain. The clock read from the light
 puts the LEDs' changes 25 ms after the emitter's record of them (the record is of the command), 95% of the 29
 readings within 7 ms of that. A reader that waits for each frame's sync word named 8
@@ -97,34 +97,34 @@ lit frame to the first moment it could be named.
 
 | Scheme | LEDs | LEDs named | Curves right / wrong | Wait for a name (s) | Lit frames given a name |
 | --- | --- | --- | --- | --- | --- |
-| One LED at a time, 10 flashes of 1 s | 6 | 0 of 36 | 0 / 0 | - | 0 of 2 005 |
-|  | 30 | 0 of 36 | 0 / 0 | - | 0 of 749 |
-| One at a time after a start mark, 2 s of dark handing over | 6 | 0 of 36 | 0 / 0 | - | 0 of 2 023 |
-|  | 30 | 0 of 36 | 0 / 0 | - | 0 of 500 |
-| All flash together, then a 300 ms slot each | 6 | 36 of 36 | 266 / 0 | 3.5 | 7 551 of 10 602 |
-|  | 30 | 0 of 36 | 0 / 0 | - | 0 of 2 881 |
-| Each LED its own blink rate, 0.4 to 2.5 Hz | 6 | 35 of 36 | 438 / 1 | 1.1 | 13 285 of 16 511 |
-|  | 30 | 36 of 36 | 199 / 0 | 4.3 | 10 375 of 16 473 |
-| 15-bit frames with a sync word, 500 ms a bit | 6 | 29 of 36 | 146 / 0 | 8.6 | 6 988 of 13 208 |
-|  | 30 | 32 of 36 | 121 / 0 | 8.7 | 7 488 of 14 954 |
-| 15-bit frames with a sync word, 300 ms a bit | 6 | 36 of 36 | 230 / 1 | 5.1 | 8 966 of 13 429 |
-|  | 30 | 36 of 36 | 180 / 0 | 5.1 | 9 341 of 15 219 |
-| Sets of three in turn, 15-bit words | 6 | 34 of 36 | 165 / 1 | 3.5 | 5 108 of 7 791 |
-|  | 30 | 12 of 36 | 24 / 0 | 5.1 | 797 of 1 280 |
-| Gold codes, 31 bits, 300 ms a bit | 6 | 36 of 36 | 269 / 2 | 2.7 | 10 205 of 14 751 |
-|  | 30 | 36 of 36 | 266 / 0 | 2.7 | 11 165 of 16 285 |
-| Cyclic words, 9 bits (13 for 30 LEDs), 200 ms a bit | 6 | 36 of 36 | 384 / 2 | 2.3 | 14 331 of 18 320 |
-|  | 30 | 36 of 36 | 292 / 0 | 3.1 | 12 667 of 17 883 |
-| Cyclic words, 9 bits (13 for 30 LEDs), 300 ms a bit | 6 | 36 of 36 | 268 / 0 | 3.5 | 12 371 of 17 994 |
-|  | 30 | 36 of 36 | 217 / 0 | 4.7 | 11 137 of 17 403 |
-| Cyclic words, 9 bits (13 for 30 LEDs), 500 ms a bit | 6 | 36 of 36 | 188 / 0 | 5.5 | 10 639 of 17 673 |
-|  | 30 | 34 of 36 | 138 / 0 | 7.5 | 8 846 of 16 987 |
-| Cyclic words, 13 bits, 300 ms a bit | 6 | 36 of 36 | 264 / 0 | 4.7 | 12 690 of 18 269 |
-|  | 30 | 36 of 36 | 217 / 0 | 4.7 | 11 137 of 17 403 |
-| Cyclic words, 15 bits, 300 ms a bit | 6 | 36 of 36 | 257 / 0 | 5.1 | 11 996 of 17 321 |
-|  | 30 | 36 of 36 | 184 / 0 | 5.1 | 10 346 of 17 236 |
+| One LED at a time, 10 flashes of 1 s | 6 | 0 of 36 | 0 / 0 | - | 0 of 2 064 |
+|  | 30 | 0 of 36 | 0 / 0 | - | 0 of 752 |
+| One at a time after a start mark, 2 s of dark handing over | 6 | 0 of 36 | 0 / 0 | - | 0 of 2 031 |
+|  | 30 | 0 of 36 | 0 / 0 | - | 0 of 452 |
+| All flash together, then a 300 ms slot each | 6 | 36 of 36 | 258 / 1 | 3.5 | 7 347 of 10 307 |
+|  | 30 | 0 of 36 | 0 / 0 | - | 0 of 2 841 |
+| Each LED its own blink rate, 0.4 to 2.5 Hz | 6 | 35 of 36 | 425 / 1 | 1.3 | 12 941 of 16 051 |
+|  | 30 | 36 of 36 | 202 / 0 | 4.3 | 10 497 of 16 121 |
+| 15-bit frames with a sync word, 500 ms a bit | 6 | 29 of 36 | 146 / 0 | 8.7 | 7 069 of 12 840 |
+|  | 30 | 32 of 36 | 120 / 0 | 8.7 | 7 354 of 14 617 |
+| 15-bit frames with a sync word, 300 ms a bit | 6 | 36 of 36 | 227 / 1 | 5.1 | 8 814 of 13 013 |
+|  | 30 | 35 of 36 | 166 / 0 | 5.1 | 8 708 of 14 805 |
+| Sets of three in turn, 15-bit words | 6 | 34 of 36 | 152 / 0 | 3.5 | 4 879 of 7 557 |
+|  | 30 | 13 of 36 | 22 / 0 | 5.1 | 741 of 1 214 |
+| Gold codes, 31 bits, 300 ms a bit | 6 | 36 of 36 | 259 / 0 | 2.7 | 9 965 of 14 439 |
+|  | 30 | 35 of 36 | 256 / 0 | 2.7 | 11 079 of 16 048 |
+| Cyclic words, 9 bits (13 for 30 LEDs), 200 ms a bit | 6 | 36 of 36 | 367 / 0 | 2.3 | 14 039 of 17 891 |
+|  | 30 | 36 of 36 | 284 / 0 | 3.1 | 12 541 of 17 336 |
+| Cyclic words, 9 bits (13 for 30 LEDs), 300 ms a bit | 6 | 36 of 36 | 271 / 0 | 3.5 | 12 599 of 17 579 |
+|  | 30 | 36 of 36 | 219 / 0 | 4.7 | 11 197 of 16 985 |
+| Cyclic words, 9 bits (13 for 30 LEDs), 500 ms a bit | 6 | 36 of 36 | 182 / 0 | 5.5 | 10 453 of 17 269 |
+|  | 30 | 35 of 36 | 137 / 0 | 7.5 | 8 870 of 16 605 |
+| Cyclic words, 13 bits, 300 ms a bit | 6 | 36 of 36 | 257 / 0 | 4.7 | 12 533 of 17 811 |
+|  | 30 | 36 of 36 | 219 / 0 | 4.7 | 11 197 of 16 985 |
+| Cyclic words, 15 bits, 300 ms a bit | 6 | 36 of 36 | 249 / 0 | 5.1 | 11 818 of 16 877 |
+|  | 30 | 36 of 36 | 179 / 0 | 5.1 | 10 075 of 16 917 |
 
-Of about 370 curves a row that the model puts no LED behind, none or one was given a name.
+Of the curves that the model puts no LED behind, none to three a row were given a name.
 
 **On a set course.** The same reader on `shape/routes/vine_pass.json`: 4.2 m in 111 s, twice round, the robot
 turning to each leg and never stopping, so nothing in its motion depends on the light. LEDs named of six, the
@@ -137,14 +137,14 @@ mean of three random phases:
 | All flash together, then a 300 ms slot each | 5.7 | 0 |
 | Each LED its own blink rate, 0.4 to 2.5 Hz | 5 | 5.3 |
 | 15-bit frames with a sync word, 500 ms a bit | 0 | 0 |
-| 15-bit frames with a sync word, 300 ms a bit | 4.3 (2 misnamed) | 3 |
+| 15-bit frames with a sync word, 300 ms a bit | 2.7 (2 misnamed) | 2.7 |
 | Sets of three in turn, 15-bit words | 0.7 | 0 |
 | Gold codes, 31 bits, 300 ms a bit | 0 | 0 |
 | Cyclic words, 9 bits (13 for 30 LEDs), 200 ms a bit | 6 | 6 |
 | Cyclic words, 9 bits (13 for 30 LEDs), 300 ms a bit | 5.7 | 5 |
-| Cyclic words, 9 bits (13 for 30 LEDs), 500 ms a bit | 3.3 | 0 |
+| Cyclic words, 9 bits (13 for 30 LEDs), 500 ms a bit | 2.7 | 0 |
 | Cyclic words, 13 bits, 300 ms a bit | 5.7 | 5 |
-| Cyclic words, 15 bits, 300 ms a bit | 5.3 (2 misnamed) | 4.3 |
+| Cyclic words, 15 bits, 300 ms a bit | 5.7 (1 misnamed) | 3.7 |
 
 On the move an LED is in view 3 to 5 s. A word, or frame, or code longer than that is not read at all.
 
@@ -159,16 +159,15 @@ On the move an LED is in view 3 to 5 s. A word, or frame, or code longer than th
   for 6 LEDs and for 30, with the LEDs lit over half the time (`figures/vine/beacons_schemes.png`).
 - **Why 13 bits.** A book of 6 words of 13 bits is 3 bits apart at every turn, so one misread bit still leaves
   the right word nearest; a book of 32 is 2 bits apart. One length serves a vine of any size here. In the
-  replays no LED was misnamed with it (481 readings on the paths, 90 on the course). Nine-bit words (2 bits
-  apart for 6 LEDs) are read 1.2 s sooner, and were misnamed in none of 327 readings in one draw of the trials
-  and 1 of 271 in another: the trials do not separate the two, the distance does, and the set course on the
-  robots is the test.
+  replays none of 476 readings on the paths were misnamed with it (2 of 468 in another draw), and none of 84 on the course; on the robot, none of 241
+  (below). Nine-bit words (2 bits apart for 6 LEDs) are read 1.2 s sooner, and were misnamed in none of 323 readings:
+  the trials do not separate the two, the distance does.
 - **Why 300 ms a bit.** Three frames a bit: two lie wholly inside every bit wherever the frames fall, and a dark
   bit leaves two frames with clean ranges in the zones the LED lights (below). At 200 ms the replays name more
-  (6.0 of 6 on the course) and misname 2 in 386 on the paths. Whether the ambient is gathered over the whole
+  (6.0 of 6 on the course) and misname none of 367 on the paths. Whether the ambient is gathered over the whole
   frame, as the replays assume, or sampled in 15 to 20 ms of it, as the edges in the runs of 2026-12-14
   suggest, is not settled: with a sampled ambient 200 ms would read as cleanly as 300. At 500 ms a word outlasts
-  the view: 3.3 of 6 on the course.
+  the view: 2.7 of 6 on the course.
 - **Runs.** No more than 3 lit bits running (a steady light is then never a word) and 2 dark (0.6 s: the
   bearing is not lost, and the curve does not end).
 - **Refusing.** A curve that follows no word, or two words alike, is not named; the robot keeps listening. One
@@ -223,15 +222,15 @@ says. Only an LED within about 10 cm of a sensor lights enough of the array to m
 
 ## To confirm on the robots
 
-1. **The set course, one scheme a run** (Explore tab, vine experiment "set route": words at 300 ms, words at
-   200 ms, 15-bit frames at 500 ms): LEDs named, wrong names and the wait, against the tables above
-   (`analysis/vine.py` writes `curves.csv`). This also settles 9 against 13 bits if run with both.
+1. **`words` while exploring**: done on 2026-12-15 (12_15_1719, 1725, 1800 and 1803): 241 lights named, none wrongly
+   (2 could not be checked; `data/notes.md`). The set course, one scheme a run, was tried once and dropped: the wheels slip too much to
+   repeat it. Shorter bits and shorter words are therefore tried on recorded paths only (above).
 2. **The step of the ambient** when an LED switches, against the emitter's record: whether the ambient is
    gathered over the frame or sampled, which decides whether 200 ms bits are safe.
 3. **The clocks' drift** between the Mega and a robot over a run (0.26 ms a second on 2026-12-14), and that a
    clock read from one LED holds for the rest.
 4. **Two LEDs in one zone** at range, and the LED's reflection in the floor: that neither is misnamed.
-5. **A run with nothing lit**: that nothing is named.
+5. **A run with nothing lit**: done: nothing was named in the 120 s of dark that began 12_15_1719 and 1725.
 
 ## References
 

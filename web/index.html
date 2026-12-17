@@ -38,11 +38,14 @@
   <div class="bar">
     <label title="the vine experiments (shape/README.md): picks the settings a run of each needs; change anything before Start">vine experiment <select id="ex-preset">
       <option value="">as set here</option>
+      <option value="P">pose check: explore and keep moving, LEDs dark</option>
+      <option value="W">words: explore, turn to each LED and read it</option>
+      <option value="H">growing vine: robot standing still, LEDs let out one by one</option>
+      <option value="G">growing vine: explore and read, LEDs let out one by one</option>
       <option value="1">1: map the vine, no LEDs</option>
       <option value="D">dark for 120 s, then words: explore and read</option>
       <option value="S">standing still, LEDs dark</option>
       <option value="N">set route, LEDs dark</option>
-      <option value="W">words: explore, turn to each LED and read it</option>
       <option value="R3">set route: words, 300 ms a bit</option>
       <option value="R2">set route: words, 200 ms a bit</option>
       <option value="R5">set route: 15-bit frames, 500 ms a bit</option>
@@ -66,6 +69,11 @@
     <label title="the scheme set on the Shape tab starts this long after Start, and ends with the run"><input type="checkbox" id="ex-flash"> flash the LEDs</label>
     <label><input type="number" id="ex-flash-after" value="180" min="0" step="10" style="width: 5em"> s after Start</label>
     <span id="ex-flash-text" class="note"></span>
+  </div>
+  <div class="bar" id="ex-grow" hidden>
+    <span title="a growing vine: only the LEDs that have left its tip light up. Press + as each one comes out; the words keep their time">LEDs out of the tip</span>
+    <button id="ex-out-less">-</button> <b id="ex-out">all</b> <button id="ex-out-more">+</button> <button id="ex-out-all">all</button>
+    <span id="ex-out-msg"></span>
   </div>
   <div class="bar" id="ex-hand">
     <label>arrow keys drive <select id="ex-hand-robot"><option value="">nobody</option></select></label>

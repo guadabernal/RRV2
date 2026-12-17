@@ -8,7 +8,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const RUNNING = new Set(['spin', 'explore', 'home', 'manual']);
-const LED = '#b5175e';
+const LED = '#b5175e', NEW = '#35c4d7';
 const CASING = 'rgba(0, 0, 0, .45)';     // under robot overlays, so every robot colour reads on white and grey
 let M = null, layout = null, pick = null, timers = [], polling = false, loading = false, noteTimer = 0;
 const bitmaps = {};          // map name -> {img, extent}
@@ -48,8 +48,11 @@ $('ex-start').onclick = () => {
 // ones drive the same course every run with nothing done about the light, so one flashing scheme can be held against another.
 const WORDS = {name: 'words', leds: 'all', bit_ms: 300, book: 0, bits: 0, repeat: 0};
 const PRESETS = {
+  'P': {label: 'pose check', mode: 'explore', ir: 'off', flash: false, patrol: true},
   '1': {label: '1 map, no LEDs', mode: 'explore', ir: 'off', flash: false},
   'D': {label: 'dark for 120 s, then words', mode: 'explore', ir: 'track', read: true, flash: true, after: 120, patrol: true, scheme: WORDS},
+  'G': {label: 'growing vine', mode: 'explore', ir: 'track', read: true, flash: true, after: 0, patrol: true, scheme: WORDS, out: 0},
+  'H': {label: 'growing vine, robot still', mode: 'manual', ir: 'off', read: true, flash: true, after: 0, scheme: WORDS, out: 0},
   'S': {label: 'standing still, LEDs dark', mode: 'manual', ir: 'off', flash: false},
   'N': {label: 'set route, LEDs dark', mode: 'route', route: 'shape/vine_pass', ir: 'off', flash: false},
   'W': {label: 'words, explore and read', mode: 'explore', ir: 'track', read: true, flash: true, after: 0, patrol: true, scheme: WORDS},
@@ -72,9 +75,15 @@ $('ex-preset').onchange = () => {
   if (p.after !== undefined) $('ex-flash-after').value = p.after;
   if (p.scheme) window.rrv2Vine.setScheme(p.scheme);
   $('ex-label').value = p.label;
+  if (window.rrv2Vine.connected()) window.rrv2Vine.letOut(p.out === undefined ? 'all' : p.out);
   remember();
   flashText();
 };
+
+const outNow = () => window.rrv2Vine.out();
+$('ex-out-less').onclick = () => window.rrv2Vine.letOut(Math.max(0, (outNow() === null ? window.rrv2Vine.count() : outNow()) - 1));
+$('ex-out-more').onclick = () => window.rrv2Vine.letOut(Math.min(window.rrv2Vine.count(), (outNow() === null ? window.rrv2Vine.count() : outNow()) + 1));
+$('ex-out-all').onclick = () => window.rrv2Vine.letOut('all');
 
 function flashText() {
   $('ex-flash-text').textContent = $('ex-flash').checked ? `${window.rrv2Vine.text()} (change it on the Shape tab)` : '';
@@ -220,6 +229,7 @@ function status(running) {
     if (M.vine.let_go) parts.push(fact('seen only through the vine', `${M.vine.let_go} cells`));
     if (M.vine.error || M.vine.dropped) parts.push(el('span', M.vine.error || `${M.vine.dropped} frames left out of the LED placing: this computer is behind`, 'bad'));
   }
+  for (const c of M.changes || []) parts.push(fact('new here', `${c.cells.length} cells since ${c.since_s} s ago, the last ${c.last_s} s ago`));
   if (M.recording) parts.push(fact(running ? 'recording to' : 'last run recorded to', M.recording));
   $('ex-status').replaceChildren(...parts);
 }
@@ -227,7 +237,7 @@ function status(running) {
 // The legend beside the shared map, as the figures draw theirs (dust/analysis/replay.py): the map's states as
 // patches, each robot's path in its colour, the start; then what only the live map shows.
 function legend() {
-  const key = M.robots.filter(r => r.pose).map(r => r.id + r.color).join() + !!M.vine;
+  const key = M.robots.filter(r => r.pose).map(r => r.id + r.color).join() + !!M.vine + !!(M.changes || []).length;
   if ($('ex-legend').dataset.key === key) return;
   $('ex-legend').dataset.key = key;
   const INK = '#52514e';
@@ -247,6 +257,8 @@ function legend() {
     ...(M.vine ? [[svg(`<circle cx="15" cy="7" r="4.5" fill="${LED}" stroke="#fff"/>`), 'LED observed'],
       [svg(`<circle cx="15" cy="7" r="4" fill="#fff" stroke="${LED}" stroke-width="2"/>`), 'LED derived, between two'],
       [stroke(LED, 1.5), 'the vine between them']] : []),
+    ...((M.changes || []).length ? [[cell(NEW, '#0b5f6b'), 'appeared since first seen'],
+      [svg(`<circle cx="15" cy="7" r="5.5" fill="none" stroke="#0b5f6b" stroke-width="2"/>`), 'where it came to last']] : []),
     [cell('#ffd400', '#7a6400'), 'frontier'], [cell('#e03030', '#6e1010'), 'frontier behind doubt']];
   $('ex-legend').innerHTML = rows.map(r => r ? `<div>${r[0]}<span></span></div>` : '<div class="gap"></div>').join('');
   $('ex-legend').querySelectorAll('span').forEach((s, i) => { s.textContent = rows.filter(Boolean)[i][1]; });
@@ -288,6 +300,8 @@ function cards() {
   $('ex-route').disabled = running;
   document.querySelectorAll('.ex-track').forEach(label => { label.hidden = ir !== 'track'; });
   $('ex-shape-bar').hidden = dust;
+  $('ex-grow').hidden = dust || !window.rrv2Vine.connected();
+  $('ex-out').textContent = outNow() === null ? 'all' : `${outNow()} of ${window.rrv2Vine.count()}`;
   for (const id of ['ex-preset', 'ex-label', 'ex-notes', 'ex-flash', 'ex-flash-after']) $(id).disabled = running;
   $('ex-patrol').disabled = running || manual;
   const name = pick && (M.robots.find(r => r.id === pick) || {}).name;
@@ -349,6 +363,10 @@ function draw(canvas, name, only) {
     g.imageSmoothingEnabled = false;
     const [x0, x1, y0, y1] = b.extent;
     g.drawImage(b.img, v.X(x0), v.Y(y1), (x1 - x0) * v.s, (y1 - y0) * v.s);
+  }
+  for (const c of M.changes || []) {           // what appeared since the place was first seen, and where it came to last
+    cells(g, v, [c.cells], NEW, '#0b5f6b');
+    g.strokeStyle = '#0b5f6b'; g.lineWidth = 2.5; g.beginPath(); g.arc(v.X(c.front[0]), v.Y(c.front[1]), 9, 0, 2 * Math.PI); g.stroke();
   }
   cells(g, v, M.frontiers || [], '#ffd400', '#7a6400');
   cells(g, v, M.blocked || [], '#e03030', '#6e1010');

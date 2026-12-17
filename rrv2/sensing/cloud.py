@@ -173,11 +173,11 @@ def kinds(points: np.ndarray, origin: np.ndarray, top_m: float, max_range_m: flo
 
 
 def chosen(data: dict, zone: int) -> float:
-    """The sigma (mm) of the return a zone's point was made from: with several targets a zone, the nearest usable one's."""
+    """The sigma (mm) of the return a zone's point was made from: with several targets a zone, the strongest usable one's."""
     sigma, depth, status = data["sigma"][zone], data["dist"][zone], data["status"][zone]
     if not isinstance(sigma, (list, tuple)):
         return sigma
-    return min((d, s) for d, s, code in zip(depth, sigma, status) if code in WEIGHTS and d >= MIN_MM)[1]
+    return next(s for d, s, code in zip(depth, sigma, status) if code in WEIGHTS and d >= MIN_MM)
 
 
 def clouds_from_packet(profile, kind: int, data: dict, max_range_m: float = MAX_RANGE_M, robot: str = "",

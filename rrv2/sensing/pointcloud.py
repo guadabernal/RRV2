@@ -12,7 +12,9 @@ How a VL53L5CX frame becomes points:
   so that a flat wall facing the sensor reads the same in every zone (ST). A zone at angles
   (left, up) therefore holds the point depth * (1, tan left, tan up) in the sensor frame.
 - Status 5 is a good range, 6 and 9 are usable but weaker (ST); everything else is dropped, as are
-  ranges under 20 mm. With several targets in a zone the nearest usable one is kept.
+  ranges under 20 mm. With several targets in a zone, which come strongest first, the strongest usable one is
+  kept: on 12_15_1803, whose zones gave two, keeping the nearest instead made a fifth more cells doubtful (972
+  against 818) and no more of the vine occupied (shape/analysis/targets.py --map).
 - A zone with no target at all, looking between level and one zone up, saw nothing in range:
   its direction is an open direction. (No target looking down means no floor, so is not open.)
 - The firmware stamps a frame after reading it, but the range is an average over the whole
@@ -91,7 +93,7 @@ def frame_cloud(profile, frame) -> dict | None:
             depths, codes = [depths], [codes]
         usable = [(d, s) for d, s in zip(depths, codes) if s in WEIGHTS and d >= MIN_MM]
         if usable:
-            d, s = min(usable)
+            d, s = usable[0]
             m = d / 1000.0
             points.append((origin[0] + m * v[0], origin[1] + m * v[1], origin[2] + m * v[2]))
             weights.append(WEIGHTS[s])
