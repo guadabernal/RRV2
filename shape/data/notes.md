@@ -402,6 +402,28 @@ alarms:
 | An LED let out | five of six named, in 4 to 108 s, as the robot comes to look; first placed 1 to 24 cm off, from one place |
 | Seven runs with the vine still | no LED wrongly taken to have moved; a new thing wrongly seen in two, for 4 to 10 s, and gone again: up to 68 cells at the end of the free-standing wall in 12_14_1725, 17 in 12_14_1739 |
 
+## The runs of 2026-12-17 (`experiments.md`)
+
+ccac alone, 6 LEDs on the Mega (version 2), no layout, phone overhead (the Mega's indicator LED is under a cover and out of
+view: a video is timed by the robot's first move). Code 40c759a, from 12_17_1641 with Pause / Resume (this commit).
+Firmware `plus` (one target), built 15:16:27 and flashed over Wi-Fi. Started from the PC with the settings of the page's presets.
+
+| Run | Set | Vine | What | Outcome |
+| --- | --- | --- | --- | --- |
+| 12_17_1544 | A1, run 1 | out of the arena | pose check, LEDs dark, 600 s | Ran its time. Things seen again 10 s or more later lie 2 mm apart (median), no wall drawn twice. Wheels turned with the robot still twice (183, 576 s), freed itself. Not yet held against the video. |
+| 12_17_1600 | A1, run 2 | out of the arena | the same, another start | Fails A1: at 377 to 381 s both wheels spun on the seam between the floor plates, the pose ran on about 18 cm, and from then on the map is laid about 20 cm off (the top wall twice). The robot found itself stuck only after 4.5 s, and nothing takes back what was claimed meanwhile. Expected with these robots: they are to be swapped. |
+| 12_17_1634 | C2 | one LED out | growing vine | Not filmed: does not count. LED 0 read at 8 s; stopped at 318 s. |
+| 12_17_1641 | C2, run 1 | grown by hand from outside the arena, at a pinch point; it grows straight | growing vine, LED 0 out at Start; for each LED: Pause (which lets the next LED out), grow, Resume | 1244 s, ended by the robot tilting against something 3 times. LEDs 1 to 4 named 19 to 36 s, and placed 34 to 40 s, after their pause (the growing included); LED 5 never seen (the tip against the far wall). Of 94 curves named, none another LED. The map moved about 12 cm at 526 s and again at 743 to 803 s, each time with the wheels spinning (dirty), so the whole run leaves LEDs 1 and 4 unplaced. What appeared was flagged from 31 s on, up to 471 cells. |
+| 12_17_1809 | C4 | fully out | words, all LEDs from Start | Stopped at 2 min to see to the wheels. Does not count. |
+| 12_17_1815 | C4 | fully out, straight, the tip off the wall | words, all LEDs from Start | Stopped by hand at 104 s: a wheel came off. The vine was not moved. All six LEDs placed by 44 s in one straight line, 15 to 16 cm apart; no wheel spin. |
+
+**Pause / Resume** (Explore tab, `rrv2/explore/mission.py` `pause`): the robots stand where they are, everything else
+carries on; with a growing vine part of the way out, Pause also lets the next LED out. Rehearsed with the pretend robot
+(under 2 mm moved in pauses of 12 to 35 s, moving again 1 s after Resume) and used in 12_17_1641. Safari dropped clicks
+on the button while the page redrew it five times a second: it is now redrawn only when it changes.
+
+Not yet done: the videos of these runs; C4 with the vine moved; B; growth with the robot not paused (C3).
+
 ## What the runs of 2026-11-23 settled
 
 From the freezes of those runs (`analysis/freezes.py`, removed on 2026-12-15, in commit `6f68439`). The stand

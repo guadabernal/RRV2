@@ -25,6 +25,7 @@ async function post(path, body = {}) {
   $('ex-note').className = text === 'ok' ? 'ok' : 'bad';
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => { $('ex-note').textContent = ''; }, 5000);
+  return text === 'ok';
 }
 
 $('ex-start').onclick = () => {
@@ -42,6 +43,15 @@ $('ex-start').onclick = () => {
   }
   if (manual && robots.length === 1) $('ex-hand-robot').value = robots[0];     // by hand: the arrow keys drive it
   post('start', body);
+};
+
+// With a growing vine part of the way out, a pause is for the next LED to come out: it starts to flash with the pause.
+const nextLed = () => window.rrv2Vine.connected() && outNow() !== null && outNow() < window.rrv2Vine.count() ? outNow() : null;
+$('ex-pause').onclick = async () => {
+  const on = !M.paused, led = nextLed();
+  if (!await post('pause', {on})) return;
+  M.paused = on;                // before the next poll says so: a second click is a Resume
+  if (on && led !== null) window.rrv2Vine.letOut(led + 1);
 };
 
 // The vine experiments (shape/README.md): each sets what a run of it needs; change anything before Start. The set-route
@@ -194,6 +204,7 @@ function build() {
 function mode(r) {
   if (!r.connected) return ['disconnected', 'off'];
   if (M.phase === 'manual') return [r.pose ? 'by hand' : 'idle', r.pose ? 'go' : 'off'];
+  if (M.paused && r.running) return ['paused', 'wait'];
   if (!r.running) return [r.state === 'done' ? 'done' : r.state === 'idle' ? 'idle' : 'stopped', 'off'];
   if (/an IR emitter$/.test(r.reason)) return [/^watching/.test(r.reason) ? 'watching IR' : 'turning to IR', 'rx'];
   if (r.state === 'learn' || r.state === 'spin') return ['looking around', 'go'];
@@ -209,7 +220,7 @@ function status(running) {
   const fact = (name, value) => { const s = el('span', name + ' '); s.append(el('b', value)); return s; };
   const count = groups => (groups || []).reduce((n, f) => n + f.length, 0);
   const receiving = M.robots.filter(r => mode(r)[1] === 'rx').map(r => r.name);
-  const [doing, kind] = M.patrolling ? ['map done, keeping on the move', 'go'] : PHASES[M.phase] || [M.phase, 'off'];
+  const [doing, kind] = M.paused ? ['PAUSED: the robots stand still, the recording goes on', 'wait'] : M.patrolling ? ['map done, keeping on the move', 'go'] : PHASES[M.phase] || [M.phase, 'off'];
   const parts = [el('span', doing, 'mode ' + kind)];
   if (receiving.length) parts.push(el('span', 'receiving IR: ' + receiving.join(', '), 'mode rx'));
   if (M.reason) parts.push(el('span', M.reason));
@@ -289,6 +300,12 @@ function cards() {
   status(running);
   legend();
   if (M.session_project) $('ex-record').value = M.session_project;     // --record: the server's capture takes every start
+  $('ex-pause').hidden = M.phase !== 'explore';
+  const says = M.paused ? 'Resume' : nextLed() === null ? 'Pause' : `Pause, LED ${nextLed()} on`;
+  if ($('ex-pause').textContent !== says) {       // only when it changes: Safari drops a click on a button redrawn under it
+    $('ex-pause').textContent = says;
+    $('ex-pause').className = M.paused ? 'primary' : '';
+  }
   $('ex-record').disabled = running || !!M.session_project;
   const dust = $('ex-record').value !== 'shape';       // dust runs have no IR emitters: all of this is the shape project's
   const manual = $('ex-mode').value === 'manual', ir = dust || manual ? 'off' : $('ex-ir').value;

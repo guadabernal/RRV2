@@ -203,6 +203,7 @@ class Mission:
         self.vine = vine                # vinewatch.VineWatch: places the LEDs as a run goes on, when the robots are told their words
         self.ir_track = dict(watch_s=10.0, approach_m=0.0, lost_s=8.0)     # tracking an emitter: how long to watch, how near to go, how long dark is gone
         self.by_hand = False            # the robots are driven from the page: nothing plans
+        self.paused = False             # the robots stand where they are until the page says to go on (`pause`)
         self.patrol = False             # with nothing left to explore the robots keep moving, not go home
         self.patrolled = {}             # robot id -> the places it has been sent to since, in order
         self.experiment = None          # what the run is for, as the page said at Start
@@ -290,7 +291,7 @@ class Mission:
         self.world.begin(poses, placement=placement)
         with self.lock:
             self.phase, self.reason = "manual" if manual else "route" if entries else "spin", ""
-            self.by_hand, self.changed_cells = bool(manual), 0
+            self.by_hand, self.paused, self.changed_cells = bool(manual), False, 0
             self.patrol, self.patrolled = bool(patrol) and not manual and not entries, {}
             self.route = (route, entries) if entries else None
             self.dry_run, self.algorithm = bool(dry_run), 2 if int(algorithm) == 2 else 1
@@ -329,7 +330,7 @@ class Mission:
         if self.phase in ("spin", "explore", "home", "route") and not any(r.running for rid, r in self.runners.items() if rid != robot_id):
             self.by_hand = True         # before the runner stops: the coordinator must not see an empty mission and end it
             self.record(hand=robot_id, action="took over", was=self.phase)
-            self.phase, self.reason = "manual", "taken over by hand"
+            self.phase, self.reason, self.paused = "manual", "taken over by hand", False
         runner.stop("manual control")
 
     def new_tries(self):
@@ -355,6 +356,27 @@ class Mission:
         with self.lock:
             self.phase, self.reason, self.plan, self.runners, self.route = "idle", "", Plan(), {}, None
 
+    def pause(self, on: bool):
+        """The robots exploring stand still, to let someone reach in, or go on from there on a new plan. Only the
+        wheels stop: the sensors, the map, the LEDs and the recording carry on."""
+        if self.phase != "explore":
+            raise ValueError("only robots that are exploring can be paused, once they have looked around")
+        if on == self.paused:
+            return
+        if on:
+            with self.world.command_lock:
+                self.paused = True
+                self.pause_for_mapping()
+        else:
+            with self.lock:
+                self.empty_since = self.jam_since = None
+                self.paused = False
+        self.record(paused=on)
+        if not on:
+            for rid, runner in list(self.runners.items()):
+                if runner.running:
+                    self.notify(rid, "resumed")
+
     def goto(self, robot_id: str, xy):
         if robot_id not in self.runners or not self.runners[robot_id].running:
             raise ValueError("that robot is not in a running mission")
@@ -373,7 +395,7 @@ class Mission:
         self.wake.set()
 
     def finish(self, phase: str, reason: str, **outcome):
-        self.phase, self.reason, self.by_hand = phase, reason, False
+        self.phase, self.reason, self.by_hand, self.paused = phase, reason, False, False
         for runner in self.runners.values():
             runner.stop(reason, "done" if phase == "done" else "stopped")
         self.record(phase=phase, reason=reason, **outcome)
@@ -432,6 +454,9 @@ class Mission:
                 traceback.print_exc()
 
     def tick(self):
+        if self.paused and any(r.running for r in list(self.runners.values())):
+            self.watch_changes()
+            return                      # nothing is planned: what the robots say meanwhile waits
         with self.lock:
             pending, self.events = self.events, []
         # An arrival or a look is judged on the map it was checked against: a solve can finish between
@@ -984,7 +1009,7 @@ class Mission:
         route = self.route and dict(name=self.route[0], robots={rid: dict(start=e["start"], waypoints=e["waypoints"])
                                                                  for rid, e in self.route[1].items()})
         session = self.fleet.capture and self.fleet.capture.path.relative_to(ROOT).parts[0]
-        return dict(phase=self.phase, reason=self.reason, dry_run=self.dry_run, algorithm=self.algorithm, route=route,
+        return dict(phase=self.phase, paused=self.paused, reason=self.reason, dry_run=self.dry_run, algorithm=self.algorithm, route=route,
                     recording=self.recording, session_project=session, ir_mode=self.ir.mode,
                     ir_reading=self.ir.patterns is not None, experiment=self.experiment,
                     patrolling=bool(self.patrol and self.patrolled and self.phase == "explore"),

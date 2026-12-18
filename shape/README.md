@@ -142,6 +142,9 @@ under **note**. Every run is a capture in `data/runs/`.
 - **Keep moving when the map is done**: a robot with nothing left to explore drives home and stands there. With
   this ticked it goes instead to the place it can stand that is farthest from where it has been lately, then the
   next, until STOP ALL (`rrv2/explore/mission.py` `keep_moving`). A run with it ticked never ends by itself.
+- **Pause / Resume**, beside Start while robots explore: they stand where they are while someone reaches in, and then go on on a new
+  plan. The sensors, the map, the LEDs and the recording carry on (`paused` in the capture), so hands in view are mapped too.
+  With a growing vine part of the way out, Pause also lets the next LED out: it flashes from then on, and **+** is not needed.
 - **Stopping**: STOP ALL ends the run, closes its capture and puts out the LEDs that Start set flashing. A scheme
   played from the Shape tab plays on until **All off**.
 - **If exploring fails**: pick the robot under **arrow keys drive** and drive it with the arrow keys. It leaves the

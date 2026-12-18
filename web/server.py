@@ -400,6 +400,8 @@ class Handler(BaseHTTPRequestHandler):
                     for robot in mission.fleet.active():
                         mission.fleet.stop(robot.id)
                     mission.reset()         # ...and clears the maps: the next Start begins afresh
+            elif action == "pause":         # {"on": true}: the robots exploring stand still; false: they go on
+                mission.pause(bool(data.get("on", True)))
             elif action == "goto" and robot_id:
                 mission.goto(robot_id, (float(data["x"]), float(data["y"])))
             else:

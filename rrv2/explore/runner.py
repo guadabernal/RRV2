@@ -297,7 +297,7 @@ class Runner:
         as they will be sent: with no room for that motion, a stop is sent instead."""
         # A solve can finish between step() and drive(). Never send a command that was checked
         # with a pose from the previous map revision. The next step obtains a coherent view.
-        if self.mission.world.updating or self.motion_revision != self.mission.world.revision:
+        if self.mission.paused or self.mission.world.updating or self.motion_revision != self.mission.world.revision:
             forward, turn, self.brake = 0.0, 0.0, True
         if (forward or (turn and self.state not in ("learn", "spin"))) and not self.mission.world.motion_ready():
             forward, turn, self.brake = 0.0, 0.0, True
@@ -379,6 +379,8 @@ class Runner:
         if self.last_xy is not None:
             self.driven_m += math.hypot(pose[0] - self.last_xy[0], pose[1] - self.last_xy[1])
         self.last_xy, self.pose = pose[:2], pose
+        if self.mission.paused:
+            return self.paused(pose, now)
         check = None
         if not self.dry_run:
             self.hazards = world.hazards(self.id)
@@ -432,6 +434,20 @@ class Runner:
                                               ("eased motion refused", self.refused), ("stuck", stuck)) if v) or "clear")
             self.refused = False
         return move
+
+    def paused(self, pose, now):
+        """Standing still until the mission goes on (Mission.pause): then it waits for a new plan, and what it was doing
+        is not counted as failed."""
+        if self.tracking:
+            self.end_track(now, "paused", pose)
+        if self.state in ("learn", "spin"):     # not yet exploring: its time does not run
+            self.since, self.look_time = self.since + STEP_S, self.look_time + STEP_S
+        elif self.reason != "paused":
+            self.target, self.looking, self.held, self.hold_since = None, None, None, None
+            self.plan_seen, self.reason = self.mission.plan.version, "paused"
+            self.enter("wait")
+        self.brake = True
+        return 0.0, 0.0
 
     def track(self, pose, check, now):
         """Turning to an IR emitter and watching it (irhold.py): the move to make, or None when there is
