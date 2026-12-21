@@ -1002,6 +1002,8 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>analysis/led.py</code> <span class="tag pc">PC</span></td><td>Fits the LED test schedule to a ToF recording, places each LED, and draws them as paper figures.</td></tr>
   <tr><td><code>analysis/vine.py</code> <span class="tag pc">PC</span></td><td>A vine run: which LED is which, where each is, and the vine in the map.</td></tr>
   <tr><td><code>analysis/overhead.py</code> <span class="tag pc">PC</span></td><td>The robot's true path and heading from the overhead video, and every run's pose held against it.</td></tr>
+  <tr><td><code>analysis/wheels.py</code> <span class="tag pc">PC</span></td><td>How well the wheels carried the robot, against the overhead video: travel for wheel turn, sideways slip, turning on the spot, stalls (by the video, and by the IMU alone), shaking; one wheel set against another.</td></tr>
+  <tr><td><code>analysis/growth.py</code> <span class="tag pc">PC</span></td><td>A vine that grows: what the map held to have appeared, against the vine's true outline over the run from the overhead video.</td></tr>
   <tr><td><code>analysis/targets.py</code> <span class="tag pc">PC</span></td><td>One ToF target a zone against two.</td></tr>
   <tr><td><code>analysis/schemes_trial.py</code> <span class="tag pc">PC</span></td><td>Flashing schemes held against each other on recorded paths and a set course, read with no shared clock.</td></tr>
   <tr><td><code>analysis/video.py</code> <span class="tag pc">PC</span></td><td>A run beside the phone video of it: the map as it grew, the ambient, the LEDs.</td></tr>

@@ -178,6 +178,11 @@ filmed from above it compares the pose and the LEDs' places against the video's,
 - `python shape/analysis/overhead.py track <run> --video <phone video> --start <s>` finds the robot in the overhead video,
   ten times a second: its true path and heading, whatever it drove. `... score` holds the pose of every run tracked against
   it (`figures/overhead/`). `track` needs OpenCV (`pip install opencv-python-headless`); nothing else does.
+- `python shape/analysis/wheels.py <run> ... [--old <run> ...]` says how well the wheels carried the robot, against that
+  track: travel for a metre of wheel turn, sideways slip, turning on the spot, and every stall (the wheels drive, the robot
+  stands), by the video and by the IMU alone. With `--old`, one wheel set against another.
+- `python shape/analysis/growth.py <run>` judges a vine that grows: the cells the map held to have appeared, against the vine's
+  true outline over the run (read off the video into `data/truth/<run>.json`, `vine`), growth by growth.
 
 - `python shape/analysis/live.py <capture>` plays a run through the live code at the speed it happened, and says
   whether this computer keeps up.

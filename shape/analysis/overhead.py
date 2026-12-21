@@ -57,6 +57,8 @@ DARK = 45               # darker than the empty floor by this much (of 255): the
 AREA_PX = (2200, 14000)
 STEP_DEG = 3
 GOOD_FIT = 0.55         # a frame whose best turn fits worse than this is not used
+FLOOR_PCT = 80          # the empty floor is each pixel's brightness at this percentile over the video: the robot is darker than the
+                        # floor, so it may stand in one place for most of a short video and still not be taken for floor
 # iPhone video is HLG: to ordinary video, keeping the white floor from burning out
 TONE = "zscale=t=linear:npl=400,format=gbrpf32le,zscale=p=bt709,tonemap=reinhard:param=0.6,zscale=t=bt709:m=bt709:r=tv"
 START_S = 8.0           # errors of heading are taken from the run's first seconds
@@ -174,7 +176,7 @@ def frames(video: Path, hz: float, shape: tuple, start: float = 0.0, seconds: fl
 def follow(cv2, video: Path, start: float, seconds: float, px_per_m: float = PX_PER_M):
     """(rows (t, x, y, heading, fit) in the video's pixels, the empty floor). Heading: counter-clockwise from where it faced in the first frame."""
     shape = size(video)
-    floor = np.median(np.array(list(frames(video, 0.25, shape))), axis=0).astype(np.float32)
+    floor = np.percentile(np.array(list(frames(video, 0.25, shape))), FLOOR_PCT, axis=0).astype(np.float32)
     r, big = round(HALF_PX * px_per_m / PX_PER_M), [v * (px_per_m / PX_PER_M) ** 2 for v in AREA_PX]
     yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
     disc = (np.hypot(xx, yy) <= r - 4).astype(np.float32)

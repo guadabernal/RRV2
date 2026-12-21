@@ -8,20 +8,71 @@ comes only after that.
 What was settled on 2026-12-14 and 15 is not run again: nothing is placed before it is seen; two
 targets a zone cost nothing and do not help; `words` is read without a mistake.
 
-**No set course.** The wheels slip too much to repeat one. It is not needed: the overhead video gives the robot's true
+**No set course.** The robot does not hold a drawn course well enough to repeat one. It is not needed: the overhead video gives the robot's true
 path whatever it drives, so every run is judged on its own (`analysis/overhead.py`). Flashing schemes are held
 against each other on recorded paths instead (`analysis/schemes_trial.py`).
 
-## Once, before the first run
+## Where things stand (2026-12-18, after the runs of 2026-12-17)
 
-1. The laptop: pull the code, and play one run through it, since finding the pose is more work than it was:
-   `python shape/analysis/live.py shape/data/runs/12_14_1739.jsonl.gz` (7 minutes) must end with "this computer keeps up".
-   `pip install opencv-python-headless` wherever the videos will be tracked.
-2. ccac: the one-target firmware, `pio run -e plus_ota -t upload ...`. It carries the two-target build since 12_15_1803.
-3. The Mega: `pio run -t upload` from `transmitter/mega_emitter` (version 2, which can keep LEDs dark that are still
-   inside the vine). With the older one the page says so when an LED is let out.
-4. A ruler on ccac: from the wheels' axle forward to its foremost edge. The CAD says 41.5 mm; the videos suggest about 10 mm
-   more. If so, the outline in `rrv2/robots/profiles.py` is wrong for the guard.
+| Set | Done | Left |
+| --- | --- | --- |
+| A1 | run 1 passed (1.4 cm rms, 3.4 degrees); run 2 failed by one stall at 377 s | run 2 again, once the stall is dealt with |
+| A2 | | both runs |
+| B | | all four |
+| C0, C1, C3 | | all |
+| C2 | one run, filmed (12_17_1641): the growth is seen as new within seconds, mapped to the tip within 2 cm, LEDs 1 to 4 named and placed within 40 s; four stalls moved its map, after which walls were told as new and the placed LEDs jumped | two runs once the stall is dealt with |
+| C4 | two starts on the new rubber, 114 and 104 s, neither reached the steer | both runs |
+| W (new, below) | | all |
+
+`data/notes.md`, "Against the videos (2026-12-18)", has the measurements behind this section and the next.
+
+## Before the next run
+
+In this order. The first three are what failed runs on 2026-12-17.
+
+1. **The floor.** Every stall filmed so far (eight, on three days) is on the black tape or within 27 cm to its left
+   (`figures/overhead/12_17/stalls.jpg`): three on the tape itself, crossing it or driving along it, and four in one patch of open
+   floor about 33 cm below the top wall as the phone sees the arena, where the video shows nothing. Feel the tape's edges and that
+   patch by hand for a step, a ridge or something sticky; a thinner tape, or none, is worth a run. Say in the run's note what it was.
+2. **The stall in the pose.** A robot that stands with its wheels driving must be known to within a second, what its pose
+   claimed meanwhile taken back, and "stuck" let go the moment it moves again. The IMU alone tells (`data/notes.md`); on replays
+   that keeps 12_17_1600 within 1.9 cm rms to its end. To go into `rrv2/sensing/mapper.py`, with the range-ahead test, which
+   was wrong eleven times in seventeen, kept only for a robot pressed against a wall, and with the travel taken back whichever test
+   notices. Then a check with the robot: hold it back by hand for 3 s as it drives; the page says stuck within 1 s and the map does not move.
+   The growing vine needs this more than anything of its own: in 12_17_1641 every false "new thing" and every jump of a placed LED
+   came after a stall.
+3. **The wheels.** The rubber seated so that the robot does not bounce and the wheel cannot work loose (it came off after
+   97 s with no warning in the data). Then a caliper across each wheel over the rubber: the videos say it rolls 5% farther a
+   turn than the bare wheel (about 65 mm for the profile's 62), and `wheel_diameter_m` of ccac in `rrv2/robots/profiles.py` has to
+   say so while the rubber is on.
+4. **The firmware.** The IMU is read 50 times a second, not 100, whenever the robot is told to stream within a second of
+   starting up (both runs on rubber): `interval` in `firmware/src/imu_wt901.cpp` starts at 20 ms and should start at 10. One line, then flash.
+5. **LED places that hold.** A placed LED must not flip between two places when the pose has jumped: what was seen of it while the
+   pose was off has to move with the pose's correction, or be left out. And a first place from one standing place (9 to 10 cm off
+   in two of four) is to be shown as rough, as a derived one is, until a second place has seen the LED.
+6. Later, and only if runs still fail by it: a pose that is 10 cm or more off finding itself again (the walls move it 3 cm a check
+   at most), and the gyro's bias in a run that never rests (10.7 degrees in 600 s in 12_17_1544, held by the walls; A2 has fewer walls).
+
+## W. The wheels: bare against rubber (5 runs, new)
+
+Yesterday's two runs on rubber drove 2 m each, one bouncing and one losing a wheel, and neither crossed the patch where the
+bare wheels stall: they show no gain, and could not have shown one.
+
+| Set | Setting | What | Length | Runs |
+| --- | --- | --- | --- | --- |
+| W1 | **standing still, LEDs dark** (driven by hand, arrow keys) | across the stall patch, away from the top wall, 10 times, at full speed; back round the side each time | as long as it takes | 1 on bare wheels, 1 on rubber |
+| W2 | **pose check: explore and keep moving, LEDs dark** | as A1, from the starts of 12_17_1544 and 12_17_1600 | 300 s | 2 on rubber |
+| W3 | the same | one more on the bare wheels, the same day, the wheels wiped | 300 s | 1 |
+
+W1 before item 1 above is done, if the floor is to be the test; after it, W1 says whether the floor is cured. All filmed.
+Afterwards, with the runs on bare wheels after `--old`:
+
+    python shape/analysis/wheels.py <rubber run> ... --old 12_17_1544 12_17_1600 <W3 run>
+
+**Rubber is worth keeping if**, in both W2 runs: no stall (video or IMU); spread, short and sideways each at or under the bare
+wheels' middle (3.8%, 4.8%, 1.7 cm a metre), and turning on the spot no less even than theirs (spread 11% or less, where
+yesterday's rubber gave 17 and 20); shaking 2 deg/s or less; and in W1 fewer stalls than the bare wheels in the same ten crossings.
+If the rubber only matches the bare wheels, the bare ones stay: they need no fitting and no change to the profile.
 
 ## Every run
 
@@ -42,18 +93,18 @@ against each other on recorded paths instead (`analysis/schemes_trial.py`).
 
 | Set | Setting | Where | Length | Runs |
 | --- | --- | --- | --- | --- |
-| A1 | **pose check: explore and keep moving, LEDs dark** | the arena, the vine taken out | 600 s | 2, from different starts |
+| A1 | **pose check: explore and keep moving, LEDs dark** | the arena, the vine taken out | 600 s | 2, from different starts (one passed on 2026-12-17: one to go) |
 | A2 | the same | a larger space with a way round (a loop of 6 m or more), filmed from above if it can be | 600 s | 2 |
 
 **Pass, A1**, in both runs: position within 3 cm rms of the video and no worse in the last minute than in the
 first; heading within 6 degrees at the end; no wall drawn twice. (The replays of the eight filmed runs give 0.4 to 2.0 cm
-and up to 3.8 degrees.) **A2** has the same marks where it is filmed. Where it is not, tape the start: the robot comes home
+and up to 3.8 degrees; 12_17_1544, the first run the pose was not set by, 1.4 cm and 3.4 degrees.) **A2** has the same marks where it is filmed. Where it is not, tape the start: the robot comes home
 within 5 cm of the tape, and the loop's walls meet.
 
 **If A1 fails**: look at `score.png`. Heading drifting off steadily is the gyro's bias, so stand longer before Start; a jump is
 a wrong match to the walls, so send the capture. **If only A2 fails**, long bare walls are the likely cause: the vine work can go on in the
-arena, and the larger space waits. Softer tyres are worth a run of A1 only if
-`python dust/analysis/replay.py <capture>` says the wheels slipped over 15% of their travel.
+arena, and the larger space waits. A jump with the robot standing and its wheels driving is a stall:
+`python shape/analysis/wheels.py <run>` lists them, by the video and by the IMU. Whether softer tyres help is set W.
 
 ## B. A vine lying still, elsewhere (4 runs)
 
@@ -111,8 +162,9 @@ two maps: each is named without a mistake, and looks the same from both sides of
 
 ## Order, if time is short
 
-A1 twice, B in position B once, C0, C1 once, C2 twice. Those six runs say whether the map holds, whether the LEDs are
-placed elsewhere than in position A, and whether growth is followed.
+W1 on both wheel sets, W2 twice (a W2 run that passes A1's marks counts as A1's second run), then B in position B once, C0, C1 once, C2 twice, C4 once. W says
+which wheels the rest is run on; the others say whether the LEDs are placed elsewhere than in position A, whether growth is
+followed, and whether a steer is.
 
 ## Afterwards
 
@@ -120,6 +172,8 @@ For each run, with `<t>` where Start falls in the phone video, to half a second:
 
     python shape/analysis/overhead.py track <run> --video <phone video> --start <t>
     python shape/analysis/overhead.py score <run>
+    python shape/analysis/wheels.py <run>
+    python shape/analysis/growth.py <run>          # set C: needs the vine's outline over time in data/truth/<run>.json (`vine`)
     python shape/analysis/vine.py shape/data/runs/<run>.jsonl.gz
     python shape/analysis/video.py shape/data/runs/<run>.jsonl.gz --phone <phone video> --leds shape/figures/vine/<run>/history.csv
 

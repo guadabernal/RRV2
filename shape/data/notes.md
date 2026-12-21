@@ -410,19 +410,119 @@ Firmware `plus` (one target), built 15:16:27 and flashed over Wi-Fi. Started fro
 
 | Run | Set | Vine | What | Outcome |
 | --- | --- | --- | --- | --- |
-| 12_17_1544 | A1, run 1 | out of the arena | pose check, LEDs dark, 600 s | Ran its time. Things seen again 10 s or more later lie 2 mm apart (median), no wall drawn twice. Wheels turned with the robot still twice (183, 576 s), freed itself. Not yet held against the video. |
-| 12_17_1600 | A1, run 2 | out of the arena | the same, another start | Fails A1: at 377 to 381 s both wheels spun on the seam between the floor plates, the pose ran on about 18 cm, and from then on the map is laid about 20 cm off (the top wall twice). The robot found itself stuck only after 4.5 s, and nothing takes back what was claimed meanwhile. Expected with these robots: they are to be swapped. |
+| 12_17_1544 | A1, run 1 | out of the arena | pose check, LEDs dark, 600 s | Ran its time, and passes A1 against the video: position 1.4 cm rms, 0.9 in the last minute against 2.4 in the first, heading 3.4 degrees off at the end, no wall drawn twice. Things seen again 10 s or more later lie 2 mm apart (median). No wheel spin: twice (182.7, 575.8 s) the pose said "the wheels turn and the robot does not" of a robot the video shows rolling at 6 cm/s, and it backed away for 4 s each time. |
+| 12_17_1600 | A1, run 2 | out of the arena | the same, another start | Fails A1, by one stall. To 370 s as run 1 (1.2 cm rms). At 376.8 s it stops dead on open floor, 21 cm left of the black tape and not on it, and stands for 4 s with both wheels turning at 6 cm/s. The pose runs on 16.5 cm before it is found stuck (3.9 s), and 6 cm more as it backs away, since it is still held to be stuck and the pose stands; the walls move a pose 3 cm a check at most and never bring it back, so the rest of the run is laid 18 to 23 cm off (the top wall twice). See below. |
 | 12_17_1634 | C2 | one LED out | growing vine | Not filmed: does not count. LED 0 read at 8 s; stopped at 318 s. |
-| 12_17_1641 | C2, run 1 | grown by hand from outside the arena, at a pinch point; it grows straight | growing vine, LED 0 out at Start; for each LED: Pause (which lets the next LED out), grow, Resume | 1244 s, ended by the robot tilting against something 3 times. LEDs 1 to 4 named 19 to 36 s, and placed 34 to 40 s, after their pause (the growing included); LED 5 never seen (the tip against the far wall). Of 94 curves named, none another LED. The map moved about 12 cm at 526 s and again at 743 to 803 s, each time with the wheels spinning (dirty), so the whole run leaves LEDs 1 and 4 unplaced. What appeared was flagged from 31 s on, up to 471 cells. |
-| 12_17_1809 | C4 | fully out | words, all LEDs from Start | Stopped at 2 min to see to the wheels. Does not count. |
-| 12_17_1815 | C4 | fully out, straight, the tip off the wall | words, all LEDs from Start | Stopped by hand at 104 s: a wheel came off. The vine was not moved. All six LEDs placed by 44 s in one straight line, 15 to 16 cm apart; no wheel spin. |
+| 12_17_1641 | C2, run 1 | grown by hand from outside the arena, at a pinch point; it grows straight | growing vine, LED 0 out at Start; for each LED: Pause (which lets the next LED out), grow, Resume | 1232 s, then lifted out by hand (the three tilts at its end). Filmed (IMG_3337, found later). Each growth was held to have appeared within 19 s of the vine first moving, but for the last (46 s), and the map's tip of the vine is within 2 cm of the true one. LEDs 1 to 4 named 19 to 36 s, and placed 37 to 40 s, after their pause (the growing included); LED 5 glimpsed four times for a second, never read. Of 94 curves named, none another LED. Four stalls, three of them on the black tape (525, 742, 799, 1035 s): each moves the pose up to 11 cm, has walls told as new things (287 cells at most), and sets the placed LEDs jumping. Pose 3.6 cm rms against the video. See below. |
+| 12_17_1809 | C4 | fully out, straight | words, all LEDs from Start; rubber round the wheels for the first time, fitted badly | Stopped by hand at 114 s to see to the wheels: the robot bounced (it shook four times as much as on the bare wheels). The vine was never moved. Pose 2.7 cm rms against the video, off by up to 9 cm at 80 to 100 s and back at 101 s; 21 curves named, none wrongly; the six LEDs placed (four at 14 s, the others at 48 and 88 s), 3.9 cm off in the middle, 7.5 at most. |
+| 12_17_1815 | C4 | fully out, straight, the tip off the wall | words, all LEDs from Start; the rubber refitted | Stopped by hand at 104 s: a wheel came off at 97 s, with nothing in the IMU beforehand to say so. The vine was not moved. Pose 2.1 cm rms against the video; 30 curves named, none wrongly; LEDs 1 to 5 placed by 42 s as the run went, LED 0 only from the whole run's frames (seen from one place); 2.2 cm off in the middle, 2.6 at most. No stall. |
 
 **Pause / Resume** (Explore tab, `rrv2/explore/mission.py` `pause`): the robots stand where they are, everything else
 carries on; with a growing vine part of the way out, Pause also lets the next LED out. Rehearsed with the pretend robot
 (under 2 mm moved in pauses of 12 to 35 s, moving again 1 s after Resume) and used in 12_17_1641. Safari dropped clicks
 on the button while the page redrew it five times a second: it is now redrawn only when it changes.
 
-Not yet done: the videos of these runs; C4 with the vine moved; B; growth with the robot not paused (C3).
+### Against the videos (2026-12-18)
+
+Filmed: 12_17_1544 (IMG_3334, Start at 55.96 s), 12_17_1600 (IMG_3335, 24.02 s), 12_17_1809 (IMG_3338, 97.48 s) and 12_17_1815
+(IMG_3339, 23.92 s), and 12_17_1641 (IMG_3337, 38.08 s; it came a day after the others); 12_17_1634 was not. `overhead.py track` took the robot of 12_17_1809 for floor through its
+first 33 s, where it stood for most of that short video: the empty floor is now each pixel's 80th percentile over the video, not
+its median (the track of 12_17_1815 is the same either way, to 0.1 cm). Frames after the wheel came off (12_17_1815, from
+97.4 s) and after the robot was lifted out (12_17_1809, from 113 s) are marked not found.
+
+| Run | Position rms, cm | Heading at the end, degrees | The same by the IMU's own heading | By the gyro with its bias learned, walls not used |
+| --- | --- | --- | --- | --- |
+| 12_17_1544 | 1.4 | 3.4 | 29 | 10.7 |
+| 12_17_1600, to 370 s | 1.2 | 3.5 | | |
+| 12_17_1600, whole | 9.8 | 11.6 | 49 | 5.5 |
+| 12_17_1809 | 2.7 | 1.2 | 10 | 1.0 |
+| 12_17_1815 | 2.1 | 2.5 | 2 | 1.1 |
+
+These are the first runs the pose was not set by. In a run that keeps moving the robot seldom rests, so the gyro's bias is
+learned at the start and little after: in 12_17_1544 the heading by the gyro alone was 10.7 degrees off by the end, and the walls held
+it. Where walls are few (A2) that drift will show.
+
+**The stall.** In all the filmed driving so far (eleven runs, about 83 m) the robot stood with its wheels driving for 0.75 s or more
+eight times, on three days (`figures/overhead/12_17/stalls.jpg`), all on the bare wheels, and all within a piece of floor 25 cm by 16:
+- four in one patch of open floor, 10 to 27 cm left of the black tape and about 33 cm below the top wall, the robot's middle at x 442
+  to 566 and y 710 to 747 px of `arena.jpg`, heading down the picture (244 to 299 degrees) each time: 12_14_1725 at 313 s, 12_15_1719
+  at 117 and 131 s (the same place, tried twice), 12_17_1600 at 377 s. The video (1080p) shows nothing on the floor there;
+- three on the black tape itself, in 12_17_1641 (525, 742 and 1035 to 1038 s; x 641 to 690, y 662 to 771), crossing it either way or
+  driving along it, the tape under the joint of the body and the tail each time;
+- one beside it in the same run (799 s; x 584, y 630), the tail 2 cm from the tape.
+Nowhere else did it stall. It is a stop, not a slide: the forward acceleration shows a jolt of 0.3 to 0.9 m/s2 in six of them, the
+robot does not turn, and in 12_17_1600 the wheels' drive stays what it was. The tape, and the floor up to 27 cm to its left,
+have to be felt by hand. (Laying the walls of 12_17_1641 on a filmed run's, before its video came, put a known stall 14 cm off:
+that way of finding a place is not good enough.)
+
+What the pose makes of a stall, from 12_17_1600: it is noticed late (3.9 s, by the range ahead, which needs something within 0.4 m);
+what was claimed meanwhile is kept; "stuck" stays on into the backing away, so the pose stands while the robot moves; and a
+pose more than a few centimetres off is beyond what the walls can pull back. That test is wrong more often than right: in the filmed
+runs the mission was told "stuck" seventeen times (12_17_1641 eight times, 12_17_1600 four, 12_17_1544 twice, 12_15_1719, 12_14_1725 and
+12_14_1731_2 once each), and eleven of those were of a robot the video shows rolling as far as its wheels said. Of the eight stalls it
+caught five: the four of 12_17_1641 within 1 to 2 s, things being near ahead by the tape, and that of 12_17_1600 3.9 s late. Caught
+soon or late, the pose was 11 to 12 cm off after three of them; after 525 s in 12_17_1641 the walls had it back within 35 s, after
+742 s not before the run's end (4 to 6 cm).
+
+**A stall by the IMU alone** (`analysis/wheels.py` `stalls_imu`; not in the pose yet). A rolling robot shakes; one that stands
+with its wheels turning does not. The spread of the forward acceleration over half a second is 0.135 m/s2 in the middle and
+0.065 at its 1st percentile over 2333 half seconds of driving in the ten filmed runs, both wheel sets, and under 0.045 in 14 of the
+17 half seconds of stall (2 of the 2333). Two quiet half seconds running, with the wheels driving over 3 cm/s, find the stall of
+12_17_1600 after 1 s and three of the four of 12_17_1641 (not the two short holds at 1035 to 1038 s), and nothing in 12_17_1544,
+12_17_1634, 12_17_1809 or 12_17_1815. Tried on
+replays (a scratch copy of the pose, taking back what was claimed over the quiet second): 12_17_1600 stays within 1.2 to 1.9 cm
+rms in every minute to its end, 5.4 cm at most; the other nine filmed runs come out as they were (12_15_1719, with its two stalls, 0.2 cm nearer). One floor and one robot: the
+0.045 is to be checked on any other floor.
+
+**The rubber** (`analysis/wheels.py`, against every stretch of the same length of 12_17_1544 and 12_17_1600, 48 of them):
+
+| | Bare wheels, 12_17_1544 and 1600 | Rubber, 12_17_1809 (bouncing) | Rubber, 12_17_1815 |
+| --- | --- | --- | --- |
+| Driving in the measure | 31 m | 2.1 m | 2.3 m |
+| Travel for a metre of wheel turn | 0.98 | 1.04 | 1.02 |
+| Its spread from second to second | 3.8% (2.6 to 5.1) | 5.7% | 3.8% |
+| Seconds under 90% of it | 4.8% (2.4 to 11.0) | 9.5% | 4.8% |
+| Sideways, cm a metre | 1.7 (1.3 to 2.1) | 2.6 | 1.5 |
+| Turning on the spot: spread of turn for wheel turn | 7% (4 to 11) | 17% | 20% |
+| Creep in a full turn on the spot, cm | 1.6 (1.2 to 2.5) | 2.4 | 2.5 |
+| Wheels and gyro alone over 10 s, cm | 0.7 (0.6 to 0.9) | 0.9 | 1.2 |
+| Shaking while driving, deg/s | 1.4 | 5.4 | 2.2 |
+
+In brackets: the 10th to 90th percentile of the bare wheels' stretches. No gain in grip shows. Driving straight and in arcs,
+12_17_1815 is in the middle of what the bare wheels do, and 12_17_1809 at their worse end; turning on the spot both are less even
+than the bare wheels ever were. There was little to gain in ordinary driving: the bare wheels lose about 5% there, evenly.
+What costs a run is the stall, and neither run on rubber crossed that patch the way that stalls. The rubber makes the wheel
+roll about 5% farther a turn (65 mm, where the profile has 62): replayed with 65 the pose is 0.4 cm nearer the video in both runs.
+
+**The IMU came 50 times a second** in 12_17_1809 and 12_17_1815, and 100 in the four runs before, on the same firmware: the
+firmware asks every 20 ms until streaming is switched on from off, and a robot told to stream within a second of starting up never
+sees that switch (`firmware/src/imu_wt901.cpp` `interval`, `sensors.cpp`). The same in 12_15_1803.
+
+**The growing vine against its video** (12_17_1641; `analysis/growth.py`, `figures/vine/12_17_1641/growth.png`; the vine's outline over
+the run and the LED boards read off the video into `data/truth/12_17_1641.json`). The vine came in at the bottom left and grew
+straight to the top wall in five growths of 15 to 20 cm, each 13 to 15 s after its Pause and 12 to 19 s long (0.9 to 1.4 cm/s), all
+with the robot standing; it drove on 4 to 16 s after each ended.
+
+| | Asked (`experiments.md`, set C) | Found |
+| --- | --- | --- |
+| The map does not shift because the vine grows | position as in A1 | Holds: 1.0 to 1.7 cm rms before and after the first three growths. What moved the map was the stalls |
+| New vine is seen as new, and soon | within 10 s of the robot facing it | Four growths held to have appeared 12 to 19 s after the vine first moved, which is 0 to 4 s after it stopped, the robot standing and watching; the fifth after 46 s, once the robot had driven round to it |
+| How far the map's vine reaches | | The farthest cell held to have appeared is +2.0, +1.6, +0.9, -1.9 and -0.5 cm from the true tip at the end of each growth |
+| The new vine stands on the map | | By the next growth 100, 86, 50, 71 and 75% of each new stretch's near side is occupied |
+| Nothing is seen as new that is not | none | None told before the vine first moved (393 s), 12 cells before the first stall. After the stall at 525 s, 287: walls drawn 11 cm from where they stood before. 60 to 110 from 800 s to the end |
+| Each light is named soon after it comes out | within 15 s of the robot having it in view, none wrongly | LEDs 1 to 4 named 6 to 21 s after the vine began to move; none wrongly. An LED lit inside the vine for the 12 to 16 s before its growth showed no light the robot took up: its first curve came 3 to 11 s into the growth, faint, then bright as the growth ended |
+| An LED is placed soon after it comes out | 4 of 6 within 60 s | LEDs 1 to 4 placed 37 to 40 s after being lit, 6 to 11 s after the vine stopped: 2.3, 9.4, 2.0 and 9.7 cm off, the two far ones from one standing place |
+| An LED once placed stays | no LED said to have moved | Fails. The boards stayed where they came out, to 1 cm, in every later picture. On the page LED 0 held (1.3 cm off in the middle, never moved), and LED 1 held until the first stall; after it LEDs 1 to 4 jumped by 4 cm or more 29 times between places 6 to 10 cm apart, and were lost 6 times |
+| At the end | 5 of 6 placed, 5 cm or less off in the middle | LEDs 0, 2 and 3 placed (1.5, 0.6 and 6.7 cm off); 1 and 4 not; 5 never read (the tip against the top wall: four glimpses of a second) |
+
+The growth is followed: seen as new within seconds of stopping, mapped to the tip within 2 cm, its LEDs named with no mistake, and
+the pose is not moved by it. What fails in this run follows from the stalls: a pose that jumps 11 cm draws the walls again beside
+themselves, which are then told as new things, and gives the LEDs stands that disagree by as much, between which their places flip
+(nothing in the placing can tell a map that moved from an LED that moved). Two things are the placing's own: a first place from one
+standing place is as likely 9 to 10 cm off as 2, and LED 1 slid 9 cm along the vine while the robot stood close by it through the
+second growth (574 to 615 s) and came back when it drove on. Replayed with the scratch copy of the pose that takes a stall back (above), the stall at 742 s leaves no mark (1.6 cm rms from 720 to 800 s, where it was 7 to 9) and the run ends 2.5 to 3.3 cm off, where it was 4 to 6; the stalls at 525, 799 and 1035 s still throw it 10 to 12 cm for a while, because the range ahead noticed them first and that copy takes back only what it noticed itself. Whichever test notices, the travel has to come back.
+
+Not yet done: C4 with the vine moved; B; C1; growth with the robot not paused (C3); A2.
 
 ## What the runs of 2026-11-23 settled
 

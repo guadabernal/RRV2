@@ -1,0 +1,55 @@
+{
+ "run": "12_17_1815",
+ "arena": "arena",
+ "px_per_m": 880.0,
+ "video": "IMG_3339.MOV",
+ "start_in_video_s": 23.92,
+ "video_px": [
+  1920,
+  1080
+ ],
+ "video_to_arena": [
+  [
+   0.095133522,
+   -1.131754306,
+   1238.052754805
+  ],
+  [
+   1.229905689,
+   0.058364306,
+   -258.57751424
+  ],
+  [
+   9.4285e-05,
+   1.4996e-05,
+   1.0
+  ]
+ ],
+ "leds_px": [
+  [
+   336,
+   1240
+  ],
+  [
+   340,
+   1105
+  ],
+  [
+   344,
+   962
+  ],
+  [
+   343,
+   817
+  ],
+  [
+   347,
+   672
+  ],
+  [
+   345,
+   542
+  ]
+ ],
+ "note": "The LED boards are the dark boards on the wire along the tube's side, LED 0 nearest the Mega; read off 12_17_1815_arena.jpg (the vine was not moved between 12_17_1809 and 1815). From 97.4 s a wheel is off and lies beside the robot: its outline is another, the heading found is not the robot's, and those frames are marked not found (fit 0)."
+}

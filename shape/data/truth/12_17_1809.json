@@ -1,0 +1,55 @@
+{
+ "run": "12_17_1809",
+ "arena": "arena",
+ "px_per_m": 880.0,
+ "video": "IMG_3338_trimmed.MOV",
+ "start_in_video_s": 97.48,
+ "video_px": [
+  1920,
+  1080
+ ],
+ "video_to_arena": [
+  [
+   0.095101931,
+   -1.134541756,
+   1239.702338278
+  ],
+  [
+   1.231822047,
+   0.057547081,
+   -259.630686756
+  ],
+  [
+   9.4508e-05,
+   1.4598e-05,
+   1.0
+  ]
+ ],
+ "leds_px": [
+  [
+   336,
+   1240
+  ],
+  [
+   340,
+   1105
+  ],
+  [
+   344,
+   962
+  ],
+  [
+   343,
+   817
+  ],
+  [
+   347,
+   672
+  ],
+  [
+   345,
+   542
+  ]
+ ],
+ "note": "The LED boards are the dark boards on the wire along the tube's side, LED 0 nearest the Mega; read off 12_17_1815_arena.jpg (the vine was not moved between 12_17_1809 and 1815). From 113.0 s the robot is lifted out by hand: those frames are marked not found (fit 0)."
+}

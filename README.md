@@ -128,6 +128,8 @@ python shape/analysis/live.py shape/data/runs/<run>.jsonl.gz         # play a ru
 python shape/analysis/targets.py <captures>                          # one ToF target a zone against two
 python shape/analysis/overhead.py track <run> --video <phone video> --start <s>  # the robot's true path, from the overhead video (needs OpenCV)
 python shape/analysis/overhead.py score                              # the robot's pose against it, every run tracked
+python shape/analysis/wheels.py <run> ... [--old <run> ...]          # how well the wheels carried it: slip, stalls, shaking; one wheel set against another
+python shape/analysis/growth.py <run>                                # a vine that grows: what the map held to have appeared, against the vine's true outline from the video
 python shape/analysis/schemes_trial.py                               # flashing schemes held against each other, with no robot
 python shape/analysis/video.py shape/data/runs/<run>.jsonl.gz --phone <phone video>  # a run beside its video
 python rrv2/robots/calibrate.py dust/data/runs/*.jsonl.gz           # check ToF mounts and odometry against runs
