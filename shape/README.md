@@ -183,6 +183,15 @@ filmed from above it compares the pose and the LEDs' places against the video's,
   stands), by the video and by the IMU alone. With `--old`, one wheel set against another.
 - `python shape/analysis/growth.py <run>` judges a vine that grows: the cells the map held to have appeared, against the vine's
   true outline over the run (read off the video into `data/truth/<run>.json`, `vine`), growth by growth.
+- `python shape/analysis/body.py <run>` tells the vine from the walls by what their returns are made of, with nothing said of
+  where the vine is or what is new (`rrv2/sensing/vinebody.py`): a wall returns like a matt surface, the vine a fifth of that, and
+  from inside the tube along its middle. Every 10 s of the run, from what had been seen by then: the vine's cells, its centreline
+  (the ridge of the vine-like returns) and its tip; and the LEDs placed from their bearings alone, at the end and, with
+  `--leds-every 30`, from the frames up to every half minute alone. `--pose video` takes the robot's place from the overhead track
+  and its heading from the gyro in place of the robot's own pose (a run whose wheels stalled). For a filmed run all of it is held
+  against the video. Writes `figures/vine/<run>/body.png`, `body_growth.png`, `body.csv`, `body_line.csv`, `body_leds.csv`
+  (`body_video...` with `--pose video`). `python shape/analysis/bodyfilm.py <run> --phone <phone video>` makes `<run>_body.mp4`:
+  the phone video beside that map as the run went, the centreline, the tip and the LEDs drawn on both, 6x.
 
 - `python shape/analysis/live.py <capture>` plays a run through the live code at the speed it happened, and says
   whether this computer keeps up.

@@ -130,6 +130,8 @@ python shape/analysis/overhead.py track <run> --video <phone video> --start <s> 
 python shape/analysis/overhead.py score                              # the robot's pose against it, every run tracked
 python shape/analysis/wheels.py <run> ... [--old <run> ...]          # how well the wheels carried it: slip, stalls, shaking; one wheel set against another
 python shape/analysis/growth.py <run>                                # a vine that grows: what the map held to have appeared, against the vine's true outline from the video
+python shape/analysis/body.py <run> [--pose video]                   # the vine told from the walls by what returns: its cells, its centreline and tip over the run, the LEDs by their bearings
+python shape/analysis/bodyfilm.py <run> --phone <phone video>        # ...beside the phone video, as the run went
 python shape/analysis/schemes_trial.py                               # flashing schemes held against each other, with no robot
 python shape/analysis/video.py shape/data/runs/<run>.jsonl.gz --phone <phone video>  # a run beside its video
 python rrv2/robots/calibrate.py dust/data/runs/*.jsonl.gz           # check ToF mounts and odometry against runs

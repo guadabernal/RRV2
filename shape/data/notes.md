@@ -524,6 +524,92 @@ second growth (574 to 615 s) and came back when it drove on. Replayed with the s
 
 Not yet done: C4 with the vine moved; B; C1; growth with the robot not paused (C3); A2.
 
+### The vine told from the walls by what returns (2026-12-22)
+
+`analysis/body.py` (`rrv2/sensing/vinebody.py`; `figures/vine/<run>/body.png`, `body_growth.png`, `body.csv`, and `body_video...` with
+the pose taken from the overhead video; `analysis/bodyfilm.py` makes `<run>_body.mp4`). Worked out afterwards from the captures; nothing
+in the live map or the mission uses it yet.
+
+**What a return is made of.** Every zone gives `refl` with its range: the reflectance of a surface that would return that much
+light from there. It had not been looked at. On 12_17_1641, with each return sorted by where the video has the vine and the walls:
+
+| Range | Vine, `refl` (quartiles) | Wall | Vine, sigma (mm) | Wall |
+| --- | --- | --- | --- | --- |
+| 5 to 15 cm | 25, 36, 53 | 147, 173, 195 | 1 | 1 |
+| 15 to 30 cm | 23, 34, 57 | 130, 168, 206 | 2 | 1 |
+| 30 to 50 cm | 16, 24, 47 | 147, 191, 241 | 6 | 1 |
+
+- A wall returns like a matt surface: `refl` over the cosine of how far from square on it is seen is the same from every side (190
+  to 215 in the middle, panels and fibreboard alike; seen 50 to 60 degrees off, `refl` itself is down to 118). The vine's is 40 in the middle.
+- Only a zone with a neighbour either side at its own range says what it sees: at an edge, a zone astride two things reads
+  neither's (a wall's returns there: 57 at their 10th percentile, 123 in the middle).
+- With that (`vinebody.py`: under 80 vine-like, over 120 wall-like, of returns 2 to 16 cm up within 0.8 m), 79 to 85% of the
+  vine's returns within 30 cm vote vine, and 2 to 4% of the walls'. A cell of 2 cm is vine with 8 vine-like returns and more than
+  wall-like ones, and vine cells count from a patch of 12.
+- A wall seen through the vine reads lower too (137 against 191 at 30 to 50 cm), and where the vine lies in the open, what reaches
+  a vine cell goes on through it seven times in ten or more; a wall cell, 0 to 3 in a hundred (16 with the robot's own pose of
+  12_17_1641, which drew the walls twice). `body.py`
+  prints both. A dark matt wall would vote vine-like, and would not be seen through: that is the test for it, and it is printed, not
+  enforced. Every wall here is light.
+
+**Where the vine's returns come from: the middle of the tube, not its skin.** On 12_17_1641 (tube 20 cm across) the vine-like
+returns peak 0 to 3 cm from the axis the video gives, 8 to 10 cm inside the side the robot looked at, whether the sensor stood 10 cm
+from the axis or 30 (two skins blended by range would move by centimetres over that). On the runs of 2026-12-14 and 15 (tube 13 cm)
+they lie along its middle too, about 5 cm (2 to 10) from the LED boards on its skin (`figures/vine/<run>/body_video.png`). The pictures show a crumpled white
+band of the vine's inner material along the middle of the tube. So:
+- the ridge of the vine-like returns is the vine's centreline, and where it ends is the tip;
+- the ranges say nothing of how wide the tube is (three ways of reading its width off the rays were tried and none held). The LEDs
+  sit on the skin: they say which side was seen and about how far out it is;
+- the map has the vine 6 to 10 cm farther from the robot than its skin is. Whether the guard has let a robot push into the skin is
+  not looked at. `leds.py` looks for an LED within 5 cm of an occupied cell (`NEAR_MAP_M`), and the skin of the wide tube is farther.
+
+**Every filmed run** (the pose from the overhead track and the gyro; with the robot's own pose the cells differ by a few):
+
+| Run | Vine | Vine cells | Centreline (cm) | LEDs by bearings: off the video's (cm) |
+| --- | --- | --- | --- | --- |
+| 12_14_1725 | bent, in the open | 301 | 116 | not read (`sequence`) |
+| 12_14_1731_2 | the same | 365 | 98 | not read |
+| 12_14_1739 | the same | 295 | 76 | 2.6, 0.9, 0.7, 0.5 (LEDs 1 to 4) |
+| 12_15_1719 | the same | 262 | 110 | 4.3, 0.3, 2.9, 1.9 (1 to 4) |
+| 12_15_1725 | the same | 353 | 98 | 1.9, 2.0, 2.7, 2.6 (1 to 4) |
+| 12_15_1803 | the same | 379 | 102 | 1.3, 3.2, 1.0, 2.0, 1.6 (1 to 5) |
+| 12_17_1544 | none | 0 | | |
+| 12_17_1600 | none | 0 | | |
+| 12_17_1641 | grows to 1.46 m | 386 | 100 | 2.0, 2.5, 0.8, 0.4, 0.9 (0 to 4) |
+| 12_17_1809 (113 s) | straight, along the left wall | 0 | | 3.0 (LED 1) |
+| 12_17_1815 (97 s) | the same | 31 | 18 | 1.7, 3.4 (1, 4) |
+
+In the two runs of ten minutes with no vine, 20 and 21 cells are vine-like, never more than six together: the black posts at the
+walls' corners. A vine lying a few centimetres off a wall is not found in 100 s: the cells there read a reflectance between the
+two (80 to 130), and the few vine-like cells do not join.
+
+**12_17_1641, the growing vine** (to 1228 s, when it was lifted out):
+
+| | The map's new things (`growth.py`, above) | By what returns, the robot's own pose | The same, pose from the video |
+| --- | --- | --- | --- |
+| Cells taken for vine that are not, at most | 287 (walls, after a stall) | 10 | 5 |
+| Tip: the ridge's end from the true tip, cm | +2.0 to -1.9 at the end of each growth | -0.9 in the middle (-8.8 to +1.8) | -2.0 (-7.3 to +2.0) |
+| Centreline from the vine's axis, cm rms | | 1.9 at the end, 3.4 in the middle of the run | 1.8, 3.0 |
+| LEDs 0 to 4 at the end, cm | 1.5, -, 0.6, 6.7, - | 1.0, 3.8, 2.0, 2.0, 1.4 | 2.0, 2.5, 0.8, 0.4, 0.9 |
+| As the run went (checked every 30 s): jumps of 4 cm or more | 29, and lost 6 times | 2: LED 3 was 11 to 17 cm off for its first 150 s, the others 5.6 cm at worst | 0 (4.2 cm at worst) |
+| ...and how long after an LED came out it was placed | 37 to 40 s (2 to 10 cm off) | 110 to 220 s | 110 to 220 s |
+
+- The vine is found at 60 s (140 s with the video's pose: 14 to 24 cm of it show past the wall it comes in by), every growth is
+  followed, and the tip lags only where it reaches the top wall (the last 6 to 10 cm, as with a vine against a wall).
+- A wall drawn twice by a pose that jumped is two walls, not a vine: this does not ask whether a thing is new, so the stalls cost
+  the centreline a centimetre or two and nothing else. The overhead pose is not needed to tell the vine; it sharpens it.
+- **The LEDs by their bearings alone** (`vinebody.py` `triangulate`: each stand's misfit capped, so one taken with the pose off is
+  outvoted; placed once stands that agree see it over 20 degrees). With the video's pose most of the stands' bearings are within 5
+  degrees of the boards, but `leds.py` `place` gives 0.9, none, 4.5, 3.4, none: one LED's brightness differs a hundredfold between
+  stands at one distance in this run (seen through the tube, or along it), so the range it gets from brightness pulls the place
+  along the vine. The bearings alone place five of five. They place fewer where an LED was seen from one side only (12_14_1739:
+  four of six, where the chain places six within 1.5 cm), and later: they wait for a second place to stand. The two belong together.
+- The pose from the video (`body.py --pose video`): the place from the track, the heading from the gyro with its drift (23 degrees
+  over this run) taken out by the way the track moves. With it no wall is drawn twice in 1228 s.
+
+Not done: any of this in the live map (`experiments.md`, before the next run, 7); the width of the tube; a vine that is steered
+(votes are kept for good here); a place with dark walls; any robot but ccac, any vine but these two tubes.
+
 ## What the runs of 2026-11-23 settled
 
 From the freezes of those runs (`analysis/freezes.py`, removed on 2026-12-15, in commit `6f68439`). The stand

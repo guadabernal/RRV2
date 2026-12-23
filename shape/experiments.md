@@ -52,6 +52,13 @@ In this order. The first three are what failed runs on 2026-12-17.
    in two of four) is to be shown as rough, as a derived one is, until a second place has seen the LED.
 6. Later, and only if runs still fail by it: a pose that is 10 cm or more off finding itself again (the walls move it 3 cm a check
    at most), and the gyro's bias in a run that never rests (10.7 degrees in 600 s in 12_17_1544, held by the walls; A2 has fewer walls).
+7. **The vine by what returns, in the live map.** Each return's reflectance tells vine from wall, and the vine's returns come
+   from the middle of the tube, not its skin (`data/notes.md`, 2026-12-22; `rrv2/sensing/vinebody.py`, so far only run afterwards by
+   `analysis/body.py`). To go in, in this order: the map told which cells are vine, so that a wall drawn again by a pose that
+   jumped is not shown as a new thing, and the walls the robot finds itself by leave the vine out; the robot kept a tube's
+   half width off the centreline, where it now takes the vine's middle for its face; the LEDs looked for a tube's half width from
+   the centreline, not within 5 cm of an occupied cell, and placed by bearings as well as by the chain. Then C2 again, and one
+   run with the vine against a wall, which this does not find.
 
 ## W. The wheels: bare against rubber (5 runs, new)
 

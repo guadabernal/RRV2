@@ -956,6 +956,7 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>beacons.py</code> <span class="tag pc">PC</span></td><td>Which LED a light is, with no clock shared with the emitter: each light held on its bearing in the world as the robot moves, and read against the LEDs' code book.</td></tr>
   <tr><td><code>locate.py</code> <span class="tag pc">PC</span></td><td>The LEDs' places as a run goes on, from what has been seen by then and nothing later: the live page and <code>vine.py</code>'s <code>history.csv</code> both come from it.</td></tr>
   <tr><td><code>leds.py</code> <span class="tag pc">PC</span></td><td>Where each LED of a vine is, from a run: a bearing a stand, range from brightness, all LEDs as one chain; and the ToF returns that come from behind the vine.</td></tr>
+  <tr><td><code>vinebody.py</code> <span class="tag pc">PC</span></td><td>The vine told from the walls by how much light each return brings back; the vine's centreline as the ridge of its returns; an LED placed from its bearings alone. Not used by the live map yet (<code>shape/analysis/body.py</code>).</td></tr>
 </table></details>
 
 <details open><summary>rrv2/explore/ <span>PC: deciding where to go; run by the website's Explore tab</span></summary>
@@ -1004,6 +1005,8 @@ frames from a tilted robot are set aside. A <code>Cloud</code> keeps the decoded
   <tr><td><code>analysis/overhead.py</code> <span class="tag pc">PC</span></td><td>The robot's true path and heading from the overhead video, and every run's pose held against it.</td></tr>
   <tr><td><code>analysis/wheels.py</code> <span class="tag pc">PC</span></td><td>How well the wheels carried the robot, against the overhead video: travel for wheel turn, sideways slip, turning on the spot, stalls (by the video, and by the IMU alone), shaking; one wheel set against another.</td></tr>
   <tr><td><code>analysis/growth.py</code> <span class="tag pc">PC</span></td><td>A vine that grows: what the map held to have appeared, against the vine's true outline over the run from the overhead video.</td></tr>
+  <tr><td><code>analysis/body.py</code> <span class="tag pc">PC</span></td><td>The vine told from the walls by what their returns are made of: its cells, its centreline and its tip over the run, the LEDs placed by their bearings; with the robot's own pose or the overhead video's, and held against the video.</td></tr>
+  <tr><td><code>analysis/bodyfilm.py</code> <span class="tag pc">PC</span></td><td>A run beside the phone video of it: the map by what it is made of, and the vine's body, as the run went.</td></tr>
   <tr><td><code>analysis/targets.py</code> <span class="tag pc">PC</span></td><td>One ToF target a zone against two.</td></tr>
   <tr><td><code>analysis/schemes_trial.py</code> <span class="tag pc">PC</span></td><td>Flashing schemes held against each other on recorded paths and a set course, read with no shared clock.</td></tr>
   <tr><td><code>analysis/video.py</code> <span class="tag pc">PC</span></td><td>A run beside the phone video of it: the map as it grew, the ambient, the LEDs.</td></tr>
